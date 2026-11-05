@@ -6,9 +6,10 @@ import 'package:flutter_test/flutter_test.dart';
 // page breakpairs): it keeps "!", "}", "|" and "\" with a letter or digit
 // after them, wraps before "(" after "&", "*", "=", "#", "~" or a quote that
 // follow a word, and after a hyphen that starts a word, within a text and
-// across texts. Offsets in the text still find the characters they name.
-// Plain text is broken in Dart, at spaces alone, so the text engine is
-// asked here.
+// across texts, and after the space before a comma that ends the text
+// before. Offsets in the text still find the characters they name. Plain
+// text is broken in Dart, at spaces alone, so the text engine is asked
+// here.
 FluffyDocument _layout(String html) {
   final document = FluffyDocument(
     fonts: FontResolver(sansSerif: 'Ahem', monospace: 'Ahem', serif: 'Ahem'),
@@ -61,5 +62,25 @@ void main() {
     );
     expect(rectOf(doc, 'd', 5, 6), [50, 0, 10]);
     expect(rectOf(doc, 'd', 6, 12), [0, 10, 60]);
+  });
+
+  test('a line wraps after a space that ends the text before a comma', () {
+    final doc = _layout(
+      '<div id="d" style="width:110px;font:10px/10px Ahem">'
+      'aaaa <i id="i">bbbbb </i>, <span id="s">cc</span> dd</div>',
+    );
+    expect(rectOf(doc, 's', 0, 2), [20, 10, 20]);
+    final comma = doc.arena.nextSiblingIdx[doc.byId('i')];
+    final rect = ClientRects(doc.layout).textRects(comma, 0, 1).first;
+    expect([rect.left, rect.top], [0, 10]);
+  });
+
+  test('no line wraps before a comma that follows an element with no space '
+      'between, though a space follows the comma', () {
+    final doc = _layout(
+      '<div id="d" style="width:100px;font:10px/10px Ahem">'
+      'aaaa <b id="b">bbbbb</b>, cc</div>',
+    );
+    expect(rectOf(doc, 'b', 0, 5), [0, 10, 50]);
   });
 }

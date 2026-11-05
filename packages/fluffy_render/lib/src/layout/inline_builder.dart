@@ -957,6 +957,9 @@ final class InlineBuilder {
     _length += controls.length;
   }
 
+  static bool _isCollapsibleSpace(int unit) =>
+      unit == 0x20 || unit == 0x09 || unit == 0x0A || unit == 0x0D;
+
   void _indentBy(double room) {
     _flushPending();
     script.addIndent(room);
@@ -1669,6 +1672,15 @@ final class InlineBuilder {
       _addTabbed(node, style, raw, spaceChar, measuresPlain: measuresPlain);
       return;
     }
+    // Whether a space the text before ended in waits to be written before
+    // this text's first character, read before this text's own spaces wait.
+    final startsWithSpace = _isCollapsibleSpace(raw.codeUnitAt(0));
+    final waitsBefore = _pendingSpace || _pendingBreaks > 0;
+    final afterPendingSpace =
+        _pendingSpace &&
+        _pendingBreaks == 0 &&
+        !_atLineStart &&
+        !startsWithSpace;
     final out = StringBuffer();
     switch (preserveBreaks) {
       case true:
@@ -1689,12 +1701,21 @@ final class InlineBuilder {
     if (text.isEmpty) return;
     text = _transform(text, style.textTransform);
     text = _detachedSelector(text);
+    // A space the text before ends in, before a mark a line wraps before
+    // in Chrome, lets the line wrap as one within the text does
+    // (LineBreakRules.markSpaceWraps).
+    final wrapsAfterSpace =
+        whiteSpace == Kw.normal &&
+        afterPendingSpace &&
+        style.keywordOf(Prop.wordBreak) != Kw.breakAll &&
+        LineBreakRules.wrapsBefore(text.codeUnitAt(0));
+    if (wrapsAfterSpace) text = '\u200B$text';
     // The text before ends in a character Chrome keeps with this text's
     // first, or wraps after, otherwise than the text engine: its mark
     // stands between the two texts (LineBreakRules.markPairs).
     final touches =
-        !_pendingSpace &&
-        _pendingBreaks == 0 &&
+        !waitsBefore &&
+        !startsWithSpace &&
         style.keywordOf(Prop.wordBreak) != Kw.breakAll;
     if (touches) {
       final mark = LineBreakRules.markAfter(

@@ -1720,14 +1720,23 @@ final class ClientRects {
     final lineEnd = paragraph
         .getLineBoundary(ui.TextPosition(offset: lastOffset))
         .end;
+    // The zero-width space a space before a mark is followed by, written
+    // with the text after, ends the line the space ends.
+    final markedEnd =
+        paragraph is LaidParagraph &&
+        lineEnd == segment.end + 1 &&
+        segment.end < paragraph.text.length &&
+        paragraph.text.codeUnitAt(segment.end) == 0x200B;
     final softBreak =
-        lineNumber < paragraph.numberOfLines - 1 && lineEnd == segment.end;
+        lineNumber < paragraph.numberOfLines - 1 &&
+        (lineEnd == segment.end || markedEnd);
     if (segment.right.isFinite && softBreak && paragraph is LaidParagraph) {
       final text = paragraph.text;
       var content = end;
+      // The zero-width space after a space a line may wrap at goes with it.
       while (content > segment.start &&
           content <= text.length &&
-          text[content - 1] == ' ') {
+          (text[content - 1] == ' ' || text[content - 1] == '\u200B')) {
         content--;
       }
       if (content > segment.start) end = content;
