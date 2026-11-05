@@ -873,6 +873,9 @@ final class SvgFilterEffect {
         );
       case SvgVectorEmbedded(:final paint):
         paint(canvas, region);
+      case SvgBrokenEmbedded():
+        // A picture that cannot be had gives the filter nothing.
+        break;
     }
   }
 

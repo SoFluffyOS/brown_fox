@@ -42,6 +42,15 @@ const String redSvg =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 2">'
     '<rect width="2" height="2" fill="#ff0000"/></svg>';
 
+/// Chrome's broken-image icon, 16 by 16 pixels, fitted into the whole
+/// 100 by 100 picture: its sky in the middle, its hill low on the left,
+/// its first column empty.
+void expectBrokenIcon(SvgPixels px) {
+  expect(px.near(50, 50, 0xFFC5D6F3, tolerance: 24), isTrue);
+  expect(px.near(28, 84, 0xFF58AE39, tolerance: 24), isTrue);
+  expect(px.at(2, 50), 0xFFFFFFFF);
+}
+
 void main() {
   group('data: pictures', () {
     for (final (name, type) in [
@@ -86,12 +95,13 @@ void main() {
       expect(px.at(50, 50), 0xFFFF0000);
     });
 
-    test('a gzipped SVG in a data: URL is not drawn, as in Chrome', () async {
+    test('a gzipped SVG in a data: URL is shown as Chrome\'s broken-image '
+        'icon, as Chrome shows it', () async {
       final packed = base64.encode(gzip.encode(utf8.encode(redSvg)));
       final px = await drawnAfterLoad(
         wholeImage('data:image/svg+xml;base64,$packed'),
       );
-      expect(px.at(50, 50), 0xFFFFFFFF);
+      expectBrokenIcon(px);
     });
 
     test('a fetched gzipped SVG is unpacked', () async {
@@ -191,12 +201,19 @@ void main() {
       expect(px.at(90, 50), 0xFFFFFFFF);
     });
 
-    test('a failed fetch draws nothing', () async {
+    test('a failed fetch shows the broken-image icon', () async {
       final px = await drawnAfterLoad(
         wholeImage('missing.png'),
         fetch: (_) async => throw const FileSystemException('missing'),
       );
-      expect(px.at(50, 50), 0xFFFFFFFF);
+      expectBrokenIcon(px);
+    });
+
+    test('bytes that are no picture show the broken-image icon', () async {
+      final px = await drawnAfterLoad(
+        wholeImage('data:image/png;base64,${base64.encode([1, 2, 3])}'),
+      );
+      expectBrokenIcon(px);
     });
   });
 

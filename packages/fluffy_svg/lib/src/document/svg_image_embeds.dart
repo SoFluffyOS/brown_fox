@@ -39,8 +39,9 @@ final class SvgImageEmbeds implements SvgEmbeds {
     final data = parseDataUri(key);
     if (data == null) return null;
     if (!looksLikeSvg(data.mimeType, data.bytes)) return null;
-    // Chrome does not unpack a gzipped SVG in a data: URL.
-    if (isGzip(data.bytes)) return _found[key] = null;
+    // Chrome does not unpack a gzipped SVG in a data: URL: it shows its
+    // broken-image icon.
+    if (isGzip(data.bytes)) return _found[key] = const SvgBrokenEmbedded();
     return _found[key] = _vector(data.bytes);
   }
 
@@ -83,15 +84,20 @@ final class SvgImageEmbeds implements SvgEmbeds {
         final found? => (found.mimeType, found.bytes),
         null => ('', await _fetched(key, fetch)),
       };
+      // What is asked for and cannot be had shows Chrome's broken-image
+      // icon; what is not asked for, a URL an image never fetches, nothing.
       if (bytes == null) {
-        if (fetch != null || data != null) _found[key] = null;
+        if (fetch != null || data != null) {
+          _found[key] = const SvgBrokenEmbedded();
+          made = true;
+        }
         continue;
       }
       final picture = switch (looksLikeSvg(mimeType, bytes)) {
         // Chrome does not unpack a gzipped SVG in a data: URL.
-        true when data != null && isGzip(bytes) => null,
+        true when data != null && isGzip(bytes) => const SvgBrokenEmbedded(),
         true => _vector(bytes),
-        false => await _bitmap(bytes),
+        false => await _bitmap(bytes) ?? const SvgBrokenEmbedded(),
       };
       if (picture is SvgVectorEmbedded) await picture.loadImages?.call();
       _found[key] = picture;

@@ -1,4 +1,5 @@
 export 'package:fluffy_svg/src/render/svg_attribute_cache.dart';
+export 'package:fluffy_svg/src/render/svg_broken_image.dart';
 export 'package:fluffy_svg/src/render/svg_embedded.dart';
 export 'package:fluffy_svg/src/render/svg_filter_shaders.dart';
 export 'package:fluffy_svg/src/render/svg_gradients.dart';

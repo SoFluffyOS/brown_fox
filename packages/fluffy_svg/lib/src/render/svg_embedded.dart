@@ -1,5 +1,7 @@
 import 'dart:ui' as ui;
 
+import 'package:fluffy_svg/src/render/svg_broken_image.dart';
+
 /// A picture an `<image>` or `<feImage>` shows, from its `href`.
 sealed class SvgEmbedded {
   const SvgEmbedded();
@@ -20,6 +22,18 @@ final class SvgRasterEmbedded extends SvgEmbedded {
 
   @override
   double get height => image.height.toDouble();
+}
+
+/// A picture that cannot be had, shown as Chrome's broken-image icon
+/// (see [SvgBrokenImage]).
+final class SvgBrokenEmbedded extends SvgEmbedded {
+  const SvgBrokenEmbedded();
+
+  @override
+  double get width => SvgBrokenImage.size.toDouble();
+
+  @override
+  double get height => SvgBrokenImage.size.toDouble();
 }
 
 /// An SVG document, drawn into a box by [paint] as an `<img>` draws one;

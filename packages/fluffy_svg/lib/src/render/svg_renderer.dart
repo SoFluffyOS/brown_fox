@@ -6,6 +6,7 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_svg/src/geometry/geometry.dart';
 import 'package:fluffy_svg/src/render/svg_attribute_cache.dart';
+import 'package:fluffy_svg/src/render/svg_broken_image.dart';
 import 'package:fluffy_svg/src/render/svg_embedded.dart';
 import 'package:fluffy_svg/src/render/svg_filter.dart';
 import 'package:fluffy_svg/src/render/svg_gradients.dart';
@@ -1174,6 +1175,14 @@ final class SvgRenderer
           ui.Rect.fromLTWH(0, 0, picture.width, picture.height),
           target,
           ui.Paint()..filterQuality = imageQuality(styles.styleOf(node)),
+        );
+      case SvgBrokenEmbedded():
+        // Scaled up smoothly, as Chrome scales its icon.
+        canvas.drawImageRect(
+          SvgBrokenImage.image,
+          ui.Rect.fromLTWH(0, 0, picture.width, picture.height),
+          target,
+          ui.Paint()..filterQuality = ui.FilterQuality.low,
         );
       case SvgVectorEmbedded(:final paint):
         // Chrome fits an SVG into the image box by the SVG's own
