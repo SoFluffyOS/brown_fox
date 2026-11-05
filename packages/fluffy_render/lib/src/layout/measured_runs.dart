@@ -13,6 +13,7 @@ final class MeasuredRun {
     required this.paragraph,
     required this.spans,
     required this.boxes,
+    required this.edges,
     required this.noWrap,
   });
 
@@ -22,6 +23,7 @@ final class MeasuredRun {
   final ui.Paragraph? paragraph;
   final List<InlineSpan> spans;
   final List<InlineBoxRange> boxes;
+  final List<int> edges;
 
   /// Whether the block the text sits in never wraps.
   final bool noWrap;
@@ -64,6 +66,7 @@ final class MeasuredRuns {
     required ui.Paragraph? paragraph,
     required List<InlineSpan> spans,
     required List<InlineBoxRange> boxes,
+    required List<int> edges,
     required bool noWrap,
   }) {
     if (!enabled) {
@@ -79,6 +82,7 @@ final class MeasuredRuns {
       script,
       spans,
       boxes,
+      edges,
       noWrap,
       shaped: paragraph != null,
     );
@@ -118,6 +122,7 @@ final class MeasuredRuns {
       paragraph: paragraph,
       spans: entry.spans,
       boxes: entry.boxes,
+      edges: entry.edges,
       noWrap: entry.noWrap,
     );
   }
@@ -147,6 +152,7 @@ final class _Entry {
     this.script,
     this.spans,
     this.boxes,
+    this.edges,
     this.noWrap, {
     required this.shaped,
   });
@@ -157,6 +163,7 @@ final class _Entry {
   final ParagraphScript script;
   final List<InlineSpan> spans;
   final List<InlineBoxRange> boxes;
+  final List<int> edges;
   final bool noWrap;
 
   /// Whether a paragraph waits in the pool for this entry.

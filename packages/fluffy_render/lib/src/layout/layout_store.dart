@@ -61,6 +61,10 @@ final class InlineRun {
   /// Inline elements with the range their content covers.
   final List<InlineBoxRange> boxes = [];
 
+  /// Where the paragraph holds the margin, border and padding of inline
+  /// boxes, which is room and no text, in order.
+  final List<int> edges = [];
+
   /// Inline boxes split over lines whose edges the paragraph sets by the way
   /// the box reads, as the builder's isolated edges, so a paragraph built
   /// again to draw the run says the same.

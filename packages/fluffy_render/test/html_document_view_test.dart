@@ -420,6 +420,35 @@ void main() {
       expect(copied, ['first line\ncode\nlast']);
     }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
+    testWidgets('the room an inline box\'s padding takes is not copied as '
+        'spaces', (tester) async {
+      await tester.pumpWidget(
+        selectable(
+          const HtmlDocumentView(
+            html:
+                '<p>Use <code style="padding: 2px 6px">save</code> now, '
+                '<span style="margin: 0 8px">then</span>quit.</p>',
+            styleSheet: _style,
+          ),
+        ),
+      );
+      await tester.pump();
+      final region = tester.state<SelectableRegionState>(
+        find.byType(SelectableRegion),
+      );
+      await tester.tapAt(const Offset(5, 5));
+      region.selectAll(SelectionChangedCause.keyboard);
+      await tester.pump();
+      await copy(tester);
+      expect(copied, ['Use save now, thenquit.']);
+      expect(
+        tester
+            .renderObject<RenderHtmlDocument>(find.byType(HtmlDocumentView))
+            .shownText,
+        'Use save now, thenquit.',
+      );
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
     testWidgets('a drag selects from the page through the widget and on', (
       tester,
     ) async {

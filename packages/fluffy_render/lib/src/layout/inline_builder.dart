@@ -164,6 +164,9 @@ final class InlineBuilder {
   final List<InlineSpan> spans = [];
   final List<InlineBoxRange> boxes = [];
 
+  /// Where the paragraph holds the edges of inline boxes, in order.
+  final List<int> edges = [];
+
   /// Atomic nodes in placeholder order; `-1` marks an edge spacer and
   /// `-2 - node` the icon slot of a broken image.
   final List<int> placeholders = [];
@@ -728,9 +731,11 @@ final class InlineBuilder {
     if (glued && hangs) script.hangingEdges.add(_length);
     if (!glued || !script.addRoom(style, edge, glued: !hangs, edge: true)) {
       _flushPending();
+      edges.add(_length);
       _spacer(edge);
       return;
     }
+    edges.add(_length);
     _length++;
   }
 

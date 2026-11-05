@@ -74,6 +74,7 @@ final class InlineLayouter {
     };
     var spans = measured?.spans;
     var boxes = measured?.boxes;
+    var edges = measured?.edges;
     var placeholders = const <int>[];
     var tail = const <int>[];
     var tailPlaceholder = -1;
@@ -98,6 +99,7 @@ final class InlineLayouter {
       );
       spans = builder.spans;
       boxes = builder.boxes;
+      edges = builder.edges;
       placeholders = builder.placeholders;
       tail = builder.tailNodes;
       tailPlaceholder = builder.tailPlaceholder;
@@ -246,6 +248,7 @@ final class InlineLayouter {
     run.lastBaseline = shaped.lastBaseline;
     run.spans.addAll(spans ?? const []);
     run.boxes.addAll(boxes ?? const []);
+    run.edges.addAll(edges ?? const []);
     run.tailNodes.addAll(tail);
     run.plainAtomics = plain;
     run.headSlack = slack;

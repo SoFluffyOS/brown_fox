@@ -637,6 +637,7 @@ final class IntrinsicSizer {
             paragraph: null,
             spans: builder.spans,
             boxes: builder.boxes,
+            edges: builder.edges,
             noWrap: builder.blockNoWrap,
           );
         }
@@ -684,6 +685,7 @@ final class IntrinsicSizer {
       paragraph: paragraph,
       spans: builder.spans,
       boxes: builder.boxes,
+      edges: builder.edges,
       noWrap: builder.blockNoWrap,
     );
     return result;

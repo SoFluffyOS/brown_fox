@@ -208,9 +208,28 @@ final class DocumentText {
         false => text.length,
       };
       if (index > math.max(from.run, 0)) buffer.write('\n');
-      if (end > start) buffer.write(text.substring(start, end));
+      if (end > start) _writeText(buffer, runs[index], start, end);
     }
     return buffer.toString().replaceAll(_invisible, '');
+  }
+
+  /// Writes [textRun]'s text from [start] to [end], without the room its
+  /// inline boxes' edges hold.
+  static void _writeText(
+    StringBuffer buffer,
+    TextRun textRun,
+    int start,
+    int end,
+  ) {
+    final text = textRun.text;
+    var from = start;
+    for (final edge in textRun.run.edges) {
+      if (edge < start) continue;
+      if (edge >= end) break;
+      if (edge > from) buffer.write(text.substring(from, edge));
+      from = edge + 1;
+    }
+    if (end > from) buffer.write(text.substring(from, end));
   }
 
   static final RegExp _invisible = RegExp('[​⁠­]');
