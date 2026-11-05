@@ -604,11 +604,14 @@ final class HtmlPainter {
 
   /// Draws the border of a box: its `border-image` once the image is there,
   /// the plain border before that or when there is none.
-  /// Whether [node] is a button in the look the user-agent sheet gives it
-  /// that the mouse holds down, which Chrome's theme draws pressed.
-  bool _pressedButton(int node, ComputedStyle style) {
+  /// The colours Chrome's theme draws [node] in instead of its own, when
+  /// it is a button in the look the user-agent sheet gives it that is
+  /// disabled or that the mouse holds down; `null` for any other box.
+  Map<int, int>? _buttonTheme(int node, ComputedStyle style) {
     final arena = _engine.arena;
-    if (arena.stateFlags[node] & StateFlags.active == 0) return false;
+    final disabled = arena.hasAttribute(node, Atoms.disabled);
+    final pressed = arena.stateFlags[node] & StateFlags.active != 0;
+    if (!disabled && !pressed) return null;
     final button = switch (arena.tagAtom[node]) {
       Atoms.button => true,
       Atoms.input => switch ((arena.attribute(node, Atoms.typeAttr) ?? '')
@@ -618,14 +621,18 @@ final class HtmlPainter {
       },
       _ => false,
     };
-    return button && ControlMetrics.isNativeButton(style);
+    if (!button || !ControlMetrics.isNativeButton(style)) return null;
+    return switch (disabled) {
+      true => BoxDecorationPainter.disabledColors,
+      false => BoxDecorationPainter.pressedColors,
+    };
   }
 
   void _paintBorders(
     ui.Canvas canvas,
     ComputedStyle style,
     ui.RRect box, {
-    bool pressed = false,
+    Map<int, int>? themed,
   }) {
     if (_borderImages.urlOf(style) case final source?) {
       final drawn = _borderImages.paint(canvas, style, box.outerRect, [
@@ -641,7 +648,7 @@ final class HtmlPainter {
       style,
       box,
       scale: _engine.deviceScale,
-      pressed: pressed,
+      themed: themed,
     );
   }
 
@@ -942,7 +949,7 @@ final class HtmlPainter {
           canvas,
           style,
           rounded,
-          pressed: _pressedButton(node, style),
+          themed: _buttonTheme(node, style),
         );
         if (_backgrounds.hasImages(style)) {
           final box = BoxMetrics(style, width);
@@ -971,7 +978,7 @@ final class HtmlPainter {
         canvas,
         style,
         rounded,
-        pressed: _pressedButton(node, style),
+        themed: _buttonTheme(node, style),
       );
       // A marker outside the box is cut away by the box's own clip, as in
       // a browser, where a list item that hides its overflow shows none.

@@ -100,21 +100,22 @@ final class BoxDecorationPainter {
     ];
   }
 
-  /// Fills [box] with the background colour of [style]; a native button
-  /// [pressed] takes the lighter face Chrome's theme gives it then.
+  /// Fills [box] with the background colour of [style]; a native button's
+  /// face takes the colour [themed] maps it to, as Chrome's theme draws it
+  /// pressed or disabled.
   void paintBackground(
     ui.Canvas canvas,
     ComputedStyle style,
     ui.RRect box, {
-    bool pressed = false,
+    Map<int, int>? themed,
   }) {
-    final color = switch (pressed) {
-      true => _pressedColors[style.backgroundColor] ?? style.backgroundColor,
-      false => style.backgroundColor,
-    };
+    final color = themed?[style.backgroundColor] ?? style.backgroundColor;
     if (color >> 24 == 0) return;
     _fill.color = ui.Color(color);
     box = snapToScreen(box);
+    // The theme's face stands inside its line, which a translucent one
+    // shows.
+    if (themed != null) box = box.deflate(1);
     if (box.tlRadius == ui.Radius.zero &&
         box.trRadius == ui.Radius.zero &&
         box.brRadius == ui.Radius.zero &&
@@ -146,20 +147,29 @@ final class BoxDecorationPainter {
 
   /// The face and border colours of a native button, light and dark, and
   /// those Chrome's theme draws while it is pressed.
-  static const Map<int, int> _pressedColors = {
+  static const Map<int, int> pressedColors = {
     0xFFEFEFEF: 0xFFF5F5F5,
     0xFF767676: 0xFF8D8D8D,
     0xFF6B6B6B: 0xFF616161,
   };
 
+  /// The face and border colours the user-agent sheet gives a disabled
+  /// button, light and dark, and those Chrome's theme draws: a light one
+  /// translucent over what is behind it, a dark one opaque.
+  static const Map<int, int> disabledColors = {
+    0x4DEFEFEF: 0x70D8D8D8,
+    0x4D767676: 0x75999999,
+    0x4D6B6B6B: 0xFF363636,
+  };
+
   /// Draws the border of [style] round [box], on a device [scale] pixels to
-  /// the pixel; a native button's line in its [pressed] colour.
+  /// the pixel; a native button's line in the colour [themed] maps it to.
   void paintBorders(
     ui.Canvas canvas,
     ComputedStyle style,
     ui.RRect box, {
     double scale = 1,
-    bool pressed = false,
+    Map<int, int>? themed,
   }) {
     final top = _width(style, Prop.borderTopWidth);
     final right = _width(style, Prop.borderRightWidth);
@@ -190,10 +200,7 @@ final class BoxDecorationPainter {
     // Chrome, which draws it as a thin grey line, fainter when disabled.
     if (native) {
       box = snapToScreen(box);
-      _fill.color = ui.Color(switch (pressed) {
-        true => _pressedColors[colors[0]] ?? colors[0],
-        false => colors[0],
-      });
+      _fill.color = ui.Color(themed?[colors[0]] ?? colors[0]);
       canvas.drawDRRect(box, box.deflate(1), _fill);
       return;
     }

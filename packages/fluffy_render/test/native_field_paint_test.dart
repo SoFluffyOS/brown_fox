@@ -50,4 +50,19 @@ void main() {
     expect([pixels.at(0, 10), pixels.at(1, 10)], [0xFF6B6B6B, 0xFF6B6B6B]);
     expect([pixels.at(20, 0), pixels.at(20, 1)], [0xFF6B6B6B, 0xFF6B6B6B]);
   });
+
+  test("a disabled button takes the theme's colours: translucent in a light "
+      'scheme, opaque in a dark one', () async {
+    final document = layoutHtml(
+      '<!DOCTYPE html><style>button{position:absolute;left:0;margin:0;'
+      'width:40px;height:20px}</style><button disabled style="top:0">'
+      '</button><div style="color-scheme:dark"><button disabled '
+      'style="top:30px"></button></div>',
+      width: 80,
+      height: 60,
+    );
+    final pixels = await renderPixels(document, width: 80, height: 60);
+    expect([pixels.at(0, 10), pixels.at(5, 10)], [0xFFD0D0D0, 0xFFEEEEEE]);
+    expect([pixels.at(0, 40), pixels.at(5, 40)], [0xFF363636, 0xFF363636]);
+  });
 }
