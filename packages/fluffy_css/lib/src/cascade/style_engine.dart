@@ -3987,9 +3987,20 @@ final class StyleEngine implements StyleInvalidation {
   static const int _hintKey = (1 << 60) - 1;
 
   DeclarationBlock _hintBlock(String css) {
-    if (_hintCache[css] case final cached?) return cached;
-    return _hintCache[css] = parser.parseInline(css);
+    final cache = switch (sharedAtoms) {
+      true => _sharedHints[arena.atoms] ??= {},
+      false => _hintCache,
+    };
+    if (cache[css] case final cached?) return cached;
+    if (cache.length >= _maxSharedHints) cache.clear();
+    return cache[css] = parser.parseInline(css);
   }
+
+  /// The hint blocks of the engines whose documents share an atom table,
+  /// as the icons of an app do: each icon's `fill` and `stroke` were parsed
+  /// again for each, a tenth of parsing one.
+  static final Expando<Map<String, DeclarationBlock>> _sharedHints = Expando();
+  static const int _maxSharedHints = 4096;
 
   /// `:host` rules of the shadow tree [node] hosts, and `::slotted()` rules
   /// of the tree that slots [node].
