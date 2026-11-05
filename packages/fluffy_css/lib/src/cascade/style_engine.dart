@@ -3191,6 +3191,28 @@ final class StyleEngine implements StyleInvalidation {
       _first[Prop.lineHeight] = 0;
       _second[Prop.lineHeight] = 0;
     }
+    // A checkbox or radio button the platform draws takes no padding and no
+    // border, as Blink's theme resets them.
+    if (_isDrawnToggle(_styledNode)) {
+      for (final side in const [
+        Prop.paddingTop,
+        Prop.paddingRight,
+        Prop.paddingBottom,
+        Prop.paddingLeft,
+      ]) {
+        _kinds[side] = ValueKind.length;
+        _first[side] = 0;
+        _second[side] = 0;
+      }
+      for (final side in const [
+        Prop.borderTopWidth,
+        Prop.borderRightWidth,
+        Prop.borderBottomWidth,
+        Prop.borderLeftWidth,
+      ]) {
+        _second[side] = 0;
+      }
+    }
     // A table sets the `-webkit-` alignments that `<center>` and `align`
     // hand down back to the start, as Blink does.
     if (arena.tagAtom[_styledNode] == Atoms.table) {
@@ -3272,6 +3294,15 @@ final class StyleEngine implements StyleInvalidation {
     };
     if (outOfFlow && wasInline) _first[Prop.inlineOrigin] = 1;
     _first[Prop.display] = blockified * 1.0;
+  }
+
+  /// Whether [node] is a checkbox or radio button the platform draws, one
+  /// without `appearance: none`.
+  bool _isDrawnToggle(int node) {
+    if (arena.tagAtom[node] != Atoms.input) return false;
+    if (_first[Prop.appearance].toInt() == Kw.none) return false;
+    final type = arena.attribute(node, Atoms.typeAttr)?.toLowerCase();
+    return type == 'checkbox' || type == 'radio';
   }
 
   /// Whether [node] is what a closed `details` holds besides its summary.
