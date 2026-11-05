@@ -1689,6 +1689,8 @@ final class SvgRenderer
             2,
       ),
     );
+    // A negative radius is an error: the circle draws nothing.
+    if (radius <= 0) return ui.Path();
     return ui.Path()..addOval(
       ui.Rect.fromCircle(
         center: ui.Offset(
