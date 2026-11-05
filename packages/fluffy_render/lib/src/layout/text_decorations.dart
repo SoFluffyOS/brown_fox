@@ -355,7 +355,7 @@ final class TextDecorations {
         final center = switch (kind) {
           DecorationLine.underline => top + thickness + 1.5,
           DecorationLine.overline => top - thickness - 0.5,
-          _ => top + 1.5 - thickness / 2,
+          _ => top + 0.5,
         };
         final reach = DecorationMetrics.waveReach(thickness);
         _wave(canvas, paint, left, right, center, thickness);
@@ -487,8 +487,12 @@ final class TextDecorations {
   ) {
     final wavelength = DecorationMetrics.wavelength(thickness);
     final control = 3 * thickness + 1.5;
-    final path = ui.Path()..moveTo(left, center);
-    for (var x = left; x < right; x += wavelength) {
+    // The waves run on from before [left], where the clip cuts them, so
+    // the line starts with the stroke of a wave coming down to the middle
+    // rather than with the square end of one starting there.
+    final start = left - wavelength;
+    final path = ui.Path()..moveTo(start, center);
+    for (var x = start; x < right; x += wavelength) {
       path.cubicTo(
         x + wavelength / 2,
         center + control,

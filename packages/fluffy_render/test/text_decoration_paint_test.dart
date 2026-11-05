@@ -89,6 +89,40 @@ void main() {
     },
   );
 
+  test('a wavy line-through waves about half a pixel below the top of a '
+      'straight one, and starts at the left edge partway down a wave, as '
+      'Chrome draws it', () async {
+    // 30px Ahem: lines 3 pixels thick, waves 15 pixels long.
+    const wavy =
+        'margin:0;font:30px/1 Ahem;color:transparent;'
+        'text-decoration:line-through red;text-decoration-skip-ink:none';
+    final doc = layoutHtml(
+      '<p style="$wavy">xxxxx</p>'
+      '<p style="$wavy;text-decoration-style:wavy;margin-left:10px">xxxxx'
+      '</p>',
+    );
+    final pixels = await renderPixels(doc, width: 200, height: 70);
+    bool inked(int x, int y) => (pixels.at(x, y) & 0xFF) < 0xF0;
+    final straight = [
+      for (var y = 0; y < 30; y++)
+        if (inked(60, y)) y,
+    ];
+    expect(straight, hasLength(3));
+    final rows = [
+      for (var y = 30; y < 70; y++)
+        if ([for (var x = 40; x < 70; x++) x].any((x) => inked(x, y))) y - 30,
+    ];
+    final middle = (rows.first + rows.last + 1) / 2;
+    expect(middle, closeTo(straight.first + 0.5, 0.25));
+    // The first column holds the stroke of the wave before it, coming down
+    // through the middle from above.
+    final edge = [
+      for (var y = 30; y < 70; y++)
+        if (inked(10, y)) y - 30,
+    ];
+    expect(edge.first, lessThan(straight.first - 1));
+  });
+
   test(
     'at twice the pixels the lines are worked out in screen pixels',
     () async {
