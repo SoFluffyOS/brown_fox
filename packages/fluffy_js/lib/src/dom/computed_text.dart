@@ -48,6 +48,7 @@ final class ComputedText {
     'grid-column-start': 'auto',
     'grid-row-end': 'auto',
     'grid-row-start': 'auto',
+    'image-rendering': 'auto',
     'object-position': '50% 50%',
     'scroll-timeline-name': 'none',
     'scroll-timeline-axis': 'block',
@@ -57,6 +58,7 @@ final class ComputedText {
     'view-timeline-inset': 'auto',
     'transition-delay': '0s',
     'transition-duration': '0s',
+    'transform-box': 'view-box',
     'transition-property': 'all',
     'transition-timing-function': 'ease',
   };
@@ -73,7 +75,6 @@ final class ComputedText {
     'font-kerning': 'auto',
     'font-stretch': '100%',
     'hyphens': 'manual',
-    'image-rendering': 'auto',
     'list-style-image': 'none',
     'orphans': '2',
     'overflow-anchor': 'auto',
