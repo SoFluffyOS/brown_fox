@@ -18,6 +18,7 @@ export 'package:fluffy_render/src/layout/preserved_space.dart';
 export 'package:fluffy_render/src/layout/replaced.dart';
 export 'package:fluffy_render/src/layout/script_cache.dart';
 export 'package:fluffy_render/src/layout/scroll_reach.dart';
+export 'package:fluffy_render/src/layout/text_decorations.dart';
 export 'package:fluffy_render/src/layout/three_d_space.dart';
 export 'package:fluffy_render/src/layout/transform_list.dart';
 export 'package:fluffy_render/src/layout/transform_matrix.dart';

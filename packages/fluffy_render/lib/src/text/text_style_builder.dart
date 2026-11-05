@@ -533,10 +533,8 @@ final class TextStyleBuilder {
         false => ui.TextLeadingDistribution.even,
       },
       textBaseline: ui.TextBaseline.alphabetic,
-      decoration: decoration(switch (hidden || !decorated) {
-        true => 0,
-        false => style.decorationLine,
-      }),
+      // Decorations are drawn apart from the text (see `TextDecorations`).
+      decoration: ui.TextDecoration.none,
       decorationColor: ui.Color(
         switch (style.kindOf(Prop.textDecorationColor)) {
           ValueKind.color => style.numberOf(Prop.textDecorationColor).toInt(),
@@ -677,6 +675,19 @@ final class TextStyleBuilder {
     };
     return ems * style.fontSize;
   }
+
+  /// How many pixels of the screen text is drawn on stand for one CSS
+  /// pixel: text decorations are worked out in those pixels, as Chrome
+  /// works them out.
+  double deviceScale = 1;
+
+  /// The underline thickness the font of [style] gives, in ems, or `null`
+  /// when it gives none.
+  double? underlineThicknessOf(ComputedStyle style) =>
+      switch (fonts.resolve(_familyList(style)).family) {
+        final family? => fonts.underlineOf(family),
+        null => null,
+      };
 
   ui.ParagraphStyle paragraphStyle(
     ComputedStyle style, {

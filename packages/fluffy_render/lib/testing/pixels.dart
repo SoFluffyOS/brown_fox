@@ -52,6 +52,7 @@ Future<Pixels> renderPixels(
   int scale = 1,
 }) async {
   document.pump(width.toDouble(), height.toDouble());
+  document.layout.deviceScale = scale.toDouble();
   final recorder = ui.PictureRecorder();
   final canvas = ui.Canvas(recorder)..scale(scale.toDouble());
   canvas.drawRect(

@@ -1,0 +1,103 @@
+import 'package:fluffy_render/testing/testing.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+const _red = 0xFFFF0000;
+const _white = 0xFFFFFFFF;
+
+/// The rows of column [x] from [top] up to [bottom] that are [color].
+List<int> _rows(Pixels pixels, int x, int top, int bottom, int color) => [
+  for (var y = top; y < bottom; y++)
+    if (pixels.at(x, y) == color) y,
+];
+
+void main() {
+  // Ahem: ascent 16 and descent 4 at 20px, a space 20px wide, so the
+  // baseline of a line 20px tall stands at 16 and the space of `x x` from
+  // 20 to 40 shows the lines alone.
+  const block = 'margin:0;font:20px/1 Ahem;color:red';
+
+  test(
+    'an underline stands as Chrome sets it: a tenth of the font size '
+    'thick, cut down to whole pixels, half that below the baseline',
+    () async {
+      final doc = layoutHtml(
+        '<p style="$block;text-decoration:underline">x x</p>',
+      );
+      final pixels = await renderPixels(doc, width: 80, height: 30);
+      expect(_rows(pixels, 30, 0, 30, _red), [17, 18]);
+    },
+  );
+
+  test('overlines sit on the ascent and line-throughs a third of it above '
+      'the baseline', () async {
+    final doc = layoutHtml(
+      '<p style="$block;padding-top:5px;text-decoration:overline">x x</p>'
+      '<p style="$block;text-decoration:line-through">x x</p>',
+    );
+    final pixels = await renderPixels(doc, width: 80, height: 50);
+    expect(_rows(pixels, 30, 0, 25, _red), [3, 4]);
+    // Baseline 41: 41 - 16 / 3 - 1, rounded.
+    expect(_rows(pixels, 30, 25, 50, _red), [35, 36]);
+  });
+
+  test('a box decorates the text of the boxes inside it in its own color, '
+      'and the blocks in its flow, but not boxes laid in a line', () async {
+    final doc = layoutHtml(
+      '<p style="$block;text-decoration:underline">'
+      '<span style="color:blue">x x</span>'
+      '<span style="display:inline-block;color:blue">x x</span></p>'
+      '<div style="$block;text-decoration:underline"><p style="margin:0;'
+      'color:blue">x x</p></div>',
+    );
+    final pixels = await renderPixels(doc, width: 160, height: 50);
+    expect(_rows(pixels, 30, 0, 20, _red), [17, 18]);
+    expect(_rows(pixels, 90, 0, 20, _red), isEmpty);
+    expect(_rows(pixels, 30, 20, 40, _red), [37, 38]);
+  });
+
+  test(
+    'text-decoration-thickness and text-underline-offset move the line',
+    () async {
+      final doc = layoutHtml(
+        '<p style="$block;text-decoration:underline;'
+        'text-decoration-thickness:4px;text-underline-offset:0">x x</p>',
+      );
+      final pixels = await renderPixels(doc, width: 80, height: 30);
+      expect(_rows(pixels, 30, 0, 30, _red), [16, 17, 18, 19]);
+    },
+  );
+
+  test(
+    'dashed lines break into dashes and wavy ones leave their line',
+    () async {
+      final doc = layoutHtml(
+        '<p style="$block;text-decoration:underline dashed;'
+        'text-decoration-thickness:1px"><span style="color:transparent">'
+        'xxxxxx</span></p>'
+        '<p style="$block;text-decoration:underline wavy">x&nbsp;&nbsp;'
+        '&nbsp;x</p>',
+      );
+      final pixels = await renderPixels(doc, width: 140, height: 60);
+      // The dashes stand 3px long, about 2px apart.
+      final dashes = [
+        for (var x = 0; x < 120; x++) (pixels.at(x, 17) & 0xFF) < 0x80,
+      ];
+      expect(dashes.contains(false), isTrue);
+      expect(dashes.where((ink) => ink).length, greaterThan(60));
+      final wave = _rows(pixels, 25, 36, 60, _white);
+      expect(wave.length, lessThan(24));
+    },
+  );
+
+  test(
+    'at twice the pixels the lines are worked out in screen pixels',
+    () async {
+      final doc = layoutHtml(
+        '<p style="$block;text-decoration:underline">x x</p>',
+      );
+      final pixels = await renderPixels(doc, width: 80, height: 30, scale: 2);
+      // A 40px font on the screen: 4 pixels thick, 2 below the baseline.
+      expect(_rows(pixels, 60, 0, 60, _red), [34, 35, 36, 37]);
+    },
+  );
+}

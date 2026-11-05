@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:fluffy_render/src/text/font_char_widths.dart';
+import 'package:fluffy_render/src/text/font_underline.dart';
 import 'package:fluffy_render/src/text/font_x_height.dart';
 import 'package:fluffy_render/src/text/system_fonts/sfnt_collection.dart';
 import 'package:fluffy_render/src/text/system_fonts/system_font_face.dart';
@@ -29,6 +30,7 @@ final class SystemFontLoader {
   final Set<String> _loaded = {};
   final Set<String> _failed = {};
   final Map<String, double> _xHeights = {};
+  final Map<String, double> _underlines = {};
   final Map<String, CharWidths> _charWidths = {};
 
   /// How many bytes of font the text engine was given.
@@ -62,6 +64,9 @@ final class SystemFontLoader {
     final upright = !face.bold && !face.italic;
     if (upright || !_xHeights.containsKey(family)) {
       if (FontXHeight.ofSfnt(bytes) case final ems?) _xHeights[family] = ems;
+      if (FontUnderline.ofSfnt(bytes) case final ems?) {
+        _underlines[family] = ems;
+      }
     }
     if (upright || !_charWidths.containsKey(family)) {
       if (FontCharWidths.ofSfnt(bytes) case final widths?) {
@@ -73,6 +78,10 @@ final class SystemFontLoader {
 
   /// The x-height, in ems, read from the loaded face of [family].
   double? xHeightOf(String family) => _xHeights[FontXHeight.keyOf(family)];
+
+  /// The underline thickness, in ems, read from the loaded face of
+  /// [family].
+  double? underlineOf(String family) => _underlines[FontXHeight.keyOf(family)];
 
   /// The average and widest character, in ems, read from the loaded face of
   /// [family].

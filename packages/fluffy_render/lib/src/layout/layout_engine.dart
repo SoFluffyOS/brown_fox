@@ -702,6 +702,13 @@ final class LayoutEngine {
   void forgetTextOf(int node, int oldStyleId, int newStyleId) {
     final pool = styles.pool;
     if (pool[oldStyleId].drawsTextLike(pool[newStyleId])) return;
+    final before = pool[oldStyleId];
+    final after = pool[newStyleId];
+    // Decorations reach the text of the blocks inside too.
+    final decorates =
+        before.decorationLine != after.decorationLine ||
+        (after.decorationLine != 0 && !before.decoratesLike(after));
+    if (decorates && arena.isElement(node)) _forgetTextInside(node);
     var cursor = node;
     while (cursor != DocumentArena.noNode) {
       if (store.runs[cursor] case final runs?) {
@@ -1272,6 +1279,30 @@ final class LayoutEngine {
       _ => false,
     };
     return !keepsSpace;
+  }
+
+  /// How many pixels of the screen stand for one CSS pixel. Text
+  /// decorations snap to those pixels, so the text recorded for another
+  /// screen is let go when it changes.
+  double get deviceScale => text.deviceScale;
+  set deviceScale(double value) {
+    if (value <= 0 || value == text.deviceScale) return;
+    text.deviceScale = value;
+    pictures.clear();
+    shadowPictures.clear();
+  }
+
+  void _forgetTextInside(int node) {
+    var child = arena.flatFirstChild(node);
+    while (child != DocumentArena.noNode) {
+      if (store.runs[child] case final runs?) {
+        for (final run in runs) {
+          inline.forget(run);
+        }
+      }
+      if (arena.isElement(child)) _forgetTextInside(child);
+      child = arena.flatNextSibling(child);
+    }
   }
 
   /// Releases native resources.

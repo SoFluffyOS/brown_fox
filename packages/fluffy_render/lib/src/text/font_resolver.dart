@@ -1,4 +1,5 @@
 import 'package:fluffy_render/src/text/font_char_widths.dart';
+import 'package:fluffy_render/src/text/font_underline.dart';
 import 'package:fluffy_render/src/text/font_x_height.dart';
 import 'package:fluffy_render/src/text/system_fonts/system_fonts.dart';
 
@@ -94,6 +95,12 @@ final class FontResolver {
         FontXHeight.known[key] ??
         FontXHeight.fallback;
   }
+
+  /// The underline thickness of [family] in ems, as read from the loaded
+  /// face or known for a common font, or `null`.
+  double? underlineOf(String family) =>
+      platform?.loader.underlineOf(family) ??
+      FontUnderline.known[FontXHeight.keyOf(family)];
 
   final Map<String, CharWidths> _charWidths = {};
 

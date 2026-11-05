@@ -5,6 +5,7 @@ import 'package:fluffy_css/fluffy_css.dart';
 
 import 'package:fluffy_render/src/layout/line_geometry.dart';
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
+import 'package:fluffy_render/src/layout/text_decorations.dart';
 import 'package:fluffy_render/src/layout/upright_glyphs.dart';
 
 /// A paragraph whose lines stand where [LineGeometry] puts them rather than
@@ -168,10 +169,32 @@ final class LaidParagraph implements ui.Paragraph {
   /// engine spaced otherwise than they stand are each drawn on their own,
   /// clipped to their band.
   void paint(ui.Canvas canvas, double left, double top) {
+    final decorations = TextDecorations.of(
+      script,
+      lines,
+      getBoxesForRange,
+      left: left,
+      top: top,
+      outer: outerDecorations,
+      shadowPass: switch (script.shadowPass) {
+        final pass? => (text) => script.styles.shadows.colorIn(text, pass),
+        null => null,
+      },
+    );
+    decorations?.paintUnder(
+      canvas,
+      (onto) => _paintText(onto, left, top),
+    );
     _paintText(canvas, left, top);
-    if (script.uprights.isEmpty) return;
-    UprightGlyphs.paint(canvas, this, script, left, top);
+    if (script.uprights.isNotEmpty) {
+      UprightGlyphs.paint(canvas, this, script, left, top);
+    }
+    decorations?.paintThrough(canvas);
   }
+
+  /// The decorating boxes around the block whose lines run through its
+  /// text too, outermost first: decorations reach into blocks in the flow.
+  List<ComputedStyle> outerDecorations = const [];
 
   void _paintText(ui.Canvas canvas, double left, double top) {
     final shifts = lines.textShifts;

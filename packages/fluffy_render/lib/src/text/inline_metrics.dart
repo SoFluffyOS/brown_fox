@@ -134,8 +134,15 @@ final class InlineMetrics {
   /// The rounded ascent, descent and line gap of the font of [style].
   RoundedFont font(ComputedStyle style) => _fonts[style] ??= _round(style);
 
-  RoundedFont _round(ComputedStyle style) {
-    final size = style.fontSize;
+  /// The rounded ascent, descent and line gap of the font of [style] drawn
+  /// [scale] times its size, as on a screen of that many pixels to one.
+  RoundedFont fontAt(ComputedStyle style, double scale) => switch (scale) {
+    1 => font(style),
+    _ => _round(style, scale),
+  };
+
+  RoundedFont _round(ComputedStyle style, [double scale = 1]) {
+    final size = style.fontSize * scale;
     if (size <= 0) return _none;
     final ems = _emsOf(style);
     return (

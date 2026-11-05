@@ -993,7 +993,40 @@ final class InlineLayouter {
       ),
       run.layoutWidth,
     );
-    return (script, laid(script, native));
+    final paragraph = laid(script, native)
+      ..outerDecorations = outerDecorations(run.block);
+    return (script, paragraph);
+  }
+
+  /// The decorating boxes around [block] whose lines reach into its text,
+  /// outermost first: a box's decorations reach the blocks in its flow, not
+  /// floats, positioned boxes or boxes laid in a line.
+  List<ComputedStyle> outerDecorations(int block) {
+    final arena = engine.arena;
+    List<ComputedStyle>? found;
+    var node = block;
+    while (true) {
+      final style = engine.style(node);
+      final apart =
+          style.isOutOfFlow ||
+          style.isFloat ||
+          switch (style.display) {
+            Kw.inlineBlock ||
+            Kw.inlineTable ||
+            Kw.inlineFlex ||
+            Kw.inlineGrid => true,
+            _ => false,
+          };
+      if (apart) break;
+      final parent = arena.flatParent(node);
+      if (parent == DocumentArena.noNode || !arena.isElement(parent)) break;
+      final outer = engine.style(parent);
+      if (outer.decorationLine != 0 && outer.isVisible) {
+        (found ??= []).insert(0, outer);
+      }
+      node = parent;
+    }
+    return found ?? const [];
   }
 
   /// The native paragraph of [script] for [run], laid out as it was, with the

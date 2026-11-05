@@ -363,12 +363,15 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
     _syncDisplay();
   }
 
-  /// Tells the page's scripts how many physical pixels a CSS pixel takes,
-  /// the zoom included, so canvases are drawn at the screen's density.
+  /// Tells the page's scripts and its text how many physical pixels a CSS
+  /// pixel takes, the zoom included, so canvases are drawn at the screen's
+  /// density.
   void _syncDisplay() {
     if (!mounted || !_hasDependencies) return;
     final ratio =
         (MediaQuery.maybeDevicePixelRatioOf(context) ?? 1) * _controller.zoom;
+    // Text decorations snap to the screen's pixels.
+    widget.document.layout.deviceScale = ratio;
     if (widget.document.scripts case final DisplayHost display) {
       display.setDevicePixelRatio(ratio);
     }

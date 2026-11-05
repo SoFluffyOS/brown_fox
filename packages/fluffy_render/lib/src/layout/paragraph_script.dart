@@ -10,6 +10,16 @@ import 'package:fluffy_render/src/text/system_fonts/system_fonts.dart';
 import 'package:fluffy_render/src/text/text_shadows.dart';
 import 'package:fluffy_render/src/text/text_style_builder.dart';
 
+/// A stretch of text, from [start] up to [end] in a paragraph, set in the
+/// style [text], and the decorating boxes whose lines run along it,
+/// outermost first.
+typedef DecoratedStretch = ({
+  int start,
+  int end,
+  ComputedStyle text,
+  List<ComputedStyle> boxes,
+});
+
 /// Where a placeholder stands in its line: on the baseline, raised by its
 /// baseline offset, or against the top or the bottom of the line box, as
 /// `vertical-align: top` and `bottom` place a box once the rest of the line
@@ -320,6 +330,81 @@ final class ParagraphScript {
               },
             ),
           );
+      }
+    }
+    return stretches;
+  }
+
+  List<DecoratedStretch>? _decorated;
+
+  /// The stretches of text the decorating boxes of the script draw lines
+  /// along, in order: text in the block and the inline boxes it holds,
+  /// under each box with a `text-decoration-line`, outermost first. Boxes
+  /// laid in the line take none, as decorations do not reach into atomic
+  /// boxes, nor do the padding, border and margin of inline boxes.
+  List<DecoratedStretch> get decoratedStretches =>
+      _decorated ??= _decoratedStretches();
+
+  List<DecoratedStretch> _decoratedStretches() {
+    const none = <ComputedStyle>[];
+    final open = <(ComputedStyle, List<ComputedStyle>)>[];
+    final stretches = <DecoratedStretch>[];
+    var offset = 0;
+    for (var index = 0; index < _ops.length; index++) {
+      final arg = _args[index];
+      switch (_ops[index]) {
+        case _push when arg is ComputedStyle:
+          final outer = switch (open) {
+            [..., (_, final boxes)] => boxes,
+            _ => none,
+          };
+          final decorates = arg.decorationLine != 0 && arg.isVisible;
+          open.add((
+            arg,
+            switch (decorates) {
+              true => [...outer, arg],
+              false => outer,
+            },
+          ));
+        case _pushPlain when arg is ComputedStyle:
+          open.add((arg, none));
+        case _pushRoom when arg is _Room:
+          open.add((
+            arg.style,
+            switch ((arg.edge, open)) {
+              (false, [..., (_, final boxes)]) => boxes,
+              _ => none,
+            },
+          ));
+        case _pushUndecorated:
+          open.add((open.lastOrNull?.$1 ?? blockStyle, none));
+        case _pushSmallCaps || _pushUpright:
+          if (open.lastOrNull case final last?) open.add(last);
+        case _pop:
+          if (open.isNotEmpty) open.removeLast();
+        case _placeholder:
+          offset++;
+        case _text when arg is String:
+          final start = offset;
+          offset += arg.length;
+          final (text, boxes) = open.lastOrNull ?? (blockStyle, none);
+          if (arg.isEmpty) continue;
+          final last = stretches.lastOrNull;
+          final continues =
+              last != null &&
+              last.end == start &&
+              identical(last.text, text) &&
+              identical(last.boxes, boxes);
+          if (continues) {
+            stretches.last = (
+              start: last.start,
+              end: offset,
+              text: text,
+              boxes: boxes,
+            );
+            continue;
+          }
+          stretches.add((start: start, end: offset, text: text, boxes: boxes));
       }
     }
     return stretches;
@@ -1074,6 +1159,7 @@ final class ParagraphScript {
   static const Object _none = Object();
 
   void _record(int op, Object arg, int shapeHash) {
+    _decorated = null;
     if (endsInHangingEdge && _shows(op, arg)) endsInHangingEdge = false;
     if (arg is ComputedStyle &&
         (op == _push || op == _pushPlain) &&
