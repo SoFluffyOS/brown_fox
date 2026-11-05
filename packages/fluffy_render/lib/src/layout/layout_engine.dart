@@ -757,6 +757,27 @@ final class LayoutEngine {
   /// them.
   late final PlacedMirrors placedMirrors = PlacedMirrors(this);
 
+  /// Forgets what layout kept of the nodes from [first] on, which the
+  /// document dropped to parse its markup again from there
+  /// ([DocumentArena.truncate]), and lets their paragraphs go: the nodes
+  /// that take their indices are laid out as new ones.
+  void forgetFrom(int first) {
+    for (final MapEntry(key: node, value: blockRuns) in store.runs.entries) {
+      if (node < first) continue;
+      for (final run in blockRuns) {
+        inline.forget(run);
+      }
+    }
+    store.forgetFrom(first);
+    deferral.forgetFrom(first);
+    collapsed.forgetFrom(first);
+    anchorScrolls.forgetFrom(first);
+    anchors.lastFitting.removeWhere((node, _) => node >= first);
+    scrollOffsets.removeWhere((node, _) => node >= first);
+    anchoredStyles.removeWhere((node, _) => node >= first);
+    floatsMissed.removeWhere((node) => node >= first);
+  }
+
   /// Drops what layout kept of [node] and of the boxes holding it, after
   /// something inside changed that they were measured without, as the
   /// generated boxes of elements styled while layout ran.

@@ -237,6 +237,16 @@ final class AnimationEngine {
   /// it into the style, so a tick has nothing to move.
   final Set<int> _settled = {};
 
+  /// Whether no element has an animation or a transition, ended or
+  /// running, that this engine keeps anything of.
+  bool get isEmpty =>
+      _items.isEmpty &&
+      _applied.isEmpty &&
+      _baseOf.isEmpty &&
+      _cancelled.isEmpty &&
+      _ended.isEmpty &&
+      _drivenNodes.isEmpty;
+
   /// Whether anything is running, so the host should keep ticking: an
   /// animation that ended holding its last keyframe asks for no frames.
   bool get active {

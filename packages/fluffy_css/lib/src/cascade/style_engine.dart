@@ -1580,6 +1580,40 @@ final class StyleEngine implements StyleInvalidation {
     return _containers.update();
   }
 
+  /// Forgets what was worked out for the nodes from [first] on, which the
+  /// document dropped to parse its markup again from there
+  /// ([DocumentArena.truncate]): the nodes the parse puts in their place
+  /// are styled as new ones.
+  void forgetFrom(int first) {
+    bool dropped(int node) => node >= first;
+    _everStyled.removeWhere(dropped);
+    _markers.removeWhere((node, _) => dropped(node));
+    _markerContents.removeWhere((node, _) => dropped(node));
+    _backdrops.removeWhere((node, _) => dropped(node));
+    _placeholders.removeWhere((node, _) => dropped(node));
+    _selections.removeWhere((node, _) => dropped(node));
+    _frontiers.removeWhere((node, _) => dropped(node));
+    _heldBoxes.removeWhere(dropped);
+    animationOverrides.removeWhere((node, _) => dropped(node));
+    baseStyleId.removeWhere((node, _) => dropped(node));
+    if (_scopes.length > first) _scopes.length = first;
+    if (_parentReaders.length > first) {
+      _parentReaders.fillRange(first, _parentReaders.length, 0);
+    }
+    if (_restyledIn.length > first) {
+      _restyledIn.fillRange(first, _restyledIn.length, 0);
+    }
+    for (var node = first; node < _unstyled.length; node++) {
+      if (_unstyled[node] == 0) continue;
+      _unstyled[node] = 0;
+      _unstyledCount--;
+    }
+    _containers.forgetFrom(first);
+    _contexts.forgetFrom(first);
+    styleAttributes.forgetFrom(first);
+    _ownNode = DocumentArena.noNode;
+  }
+
   /// Restyles every element.
   void resolveAll() {
     _prepare();

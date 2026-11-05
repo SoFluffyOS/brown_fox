@@ -482,6 +482,78 @@ final class LayoutStore {
     lastBaseline.fillRange(old, next, double.nan);
   }
 
+  /// Forgets every box from [first] on, whose nodes the document dropped
+  /// ([DocumentArena.truncate]): their lanes read as freshly grown ones,
+  /// so the nodes that take their indices are laid out anew.
+  void forgetFrom(int first) {
+    bool dropped(int node) => node >= first;
+    runs.removeWhere((node, _) => dropped(node));
+    heldFloats.removeWhere((node, _) => dropped(node));
+    reachedFloats.removeWhere((node, _) => dropped(node));
+    lastRuns.removeWhere((node, _) => dropped(node));
+    paintItems.removeWhere((node, _) => dropped(node));
+    outOfFlow.removeWhere((node, _) => dropped(node));
+    autoMargins.removeWhere((node, _) => dropped(node));
+    gridTracks.removeWhere((node, _) => dropped(node));
+    captionRoom.removeWhere((node, _) => dropped(node));
+    if (first >= _capacity) return;
+    final end = _capacity;
+    for (final lane in [
+      marginTop,
+      marginBottom,
+      marginTopNegative,
+      marginBottomNegative,
+      marginLeft,
+      marginRight,
+      offsetX,
+      offsetY,
+      cacheWidth,
+      cacheForcedWidth,
+      cacheForcedHeight,
+      cacheContainingHeight,
+      flowHeight,
+      minContent,
+      maxContent,
+      staticX,
+      overflowRight,
+      overflowBottom,
+      contentRight,
+      contentBottom,
+      flowRight,
+      flowBottom,
+      staticY,
+    ]) {
+      lane.fillRange(first, end, 0);
+    }
+    baseline.fillRange(first, end, double.nan);
+    lastBaseline.fillRange(first, end, double.nan);
+    contentHeight.fillRange(first, end, double.nan);
+    for (final lane in [contentMin, replacedWidth, replacedHeight]) {
+      lane.fillRange(first, end, 0);
+    }
+    for (final lane in [
+      staticLine,
+      intrinsicStamp,
+      intrinsicCleanEpoch,
+      contentMinStamp,
+      contentMinCleanEpoch,
+      replacedStamp,
+      replacedCleanEpoch,
+    ]) {
+      lane.fillRange(first, end, 0);
+    }
+    for (final lane in [
+      staticReadsRight,
+      escapes,
+      cacheFlags,
+      collapsesThrough,
+      heightFlags,
+      replacedKind,
+    ]) {
+      lane.fillRange(first, end, 0);
+    }
+  }
+
   /// Nodes the lanes hold now.
   int get capacity => _capacity;
 

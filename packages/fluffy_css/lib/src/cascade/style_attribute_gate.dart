@@ -30,6 +30,13 @@ final class StyleAttributeGate {
   /// The style text each element keeps while its attribute is refused.
   final Map<int, String> _kept = {};
 
+  /// Forgets the elements from [first] on, which the document dropped
+  /// ([DocumentArena.truncate]).
+  void forgetFrom(int first) {
+    _written.removeWhere((node, _) => node >= first);
+    _kept.removeWhere((node, _) => node >= first);
+  }
+
   /// Script set the `style` attribute of [node] to [text] through the
   /// CSSOM.
   void wroteByScript(int node, String text) {

@@ -108,6 +108,41 @@ final class ViewportDeferral {
     _capacity = next;
   }
 
+  /// Forgets the boxes from [first] on, whose nodes the document dropped
+  /// ([DocumentArena.truncate]).
+  void forgetFrom(int first) {
+    if (first < _capacity) {
+      for (final lane in [
+        _deferred,
+        _partial,
+        _scanOutOfFlow,
+        _flowLike,
+        _scanRises,
+        _scanFloats,
+        _scanHolds,
+      ]) {
+        lane.fillRange(first, _capacity, 0);
+      }
+      for (final lane in [
+        _exactPass,
+        _layoutPass,
+        _scanStamp,
+        _scanChars,
+        _scanBlocks,
+        _staticPass,
+        _inner,
+      ]) {
+        lane.fillRange(first, _capacity, 0);
+      }
+      _lastHeight.fillRange(first, _capacity, double.nan);
+      _ownView.fillRange(first, _capacity, double.nan);
+      _ownViewScroll.fillRange(first, _capacity, 0);
+    }
+    _hold.removeWhere((node) => node >= first);
+    _chain.removeWhere((node) => node >= first);
+    _before.removeWhere((node) => node >= first);
+  }
+
   /// Starts a layout pass that may estimate blocks below [until]. With a
   /// [target], nothing is estimated until the boxes that settle the
   /// target's geometry are laid out.

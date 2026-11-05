@@ -33,6 +33,13 @@ final class ContainerQueries {
   bool get isEmpty => _queries.isEmpty;
 
   /// Forgets what was judged and takes the queries of [rules].
+  /// Forgets the containers from [first] on, which the document dropped
+  /// ([DocumentArena.truncate]).
+  void forgetFrom(int first) {
+    _judged.removeWhere((node, _) => node >= first);
+    _measuredByUnits.removeWhere((node) => node >= first);
+  }
+
   void reset(Iterable<StyleRule> rules) {
     _judged.clear();
     _measuredByUnits.clear();

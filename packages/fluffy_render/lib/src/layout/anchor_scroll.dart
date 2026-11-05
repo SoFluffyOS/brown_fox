@@ -55,6 +55,18 @@ final class AnchorScrolls {
   /// when the view moves over it.
   final Set<int> _pageFollowers = {};
 
+  /// Forgets the boxes from [first] on, whose nodes the document dropped
+  /// ([DocumentArena.truncate]).
+  void forgetFrom(int first) {
+    _links.removeWhere((node, _) => node >= first);
+    _byScroller.removeWhere((node, _) => node >= first);
+    for (final followers in _byScroller.values) {
+      followers.removeWhere((node) => node >= first);
+    }
+    hidden.removeWhere((node) => node >= first);
+    _pageFollowers.removeWhere((node) => node >= first);
+  }
+
   /// Whether any box picks its position by where the page is scrolled to.
   bool get followsPage => _pageFollowers.isNotEmpty;
 

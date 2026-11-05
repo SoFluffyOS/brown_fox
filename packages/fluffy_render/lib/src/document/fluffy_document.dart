@@ -209,6 +209,89 @@ final class FluffyDocument extends ChangeNotifier {
     });
   }
 
+  /// Shows [source], markup that shares a beginning with the markup the
+  /// document was parsed from, as a reply streamed into the page grows at
+  /// its end, without parsing, styling and laying out again what did not
+  /// change. Returns the first node made again, or
+  /// [DocumentArena.noNode] when the document must be parsed whole
+  /// ([parse]): the change reaches the head, or script, style or an
+  /// animation made what the tree holds more than its markup.
+  ///
+  /// The children of the body that end before the change keep their nodes,
+  /// styles, boxes and paragraphs ([TailCut]). The rest are dropped from
+  /// the end of the arena ([DocumentArena.truncate]), which stays linear,
+  /// what the engines kept of them is forgotten, and the parse goes on from
+  /// the first of them, the nodes it makes taking their indices. The next
+  /// [pump] styles and lays out those alone, with the boxes that hold them.
+  int reparseTail(SourceText source) {
+    final result = parsed;
+    if (result == null || !animations.isEmpty) return DocumentArena.noNode;
+    final before = arena.sourceOf(result.bufferId);
+    if (before == null) return DocumentArena.noNode;
+    final cut = TailCut.find(arena, result.root, before, source);
+    if (cut == DocumentArena.noNode) return DocumentArena.noNode;
+    final hadSheets = _sheetElements(result.root).any((node) => node >= cut);
+    final parent = arena.parentIdx[cut];
+    final previous = arena.prevSiblingIdx[cut];
+    final open = <int>[
+      for (
+        var node = parent;
+        node != DocumentArena.noNode;
+        node = arena.parentIdx[node]
+      )
+        node,
+    ].reversed.toList();
+    final offset = arena.sourceStart[cut];
+    styles.forgetFrom(cut);
+    layout.forgetFrom(cut);
+    refusedStyles.removeWhere((node) => node >= cut);
+    arena
+      ..truncate(cut)
+      ..replaceSource(result.bufferId, source);
+    final tail =
+        (HtmlParser(arena)..resume(
+              source,
+              buffer: result.bufferId,
+              offset: offset,
+              open: open,
+            ))
+            .finish();
+    parsed = HtmlParseResult(
+      root: result.root,
+      bufferId: result.bufferId,
+      styleNodes: [
+        for (final node in result.styleNodes)
+          if (node < cut) node,
+        ...tail.styleNodes,
+      ],
+      scriptNodes: [
+        for (final node in result.scriptNodes)
+          if (node < cut) node,
+        ...tail.scriptNodes,
+      ],
+      linkNodes: [
+        for (final node in result.linkNodes)
+          if (node < cut) node,
+        ...tail.linkNodes,
+      ],
+      quirksMode: result.quirksMode,
+    );
+    // The new nodes are styled and laid out with what holds them; the one
+    // before them restyles alone, for selectors such as `:last-child`.
+    for (var node = cut; node < arena.length; node++) {
+      if (arena.parentIdx[node] == parent) {
+        arena.markDirty(node, DirtyFlags.all);
+      }
+    }
+    arena.markDirty(parent, DirtyFlags.layout | DirtyFlags.paint);
+    if (previous != DocumentArena.noNode && arena.isElement(previous)) {
+      arena.markDirty(previous, DirtyFlags.ownStyle);
+    }
+    final hasSheets = tail.styleNodes.isNotEmpty || tail.linkNodes.isNotEmpty;
+    if (hadSheets || hasSheets) reloadStyles();
+    return cut;
+  }
+
   /// Replaces the document with one parsed on a worker isolate, without
   /// styling it, as [parse] does with markup at hand.
   void adoptParsed(ParsedHtml page) {

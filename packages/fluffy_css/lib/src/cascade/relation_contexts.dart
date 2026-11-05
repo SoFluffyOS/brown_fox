@@ -26,6 +26,11 @@ final class RelationContexts {
   /// Whether any prefix is tracked.
   bool get isEmpty => _selectors.isEmpty;
 
+  /// Forgets the answers of the elements from [first] on, which the
+  /// document dropped ([DocumentArena.truncate]).
+  void forgetFrom(int first) =>
+      _answers.removeWhere((node, _) => node >= first);
+
   /// Forgets what was recorded and tracks [selectors] from now on.
   void reset(List<ComplexSelector> selectors) {
     _selectors

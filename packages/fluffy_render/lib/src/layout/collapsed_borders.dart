@@ -77,6 +77,14 @@ final class CollapsedBorders {
   /// w3.org's specifications took a tenth of each idle slice of their load.
   final Map<int, int> _passes = {};
 
+  /// Forgets the tables and boxes from [first] on, whose nodes the
+  /// document dropped ([DocumentArena.truncate]).
+  void forgetFrom(int first) {
+    _styles.removeWhere((node, _) => node >= first);
+    _members.removeWhere((table, _) => table >= first);
+    _passes.removeWhere((table, _) => table >= first);
+  }
+
   /// Whether some box has a style of its own.
   bool get inUse => _styles.isNotEmpty;
 
