@@ -34,4 +34,20 @@ void main() {
     final pixels = await renderPixels(document, width: 80, height: 40);
     expect([pixels.at(0, 8), pixels.at(2, 8)], [0xFFFF0000, 0xFFFF0000]);
   });
+
+  test('a dark button keeps the 1px border of its theme, its colour its '
+      'face, with no light and dark edges', () async {
+    final document = layoutHtml(
+      '<!DOCTYPE html><div style="color-scheme:dark;background:#000;'
+      'position:absolute;inset:0"><button style="position:absolute;left:0;'
+      'top:0;margin:0;width:40px;height:20px"></button></div>',
+      width: 60,
+      height: 30,
+    );
+    final pixels = await renderPixels(document, width: 60, height: 30);
+    // Down the left edge and along the top: the face's colour, in from the
+    // rounded corners.
+    expect([pixels.at(0, 10), pixels.at(1, 10)], [0xFF6B6B6B, 0xFF6B6B6B]);
+    expect([pixels.at(20, 0), pixels.at(20, 1)], [0xFF6B6B6B, 0xFF6B6B6B]);
+  });
 }

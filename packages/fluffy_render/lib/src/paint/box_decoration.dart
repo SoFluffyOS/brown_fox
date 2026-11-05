@@ -100,8 +100,15 @@ final class BoxDecorationPainter {
     _width(style, Prop.borderBottomWidth),
   );
 
-  static const int _nativeBorderColor = 0xFF767676;
-  static const int _nativeDisabledColor = 0x4D767676;
+  /// The borders the user-agent sheet gives buttons and fields, light and
+  /// dark, enabled and disabled, which Chrome's theme draws as a thin line.
+  static const Set<int> _nativeColors = {
+    0xFF767676,
+    0x4D767676,
+    0xFF6B6B6B,
+    0x4D6B6B6B,
+    0xFF858585,
+  };
 
   /// Draws the border of [style] round [box], on a device [scale] pixels to
   /// the pixel.
@@ -129,8 +136,7 @@ final class BoxDecorationPainter {
       style.numberOf(Prop.borderLeftColor).toInt(),
     ];
     final widths = [top, right, bottom, left];
-    final nativeColor =
-        colors[0] == _nativeBorderColor || colors[0] == _nativeDisabledColor;
+    final nativeColor = _nativeColors.contains(colors[0]);
     final native =
         nativeColor &&
         widths.every((value) => value == 2) &&
