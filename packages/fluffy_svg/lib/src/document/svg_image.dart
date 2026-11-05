@@ -43,6 +43,29 @@ final class SvgImage {
   final double width;
   final double height;
 
+  /// The atoms and computed styles standalone documents share, as the
+  /// pages of a chat's messages do: a copy of the process's table, so the
+  /// user-agent sheet parsed once serves them, and one pool, so pictures
+  /// that look alike hold their styles once. The style engine then works
+  /// out what the user-agent rules need of a document once for all of
+  /// them, instead of once for each, which was a third of parsing an icon.
+  /// The names documents bring in grow the table; past [_maxSharedAtoms]
+  /// the next document starts another.
+  static (AtomTable, StylePool) _shared() {
+    final kept = _sharedAtoms;
+    if (kept != null && kept.length < _maxSharedAtoms) {
+      return (kept, _sharedStyles);
+    }
+    final atoms = documentAtoms();
+    _sharedAtoms = atoms;
+    _sharedStyles = StylePool();
+    return (atoms, _sharedStyles);
+  }
+
+  static AtomTable? _sharedAtoms;
+  static StylePool _sharedStyles = StylePool();
+  static const int _maxSharedAtoms = 1 << 16;
+
   /// Parses [source], or returns `null` when it holds no `<svg>` element.
   /// Text is set in [fonts]; [currentColor] (ARGB) is the `color` of the
   /// root, which `currentColor` reads where the document sets none.
@@ -55,14 +78,13 @@ final class SvgImage {
   }) {
     // An icon has a handful of nodes; the default lanes hold a thousand,
     // about 100 KB a picture. The lanes grow if more are needed.
-    // Atoms copied from the process's table, so the user-agent sheet
-    // parsed once for every document serves this one too.
+    final (atoms, pool) = _shared();
     final arena = DocumentArena(
-      documentAtoms(),
+      atoms,
       capacity: (source.length ~/ 32).clamp(16, 1024),
     );
     final document = SvgXmlParser(arena).parse(source);
-    final engine = StyleEngine(arena);
+    final engine = StyleEngine(arena, pool: pool, sharedAtoms: true);
     if (currentColor case final color?) {
       final hex = (((color & 0xFFFFFF) << 8) | (color >>> 24))
           .toRadixString(16)

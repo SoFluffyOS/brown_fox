@@ -47,4 +47,32 @@ void main() {
       expect(px.at(60, 10), 0xFF008000);
     });
   });
+
+  group('documents parsed one after another', () {
+    test('keep their own elements and styles under the same names', () async {
+      String document(String color, String className) =>
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">'
+          '<style>.$className { fill: $color }</style>'
+          '<defs><rect id="shape" class="$className" width="10" '
+          'height="10"/></defs><use href="#shape"/></svg>';
+      final red = await renderSvg(
+        document('#ff0000', 'a'),
+        width: 10,
+        height: 10,
+      );
+      final blue = await renderSvg(
+        document('#0000ff', 'a'),
+        width: 10,
+        height: 10,
+      );
+      final green = await renderSvg(
+        document('#00ff00', 'b'),
+        width: 10,
+        height: 10,
+      );
+      expect(red.at(5, 5), 0xFFFF0000);
+      expect(blue.at(5, 5), 0xFF0000FF);
+      expect(green.at(5, 5), 0xFF00FF00);
+    });
+  });
 }
