@@ -193,15 +193,19 @@ final class SvgImage {
   /// when parsed (as flutter_svg compiles a picture), rather than from its
   /// tree each time. It is unless it lays out in the box it is shown in (no
   /// `viewBox` and no size of its own), sets text in fonts a page may still
-  /// be loading, shows pictures, which arrive later, or draws patterns or
-  /// filters other than a blur, which are rasterized at the resolution
-  /// drawn at.
+  /// be loading, or draws patterns or filters other than a blur, which are
+  /// rasterized at the resolution drawn at. One that shows pictures is
+  /// recorded when [loadImages] has made them, if all are bitmaps.
   bool get isRecorded => _recording != null;
+
+  /// Whether every picture the document shows is a bitmap made by
+  /// [loadImages].
+  var _imagesSettled = false;
 
   bool get _recordable =>
       _record &&
       !_scaleBound &&
-      !hasImages &&
+      (!hasImages || _imagesSettled) &&
       (_hasViewBox || _scales) &&
       (_fixedFonts || !hasText);
 
@@ -352,8 +356,11 @@ final class SvgImage {
   /// with [addListener] are told.
   Future<bool> loadImages({SvgFetcher? fetch}) async {
     final made = await _embeds.load(_imageHrefs, fetch: fetch);
+    _imagesSettled = _embeds.allBitmaps(_imageHrefs);
+    if (made) invalidate();
+    // Recorded now, as the pictures arrive, rather than by the next draw.
+    if (_recording == null) _recordIfFixed();
     if (made) {
-      invalidate();
       for (final listener in List.of(_listeners)) {
         listener();
       }

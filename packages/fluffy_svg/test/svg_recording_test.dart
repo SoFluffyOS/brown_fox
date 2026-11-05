@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -78,13 +79,36 @@ void main() {
       }
     });
 
-    test('one that shows pictures is not', () {
-      final image = SvgImage.parse(
+    test('one that shows pictures is not, until they are made if all are '
+        'bitmaps', () async {
+      final vector = SvgImage.parse(
         '$_svg viewBox="0 0 10 10"><image width="10" height="10" '
         'href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg'
         '%22/%3E"/></svg>',
       );
-      expect(image?.isRecorded, isFalse);
+      expect(vector?.isRecorded, isFalse);
+      await vector?.loadImages();
+      expect(vector?.isRecorded, isFalse);
+      final png = base64Encode(
+        File('test/data/images/half.png').readAsBytesSync(),
+      );
+      final source =
+          '$_svg viewBox="0 0 10 10"><rect width="10" height="10" '
+          'fill="navy"/><image x="2" y="2" width="6" height="6" '
+          'href="data:image/png;base64,$png"/></svg>';
+      final bitmap = SvgImage.parse(source);
+      final fromTree = SvgImage.parse(source, record: false);
+      if (bitmap == null || fromTree == null) fail('no picture');
+      expect(bitmap.isRecorded, isFalse);
+      await bitmap.loadImages();
+      await fromTree.loadImages();
+      expect(bitmap.isRecorded, isTrue);
+      for (final size in [10, 37]) {
+        expect(
+          await pixels(bitmap, size, size),
+          await pixels(fromTree, size, size),
+        );
+      }
     });
 
     test('a recording dropped is made again when next drawn', () async {

@@ -106,6 +106,18 @@ final class SvgImageEmbeds implements SvgEmbeds {
     return made;
   }
 
+  /// Whether every picture of [hrefs] is a bitmap [load] made: drawing
+  /// them then reads nothing of the resolution, and nothing more arrives.
+  /// Names of elements (`#id`) show no picture and count as made.
+  bool allBitmaps(Iterable<String> hrefs) {
+    for (final href in hrefs) {
+      final key = href.trim();
+      if (key.isEmpty || key.startsWith('#')) continue;
+      if (_found[key] is! SvgRasterEmbedded) return false;
+    }
+    return true;
+  }
+
   static Future<Uint8List?> _fetched(String href, SvgFetcher? fetch) async {
     if (fetch == null) return null;
     try {
