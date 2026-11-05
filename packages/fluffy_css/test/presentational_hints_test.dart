@@ -103,6 +103,22 @@ void main() {
   });
 
   group('svg presentation attributes', () {
+    test('are read whatever order they come in, among other attributes, '
+        'and an empty one sets nothing', () {
+      final doc = StyledDocument(
+        '<svg><g fill="blue"><path id="p" stroke-width="3" d="M0 0" '
+        'opacity=".5" class="x" fill="" stroke="red" id-like="1" '
+        'fill-opacity=".25"/></g></svg>',
+      );
+      final path = doc.styleOfId('p');
+      expect(path.pxOf(Prop.strokeWidth), 3);
+      expect(path.opacity, 0.5);
+      expect(path.numberOf(Prop.fillOpacity), 0.25);
+      expect(path.kindOf(Prop.stroke), ValueKind.color);
+      expect(path.numberOf(Prop.stroke).toInt(), 0xFFFF0000);
+      expect(path.numberOf(Prop.fill).toInt(), 0xFF0000FF);
+    });
+
     test('a length without a unit is in user units, pixels', () {
       final doc = StyledDocument(
         '<svg><text id="t" font-size="110" letter-spacing="2" '

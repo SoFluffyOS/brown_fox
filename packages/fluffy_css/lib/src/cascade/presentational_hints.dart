@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/src/cascade/auto_direction.dart';
 import 'package:fluffy_css/src/values/css_color.dart';
@@ -158,6 +160,17 @@ final class PresentationalHints {
   final Set<int> _svgTags;
   final List<(String, int)> _svgAttributes;
 
+  /// Where each attribute of [_svgAttributes] stands in it, by name atom.
+  late final Map<int, int> _svgAttributeIndex = {
+    for (var index = 0; index < _svgAttributes.length; index++)
+      _svgAttributes[index].$2: index,
+  };
+
+  /// The presentation attributes of the element being read: their index in
+  /// [_svgAttributes] and their slot, in that order.
+  final Int32List _svgFoundIndex = Int32List(64);
+  final Int32List _svgFoundSlot = Int32List(64);
+
   /// [filter] with the bare numbers of its `blur()` and `drop-shadow()`
   /// lengths in pixels, as an SVG attribute takes them.
   static String _filterUnits(String filter) => filter.replaceAllMapped(
@@ -296,9 +309,31 @@ final class PresentationalHints {
             _svgLength(arena, node, Atoms.width, 'width', out);
             _svgLength(arena, node, Atoms.height, 'height', out);
           }
-          for (final (name, atom) in _svgAttributes) {
-            final value = arena.attribute(node, atom);
-            if (value == null || value.isEmpty) continue;
+          // One walk over the element's attributes, not one lookup for each
+          // of the dozens of presentation attributes; the declarations keep
+          // the order of [_svgAttributes].
+          var found = 0;
+          for (
+            var slot = arena.firstAttr[node];
+            slot != DocumentArena.noNode;
+            slot = arena.attrNext[slot]
+          ) {
+            final index = _svgAttributeIndex[arena.attrName[slot]];
+            if (index == null || found == _svgFoundIndex.length) continue;
+            // Kept sorted as found: an element has a handful.
+            var at = found++;
+            while (at > 0 && _svgFoundIndex[at - 1] > index) {
+              _svgFoundIndex[at] = _svgFoundIndex[at - 1];
+              _svgFoundSlot[at] = _svgFoundSlot[at - 1];
+              at--;
+            }
+            _svgFoundIndex[at] = index;
+            _svgFoundSlot[at] = slot;
+          }
+          for (var at = 0; at < found; at++) {
+            final (name, _) = _svgAttributes[_svgFoundIndex[at]];
+            final value = arena.attributeAt(_svgFoundSlot[at]);
+            if (value.isEmpty) continue;
             final clean = switch (name) {
               'filter' => _filterUnits(value.replaceAll(';', '')),
               'transform-origin' => _bareNumbersInPixels(
