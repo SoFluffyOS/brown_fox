@@ -846,6 +846,10 @@ final class JsComputedStyle extends JsObject {
       ctx.styles?.styleOf(node);
       return ctx.styles?.placeholderBoxOf(node) ?? DocumentArena.noNode;
     }
+    if (pseudo == '::first-line' || pseudo == ':first-line') {
+      ctx.styles?.styleOf(node);
+      return ctx.styles?.firstLineBoxOf(node) ?? DocumentArena.noNode;
+    }
     final before = switch (pseudo) {
       '::before' || ':before' => true,
       '::after' || ':after' => false,

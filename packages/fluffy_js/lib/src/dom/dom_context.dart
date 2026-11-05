@@ -836,7 +836,8 @@ final class DomContext {
         PseudoElement.marker ||
         PseudoElement.backdrop ||
         PseudoElement.placeholder ||
-        PseudoElement.selection => true,
+        PseudoElement.selection ||
+        PseudoElement.firstLine => true,
         _ => false,
       };
 

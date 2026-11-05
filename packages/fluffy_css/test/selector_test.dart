@@ -28,7 +28,7 @@ void main() {
       expect(parser.parseList('a::before, b').length, 2);
       expect(parser.parseList('a::marker, b').length, 2);
       expect(parser.parseList('a:marker, b').length, 1);
-      expect(parser.parseList('a::first-line, b').length, 1);
+      expect(parser.parseList('a::first-line, b').length, 2);
       expect(parser.parseList('a:first-letter, b').length, 2);
       expect(parser.parseList('a:has(b), c').length, 2);
       expect(parser.parseList('a:bogus(b), c').length, 1);

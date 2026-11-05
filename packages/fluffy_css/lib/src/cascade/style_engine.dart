@@ -232,6 +232,7 @@ final class StyleEngine implements StyleInvalidation {
     RuleSet(optgroupTag: _optgroupAtom),
     RuleSet(optgroupTag: _optgroupAtom),
     RuleSet(optgroupTag: _optgroupAtom),
+    RuleSet(optgroupTag: _optgroupAtom),
   );
   _IndexBuild _borrowingBuild(_IndexBuild from) => _IndexBuild(
     _sheetsVersion,
@@ -246,6 +247,7 @@ final class StyleEngine implements StyleInvalidation {
     RuleSet.borrowing(from.placeholderIndex, _ownEntry),
     RuleSet.borrowing(from.selectionIndex, _ownEntry),
     RuleSet.borrowing(from.firstLetterIndex, _ownEntry),
+    RuleSet.borrowing(from.firstLineIndex, _ownEntry),
   );
   late final ContainerQueries _containers = ContainerQueries(
     arena,
@@ -336,6 +338,7 @@ final class StyleEngine implements StyleInvalidation {
   final Map<int, int> _placeholders = {};
   var _selectionIndex = RuleSet.borrowing(_noRules, _sameEntry);
   var _firstLetterIndex = RuleSet.borrowing(_noRules, _sameEntry);
+  var _firstLineIndex = RuleSet.borrowing(_noRules, _sameEntry);
 
   // Whether the pseudo-element sets hold rules, read for every element
   // styled, kept apart from the sets' lengths, which add up their halves.
@@ -344,6 +347,7 @@ final class StyleEngine implements StyleInvalidation {
   var _hasPlaceholders = false;
   var _hasSelections = false;
   var _hasFirstLetters = false;
+  var _hasFirstLines = false;
 
   void _notePseudoSets() {
     _hasBeforeAfter = _beforeIndex.length + _afterIndex.length > 0;
@@ -351,6 +355,7 @@ final class StyleEngine implements StyleInvalidation {
     _hasPlaceholders = _placeholderIndex.length > 0;
     _hasSelections = _selectionIndex.length > 0;
     _hasFirstLetters = _firstLetterIndex.length > 0;
+    _hasFirstLines = _firstLineIndex.length > 0;
   }
 
   final Map<int, int> _selections = {};
@@ -585,6 +590,65 @@ final class StyleEngine implements StyleInvalidation {
     _first[Prop.direction] = direction * 1.0;
     return pool[pool.intern(_kinds, _first, _second)];
   }
+
+  /// The properties a `::first-line` style sets on the text of its line:
+  /// those of fonts, colour, spacing, decorations and shadows.
+  static const List<int> firstLineProperties = [
+    Prop.color,
+    Prop.fontSize,
+    Prop.fontWeight,
+    Prop.fontStyle,
+    Prop.fontFamily,
+    Prop.fontVariantCaps,
+    Prop.fontFeatureSettings,
+    Prop.fontVariationSettings,
+    Prop.fontOpticalSizing,
+    Prop.lineHeight,
+    Prop.letterSpacing,
+    Prop.wordSpacing,
+    Prop.textDecorationLine,
+    Prop.textDecorationColor,
+    Prop.textDecorationStyle,
+    Prop.textDecorationThickness,
+    Prop.textUnderlineOffset,
+    Prop.textUnderlinePosition,
+    Prop.textDecorationSkipInk,
+    Prop.textShadow,
+  ];
+
+  /// [style] on the first line of the block in [block] whose `::first-line`
+  /// style is [line]: each of [firstLineProperties] that [style] holds as
+  /// [block] does, which it inherits from there, takes [line]'s value, as
+  /// the text of the line inherits from the `::first-line` box around it.
+  ComputedStyle onFirstLine(
+    ComputedStyle style,
+    ComputedStyle block,
+    ComputedStyle line,
+  ) {
+    var changes = false;
+    for (final prop in firstLineProperties) {
+      final inherits = _sameValue(style, block, prop);
+      if (inherits && !_sameValue(style, line, prop)) changes = true;
+    }
+    if (!changes) return style;
+    for (var prop = 0; prop < Prop.count; prop++) {
+      _kinds[prop] = style.kindOf(prop);
+      _first[prop] = style.numberOf(prop);
+      _second[prop] = style.pxOf(prop);
+    }
+    for (final prop in firstLineProperties) {
+      if (!_sameValue(style, block, prop)) continue;
+      _kinds[prop] = line.kindOf(prop);
+      _first[prop] = line.numberOf(prop);
+      _second[prop] = line.pxOf(prop);
+    }
+    return pool[pool.intern(_kinds, _first, _second)];
+  }
+
+  static bool _sameValue(ComputedStyle one, ComputedStyle other, int prop) =>
+      one.kindOf(prop) == other.kindOf(prop) &&
+      one.numberOf(prop) == other.numberOf(prop) &&
+      one.pxOf(prop) == other.pxOf(prop);
 
   ComputedStyle styleWith(
     ComputedStyle base,
@@ -869,6 +933,9 @@ final class StyleEngine implements StyleInvalidation {
     if (_hasBackdrops) _syncBackdrop(node, styleId, 0, chain);
     if (_hasPlaceholders) _syncPlaceholder(node, styleId, 0, chain);
     if (_hasSelections) _syncSelection(node, styleId, 0, chain);
+    if (_hasFirstLines || _firstLines.isNotEmpty) {
+      _syncFirstLine(node, styleId, 0, chain);
+    }
     if (_hasFirstLetters || _firstLetters.isNotEmpty) {
       _syncFirstLetter(node, styleId, 0, chain);
     }
@@ -1429,6 +1496,7 @@ final class StyleEngine implements StyleInvalidation {
           PseudoElement.placeholder => (_placeholderIndex, null, null),
           PseudoElement.selection => (_selectionIndex, null, null),
           PseudoElement.firstLetter => (_firstLetterIndex, null, null),
+          PseudoElement.firstLine => (_firstLineIndex, null, null),
           _ => (_index, null, null),
         };
         set.addVolatile(rule, origin, scoped.scope, scoped.base, _environment);
@@ -1645,6 +1713,7 @@ final class StyleEngine implements StyleInvalidation {
       _backdrops.remove(node);
       _placeholders.remove(node);
       _selections.remove(node);
+      _firstLines.remove(node);
       _firstLetters.remove(node);
       _firstLetterTexts.remove(node);
       _frontiers.remove(node);
@@ -2029,6 +2098,7 @@ final class StyleEngine implements StyleInvalidation {
     final placeholderIndex = build.placeholderIndex;
     final selectionIndex = build.selectionIndex;
     final firstLetterIndex = build.firstLetterIndex;
+    final firstLineIndex = build.firstLineIndex;
     final contexts = build.contexts;
     final hasBases = build.hasBases;
     final siblingBases = build.siblingBases;
@@ -2051,6 +2121,7 @@ final class StyleEngine implements StyleInvalidation {
     placeholderIndex.applyEnvironment(_environment);
     selectionIndex.applyEnvironment(_environment);
     firstLetterIndex.applyEnvironment(_environment);
+    firstLineIndex.applyEnvironment(_environment);
     _registered.clear();
     _nonInheriting.clear();
     _syntaxes.clear();
@@ -2073,6 +2144,7 @@ final class StyleEngine implements StyleInvalidation {
       placeholderIndex,
       selectionIndex,
       firstLetterIndex,
+      firstLineIndex,
     ], sheets);
     _signals.reset(footprint.predicates);
     _ownAtomMask = footprint.ownAtoms;
@@ -2088,6 +2160,7 @@ final class StyleEngine implements StyleInvalidation {
     _placeholderIndex = placeholderIndex;
     _selectionIndex = selectionIndex;
     _firstLetterIndex = firstLetterIndex;
+    _firstLineIndex = firstLineIndex;
     _notePseudoSets();
     _hasSiblingCombinators = siblings;
     _contexts.reset(contexts);
@@ -2125,6 +2198,7 @@ final class StyleEngine implements StyleInvalidation {
       _placeholderIndex,
       _selectionIndex,
       _firstLetterIndex,
+      _firstLineIndex,
     ]) {
       set.forgetChains();
     }
@@ -2241,6 +2315,9 @@ final class StyleEngine implements StyleInvalidation {
       }
       if (_hasSelections) {
         _syncSelection(node, styleId, bloom, chain);
+      }
+      if (_hasFirstLines || _firstLines.isNotEmpty) {
+        _syncFirstLine(node, styleId, bloom, chain);
       }
       if (_hasFirstLetters || _firstLetters.isNotEmpty) {
         _syncFirstLetter(node, styleId, bloom, chain);
@@ -2964,6 +3041,60 @@ final class StyleEngine implements StyleInvalidation {
     arena.styleId[box] = newId;
     if (oldId != newId || known == null) {
       arena.markDirty(element, DirtyFlags.paint);
+    }
+  }
+
+  final Map<int, int> _firstLines = {};
+  late final int _firstLineAtom = arena.atoms.intern('::first-line');
+
+  /// The style of the first formatted line of [element], or `null` when no
+  /// `::first-line` rule matches it.
+  ComputedStyle? firstLineOf(int element) {
+    if (!hasFirstLines) return null;
+    if (_unstyledCount != 0 && _isUnstyled(element)) _styleOnDemand(element);
+    final box = _firstLines[element];
+    if (box == null) return null;
+    return pool[arena.styleId[box]];
+  }
+
+  /// The detached box that holds the `::first-line` style of [element], or
+  /// [DocumentArena.noNode] when no rule matches it.
+  int firstLineBoxOf(int element) =>
+      _firstLines[element] ?? DocumentArena.noNode;
+
+  /// Whether a `::first-line` rule may match an element.
+  bool get hasFirstLines => _hasFirstLines || _firstLines.isNotEmpty;
+
+  /// Keeps the `::first-line` style of [element] in step with the rules
+  /// that match it now, on a detached box as a `::selection` style is.
+  void _syncFirstLine(int element, int styleId, int bloom, int chain) {
+    _gather(element, bloom, chain, pseudoKind: PseudoElement.firstLine);
+    if (_matchBlocks.isEmpty) {
+      if (_firstLines.remove(element) != null) {
+        arena.markDirty(element, DirtyFlags.layout);
+      }
+      return;
+    }
+    final known = _firstLines[element];
+    final box = known ?? arena.createElement(_firstLineAtom);
+    _firstLines[element] = box;
+    final oldId = switch (known == null) {
+      true => pool.initialId,
+      false => arena.styleId[box],
+    };
+    arena.parentIdx[box] = element;
+    final newId = _compute(
+      box,
+      styleId,
+      bloom,
+      chain,
+      pseudoKind: PseudoElement.firstLine,
+      gathered: true,
+    );
+    arena.parentIdx[box] = DocumentArena.noNode;
+    arena.styleId[box] = newId;
+    if (oldId != newId || known == null) {
+      arena.markDirty(element, DirtyFlags.layout);
     }
   }
 
@@ -4290,6 +4421,7 @@ final class StyleEngine implements StyleInvalidation {
       (PseudoElement.placeholder, _) => _placeholderIndex,
       (PseudoElement.selection, _) => _selectionIndex,
       (PseudoElement.firstLetter, _) => _firstLetterIndex,
+      (PseudoElement.firstLine, _) => _firstLineIndex,
       _ => _index,
     };
     final scope = switch (arena.shadow.isEmpty) {
@@ -4623,6 +4755,7 @@ final class _IndexBuild {
     this.placeholderIndex,
     this.selectionIndex,
     this.firstLetterIndex,
+    this.firstLineIndex,
   );
 
   final int version;
@@ -4637,6 +4770,7 @@ final class _IndexBuild {
   final RuleSet placeholderIndex;
   final RuleSet selectionIndex;
   final RuleSet firstLetterIndex;
+  final RuleSet firstLineIndex;
 
   /// Where each sheet's rules start in source order, given to the sheets
   /// once the index is done.
@@ -4676,6 +4810,8 @@ final class _IndexBuild {
         selectionIndex.add(rule, origin, scope, base);
       case PseudoElement.firstLetter:
         firstLetterIndex.add(rule, origin, scope, base);
+      case PseudoElement.firstLine:
+        firstLineIndex.add(rule, origin, scope, base);
       default:
         index.add(rule, origin, scope, base);
     }

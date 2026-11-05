@@ -548,4 +548,7 @@ abstract final class PseudoElement {
   /// `::first-letter`: the first letter of a block and the punctuation
   /// around it.
   static const int firstLetter = 9;
+
+  /// `::first-line`: the first formatted line of a block container.
+  static const int firstLine = 10;
 }

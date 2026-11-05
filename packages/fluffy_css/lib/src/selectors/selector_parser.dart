@@ -330,6 +330,9 @@ final class _Cursor {
       case 'first-letter':
         _index = end;
         return PseudoElement.firstLetter;
+      case 'first-line':
+        _index = end;
+        return PseudoElement.firstLine;
       case 'slotted':
         if (end >= _text.length || _text[end] != '(') return -1;
         final close = _matchingParen(end);
@@ -363,10 +366,7 @@ final class _Cursor {
         return PseudoElement.part;
     }
     if (doubled) return -1;
-    return switch (name) {
-      'first-line' => -1,
-      _ => 0,
-    };
+    return 0;
   }
 
   PseudoSelector? _pseudo() {
