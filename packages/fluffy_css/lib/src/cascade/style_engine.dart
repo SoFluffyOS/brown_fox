@@ -3257,7 +3257,9 @@ final class StyleEngine implements StyleInvalidation {
       Kw.inlineTable => Kw.table,
       Kw.tableRowGroup ||
       Kw.tableHeaderGroup ||
-      Kw.tableFooterGroup => Kw.block,
+      Kw.tableFooterGroup ||
+      Kw.tableRow ||
+      Kw.tableCell => Kw.block,
       final other => other,
     };
     final wasInline = switch (_first[Prop.display].toInt()) {

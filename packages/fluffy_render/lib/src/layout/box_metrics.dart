@@ -33,6 +33,28 @@ final class BoxMetrics {
           _padding(style.lengthOf(Prop.paddingLeft, basis)) +
           ScrollbarGutter.start(style);
 
+  /// No margin, border or padding: the box of a table row laid out as the
+  /// anonymous cell around what it holds, which takes none of them.
+  BoxMetrics.none()
+    : marginTop = 0,
+      marginRight = 0,
+      marginBottom = 0,
+      marginLeft = 0,
+      autoMarginLeft = false,
+      autoMarginRight = false,
+      autoMarginTop = false,
+      autoMarginBottom = false,
+      borderTop = 0,
+      borderRight = 0,
+      borderBottom = 0,
+      borderLeft = 0,
+      paddingTop = 0,
+      gutterRight = 0,
+      gutterLeft = 0,
+      paddingRight = 0,
+      paddingBottom = 0,
+      paddingLeft = 0;
+
   static double _unit(double px) => LayoutUnit.truncate(px);
 
   static double _padding(double px) => math.max(0, LayoutUnit.truncate(px));

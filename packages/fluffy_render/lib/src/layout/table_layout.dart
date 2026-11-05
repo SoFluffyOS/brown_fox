@@ -82,7 +82,27 @@ final class TableLayouter {
 
   final LayoutEngine engine;
 
-  List<_Row> _rows(int table, List<int> captions, List<int> others) {
+  List<_Row> _rows(int table, List<int> captions, List<int> others) => _rowsOf(
+    [
+      for (final child in engine.flowChildren(table))
+        if (engine.arena.isElement(child) &&
+            switch (engine.classify(child)) {
+              FlowKind.skip || FlowKind.outOfFlow => false,
+              _ => true,
+            })
+          child,
+    ],
+    captions,
+    others,
+  );
+
+  /// The rows [children], the boxes of a table, make: rows, and cells
+  /// straight in the table in anonymous rows.
+  List<_Row> _rowsOf(
+    List<int> children,
+    List<int> captions,
+    List<int> others,
+  ) {
     final rows = <_Row>[];
     final pending = <int>[];
     void flushCells() {
@@ -91,15 +111,6 @@ final class TableLayouter {
       pending.clear();
     }
 
-    final children = [
-      for (final child in engine.flowChildren(table))
-        if (engine.arena.isElement(child) &&
-            switch (engine.classify(child)) {
-              FlowKind.skip || FlowKind.outOfFlow => false,
-              _ => true,
-            })
-          child,
-    ];
     final mixesCells = children.any(_isTablePart);
     for (var index = 0; index < children.length; index++) {
       final child = children[index];
@@ -205,13 +216,119 @@ final class TableLayouter {
 
   _Row _buildRow(int node) {
     final row = _Row(node);
-    for (final child in engine.flowChildren(node)) {
-      final kind = engine.classify(child);
-      if (kind == FlowKind.skip || kind == FlowKind.outOfFlow) continue;
-      if (!engine.arena.isElement(child)) continue;
+    final children = [
+      for (final child in engine.flowChildren(node))
+        if (engine.arena.isElement(child) &&
+            switch (engine.classify(child)) {
+              FlowKind.skip || FlowKind.outOfFlow => false,
+              _ => true,
+            })
+          child,
+    ];
+    final holdsCell = children.any(
+      (child) => engine.style(child).display == Kw.tableCell,
+    );
+    // What a row holds that is not a cell stands in an anonymous cell, as
+    // CSS wraps it: a row of no cell is that one cell, which takes the
+    // row's box, so the row lays out what it holds as a cell would.
+    if (!holdsCell) {
+      if (_holdsContent(node)) row.cells.add(_Cell(node, 1, 1));
+      return row;
+    }
+    for (final child in children) {
       row.cells.add(_cellOf(child));
     }
     return row;
+  }
+
+  /// Whether the row [node] holds a box or text to lay out.
+  bool _holdsContent(int node) {
+    for (final child in engine.flowChildren(node)) {
+      if (engine.classify(child) == FlowKind.skip) continue;
+      if (engine.isCollapsibleBlank(child)) continue;
+      return true;
+    }
+    return false;
+  }
+
+  /// Whether [node], a box in block flow, is a row or a cell with no table
+  /// around it, which CSS wraps in an anonymous table.
+  bool isLoosePart(int node) =>
+      engine.arena.isElement(node) &&
+      engine.classify(node) == FlowKind.block &&
+      _isTablePart(node);
+
+  /// The border spacing of the anonymous table around [rows] in [parent],
+  /// which it inherits.
+  double _looseSpacing(int parent, List<_Row> rows) {
+    final hasCells = rows.any((row) => row.cells.isNotEmpty);
+    if (!hasCells) return 0;
+    return _spacing(engine.style(parent));
+  }
+
+  /// The columns of the anonymous table around [parts] in [parent], with
+  /// its rows and border spacing.
+  (List<_Row>, List<_Column>, double) _looseTable(int parent, List<int> parts) {
+    final rows = _rowsOf(parts, <int>[], <int>[]);
+    final spacing = _looseSpacing(parent, rows);
+    final columns = _measureColumns(
+      rows,
+      spacing,
+      fixedLayout: false,
+      table: parent,
+    );
+    return (rows, columns, spacing);
+  }
+
+  static (double, double) _columnSums(List<_Column> columns, double spacing) {
+    final gaps = spacing * (columns.length + 1);
+    var minimum = gaps;
+    var maximum = gaps;
+    for (final column in columns) {
+      minimum += column.minimum;
+      maximum += column.maximum;
+    }
+    return (minimum, maximum);
+  }
+
+  /// Min-content and max-content widths of the anonymous table CSS wraps
+  /// around [parts], rows and cells in the block flow of [parent].
+  (double, double) looseIntrinsic(int parent, List<int> parts) {
+    final (_, columns, spacing) = _looseTable(parent, parts);
+    return _columnSums(columns, spacing);
+  }
+
+  /// Lays out [parts], rows and cells in the block flow of [parent] with no
+  /// table around them, as the anonymous table CSS wraps them in: as wide
+  /// as its columns ask within [available], its boxes placed from [left]
+  /// and [top] in [parent]. Returns its height.
+  double layoutLoose(
+    int parent,
+    List<int> parts,
+    double available,
+    double left,
+    double top,
+  ) {
+    final (rows, columns, spacing) = _looseTable(parent, parts);
+    final (minimum, maximum) = _columnSums(columns, spacing);
+    final width = math.max(minimum, math.min(maximum, available));
+    final widths = _distribute(
+      columns,
+      width - spacing * (columns.length + 1),
+    );
+    if (rows.isEmpty) return 0;
+    return _layoutRows(
+      parent,
+      rows,
+      widths,
+      spacing,
+      width,
+      left,
+      top,
+      spacing,
+      null,
+      anonymous: true,
+    );
   }
 
   _Cell _cellOf(int child) {
@@ -522,6 +639,11 @@ final class TableLayouter {
   /// for it, as in the CSS table algorithm Chrome follows.
   bool _measureCell(_Cell cell) {
     final style = engine.style(cell.node);
+    if (style.display == Kw.tableRow) {
+      cell.minimum = engine.intrinsic.minContent(cell.node);
+      cell.maximum = engine.intrinsic.maxContent(cell.node);
+      return false;
+    }
     final fixed =
         style.kindOf(Prop.width) == ValueKind.length &&
         style.percentOf(Prop.width) == 0 &&
@@ -555,6 +677,7 @@ final class TableLayouter {
   /// The percentage of the table's width [cell] asks for, or 0.
   double _percentOf(_Cell cell) {
     final style = engine.style(cell.node);
+    if (style.display == Kw.tableRow) return 0;
     if (style.kindOf(Prop.width) != ValueKind.length) return 0;
     return math.max(0.0, style.percentOf(Prop.width));
   }
@@ -627,7 +750,8 @@ final class TableLayouter {
       widths,
       spacing,
       contentWidth,
-      metrics,
+      metrics.contentLeft,
+      metrics.contentTop,
       cursor,
       definiteHeight,
     );
@@ -794,17 +918,19 @@ final class TableLayouter {
     List<double> widths,
     double spacing,
     double contentWidth,
-    BoxMetrics tableMetrics,
+    double contentLeft,
+    double contentTop,
     double top,
-    double? tableHeight,
-  ) {
+    double? tableHeight, {
+    bool anonymous = false,
+  }) {
     // Rows stack down the page, so those that start below what layout
     // reaches are estimated. Cells that span rows only ever grow the rows
     // below them, so the tops worked out here are never below the real ones.
     final deferral = engine.deferral;
-    deferral.setFlowLike(table, value: true);
+    if (!anonymous) deferral.setFlowLike(table, value: true);
     final flowY = deferral.flowY;
-    var rowTop = flowY + tableMetrics.contentTop + top;
+    var rowTop = flowY + contentTop + top;
     for (final row in rows) {
       var height = 0.0;
       final estimates = deferral.mayEstimateAt(rowTop);
@@ -885,7 +1011,8 @@ final class TableLayouter {
         widths,
         spacing,
         contentWidth,
-        tableMetrics,
+        contentLeft,
+        contentTop,
         cursor,
         fromRight: fromRight,
       );
@@ -1006,7 +1133,8 @@ final class TableLayouter {
     List<double> widths,
     double spacing,
     double contentWidth,
-    BoxMetrics tableMetrics,
+    double contentLeft,
+    double contentTop,
     double top, {
     required bool fromRight,
   }) {
@@ -1018,6 +1146,8 @@ final class TableLayouter {
       for (var below = index + 1; below <= last; below++) {
         height += spacing + rows[below].height;
       }
+      // A row of no cell is its own anonymous cell.
+      final isRow = cell.node == row.node;
       final resizes = (cell.natural - height).abs() > 0.001;
       if (resizes && cell.estimated) {
         engine.deferral.resizeEstimate(cell.node, height);
@@ -1058,12 +1188,14 @@ final class TableLayouter {
       }
       if (fromRight) left = contentWidth - left - cell.width;
       switch (row.node == DocumentArena.noNode) {
+        case false when isRow:
+          break;
         case true:
           // Cells without a row element sit straight in the table box.
           engine.setPosition(
             cell.node,
-            tableMetrics.contentLeft + left,
-            tableMetrics.contentTop + top,
+            contentLeft + left,
+            contentTop + top,
           );
         case false:
           // The row starts past the spacing before the first column.
@@ -1079,8 +1211,8 @@ final class TableLayouter {
     engine.setSize(row.node, rowWidth, row.height);
     engine.setPosition(
       row.node,
-      tableMetrics.contentLeft + spacing,
-      tableMetrics.contentTop + top,
+      contentLeft + spacing,
+      contentTop + top,
     );
     final store = engine.store;
     store.marginTop[row.node] = 0;
@@ -1089,9 +1221,12 @@ final class TableLayouter {
     store.marginRight[row.node] = 0;
     store.offsetX[row.node] = 0;
     store.offsetY[row.node] = 0;
-    store.overflowRight[row.node] = rowWidth;
-    store.overflowBottom[row.node] = reach;
-    store.paintItems[row.node] = [for (final cell in row.cells) cell.node];
+    final isOwnCell = row.cells.length == 1 && row.cells.first.node == row.node;
+    if (!isOwnCell) {
+      store.overflowRight[row.node] = rowWidth;
+      store.overflowBottom[row.node] = reach;
+      store.paintItems[row.node] = [for (final cell in row.cells) cell.node];
+    }
     engine.arena.dirtyFlags[row.node] &= ~DirtyFlags.layout;
   }
 }

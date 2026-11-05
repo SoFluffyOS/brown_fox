@@ -169,6 +169,14 @@ final class IntrinsicSizer {
       store.maxContent[node] = 0;
       return;
     }
+    // A row measured alone is the anonymous cell around what it holds,
+    // which takes no width, padding or border of the row's.
+    if (style.display == Kw.tableRow) {
+      final (least, most) = _flowContent(node);
+      store.minContent[node] = least;
+      store.maxContent[node] = most;
+      return;
+    }
     final metrics = BoxMetrics(style, 0);
     final extra = metrics.extraWidth;
     final borderBox = style.sizesBorderBox;
@@ -364,6 +372,30 @@ final class IntrinsicSizer {
           engine.classify(children[flowAt]) == FlowKind.inline;
       if (kind == FlowKind.skip || (kind == FlowKind.outOfFlow && !startsRun)) {
         index++;
+        continue;
+      }
+      if (engine.table.isLoosePart(child)) {
+        // Rows and cells side by side stand in one anonymous table.
+        final parts = <int>[];
+        while (index < children.length) {
+          final next = children[index];
+          if (engine.table.isLoosePart(next)) {
+            parts.add(next);
+            index++;
+            continue;
+          }
+          final between =
+              engine.classify(next) == FlowKind.skip ||
+              engine.isCollapsibleBlank(next);
+          if (!between) break;
+          index++;
+        }
+        final (tableMin, tableMax) = engine.table.looseIntrinsic(node, parts);
+        firstRun = false;
+        floatRun = 0;
+        lineRun = 0;
+        minimum = math.max(minimum, tableMin);
+        maximum = math.max(maximum, tableMax);
         continue;
       }
       if (kind == FlowKind.block || kind == FlowKind.floated) {

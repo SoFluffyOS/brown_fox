@@ -208,8 +208,15 @@ final class BlockLayouter {
       false => null,
     };
 
-    final metrics = BoxMetrics(style, containingWidth);
-    QuirkMargins.apply(engine, node, style, metrics);
+    // A table row laid out here is the anonymous cell around what it holds
+    // (its table places it): it takes no margin, border or padding, and its
+    // height only stretches the row.
+    final rowCell = style.display == Kw.tableRow;
+    final metrics = switch (rowCell) {
+      true => BoxMetrics.none(),
+      false => BoxMetrics(style, containingWidth),
+    };
+    if (!rowCell) QuirkMargins.apply(engine, node, style, metrics);
     final isTableBox =
         style.display == Kw.table || style.display == Kw.inlineTable;
     final replaced = engine.measureReplaced(node, style);
@@ -217,14 +224,17 @@ final class BlockLayouter {
     final extraWidth = metrics.extraWidth;
     final extraHeight = metrics.extraHeight;
 
-    final definiteHeight = _definiteContentHeight(
-      style,
-      forcedHeight,
-      containingHeight,
-      replaced,
-      extraHeight,
-      borderBox,
-    );
+    final definiteHeight = switch (rowCell && forcedHeight == null) {
+      true => null,
+      false => _definiteContentHeight(
+        style,
+        forcedHeight,
+        containingHeight,
+        replaced,
+        extraHeight,
+        borderBox,
+      ),
+    };
     store.contentHeight[node] = definiteHeight ?? double.nan;
 
     var borderBoxWidth = _borderBoxWidth(
@@ -467,13 +477,15 @@ final class BlockLayouter {
     }
     store.flowHeight[node] = contentHeight;
     var finalContentHeight = definiteHeight ?? contentHeight;
-    finalContentHeight = _clampHeight(
-      style,
-      finalContentHeight,
-      containingHeight,
-      extraHeight,
-      borderBox,
-    );
+    if (!rowCell) {
+      finalContentHeight = _clampHeight(
+        style,
+        finalContentHeight,
+        containingHeight,
+        extraHeight,
+        borderBox,
+      );
+    }
     if (definiteHeight == null && _fillsView(node, style)) {
       // The margins its children's collapse through it count as its own.
       final margins =
@@ -1981,6 +1993,48 @@ final class BlockLayouter {
   /// has a height of its own, as in Chrome.
   final Set<int> heightWithoutPercents = {};
 
+  /// Lays out the rows and cells from [index] in [children], the block
+  /// flow of [node], in the anonymous table CSS wraps around them, the white
+  /// space between them dropped, and returns the index past them. [top]
+  /// settles the margins above the table and answers where it starts;
+  /// [advance] takes its height.
+  int _layoutLooseParts(
+    int node,
+    List<int> children,
+    int index,
+    double contentWidth,
+    double left,
+    double Function() top,
+    void Function(double) advance,
+    List<int> paintList,
+  ) {
+    final parts = <int>[];
+    var at = index;
+    while (at < children.length) {
+      final next = children[at];
+      if (engine.table.isLoosePart(next)) {
+        parts.add(next);
+        at++;
+        continue;
+      }
+      final between =
+          engine.classify(next) == FlowKind.skip ||
+          engine.isCollapsibleBlank(next);
+      if (!between) break;
+      at++;
+    }
+    final height = engine.table.layoutLoose(
+      node,
+      parts,
+      contentWidth,
+      left,
+      top(),
+    );
+    advance(height);
+    paintList.addAll(parts);
+    return at;
+  }
+
   _FlowResult _flow(
     int node,
     double contentWidth,
@@ -2415,6 +2469,22 @@ final class BlockLayouter {
         continue;
       }
 
+      if (engine.table.isLoosePart(child)) {
+        index = _layoutLooseParts(
+          node,
+          children,
+          index,
+          contentWidth,
+          metrics.contentLeft,
+          () {
+            advanceBeforeContent();
+            return metrics.contentTop + cursor;
+          },
+          (height) => cursor += height,
+          paintList,
+        );
+        continue;
+      }
       final style = engine.style(child);
       final childMetricsNeedHeight =
           style.kindOf(Prop.height) == ValueKind.length ||
