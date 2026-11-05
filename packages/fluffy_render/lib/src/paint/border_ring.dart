@@ -1,0 +1,422 @@
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/layout/text_decorations.dart';
+
+/// A border or an outline: the ring between a rounded box and the box its
+/// side widths leave inside, each side in its own style and color, drawn
+/// as Chrome draws them.
+abstract final class BorderRing {
+  /// Draws the ring inside [outer] whose sides, top, right, bottom and left,
+  /// are [widths] wide in [styles] and [colors].
+  static void paint(
+    ui.Canvas canvas,
+    ui.RRect outer,
+    List<double> widths,
+    List<int> styles,
+    List<int> colors,
+  ) {
+    final [top, right, bottom, left] = widths;
+    final inner = deflated(outer, left, top, right, bottom);
+    final shown = [
+      for (var side = 0; side < 4; side++)
+        widths[side] > 0 &&
+            styles[side] != Kw.none &&
+            styles[side] != Kw.hidden &&
+            colors[side] >> 24 != 0,
+    ];
+    if (!shown.contains(true)) return;
+    final paint = ui.Paint();
+    final uniform =
+        shown.every((each) => each) &&
+        styles.every((each) => each == styles[0]) &&
+        colors.every((each) => each == colors[0]) &&
+        widths.every((each) => each == widths[0]);
+    if (uniform && styles[0] == Kw.solid) {
+      canvas.drawDRRect(outer, inner, paint..color = ui.Color(colors[0]));
+      return;
+    }
+    final rounded = !outer.isRect;
+    final dashes = styles[0] == Kw.dashed || styles[0] == Kw.dotted;
+    if (uniform && rounded && dashes) {
+      _roundDashes(canvas, outer, widths[0], styles[0], colors[0]);
+      return;
+    }
+    canvas.save();
+    switch (inner.outerRect.isEmpty) {
+      case true:
+        canvas.clipRRect(outer);
+      case false:
+        canvas.clipPath(
+          ui.Path()
+            ..fillType = ui.PathFillType.evenOdd
+            ..addRRect(outer)
+            ..addRRect(inner),
+        );
+    }
+    for (var side = 0; side < 4; side++) {
+      if (!shown[side]) continue;
+      canvas
+        ..save()
+        // Not smoothed: two sides of a color would leave a seam on the
+        // diagonal they share.
+        ..clipPath(
+          _trapezoid(outer.outerRect, inner.outerRect, side),
+          doAntiAlias: false,
+        );
+      _paintSide(
+        canvas,
+        outer,
+        inner,
+        widths,
+        side,
+        styles[side],
+        colors[side],
+      );
+      canvas.restore();
+    }
+    canvas.restore();
+  }
+
+  /// [box] with its sides moved in by the widths given, its corners less
+  /// rounded by as much.
+  static ui.RRect deflated(
+    ui.RRect box,
+    double left,
+    double top,
+    double right,
+    double bottom,
+  ) {
+    final rect = ui.Rect.fromLTRB(
+      box.left + left,
+      box.top + top,
+      math.max(box.left + left, box.right - right),
+      math.max(box.top + top, box.bottom - bottom),
+    );
+    ui.Radius shrink(double x, double y, double dx, double dy) =>
+        ui.Radius.elliptical(math.max(0, x - dx), math.max(0, y - dy));
+    return ui.RRect.fromRectAndCorners(
+      rect,
+      topLeft: shrink(box.tlRadiusX, box.tlRadiusY, left, top),
+      topRight: shrink(box.trRadiusX, box.trRadiusY, right, top),
+      bottomRight: shrink(box.brRadiusX, box.brRadiusY, right, bottom),
+      bottomLeft: shrink(box.blRadiusX, box.blRadiusY, left, bottom),
+    );
+  }
+
+  /// The part of the ring side [side] owns: from the outer corners to the
+  /// inner ones, so two sides meet on the diagonal of their corner.
+  static ui.Path _trapezoid(ui.Rect outer, ui.Rect inner, int side) {
+    final (a, b, c, d) = switch (side) {
+      0 => (
+        outer.topLeft,
+        outer.topRight,
+        inner.topRight,
+        inner.topLeft,
+      ),
+      1 => (
+        outer.topRight,
+        outer.bottomRight,
+        inner.bottomRight,
+        inner.topRight,
+      ),
+      2 => (
+        outer.bottomRight,
+        outer.bottomLeft,
+        inner.bottomLeft,
+        inner.bottomRight,
+      ),
+      _ => (
+        outer.bottomLeft,
+        outer.topLeft,
+        inner.topLeft,
+        inner.bottomLeft,
+      ),
+    };
+    return ui.Path()
+      ..moveTo(a.dx, a.dy)
+      ..lineTo(b.dx, b.dy)
+      ..lineTo(c.dx, c.dy)
+      ..lineTo(d.dx, d.dy)
+      ..close();
+  }
+
+  static void _paintSide(
+    ui.Canvas canvas,
+    ui.RRect outer,
+    ui.RRect inner,
+    List<double> widths,
+    int side,
+    int lineStyle,
+    int color,
+  ) {
+    final width = widths[side];
+    final paint = ui.Paint();
+    final [top, right, bottom, left] = widths;
+    switch (lineStyle) {
+      case Kw.doubleLine when width >= 3:
+        // Whole-pixel stripes: a third, rounded, outside, and the rest of
+        // two thirds inside, as Chrome splits them.
+        double outside(double each) => ((each + 1) / 3).floorToDouble();
+        double inside(double each) =>
+            each - ((each * 2 + 1) / 3).floorToDouble();
+        paint.color = ui.Color(color);
+        canvas
+          ..drawDRRect(
+            outer,
+            deflated(
+              outer,
+              outside(left),
+              outside(top),
+              outside(right),
+              outside(bottom),
+            ),
+            paint,
+          )
+          ..drawDRRect(
+            deflated(
+              outer,
+              left - inside(left),
+              top - inside(top),
+              right - inside(right),
+              bottom - inside(bottom),
+            ),
+            inner,
+            paint,
+          );
+      case Kw.groove || Kw.ridge:
+        final middle = deflated(
+          outer,
+          left / 2,
+          top / 2,
+          right / 2,
+          bottom / 2,
+        );
+        final sunk = lineStyle == Kw.groove;
+        canvas
+          ..drawDRRect(
+            outer,
+            middle,
+            paint..color = ui.Color(shaded(color, side, sunk: sunk)),
+          )
+          ..drawDRRect(
+            middle,
+            inner,
+            paint..color = ui.Color(shaded(color, side, sunk: !sunk)),
+          );
+      case Kw.inset || Kw.outset:
+        paint.color = ui.Color(
+          shaded(color, side, sunk: lineStyle == Kw.inset),
+        );
+        canvas.drawRect(outer.outerRect, paint);
+      case Kw.dashed || Kw.dotted:
+        _sideDashes(canvas, outer.outerRect, widths, side, lineStyle, color);
+      default:
+        paint.color = ui.Color(color);
+        canvas.drawRect(outer.outerRect, paint);
+    }
+  }
+
+  /// The dashes or dots of one straight side, laid along its whole outer
+  /// length from corner to corner.
+  static void _sideDashes(
+    ui.Canvas canvas,
+    ui.Rect outer,
+    List<double> widths,
+    int side,
+    int lineStyle,
+    int color,
+  ) {
+    final width = widths[side];
+    final across = side == 0 || side == 2;
+    final length = switch (across) {
+      true => outer.width,
+      false => outer.height,
+    };
+    final paint = ui.Paint()..color = ui.Color(color);
+    final pattern = DashPattern.of(width, lineStyle, length);
+    // A side's dashes run along it, left to right or top to bottom.
+    ui.Rect band(double from, double to) => switch (side) {
+      0 => ui.Rect.fromLTRB(
+        outer.left + from,
+        outer.top,
+        outer.left + to,
+        outer.top + width,
+      ),
+      1 => ui.Rect.fromLTRB(
+        outer.right - width,
+        outer.top + from,
+        outer.right,
+        outer.top + to,
+      ),
+      2 => ui.Rect.fromLTRB(
+        outer.left + from,
+        outer.bottom - width,
+        outer.left + to,
+        outer.bottom,
+      ),
+      _ => ui.Rect.fromLTRB(
+        outer.left,
+        outer.top + from,
+        outer.left + width,
+        outer.top + to,
+      ),
+    };
+    if (pattern == null) {
+      canvas.drawRect(band(0, length), paint);
+      return;
+    }
+    for (final from in pattern.starts(length)) {
+      final piece = band(from, math.min(length, from + pattern.dash));
+      if (pattern.round) {
+        canvas.drawOval(piece, paint);
+        continue;
+      }
+      canvas.drawRect(piece, paint);
+    }
+  }
+
+  /// A rounded ring of one width, style and color, dashed or dotted along
+  /// the line through its middle all the way round.
+  static void _roundDashes(
+    ui.Canvas canvas,
+    ui.RRect outer,
+    double width,
+    int lineStyle,
+    int color,
+  ) {
+    final middle = deflated(outer, width / 2, width / 2, width / 2, width / 2);
+    final metrics = (ui.Path()..addRRect(middle)).computeMetrics().toList();
+    final paint = ui.Paint()
+      ..color = ui.Color(color)
+      ..style = ui.PaintingStyle.stroke
+      ..strokeWidth = width;
+    for (final metric in metrics) {
+      final length = metric.length;
+      final pattern = DashPattern.of(width, lineStyle, length, closed: true);
+      if (pattern == null) {
+        canvas.drawPath(metric.extractPath(0, length), paint);
+        continue;
+      }
+      for (final from in pattern.starts(length)) {
+        if (pattern.round) {
+          final at = metric.getTangentForOffset(from + width / 2);
+          if (at == null) continue;
+          canvas.drawCircle(
+            at.position,
+            width / 2,
+            ui.Paint()..color = ui.Color(color),
+          );
+          continue;
+        }
+        canvas.drawPath(
+          metric.extractPath(from, math.min(length, from + pattern.dash)),
+          paint,
+        );
+      }
+    }
+  }
+
+  /// The color side [side] of a [sunk] or raised border in [color] takes:
+  /// the top and left sides darker and the others lighter when sunk, the
+  /// other way when raised, as Chrome shades them.
+  static int shaded(int color, int side, {required bool sunk}) {
+    final darker = (side == 0 || side == 3) == sunk;
+    final alpha = color & 0xFF000000;
+    // Black is shaded from a dark grey.
+    if (color & 0xFFFFFF == 0) {
+      return alpha |
+          switch (darker) {
+            true => 0x545454,
+            false => 0xA8A8A8,
+          };
+    }
+    final red = (color >> 16) & 0xFF;
+    final green = (color >> 8) & 0xFF;
+    final blue = color & 0xFF;
+    int distance(int other) {
+      final dr = red - ((other >> 16) & 0xFF);
+      final dg = green - ((other >> 8) & 0xFF);
+      final db = blue - (other & 0xFF);
+      return dr * dr + dg * dg + db * db;
+    }
+
+    final peak = math.max(red, math.max(green, blue)) / 255;
+    final double factor;
+    if (darker) {
+      // Colors near black stay as they are.
+      if (distance(0x000000) <= distance(0x202020)) return color;
+      factor = math.max(0.0, (peak - 0.33) / peak);
+    } else {
+      if (distance(0xFFFFFF) <= distance(0xEBEBEB)) return color;
+      factor = math.min(1.0, peak + 0.33) / peak;
+    }
+    int channel(int value) =>
+        math.min(255, (value / 255 * factor * _scale).floor());
+    return alpha | (channel(red) << 16) | (channel(green) << 8) | channel(blue);
+  }
+
+  /// Just under 256, which Chrome scales channels by.
+  static const double _scale = 255.99998;
+}
+
+/// How dashes or dots [width] thick lie along a line: dashes three times as
+/// long as they are thick and gaps twice, or twice and once from 3 pixels
+/// on, dots as long as they are thick, square up to 3 pixels and round
+/// beyond, the gaps stretched so the line starts and ends with a whole dash
+/// or dot (or, round a closed line, so they come out even), as Chrome lays
+/// out the dashes of a stroke.
+final class DashPattern {
+  const DashPattern._(this.dash, this.gap, {required this.round});
+
+  /// The pattern along a line [length] long, or `null` where there is no
+  /// room for it and the line is drawn whole.
+  static DashPattern? of(
+    double width,
+    int lineStyle,
+    double length, {
+    bool closed = false,
+  }) {
+    final round = lineStyle == Kw.dotted && width > 3;
+    final (dash, gap) = switch ((lineStyle, width >= 3)) {
+      (Kw.dotted, _) => (width, width),
+      (_, true) => (width * 2, width),
+      _ => (width * 3, width * 2),
+    };
+    final tooShort = switch (round) {
+      true => length < 2 * width,
+      false => length <= 2 * dash + gap,
+    };
+    if (tooShort) return null;
+    final stretched = switch (closed) {
+      true => _closedGap(length, dash, gap),
+      false => TextDecorations.bestDashGap(length, dash, gap),
+    };
+    return DashPattern._(dash, stretched, round: round);
+  }
+
+  static double _closedGap(double length, double dash, double gap) {
+    final fewest = math.max(1.0, (length / (dash + gap)).floorToDouble());
+    final most = fewest + 1;
+    final fewerGap = (length - fewest * dash) / fewest;
+    final moreGap = (length - most * dash) / most;
+    final takesFewer =
+        moreGap <= 0 || (fewerGap - gap).abs() < (moreGap - gap).abs();
+    return switch (takesFewer) {
+      true => fewerGap,
+      false => moreGap,
+    };
+  }
+
+  final double dash;
+  final double gap;
+  final bool round;
+
+  /// Where each dash starts along a line [length] long.
+  Iterable<double> starts(double length) sync* {
+    for (var from = 0.0; from < length - 0.01; from += dash + gap) {
+      yield from;
+    }
+  }
+}

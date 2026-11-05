@@ -1,5 +1,6 @@
 export 'package:fluffy_render/src/paint/background_painter.dart';
 export 'package:fluffy_render/src/paint/border_image.dart';
+export 'package:fluffy_render/src/paint/border_ring.dart';
 export 'package:fluffy_render/src/paint/box_decoration.dart';
 export 'package:fluffy_render/src/paint/box_overlay.dart';
 export 'package:fluffy_render/src/paint/broken_image_icon.dart';

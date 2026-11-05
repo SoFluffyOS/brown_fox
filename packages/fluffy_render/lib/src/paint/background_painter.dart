@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/paint/blend_plan.dart';
+import 'package:fluffy_render/src/paint/border_ring.dart';
 import 'package:fluffy_render/src/paint/shader_cache.dart';
 import 'package:fluffy_svg/fluffy_svg.dart';
 
@@ -374,6 +375,17 @@ final class BackgroundPainter {
     final offset = style.pxOf(Prop.outlineOffset);
     final inner = _grow(box, offset);
     final outer = _grow(box, offset + width);
+    final drawnSolid = lineStyle == Kw.solid || lineStyle == Kw.auto;
+    if (!drawnSolid) {
+      BorderRing.paint(
+        canvas,
+        outer,
+        [width, width, width, width],
+        [lineStyle, lineStyle, lineStyle, lineStyle],
+        [color, color, color, color],
+      );
+      return;
+    }
     _paint
       ..color = ui.Color(color)
       ..maskFilter = null;
