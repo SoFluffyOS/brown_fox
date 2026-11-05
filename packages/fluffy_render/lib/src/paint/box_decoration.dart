@@ -77,8 +77,18 @@ final class BoxDecorationPainter {
     ];
   }
 
-  void paintBackground(ui.Canvas canvas, ComputedStyle style, ui.RRect box) {
-    final color = style.backgroundColor;
+  /// Fills [box] with the background colour of [style]; a native button
+  /// [pressed] takes the lighter face Chrome's theme gives it then.
+  void paintBackground(
+    ui.Canvas canvas,
+    ComputedStyle style,
+    ui.RRect box, {
+    bool pressed = false,
+  }) {
+    final color = switch (pressed) {
+      true => _pressedColors[style.backgroundColor] ?? style.backgroundColor,
+      false => style.backgroundColor,
+    };
     if (color >> 24 == 0) return;
     _fill.color = ui.Color(color);
     if (box.tlRadius == ui.Radius.zero &&
@@ -110,13 +120,22 @@ final class BoxDecorationPainter {
     0xFF858585,
   };
 
+  /// The face and border colours of a native button, light and dark, and
+  /// those Chrome's theme draws while it is pressed.
+  static const Map<int, int> _pressedColors = {
+    0xFFEFEFEF: 0xFFF5F5F5,
+    0xFF767676: 0xFF8D8D8D,
+    0xFF6B6B6B: 0xFF616161,
+  };
+
   /// Draws the border of [style] round [box], on a device [scale] pixels to
-  /// the pixel.
+  /// the pixel; a native button's line in its [pressed] colour.
   void paintBorders(
     ui.Canvas canvas,
     ComputedStyle style,
     ui.RRect box, {
     double scale = 1,
+    bool pressed = false,
   }) {
     final top = _width(style, Prop.borderTopWidth);
     final right = _width(style, Prop.borderRightWidth);
@@ -146,7 +165,10 @@ final class BoxDecorationPainter {
     // The user-agent border of a button or text field takes 2px, as in
     // Chrome, which draws it as a thin grey line, fainter when disabled.
     if (native) {
-      _fill.color = ui.Color(colors[0]);
+      _fill.color = ui.Color(switch (pressed) {
+        true => _pressedColors[colors[0]] ?? colors[0],
+        false => colors[0],
+      });
       canvas.drawDRRect(box, box.deflate(1), _fill);
       return;
     }

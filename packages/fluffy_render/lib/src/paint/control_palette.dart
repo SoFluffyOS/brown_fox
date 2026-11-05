@@ -22,22 +22,29 @@ final class ControlPalette {
   });
 
   /// The palette of a control in [style], [dark] or light, [disabled] or
-  /// not.
+  /// not, [pressed] or not. Chrome draws no other look under the mouse.
   factory ControlPalette.of(
     ComputedStyle style, {
     required bool dark,
     required bool disabled,
+    bool pressed = false,
   }) {
-    final base = switch ((dark, disabled)) {
-      (false, false) => _light,
-      (false, true) => _lightDisabled,
-      (true, false) => _dark,
-      (true, true) => _darkDisabled,
+    final base = switch ((dark, disabled, pressed)) {
+      (false, false, false) => _light,
+      (false, false, true) => _lightPressed,
+      (false, true, _) => _lightDisabled,
+      (true, false, false) => _dark,
+      (true, false, true) => _darkPressed,
+      (true, true, _) => _darkDisabled,
     };
     final custom =
         !disabled && style.kindOf(Prop.accentColor) == ValueKind.color;
     if (!custom) return base;
-    final accent = style.numberOf(Prop.accentColor).toInt() | 0xFF000000;
+    final chosen = style.numberOf(Prop.accentColor).toInt() | 0xFF000000;
+    final accent = switch (pressed) {
+      true => pressedAccent(chosen),
+      false => chosen,
+    };
     return ControlPalette(
       background: base.background,
       border: base.border,
@@ -65,6 +72,32 @@ final class ControlPalette {
     meterGood: 0xFF107C10,
     meterFair: 0xFFFFB900,
     meterPoor: 0xFFD83B01,
+  );
+  static const ControlPalette _lightPressed = ControlPalette(
+    background: 0xFFFFFFFF,
+    border: 0xFF8D8D8D,
+    accent: 0xFF3793FF,
+    mark: 0xFFFFFFFF,
+    track: 0xFFF5F5F5,
+    trackEdge: 0x808D8D8D,
+    trackAccent: 0xFF3793FF,
+    meterEdge: 0xFFCBCBCB,
+    meterGood: 0xFF107C10,
+    meterFair: 0xFFFFB900,
+    meterPoor: 0xFFD83B01,
+  );
+  static const ControlPalette _darkPressed = ControlPalette(
+    background: 0xFF3B3B3B,
+    border: 0xFF6E6E6E,
+    accent: 0xFF61A9FF,
+    mark: 0xFF3B3B3B,
+    track: 0xFF3B3B3B,
+    trackEdge: 0xFF6E6E6E,
+    trackAccent: 0xFF61A9FF,
+    meterEdge: 0xFF858585,
+    meterGood: 0xFF74B374,
+    meterFair: 0xFFF2C812,
+    meterPoor: 0xFFE98F6D,
   );
   static const ControlPalette _lightDisabled = ControlPalette(
     background: 0xFFF8F8F8,
@@ -123,6 +156,55 @@ final class ControlPalette {
   final int meterGood;
   final int meterFair;
   final int meterPoor;
+
+  /// What an [accent] the page chose turns into while its control is
+  /// pressed: its lightness 0.11 up when the colour is dark, as Chrome
+  /// tells dark from light by luminance, else 0.11 down.
+  static int pressedAccent(int accent) {
+    final red = ((accent >> 16) & 0xFF) / 255;
+    final green = ((accent >> 8) & 0xFF) / 255;
+    final blue = (accent & 0xFF) / 255;
+    final high = math.max(red, math.max(green, blue));
+    final low = math.min(red, math.min(green, blue));
+    final lightness = (high + low) / 2;
+    final chroma = high - low;
+    final saturation = switch (chroma == 0) {
+      true => 0.0,
+      false => chroma / (1 - (2 * lightness - 1).abs()),
+    };
+    final hue = switch (chroma == 0) {
+      true => 0.0,
+      false when high == red => ((green - blue) / chroma) % 6,
+      false when high == green => (blue - red) / chroma + 2,
+      false => (red - green) / chroma + 4,
+    };
+    final isDark = _luminance(accent) < _luminanceMidpoint;
+    final shifted =
+        (lightness +
+                switch (isDark) {
+                  true => _pressedShift,
+                  false => -_pressedShift,
+                })
+            .clamp(0.0, 1.0);
+    final c = (1 - (2 * shifted - 1).abs()) * saturation;
+    final x = c * (1 - (hue % 2 - 1).abs());
+    final m = shifted - c / 2;
+    final (r, g, b) = switch (hue.floor()) {
+      0 => (c, x, 0.0),
+      1 => (x, c, 0.0),
+      2 => (0.0, c, x),
+      3 => (0.0, x, c),
+      4 => (x, 0.0, c),
+      _ => (c, 0.0, x),
+    };
+    int channel(double value) => ((value + m) * 255).round().clamp(0, 255);
+    return 0xFF000000 | channel(r) << 16 | channel(g) << 8 | channel(b);
+  }
+
+  static const double _pressedShift = 0.11;
+
+  /// The luminance below which Chrome takes a colour for dark.
+  static const double _luminanceMidpoint = 0.211692;
 
   /// The mark drawn on an [accent] the page chose: white, or black where
   /// black reads better on it.

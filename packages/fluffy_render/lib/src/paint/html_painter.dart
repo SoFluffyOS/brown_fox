@@ -602,7 +602,29 @@ final class HtmlPainter {
 
   /// Draws the border of a box: its `border-image` once the image is there,
   /// the plain border before that or when there is none.
-  void _paintBorders(ui.Canvas canvas, ComputedStyle style, ui.RRect box) {
+  /// Whether [node] is a button in the look the user-agent sheet gives it
+  /// that the mouse holds down, which Chrome's theme draws pressed.
+  bool _pressedButton(int node, ComputedStyle style) {
+    final arena = _engine.arena;
+    if (arena.stateFlags[node] & StateFlags.active == 0) return false;
+    final button = switch (arena.tagAtom[node]) {
+      Atoms.button => true,
+      Atoms.input => switch ((arena.attribute(node, Atoms.typeAttr) ?? '')
+          .toLowerCase()) {
+        'submit' || 'button' || 'reset' => true,
+        _ => false,
+      },
+      _ => false,
+    };
+    return button && ControlMetrics.isNativeButton(style);
+  }
+
+  void _paintBorders(
+    ui.Canvas canvas,
+    ComputedStyle style,
+    ui.RRect box, {
+    bool pressed = false,
+  }) {
     if (_borderImages.urlOf(style) case final source?) {
       final drawn = _borderImages.paint(canvas, style, box.outerRect, [
         style.pxOf(Prop.borderTopWidth),
@@ -617,6 +639,7 @@ final class HtmlPainter {
       style,
       box,
       scale: _engine.deviceScale,
+      pressed: pressed,
     );
   }
 
@@ -913,7 +936,12 @@ final class HtmlPainter {
         // behind the box.
         final blendsLayers = _backgrounds.blendsLayers(style);
         if (blendsLayers) canvas.saveLayer(rounded.outerRect, ui.Paint());
-        _decoration.paintBackground(canvas, style, rounded);
+        _decoration.paintBackground(
+          canvas,
+          style,
+          rounded,
+          pressed: _pressedButton(node, style),
+        );
         if (_backgrounds.hasImages(style)) {
           final box = BoxMetrics(style, width);
           _backgrounds.paintImages(
@@ -937,7 +965,12 @@ final class HtmlPainter {
           _decoration.paddingBox(style, rounded),
         );
       }
-      _paintBorders(canvas, style, rounded);
+      _paintBorders(
+        canvas,
+        style,
+        rounded,
+        pressed: _pressedButton(node, style),
+      );
       // A marker outside the box is cut away by the box's own clip, as in
       // a browser, where a list item that hides its overflow shows none.
       final markerClipped = clips && !ListMarker.isInside(style);

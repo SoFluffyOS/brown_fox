@@ -285,11 +285,13 @@ final class ControlPainter {
     _stroke.isAntiAlias = true;
   }
 
-  /// The palette [node] in [style] is drawn in.
+  /// The palette [node] in [style] is drawn in, pressed while the mouse
+  /// holds it.
   ControlPalette _palette(int node, ComputedStyle style) => ControlPalette.of(
     style,
     dark: engine.styles.colorSchemes.styleIsDark(style),
     disabled: engine.arena.hasAttribute(node, Atoms.disabled),
+    pressed: engine.arena.stateFlags[node] & StateFlags.active != 0,
   );
 
   /// The square Chrome draws a checkbox or radio button in: the largest
