@@ -128,7 +128,7 @@ final class PageSelection {
     var bestDistance = 1 << 30;
     for (final span in run.spans) {
       if (offset >= span.start && offset <= span.end) {
-        return TextPoint(span.node, offset - span.start);
+        return TextPoint(span.node, span.shownAt(offset));
       }
       final distance = math.min(
         (offset - span.start).abs(),
@@ -141,7 +141,7 @@ final class PageSelection {
     }
     if (best == null) return null;
     final clamped = offset.clamp(best.start, best.end);
-    return TextPoint(best.node, clamped - best.start);
+    return TextPoint(best.node, best.shownAt(clamped));
   }
 
   TextPoint? _nearestPoint(double x, double documentY) {
@@ -325,7 +325,7 @@ final class PageSelection {
     for (var index = 0; index < runs.length; index++) {
       for (final span in runs[index].spans) {
         if (span.node == point.node) {
-          return (index, span.start + point.offset);
+          return (index, span.paragraphAt(point.offset));
         }
       }
     }
@@ -508,7 +508,9 @@ final class PageSelection {
     final table = _table();
     for (final run in table.runs) {
       for (final span in run.spans) {
-        if (span.node == point.node) return (run, span.start + point.offset);
+        if (span.node == point.node) {
+          return (run, span.paragraphAt(point.offset));
+        }
       }
     }
     return null;

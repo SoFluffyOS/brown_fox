@@ -66,6 +66,15 @@ final class InlineRun {
   /// again to draw the run says the same.
   Set<int> isolatedEdges = const {};
 
+  /// Where lines start inside boxes under `box-decoration-break: clone`,
+  /// which the paragraph writes their edges around, so one built again to
+  /// draw the run says the same.
+  Set<int> cloneBreaks = const {};
+
+  /// The boxes under `box-decoration-break: clone` whose edges the
+  /// paragraph writes on every line a piece of them stands on.
+  Set<int> clonedBoxes = const {};
+
   /// Where its lines stand beside floats, so the paragraph is built the
   /// same way again; `null` for a run clear of floats, and for one whose
   /// lines beside floats could not be planned, laid out narrower as a
@@ -143,7 +152,13 @@ final class InlineRun {
 
 /// A text node's slice of a paragraph.
 final class InlineSpan {
-  const InlineSpan(this.node, this.start, this.end, {this.text = ''});
+  const InlineSpan(
+    this.node,
+    this.start,
+    this.end, {
+    this.text = '',
+    this.rooms = const [],
+  });
 
   final int node;
   final int start;
@@ -152,6 +167,37 @@ final class InlineSpan {
   /// What the paragraph holds for this span, whitespace collapsed, for text
   /// search. Empty when the span's text is not kept.
   final String text;
+
+  /// Where, counted from [start] and in order, the paragraph holds edges of
+  /// cloned boxes inside the node's text, which are none of its own.
+  final List<int> rooms;
+
+  /// The offset into the node's text as shown of the paragraph's [offset].
+  int shownAt(int offset) {
+    final within = offset - start;
+    var taken = 0;
+    for (final room in rooms) {
+      if (room >= within) break;
+      taken++;
+    }
+    return within - taken;
+  }
+
+  /// The paragraph's offset of [shown], an offset into the node's text as
+  /// shown: after the edges there, or before them for the [end] of a
+  /// stretch.
+  int paragraphAt(int shown, {bool end = false}) {
+    var within = shown;
+    for (final room in rooms) {
+      final passed = switch (end) {
+        true => room < within,
+        false => room <= within,
+      };
+      if (!passed) break;
+      within++;
+    }
+    return start + within;
+  }
 }
 
 /// An inline element's slice of a paragraph, for backgrounds and hit tests.

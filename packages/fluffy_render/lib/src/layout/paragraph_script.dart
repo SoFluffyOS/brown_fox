@@ -221,7 +221,13 @@ final class ParagraphScript {
 
   /// Whether the paragraph depends on nothing but its script and width
   /// and holds no box, whose place a layout reads back from it.
-  bool get isRepeatable => !hasBoxes && edgeSuspects.isEmpty;
+  bool get isRepeatable =>
+      !hasBoxes && edgeSuspects.isEmpty && !holdsClonedBoxes;
+
+  /// Whether it holds inline boxes under `box-decoration-break: clone`,
+  /// whose edges are written where its lines start inside them, which only
+  /// a laid out paragraph tells.
+  bool holdsClonedBoxes = false;
 
   /// Inline boxes whose edges the text may have put on the wrong sides of
   /// their lines, three numbers each: the box, and the first and the last

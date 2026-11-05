@@ -6,6 +6,7 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 
 import 'package:fluffy_render/src/layout/box_metrics.dart';
+import 'package:fluffy_render/src/layout/cloned_edges.dart';
 import 'package:fluffy_render/src/layout/edge_line_ends.dart';
 import 'package:fluffy_render/src/layout/edge_sides.dart';
 import 'package:fluffy_render/src/layout/float_lines.dart';
@@ -78,6 +79,9 @@ final class InlineLayouter {
     var noWrap = measured?.noWrap ?? false;
     var script = measured?.script;
     var isolated = const <int>{};
+    var cloneBreaks = const <int>{};
+    var cloned = const <int>{};
+    var clonedRooms = const <int>[];
     InlineBuilder build() {
       final builder = _build(
         block,
@@ -87,6 +91,7 @@ final class InlineLayouter {
         breakIndent,
         head: head,
         isolated: isolated,
+        cloneBreaks: cloneBreaks,
         beside: beside != null,
       );
       spans = builder.spans;
@@ -95,6 +100,8 @@ final class InlineLayouter {
       tail = builder.tailNodes;
       tailPlaceholder = builder.tailPlaceholder;
       plain = builder.plainAtomics;
+      cloned = builder.cloned.nodes;
+      clonedRooms = builder.cloned.written;
       if (beside != null) {
         final starts = builder.itemStarts;
         beside.anchorOffsets = [
@@ -183,7 +190,39 @@ final class InlineLayouter {
         beside: beside,
       );
     }
+    // Lines that start inside a cloned box are written again with its
+    // edges around them, until they start where the edges stand.
+    for (var pass = 0; pass < _clonePasses && edged.holdsClonedBoxes; pass++) {
+      final built = shaped.paragraph;
+      if (built == null) break;
+      final starts = ClonedEdges.lineStarts(
+        built,
+        boxes ?? const [],
+        cloned,
+        clonedRooms,
+      );
+      final settled =
+          starts.length == cloneBreaks.length &&
+          starts.containsAll(cloneBreaks);
+      if (settled) break;
+      built.dispose();
+      cloneBreaks = starts;
+      edged = build().finish();
+      shaped = _shape(
+        edged,
+        null,
+        width,
+        noWrap,
+        boxesKept: false,
+        beside: beside,
+      );
+    }
     script = edged;
+    run.cloneBreaks = cloneBreaks;
+    run.clonedBoxes = switch (cloneBreaks.isEmpty) {
+      true => const {},
+      false => cloned,
+    };
     run.isolatedEdges = isolated;
     run.floatPlan = script.floatPlan;
     run.wrapMarks = beside != null;
@@ -501,6 +540,7 @@ final class InlineLayouter {
   /// whose edges it set for the text around them: a box set again may move
   /// the lines of another.
   static const int _edgePasses = 2;
+  static const int _clonePasses = 4;
 
   /// Runs of at least this many atomic boxes keep their line tops.
   static const int _linesKeptFrom = 64;
@@ -602,7 +642,8 @@ final class InlineLayouter {
     final free = beside == null;
     // Edges set for the text around them are checked against the lines of a
     // paragraph, which numbers kept or worked out in Dart do not have.
-    final checked = script.edgeSuspects.isNotEmpty || !free;
+    final checked =
+        script.edgeSuspects.isNotEmpty || script.holdsClonedBoxes || !free;
     final cached =
         !checked && (script.isRepeatable || (script.hasBoxes && boxesKept));
     if (measured == null && cached) {
@@ -727,6 +768,7 @@ final class InlineLayouter {
     double breakIndent, {
     ({int count, int atomics, double height})? head,
     Set<int> isolated = const {},
+    Set<int> cloneBreaks = const {},
     bool beside = false,
   }) {
     final rest = switch (head) {
@@ -741,6 +783,7 @@ final class InlineLayouter {
       indent: indent,
       breakIndent: breakIndent,
       isolatedEdges: isolated,
+      cloneBreaks: cloneBreaks,
       wrapMarks: beside,
       items: rest,
     );
@@ -969,6 +1012,7 @@ final class InlineLayouter {
         false => run.tailNodes.first,
       },
       isolatedEdges: run.isolatedEdges,
+      cloneBreaks: run.cloneBreaks,
       wrapMarks: run.wrapMarks,
       items: rest,
     );

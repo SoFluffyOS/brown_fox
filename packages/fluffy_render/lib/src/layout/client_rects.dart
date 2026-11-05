@@ -581,12 +581,13 @@ final class ClientRects {
     final text = _spaces(node, span, paragraph);
     final marked = run.wrapMarks;
     final indented = run.breakIndent != 0;
-    final from =
-        span.start +
-        _shown(node, span, start, text, marked: marked, indented: indented);
-    final to =
-        span.start +
-        _shown(node, span, end, text, marked: marked, indented: indented);
+    final from = span.paragraphAt(
+      _shown(node, span, start, text, marked: marked, indented: indented),
+    );
+    final to = span.paragraphAt(
+      _shown(node, span, end, text, marked: marked, indented: indented),
+      end: true,
+    );
     final raised = _moved(parent, block);
     ui.Rect place(ui.Rect rect) => switch (transform) {
       true => _transformed(_inDocument(block, run, rect), parent),
@@ -926,7 +927,7 @@ final class ClientRects {
     bool indented = false,
   }) {
     final raw = _arena.textOf(node);
-    final length = span.end - span.start - spaces.before;
+    final length = span.end - span.start - span.rooms.length - spaces.before;
     final preserves = switch (engine.style(node).whiteSpace) {
       Kw.pre || Kw.preWrap || Kw.breakSpaces => true,
       _ => false,

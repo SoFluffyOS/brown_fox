@@ -2172,7 +2172,15 @@ final class HtmlPainter {
     // separately, so the plain text pass leaves their glyphs out.
     List<ui.Rect>? cutouts;
     for (final box in run.boxes) {
-      final taken = _paintInlineBox(canvas, paragraph, box, left, boxTop, top);
+      final taken = _paintInlineBox(
+        canvas,
+        paragraph,
+        box,
+        left,
+        boxTop,
+        top,
+        edgesWritten: run.clonedBoxes.contains(box.node),
+      );
       if (taken.isNotEmpty) (cutouts ??= []).addAll(taken);
     }
     _paintTextShadows(canvas, run, left, top);
@@ -2196,8 +2204,9 @@ final class HtmlPainter {
     InlineBoxRange box,
     double left,
     double top,
-    double textTop,
-  ) {
+    double textTop, {
+    bool edgesWritten = false,
+  }) {
     final style = _engine.style(box.node);
     if (!style.isVisible) return const [];
     final hasBackground = style.backgroundColor >> 24 != 0;
@@ -2214,10 +2223,17 @@ final class HtmlPainter {
     }
     final fade = style.opacity * _inlineFade(box.node);
     if (fade <= 0) return const [];
-    final boxes = _withoutHangingSpaces(
+    final clones = style.keywordOf(Prop.boxDecorationBreak) == Kw.clone;
+    final trimmed = _withoutHangingSpaces(
       paragraph,
       paragraph.getBoxesForRange(box.start, box.end),
     );
+    // A cloned box is drawn whole once on each of its lines, however many
+    // runs of text its piece there holds.
+    final boxes = switch (clones) {
+      true => _onePerLine(paragraph, trimmed),
+      false => trimmed,
+    };
     if (boxes.isEmpty) return const [];
     if (fade < 1) {
       canvas.saveLayer(
@@ -2237,12 +2253,14 @@ final class HtmlPainter {
       false => 0,
     };
     // Each piece of a cloned box is a whole box; the pieces of a sliced one
-    // are cut from one box set end to end.
-    final clones = style.keywordOf(Prop.boxDecorationBreak) == Kw.clone;
+    // are cut from one box set end to end. The edges of the pieces of a
+    // cloned box are written in its lines, where they took room, all but
+    // the box's own start and end.
+    final grows = clones && !edgesWritten;
     for (var index = 0; index < boxes.length; index++) {
       final textBox = boxes[index];
-      final isFirst = clones || index == leftmost;
-      final isLast = clones || index == last - leftmost;
+      final isFirst = grows || index == leftmost;
+      final isLast = grows || index == last - leftmost;
       final rect = ui.Rect.fromLTRB(
         left +
             textBox.left -
@@ -2341,7 +2359,8 @@ final class HtmlPainter {
         null => double.infinity,
       };
       final hangs = box.direction == ui.TextDirection.ltr && box.right > end;
-      trimmed.add(switch (hangs && end > box.left) {
+      if (hangs && end <= box.left) continue;
+      trimmed.add(switch (hangs) {
         true => ui.TextBox.fromLTRBD(
           box.left,
           box.top,
@@ -2353,6 +2372,54 @@ final class HtmlPainter {
       });
     }
     return trimmed;
+  }
+
+  /// [boxes] merged into one for each line they stand on, as tall as the
+  /// widest of them there; a box that only hangs past the end of its line,
+  /// as a space does, is left out where the line holds others.
+  static List<ui.TextBox> _onePerLine(
+    ui.Paragraph paragraph,
+    List<ui.TextBox> boxes,
+  ) {
+    if (boxes.length < 2) return boxes;
+    final merged = <ui.TextBox>[];
+    final widest = <double>[];
+    var line = -2;
+    for (final box in boxes) {
+      final at =
+          paragraph.getLineNumberAt(
+            paragraph
+                .getPositionForOffset(
+                  ui.Offset(box.left, (box.top + box.bottom) / 2),
+                )
+                .offset,
+          ) ??
+          -1;
+      final width = box.right - box.left;
+      if (at != line || merged.isEmpty) {
+        line = at;
+        merged.add(box);
+        widest.add(width);
+        continue;
+      }
+      final last = merged.removeLast();
+      final taller = width > widest.last;
+      if (taller) widest.last = width;
+      final (top, bottom) = switch (taller) {
+        true => (box.top, box.bottom),
+        false => (last.top, last.bottom),
+      };
+      merged.add(
+        ui.TextBox.fromLTRBD(
+          math.min(last.left, box.left),
+          top,
+          math.max(last.right, box.right),
+          bottom,
+          last.direction,
+        ),
+      );
+    }
+    return merged;
   }
 
   /// The border box of the whole inline box whose piece on one line is

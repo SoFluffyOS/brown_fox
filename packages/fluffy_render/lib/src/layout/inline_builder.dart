@@ -5,6 +5,7 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/bidi_controls.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/broken_alt.dart';
+import 'package:fluffy_render/src/layout/cloned_edges.dart';
 import 'package:fluffy_render/src/layout/intrinsic_sizes.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
@@ -46,8 +47,9 @@ final class InlineBuilder {
     this.collapseFrom = DocumentArena.noNode,
     this.isolatedEdges = const {},
     this.wrapMarks = false,
+    Set<int> cloneBreaks = const {},
     List<int> items = const [],
-  }) {
+  }) : cloned = ClonedEdges(cloneBreaks) {
     final blockStyle = engine.style(blockNode);
     _blockStyle = blockStyle;
     final clips =
@@ -123,6 +125,9 @@ final class InlineBuilder {
   /// isolated in its own direction, which puts that edge on the side the box
   /// starts on whichever way its text reads.
   final Set<int> isolatedEdges;
+
+  /// The edges of cloned boxes, written where lines start inside them.
+  final ClonedEdges cloned;
 
   /// Whether the text carries break points inside words, which a paragraph's
   /// own min-content width does not see: the narrowest its lines can be is
@@ -527,7 +532,21 @@ final class InlineBuilder {
     final breaksBefore = _pendingBreaks;
     final bidi = BidiControls.around(style);
     if (bidi != null) _addControls(bidi.open);
+    final clones =
+        glued &&
+        left + right > 0 &&
+        style.keywordOf(Prop.boxDecorationBreak) == Kw.clone;
+    if (clones) {
+      script.holdsClonedBoxes = true;
+      switch (reads) {
+        case true:
+          cloned.open(node, style, right, left);
+        case false:
+          cloned.open(node, style, left, right);
+      }
+    }
     _addChildren(node);
+    if (clones) cloned.close();
     if (bidi != null) _addControls(bidi.close);
     final end = _length;
     _boxStyle = outer;
@@ -1279,8 +1298,64 @@ final class InlineBuilder {
 
   void _emitRaw(String text) {
     if (text.isEmpty) return;
-    script.addText(text);
-    _length += text.length;
+    _writeText(text);
+  }
+
+  /// Writes [text], with the edges of the cloned boxes it is in around each
+  /// place a line starts in it, and returns it as the paragraph holds it,
+  /// an object replacement character for each edge.
+  String _writeText(String text) {
+    if (!cloned.isActive) {
+      script.addText(text);
+      _length += text.length;
+      return text;
+    }
+    final origin = _length - cloned.shift;
+    final shown = StringBuffer();
+    var from = 0;
+    void write(int end) {
+      if (end <= from) return;
+      final piece = text.substring(from, end);
+      script.addText(piece);
+      _length += piece.length;
+      shown.write(piece);
+      from = end;
+    }
+
+    void room((ComputedStyle, double) edge) {
+      final (style, across) = edge;
+      if (!script.addRoom(style, across, glued: true, edge: true)) return;
+      cloned.written.add(_length);
+      _length++;
+      shown.write('\uFFFC');
+    }
+
+    for (var index = 0; index <= text.length; index++) {
+      if (!cloned.breaks.contains(origin + index)) continue;
+      // The line starts after a space or a line break, which ends the line
+      // before it: the end goes before that, glued to the text it ends.
+      final before = index - 1;
+      final endsAtSpace =
+          before >= from &&
+          (text.codeUnitAt(before) == 0x20 || text.codeUnitAt(before) == 0x0A);
+      if (endsAtSpace) {
+        write(before);
+        cloned.ends.forEach(room);
+        write(index);
+        cloned.starts.forEach(room);
+        continue;
+      }
+      if (index == 0 || index == text.length) continue;
+      write(index);
+      cloned.ends.forEach(room);
+      script.addText('\u200B');
+      cloned.written.add(_length);
+      _length++;
+      shown.write('\u200B');
+      cloned.starts.forEach(room);
+    }
+    write(text.length);
+    return shown.toString();
   }
 
   void _addText(int node) {
@@ -1361,8 +1436,7 @@ final class InlineBuilder {
         } else if (indentsLines) {
           text = _addIndentedLines(text);
         } else {
-          script.addText(text);
-          _length += text.length;
+          text = _writeText(text);
         }
       case false:
         _addSmallCaps(text, style, allLetters: caps == Kw.allSmallCaps);
@@ -1371,7 +1445,15 @@ final class InlineBuilder {
       true => text,
       false => '',
     };
-    spans.add(InlineSpan(node, begin, _length, text: shown));
+    spans.add(
+      InlineSpan(
+        node,
+        begin,
+        _length,
+        text: shown,
+        rooms: cloned.roomsSince(begin),
+      ),
+    );
     hasContent = true;
   }
 

@@ -27,13 +27,39 @@ void main() {
     },
   );
 
-  test('a cloned box draws its start and end on every line', () async {
-    final doc = layoutHtml(
-      '$p<span style="$edges;box-decoration-break:clone">xxx xxx</span></p>',
-    );
-    final pixels = await renderPixels(doc, width: 80, height: 50);
-    expect(pixels.at(2, 10), _blue);
-    expect(pixels.at(36, 10), _lime);
-    expect(pixels.at(32, 30), _lime);
-  });
+  test(
+    'a cloned box draws its start and end on every line, where the line '
+    'has room for them',
+    () async {
+      final doc = layoutHtml(
+        '$p<span style="$edges;box-decoration-break:clone">xxx xxx</span></p>',
+      );
+      final pixels = await renderPixels(doc, width: 80, height: 50);
+      expect(pixels.at(2, 10), _blue);
+      expect(pixels.at(36, 10), _lime);
+      expect(pixels.at(40, 10), _white);
+      expect(pixels.at(2, 30), _blue);
+      expect(pixels.at(36, 30), _lime);
+      expect(pixels.at(40, 30), _white);
+    },
+  );
+
+  test(
+    'a line breaks earlier where the end of a cloned box would not fit',
+    () async {
+      // `xxx xx` and the start fill the first line; the end of the box
+      // does not fit after them, so the line breaks after `xxx`.
+      const narrow =
+          '<p style="margin:0;width:64px;font:10px/20px Ahem;color:red">';
+      final doc = layoutHtml(
+        '$narrow<span style="$edges;box-decoration-break:clone">xxx xx xx'
+        '</span></p>',
+      );
+      final pixels = await renderPixels(doc, width: 80, height: 50);
+      expect(pixels.at(36, 10), _lime);
+      expect(pixels.at(45, 10), _white);
+      expect(pixels.at(2, 30), _blue);
+      expect(pixels.at(56, 30), _lime);
+    },
+  );
 }
