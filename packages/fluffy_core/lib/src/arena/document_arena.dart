@@ -350,6 +350,7 @@ final class DocumentArena {
     _firstById.clear();
     _firstByIdKey = (-1, -1, -1);
     textOverrides.removeWhere((node, _) => dropped(node));
+    textCuts.removeWhere((node, _) => dropped(node));
     // Overrides are kept by attribute slot, which go with their nodes.
     attrOverrides.removeWhere((slot, _) => slot >= attrEnd);
     eventListeners.removeWhere((node, _) => dropped(node));

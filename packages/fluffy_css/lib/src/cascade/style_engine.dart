@@ -1631,6 +1631,8 @@ final class StyleEngine implements StyleInvalidation {
       _backdrops.remove(node);
       _placeholders.remove(node);
       _selections.remove(node);
+      _firstLetters.remove(node);
+      _firstLetterTexts.remove(node);
       _frontiers.remove(node);
       animationOverrides.remove(node);
       baseStyleId.remove(node);
