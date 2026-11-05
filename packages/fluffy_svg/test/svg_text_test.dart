@@ -165,6 +165,23 @@ void main() {
       expect(px.at(25, 17), black);
     });
 
+    test('the box of text spans the ascent and descent of its font, as a '
+        'filter region of the bounding box shows', () async {
+      final px = await renderSvg(
+        svg(
+          '<filter id="f" x="0" y="0" width="1" height="1">'
+          '<feFlood flood-color="black"/></filter>'
+          '<text x="10" y="20" font-size="10" filter="url(#f)">a</text>',
+        ),
+        height: 40,
+      );
+      // The test font rises 8 above the baseline and falls 2 below it.
+      expect(px.at(15, 11), white);
+      expect(px.at(15, 13), black);
+      expect(px.at(15, 21), black);
+      expect(px.at(15, 23), white);
+    });
+
     test('textLength spreads the characters to the length', () async {
       final px = await renderSvg(
         svg('<text y="20" font-size="10" textLength="100">ab</text>'),

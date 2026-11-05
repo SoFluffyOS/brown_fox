@@ -84,6 +84,10 @@ final class _Glyph {
   bool vertical = false;
   bool upright = false;
   double width = 0;
+
+  /// The ascent and descent of its font, which the box of the text spans.
+  double ascent = 0;
+  double descent = 0;
 }
 
 /// A run of glyphs drawn as one paragraph.
@@ -303,9 +307,9 @@ final class SvgTextLayout {
     return metrics.first.ascent + metrics.first.descent;
   }
 
-  /// The box of the whole text, which `objectBoundingBox` paints read:
-  /// from the first character's start to the last one's end, and from the
-  /// ascent to the descent of the font.
+  /// The box of the whole text, which `objectBoundingBox` paints and
+  /// filter regions read: from the first character's start to the last
+  /// one's end, and from the ascent to the descent of its font.
   ui.Rect _bounds(List<_Glyph> glyphs, ComputedStyle style) {
     var left = double.infinity;
     var right = double.negativeInfinity;
@@ -323,8 +327,8 @@ final class SvgTextLayout {
       }
       left = math.min(left, glyph.left);
       right = math.max(right, glyph.left + glyph.advance);
-      top = math.min(top, glyph.top - glyph.shift - size * 0.9);
-      bottom = math.max(bottom, glyph.top - glyph.shift + size * 0.25);
+      top = math.min(top, glyph.top - glyph.shift - glyph.ascent);
+      bottom = math.max(bottom, glyph.top - glyph.shift + glyph.descent);
     }
     return ui.Rect.fromLTRB(left, top, right, bottom);
   }
@@ -563,9 +567,17 @@ final class SvgTextLayout {
   void _measure(_Run run, ComputedStyle style, SvgTextStyler styler) {
     shaped++;
     final paragraph = _paragraph(run, style, styler);
+    final metrics = paragraph.computeLineMetrics();
+    final (ascent, descent) = switch (metrics.isEmpty) {
+      true => (style.fontSize * 0.9, style.fontSize * 0.25),
+      false => (metrics.first.ascent, metrics.first.descent),
+    };
     var offset = 0;
     var left = 0.0;
     for (final glyph in run.glyphs) {
+      glyph
+        ..ascent = ascent
+        ..descent = descent;
       final end = offset + glyph.text.length;
       final boxes = paragraph.getBoxesForRange(offset, end);
       final right = switch (boxes.isEmpty) {
