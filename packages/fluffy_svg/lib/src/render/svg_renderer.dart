@@ -34,7 +34,14 @@ final class SvgRenderer
     this.text,
     this.embeds,
     this.foreignContent,
+    this.mayBlend = true,
   });
+
+  /// False when no element of the document can have a `mix-blend-mode`,
+  /// as a standalone file that never names it: the picture then needs no
+  /// group of its own, and finding that out styles every element, even
+  /// those in `<defs>` that are never drawn.
+  final bool mayBlend;
 
   /// Where `<image>` finds the pictures it shows; none are shown without.
   final SvgEmbeds? embeds;
@@ -454,6 +461,7 @@ final class SvgRenderer
 
   /// Whether an element under [svg] blends with its backdrop.
   bool _blendsInside(int svg) {
+    if (!mayBlend) return false;
     for (final node in arena.descendants(svg)) {
       if (!arena.isElement(node)) continue;
       if (_blendOf(styles.styleOf(node)) != null) return true;

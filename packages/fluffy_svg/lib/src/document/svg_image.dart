@@ -97,12 +97,21 @@ final class SvgImage {
     final pattern = arena.atoms.intern('pattern');
     // Filters and pattern tiles are rasterized at the resolution drawn at.
     var rasterizes = false;
+    // `mix-blend-mode` is no presentation attribute: only a sheet or a
+    // `style` attribute can set it.
+    var mayBlend = false;
     for (final node in arena.descendants(document)) {
       final tag = arena.tagAtom[node];
       if (root == DocumentArena.noNode && tag == svg) root = node;
       if (tag == filter || tag == pattern) rasterizes = true;
-      if (arena.tagAtom[node] == Atoms.style) {
-        engine.addAuthorSheet(arena.textContent(node));
+      if (tag == Atoms.style) {
+        final sheet = arena.textContent(node);
+        mayBlend = mayBlend || sheet.contains('blend');
+        engine.addAuthorSheet(sheet);
+      }
+      if (mayBlend) continue;
+      if (arena.attribute(node, Atoms.style) case final inline?) {
+        mayBlend = inline.contains('blend');
       }
     }
     if (root == DocumentArena.noNode) return null;
@@ -143,6 +152,7 @@ final class SvgImage {
         styles: engine,
         text: fonts.stylerFor(arena.atoms),
         embeds: embeds,
+        mayBlend: mayBlend,
       ),
       root,
       width,

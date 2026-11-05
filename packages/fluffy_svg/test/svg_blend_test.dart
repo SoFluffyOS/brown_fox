@@ -30,6 +30,20 @@ void main() {
       expect(px.at(50, 50), 0xFF0000FF);
     });
 
+    test(
+      'a blend mode set by a style sheet blends with the picture too',
+      () async {
+        final px = await renderSvg(
+          svg(
+            '<style>.d { mix-blend-mode: difference }</style>'
+            '<defs><rect id="r" class="d" width="100" height="100" '
+            'fill="#0000ff"/></defs><use href="#r"/>',
+          ),
+        );
+        expect(px.at(50, 50), 0xFF0000FF);
+      },
+    );
+
     test('isolation keeps a blend inside its group', () async {
       final px = await renderSvg(
         svg(
