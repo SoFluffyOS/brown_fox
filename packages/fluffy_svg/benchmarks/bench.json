@@ -2,191 +2,2390 @@
  "costs": {
   "icons": {
    "fluffy_svg vector": {
-    "parse_us": 227.0,
-    "first_record_us": 49.0,
+    "parse_us": 202.0,
+    "first_record_us": 13.0,
     "first_raster_us": 46.0,
-    "warm_record_us": 3.0,
+    "warm_record_us": 2.0,
     "warm_raster_us": 37.0
    },
    "fluffy_svg raster cache": {
-    "parse_us": 227.0,
-    "first_record_us": 49.0,
+    "parse_us": 202.0,
+    "first_record_us": 13.0,
     "first_raster_us": 46.0,
-    "warm_record_us": 7.0,
-    "warm_raster_us": 32.0,
-    "rasterize_once_us": 143.0
+    "warm_record_us": 5.0,
+    "warm_raster_us": 20.0,
+    "rasterize_once_us": 93.0
    },
    "flutter_svg": {
-    "parse_us": 156.0,
-    "first_record_us": 3.0,
-    "first_raster_us": 41.0,
-    "warm_record_us": 2.0,
-    "warm_raster_us": 28.0
+    "parse_us": 151.0,
+    "first_record_us": 6.0,
+    "first_raster_us": 45.0,
+    "warm_record_us": 4.0,
+    "warm_raster_us": 30.0
    },
    "jovial_svg": {
-    "parse_us": 147.0,
+    "parse_us": 141.0,
     "first_record_us": 11.0,
-    "first_raster_us": 41.0,
+    "first_raster_us": 46.0,
     "warm_record_us": 5.0,
-    "warm_raster_us": 28.0
+    "warm_raster_us": 34.0
+   },
+   "per_file": {
+    "alert-circle.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 1325.0,
+      "first_record_us": 26.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 1325.0,
+      "first_record_us": 26.0
+     },
+     "flutter_svg": {
+      "parse_us": 580.0,
+      "first_record_us": 7.0
+     },
+     "jovial_svg": {
+      "parse_us": 297.0,
+      "first_record_us": 27.0
+     }
+    },
+    "docs_logo.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 557.0,
+      "first_record_us": 161.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 557.0,
+      "first_record_us": 161.0
+     },
+     "flutter_svg": {
+      "parse_us": 1001.0,
+      "first_record_us": 5.0
+     },
+     "jovial_svg": {
+      "parse_us": 2738.0,
+      "first_record_us": 16.0
+     }
+    },
+    "file_dart.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 242.0,
+      "first_record_us": 21.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 242.0,
+      "first_record_us": 21.0
+     },
+     "flutter_svg": {
+      "parse_us": 191.0,
+      "first_record_us": 8.0
+     },
+     "jovial_svg": {
+      "parse_us": 147.0,
+      "first_record_us": 15.0
+     }
+    },
+    "icon_flutter_solid.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 733.0,
+      "first_record_us": 340.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 733.0,
+      "first_record_us": 340.0
+     },
+     "flutter_svg": {
+      "parse_us": 822.0,
+      "first_record_us": 6.0
+     },
+     "jovial_svg": {
+      "parse_us": 938.0,
+      "first_record_us": 68.0
+     }
+    },
+    "information-circle.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 391.0,
+      "first_record_us": 17.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 391.0,
+      "first_record_us": 17.0
+     },
+     "flutter_svg": {
+      "parse_us": 357.0,
+      "first_record_us": 5.0
+     },
+     "jovial_svg": {
+      "parse_us": 313.0,
+      "first_record_us": 21.0
+     }
+    },
+    "file_audio.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 284.0,
+      "first_record_us": 17.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 284.0,
+      "first_record_us": 17.0
+     },
+     "flutter_svg": {
+      "parse_us": 250.0,
+      "first_record_us": 4.0
+     },
+     "jovial_svg": {
+      "parse_us": 158.0,
+      "first_record_us": 16.0
+     }
+    },
+    "file_binary.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 279.0,
+      "first_record_us": 19.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 279.0,
+      "first_record_us": 19.0
+     },
+     "flutter_svg": {
+      "parse_us": 234.0,
+      "first_record_us": 4.0
+     },
+     "jovial_svg": {
+      "parse_us": 159.0,
+      "first_record_us": 16.0
+     }
+    },
+    "file_c.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 271.0,
+      "first_record_us": 19.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 271.0,
+      "first_record_us": 19.0
+     },
+     "flutter_svg": {
+      "parse_us": 200.0,
+      "first_record_us": 8.0
+     },
+     "jovial_svg": {
+      "parse_us": 156.0,
+      "first_record_us": 15.0
+     }
+    },
+    "file_cmake.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 324.0,
+      "first_record_us": 22.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 324.0,
+      "first_record_us": 22.0
+     },
+     "flutter_svg": {
+      "parse_us": 301.0,
+      "first_record_us": 8.0
+     },
+     "jovial_svg": {
+      "parse_us": 266.0,
+      "first_record_us": 17.0
+     }
+    },
+    "file_cpp.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 252.0,
+      "first_record_us": 18.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 252.0,
+      "first_record_us": 18.0
+     },
+     "flutter_svg": {
+      "parse_us": 199.0,
+      "first_record_us": 10.0
+     },
+     "jovial_svg": {
+      "parse_us": 170.0,
+      "first_record_us": 15.0
+     }
+    },
+    "file_csharp.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 250.0,
+      "first_record_us": 18.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 250.0,
+      "first_record_us": 18.0
+     },
+     "flutter_svg": {
+      "parse_us": 193.0,
+      "first_record_us": 8.0
+     },
+     "jovial_svg": {
+      "parse_us": 183.0,
+      "first_record_us": 15.0
+     }
+    },
+    "file_css.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 234.0,
+      "first_record_us": 18.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 234.0,
+      "first_record_us": 18.0
+     },
+     "flutter_svg": {
+      "parse_us": 187.0,
+      "first_record_us": 7.0
+     },
+     "jovial_svg": {
+      "parse_us": 110.0,
+      "first_record_us": 15.0
+     }
+    },
+    "file_database.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 241.0,
+      "first_record_us": 18.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 241.0,
+      "first_record_us": 18.0
+     },
+     "flutter_svg": {
+      "parse_us": 185.0,
+      "first_record_us": 7.0
+     },
+     "jovial_svg": {
+      "parse_us": 147.0,
+      "first_record_us": 16.0
+     }
+    },
+    "file_docker.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 250.0,
+      "first_record_us": 15.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 250.0,
+      "first_record_us": 15.0
+     },
+     "flutter_svg": {
+      "parse_us": 277.0,
+      "first_record_us": 8.0
+     },
+     "jovial_svg": {
+      "parse_us": 307.0,
+      "first_record_us": 15.0
+     }
+    },
+    "file_env.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 237.0,
+      "first_record_us": 17.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 237.0,
+      "first_record_us": 17.0
+     },
+     "flutter_svg": {
+      "parse_us": 200.0,
+      "first_record_us": 7.0
+     },
+     "jovial_svg": {
+      "parse_us": 208.0,
+      "first_record_us": 15.0
+     }
+    },
+    "file_file.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 251.0,
+      "first_record_us": 19.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 251.0,
+      "first_record_us": 19.0
+     },
+     "flutter_svg": {
+      "parse_us": 221.0,
+      "first_record_us": 7.0
+     },
+     "jovial_svg": {
+      "parse_us": 124.0,
+      "first_record_us": 16.0
+     }
+    },
+    "file_flutter.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 235.0,
+      "first_record_us": 16.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 235.0,
+      "first_record_us": 16.0
+     },
+     "flutter_svg": {
+      "parse_us": 160.0,
+      "first_record_us": 7.0
+     },
+     "jovial_svg": {
+      "parse_us": 99.0,
+      "first_record_us": 15.0
+     }
+    },
+    "file_font.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 220.0,
+      "first_record_us": 16.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 220.0,
+      "first_record_us": 16.0
+     },
+     "flutter_svg": {
+      "parse_us": 164.0,
+      "first_record_us": 7.0
+     },
+     "jovial_svg": {
+      "parse_us": 133.0,
+      "first_record_us": 14.0
+     }
+    },
+    "file_git.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 243.0,
+      "first_record_us": 16.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 243.0,
+      "first_record_us": 16.0
+     },
+     "flutter_svg": {
+      "parse_us": 197.0,
+      "first_record_us": 7.0
+     },
+     "jovial_svg": {
+      "parse_us": 167.0,
+      "first_record_us": 14.0
+     }
+    },
+    "file_go.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 233.0,
+      "first_record_us": 16.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 233.0,
+      "first_record_us": 16.0
+     },
+     "flutter_svg": {
+      "parse_us": 192.0,
+      "first_record_us": 7.0
+     },
+     "jovial_svg": {
+      "parse_us": 220.0,
+      "first_record_us": 14.0
+     }
+    },
+    "file_gradle.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 240.0,
+      "first_record_us": 19.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 240.0,
+      "first_record_us": 19.0
+     },
+     "flutter_svg": {
+      "parse_us": 190.0,
+      "first_record_us": 7.0
+     },
+     "jovial_svg": {
+      "parse_us": 127.0,
+      "first_record_us": 14.0
+     }
+    },
+    "file_graphql.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 243.0,
+      "first_record_us": 17.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 243.0,
+      "first_record_us": 17.0
+     },
+     "flutter_svg": {
+      "parse_us": 199.0,
+      "first_record_us": 7.0
+     },
+     "jovial_svg": {
+      "parse_us": 197.0,
+      "first_record_us": 14.0
+     }
+    },
+    "file_html.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 222.0,
+      "first_record_us": 19.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 222.0,
+      "first_record_us": 19.0
+     },
+     "flutter_svg": {
+      "parse_us": 151.0,
+      "first_record_us": 7.0
+     },
+     "jovial_svg": {
+      "parse_us": 107.0,
+      "first_record_us": 14.0
+     }
+    },
+    "file_image.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 229.0,
+      "first_record_us": 16.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 229.0,
+      "first_record_us": 16.0
+     },
+     "flutter_svg": {
+      "parse_us": 188.0,
+      "first_record_us": 7.0
+     },
+     "jovial_svg": {
+      "parse_us": 130.0,
+      "first_record_us": 13.0
+     }
+    },
+    "file_java.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 225.0,
+      "first_record_us": 16.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 225.0,
+      "first_record_us": 16.0
+     },
+     "flutter_svg": {
+      "parse_us": 176.0,
+      "first_record_us": 7.0
+     },
+     "jovial_svg": {
+      "parse_us": 200.0,
+      "first_record_us": 13.0
+     }
+    },
+    "file_javascript.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 223.0,
+      "first_record_us": 16.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 223.0,
+      "first_record_us": 16.0
+     },
+     "flutter_svg": {
+      "parse_us": 159.0,
+      "first_record_us": 7.0
+     },
+     "jovial_svg": {
+      "parse_us": 146.0,
+      "first_record_us": 13.0
+     }
+    },
+    "file_json.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 246.0,
+      "first_record_us": 16.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 246.0,
+      "first_record_us": 16.0
+     },
+     "flutter_svg": {
+      "parse_us": 239.0,
+      "first_record_us": 4.0
+     },
+     "jovial_svg": {
+      "parse_us": 215.0,
+      "first_record_us": 14.0
+     }
+    },
+    "file_json5.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 226.0,
+      "first_record_us": 16.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 226.0,
+      "first_record_us": 16.0
+     },
+     "flutter_svg": {
+      "parse_us": 231.0,
+      "first_record_us": 7.0
+     },
+     "jovial_svg": {
+      "parse_us": 205.0,
+      "first_record_us": 13.0
+     }
+    },
+    "file_jsx.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 227.0,
+      "first_record_us": 14.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 227.0,
+      "first_record_us": 14.0
+     },
+     "flutter_svg": {
+      "parse_us": 203.0,
+      "first_record_us": 8.0
+     },
+     "jovial_svg": {
+      "parse_us": 314.0,
+      "first_record_us": 14.0
+     }
+    },
+    "file_kotlin.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 212.0,
+      "first_record_us": 15.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 212.0,
+      "first_record_us": 15.0
+     },
+     "flutter_svg": {
+      "parse_us": 145.0,
+      "first_record_us": 7.0
+     },
+     "jovial_svg": {
+      "parse_us": 89.0,
+      "first_record_us": 13.0
+     }
+    },
+    "file_less.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 223.0,
+      "first_record_us": 15.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 223.0,
+      "first_record_us": 15.0
+     },
+     "flutter_svg": {
+      "parse_us": 151.0,
+      "first_record_us": 7.0
+     },
+     "jovial_svg": {
+      "parse_us": 102.0,
+      "first_record_us": 13.0
+     }
+    },
+    "file_lock.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 209.0,
+      "first_record_us": 12.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 209.0,
+      "first_record_us": 12.0
+     },
+     "flutter_svg": {
+      "parse_us": 166.0,
+      "first_record_us": 4.0
+     },
+     "jovial_svg": {
+      "parse_us": 143.0,
+      "first_record_us": 13.0
+     }
+    },
+    "file_markdown.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 216.0,
+      "first_record_us": 15.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 216.0,
+      "first_record_us": 15.0
+     },
+     "flutter_svg": {
+      "parse_us": 156.0,
+      "first_record_us": 7.0
+     },
+     "jovial_svg": {
+      "parse_us": 148.0,
+      "first_record_us": 15.0
+     }
+    },
+    "file_named_analysis_options.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 207.0,
+      "first_record_us": 14.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 207.0,
+      "first_record_us": 14.0
+     },
+     "flutter_svg": {
+      "parse_us": 167.0,
+      "first_record_us": 6.0
+     },
+     "jovial_svg": {
+      "parse_us": 141.0,
+      "first_record_us": 13.0
+     }
+    },
+    "file_named_changelog.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 218.0,
+      "first_record_us": 15.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 218.0,
+      "first_record_us": 15.0
+     },
+     "flutter_svg": {
+      "parse_us": 156.0,
+      "first_record_us": 7.0
+     },
+     "jovial_svg": {
+      "parse_us": 124.0,
+      "first_record_us": 13.0
+     }
+    },
+    "file_named_cmake.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 217.0,
+      "first_record_us": 14.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 217.0,
+      "first_record_us": 14.0
+     },
+     "flutter_svg": {
+      "parse_us": 176.0,
+      "first_record_us": 7.0
+     },
+     "jovial_svg": {
+      "parse_us": 238.0,
+      "first_record_us": 14.0
+     }
+    },
+    "file_named_docker_compose.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 215.0,
+      "first_record_us": 12.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 215.0,
+      "first_record_us": 12.0
+     },
+     "flutter_svg": {
+      "parse_us": 188.0,
+      "first_record_us": 7.0
+     },
+     "jovial_svg": {
+      "parse_us": 286.0,
+      "first_record_us": 12.0
+     }
+    },
+    "file_named_dockerfile.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 212.0,
+      "first_record_us": 11.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 212.0,
+      "first_record_us": 11.0
+     },
+     "flutter_svg": {
+      "parse_us": 195.0,
+      "first_record_us": 9.0
+     },
+     "jovial_svg": {
+      "parse_us": 280.0,
+      "first_record_us": 13.0
+     }
+    },
+    "file_named_editorconfig.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 204.0,
+      "first_record_us": 13.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 204.0,
+      "first_record_us": 13.0
+     },
+     "flutter_svg": {
+      "parse_us": 172.0,
+      "first_record_us": 5.0
+     },
+     "jovial_svg": {
+      "parse_us": 189.0,
+      "first_record_us": 12.0
+     }
+    },
+    "file_named_eslint.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 202.0,
+      "first_record_us": 10.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 202.0,
+      "first_record_us": 10.0
+     },
+     "flutter_svg": {
+      "parse_us": 139.0,
+      "first_record_us": 3.0
+     },
+     "jovial_svg": {
+      "parse_us": 100.0,
+      "first_record_us": 12.0
+     }
+    },
+    "file_named_gitattributes.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 206.0,
+      "first_record_us": 10.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 206.0,
+      "first_record_us": 10.0
+     },
+     "flutter_svg": {
+      "parse_us": 152.0,
+      "first_record_us": 3.0
+     },
+     "jovial_svg": {
+      "parse_us": 143.0,
+      "first_record_us": 12.0
+     }
+    },
+    "file_named_gitignore.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 210.0,
+      "first_record_us": 14.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 210.0,
+      "first_record_us": 14.0
+     },
+     "flutter_svg": {
+      "parse_us": 149.0,
+      "first_record_us": 6.0
+     },
+     "jovial_svg": {
+      "parse_us": 142.0,
+      "first_record_us": 11.0
+     }
+    },
+    "file_named_license.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 219.0,
+      "first_record_us": 14.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 219.0,
+      "first_record_us": 14.0
+     },
+     "flutter_svg": {
+      "parse_us": 158.0,
+      "first_record_us": 6.0
+     },
+     "jovial_svg": {
+      "parse_us": 165.0,
+      "first_record_us": 11.0
+     }
+    },
+    "file_named_lock.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 205.0,
+      "first_record_us": 13.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 205.0,
+      "first_record_us": 13.0
+     },
+     "flutter_svg": {
+      "parse_us": 156.0,
+      "first_record_us": 7.0
+     },
+     "jovial_svg": {
+      "parse_us": 144.0,
+      "first_record_us": 11.0
+     }
+    },
+    "file_named_makefile.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 214.0,
+      "first_record_us": 14.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 214.0,
+      "first_record_us": 14.0
+     },
+     "flutter_svg": {
+      "parse_us": 177.0,
+      "first_record_us": 7.0
+     },
+     "jovial_svg": {
+      "parse_us": 226.0,
+      "first_record_us": 11.0
+     }
+    },
+    "file_named_package_json.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 208.0,
+      "first_record_us": 12.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 208.0,
+      "first_record_us": 12.0
+     },
+     "flutter_svg": {
+      "parse_us": 162.0,
+      "first_record_us": 6.0
+     },
+     "jovial_svg": {
+      "parse_us": 216.0,
+      "first_record_us": 11.0
+     }
+    },
+    "file_named_prettier.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 199.0,
+      "first_record_us": 15.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 199.0,
+      "first_record_us": 15.0
+     },
+     "flutter_svg": {
+      "parse_us": 146.0,
+      "first_record_us": 6.0
+     },
+     "jovial_svg": {
+      "parse_us": 132.0,
+      "first_record_us": 11.0
+     }
+    },
+    "file_named_pubspec.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 201.0,
+      "first_record_us": 13.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 201.0,
+      "first_record_us": 13.0
+     },
+     "flutter_svg": {
+      "parse_us": 143.0,
+      "first_record_us": 7.0
+     },
+     "jovial_svg": {
+      "parse_us": 130.0,
+      "first_record_us": 11.0
+     }
+    },
+    "file_named_readme.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 195.0,
+      "first_record_us": 10.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 195.0,
+      "first_record_us": 10.0
+     },
+     "flutter_svg": {
+      "parse_us": 146.0,
+      "first_record_us": 3.0
+     },
+     "jovial_svg": {
+      "parse_us": 127.0,
+      "first_record_us": 12.0
+     }
+    },
+    "file_nix.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 204.0,
+      "first_record_us": 13.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 204.0,
+      "first_record_us": 13.0
+     },
+     "flutter_svg": {
+      "parse_us": 147.0,
+      "first_record_us": 6.0
+     },
+     "jovial_svg": {
+      "parse_us": 145.0,
+      "first_record_us": 11.0
+     }
+    },
+    "file_pdf.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 191.0,
+      "first_record_us": 13.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 191.0,
+      "first_record_us": 13.0
+     },
+     "flutter_svg": {
+      "parse_us": 147.0,
+      "first_record_us": 6.0
+     },
+     "jovial_svg": {
+      "parse_us": 139.0,
+      "first_record_us": 11.0
+     }
+    },
+    "file_php.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 199.0,
+      "first_record_us": 13.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 199.0,
+      "first_record_us": 13.0
+     },
+     "flutter_svg": {
+      "parse_us": 158.0,
+      "first_record_us": 7.0
+     },
+     "jovial_svg": {
+      "parse_us": 189.0,
+      "first_record_us": 11.0
+     }
+    },
+    "file_powershell.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 197.0,
+      "first_record_us": 13.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 197.0,
+      "first_record_us": 13.0
+     },
+     "flutter_svg": {
+      "parse_us": 146.0,
+      "first_record_us": 7.0
+     },
+     "jovial_svg": {
+      "parse_us": 131.0,
+      "first_record_us": 11.0
+     }
+    },
+    "file_prisma.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 192.0,
+      "first_record_us": 13.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 192.0,
+      "first_record_us": 13.0
+     },
+     "flutter_svg": {
+      "parse_us": 144.0,
+      "first_record_us": 7.0
+     },
+     "jovial_svg": {
+      "parse_us": 128.0,
+      "first_record_us": 11.0
+     }
+    },
+    "file_proto.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 187.0,
+      "first_record_us": 13.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 187.0,
+      "first_record_us": 13.0
+     },
+     "flutter_svg": {
+      "parse_us": 140.0,
+      "first_record_us": 6.0
+     },
+     "jovial_svg": {
+      "parse_us": 112.0,
+      "first_record_us": 11.0
+     }
+    },
+    "file_python.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 202.0,
+      "first_record_us": 13.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 202.0,
+      "first_record_us": 13.0
+     },
+     "flutter_svg": {
+      "parse_us": 153.0,
+      "first_record_us": 8.0
+     },
+     "jovial_svg": {
+      "parse_us": 165.0,
+      "first_record_us": 11.0
+     }
+    },
+    "file_ruby.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 189.0,
+      "first_record_us": 13.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 189.0,
+      "first_record_us": 13.0
+     },
+     "flutter_svg": {
+      "parse_us": 142.0,
+      "first_record_us": 6.0
+     },
+     "jovial_svg": {
+      "parse_us": 121.0,
+      "first_record_us": 11.0
+     }
+    },
+    "file_rust.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 219.0,
+      "first_record_us": 10.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 219.0,
+      "first_record_us": 10.0
+     },
+     "flutter_svg": {
+      "parse_us": 255.0,
+      "first_record_us": 4.0
+     },
+     "jovial_svg": {
+      "parse_us": 543.0,
+      "first_record_us": 12.0
+     }
+    },
+    "file_sass.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 192.0,
+      "first_record_us": 12.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 192.0,
+      "first_record_us": 12.0
+     },
+     "flutter_svg": {
+      "parse_us": 161.0,
+      "first_record_us": 6.0
+     },
+     "jovial_svg": {
+      "parse_us": 194.0,
+      "first_record_us": 11.0
+     }
+    },
+    "file_scss.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 193.0,
+      "first_record_us": 13.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 193.0,
+      "first_record_us": 13.0
+     },
+     "flutter_svg": {
+      "parse_us": 160.0,
+      "first_record_us": 4.0
+     },
+     "jovial_svg": {
+      "parse_us": 194.0,
+      "first_record_us": 11.0
+     }
+    },
+    "file_shell.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 180.0,
+      "first_record_us": 9.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 180.0,
+      "first_record_us": 9.0
+     },
+     "flutter_svg": {
+      "parse_us": 135.0,
+      "first_record_us": 3.0
+     },
+     "jovial_svg": {
+      "parse_us": 87.0,
+      "first_record_us": 11.0
+     }
+    },
+    "file_sql.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 196.0,
+      "first_record_us": 10.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 196.0,
+      "first_record_us": 10.0
+     },
+     "flutter_svg": {
+      "parse_us": 135.0,
+      "first_record_us": 3.0
+     },
+     "jovial_svg": {
+      "parse_us": 116.0,
+      "first_record_us": 11.0
+     }
+    },
+    "file_svg.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 204.0,
+      "first_record_us": 10.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 204.0,
+      "first_record_us": 10.0
+     },
+     "flutter_svg": {
+      "parse_us": 151.0,
+      "first_record_us": 3.0
+     },
+     "jovial_svg": {
+      "parse_us": 161.0,
+      "first_record_us": 10.0
+     }
+    },
+    "file_swift.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 182.0,
+      "first_record_us": 9.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 182.0,
+      "first_record_us": 9.0
+     },
+     "flutter_svg": {
+      "parse_us": 135.0,
+      "first_record_us": 3.0
+     },
+     "jovial_svg": {
+      "parse_us": 118.0,
+      "first_record_us": 10.0
+     }
+    },
+    "file_test.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 193.0,
+      "first_record_us": 12.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 193.0,
+      "first_record_us": 12.0
+     },
+     "flutter_svg": {
+      "parse_us": 142.0,
+      "first_record_us": 6.0
+     },
+     "jovial_svg": {
+      "parse_us": 117.0,
+      "first_record_us": 10.0
+     }
+    },
+    "file_text.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 177.0,
+      "first_record_us": 10.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 177.0,
+      "first_record_us": 10.0
+     },
+     "flutter_svg": {
+      "parse_us": 148.0,
+      "first_record_us": 6.0
+     },
+     "jovial_svg": {
+      "parse_us": 104.0,
+      "first_record_us": 10.0
+     }
+    },
+    "file_toml.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 181.0,
+      "first_record_us": 12.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 181.0,
+      "first_record_us": 12.0
+     },
+     "flutter_svg": {
+      "parse_us": 134.0,
+      "first_record_us": 6.0
+     },
+     "jovial_svg": {
+      "parse_us": 107.0,
+      "first_record_us": 11.0
+     }
+    },
+    "file_tsx.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 194.0,
+      "first_record_us": 12.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 194.0,
+      "first_record_us": 12.0
+     },
+     "flutter_svg": {
+      "parse_us": 176.0,
+      "first_record_us": 6.0
+     },
+     "jovial_svg": {
+      "parse_us": 288.0,
+      "first_record_us": 11.0
+     }
+    },
+    "file_typescript.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 184.0,
+      "first_record_us": 12.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 184.0,
+      "first_record_us": 12.0
+     },
+     "flutter_svg": {
+      "parse_us": 150.0,
+      "first_record_us": 6.0
+     },
+     "jovial_svg": {
+      "parse_us": 130.0,
+      "first_record_us": 11.0
+     }
+    },
+    "file_video.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 194.0,
+      "first_record_us": 12.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 194.0,
+      "first_record_us": 12.0
+     },
+     "flutter_svg": {
+      "parse_us": 134.0,
+      "first_record_us": 6.0
+     },
+     "jovial_svg": {
+      "parse_us": 109.0,
+      "first_record_us": 10.0
+     }
+    },
+    "file_xml.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 176.0,
+      "first_record_us": 9.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 176.0,
+      "first_record_us": 9.0
+     },
+     "flutter_svg": {
+      "parse_us": 140.0,
+      "first_record_us": 3.0
+     },
+     "jovial_svg": {
+      "parse_us": 137.0,
+      "first_record_us": 11.0
+     }
+    },
+    "file_yaml.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 177.0,
+      "first_record_us": 12.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 177.0,
+      "first_record_us": 12.0
+     },
+     "flutter_svg": {
+      "parse_us": 132.0,
+      "first_record_us": 6.0
+     },
+     "jovial_svg": {
+      "parse_us": 104.0,
+      "first_record_us": 10.0
+     }
+    },
+    "file_zip.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 178.0,
+      "first_record_us": 12.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 178.0,
+      "first_record_us": 12.0
+     },
+     "flutter_svg": {
+      "parse_us": 134.0,
+      "first_record_us": 8.0
+     },
+     "jovial_svg": {
+      "parse_us": 117.0,
+      "first_record_us": 10.0
+     }
+    },
+    "folder_assets.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 182.0,
+      "first_record_us": 13.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 182.0,
+      "first_record_us": 13.0
+     },
+     "flutter_svg": {
+      "parse_us": 130.0,
+      "first_record_us": 6.0
+     },
+     "jovial_svg": {
+      "parse_us": 104.0,
+      "first_record_us": 10.0
+     }
+    },
+    "folder_assets_open.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 187.0,
+      "first_record_us": 11.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 187.0,
+      "first_record_us": 11.0
+     },
+     "flutter_svg": {
+      "parse_us": 134.0,
+      "first_record_us": 6.0
+     },
+     "jovial_svg": {
+      "parse_us": 99.0,
+      "first_record_us": 13.0
+     }
+    },
+    "folder_build.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 185.0,
+      "first_record_us": 11.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 185.0,
+      "first_record_us": 11.0
+     },
+     "flutter_svg": {
+      "parse_us": 162.0,
+      "first_record_us": 6.0
+     },
+     "jovial_svg": {
+      "parse_us": 214.0,
+      "first_record_us": 11.0
+     }
+    },
+    "folder_build_open.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 178.0,
+      "first_record_us": 13.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 178.0,
+      "first_record_us": 13.0
+     },
+     "flutter_svg": {
+      "parse_us": 148.0,
+      "first_record_us": 6.0
+     },
+     "jovial_svg": {
+      "parse_us": 169.0,
+      "first_record_us": 10.0
+     }
+    },
+    "folder_config.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 175.0,
+      "first_record_us": 12.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 175.0,
+      "first_record_us": 12.0
+     },
+     "flutter_svg": {
+      "parse_us": 138.0,
+      "first_record_us": 6.0
+     },
+     "jovial_svg": {
+      "parse_us": 126.0,
+      "first_record_us": 10.0
+     }
+    },
+    "folder_config_open.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 174.0,
+      "first_record_us": 12.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 174.0,
+      "first_record_us": 12.0
+     },
+     "flutter_svg": {
+      "parse_us": 138.0,
+      "first_record_us": 5.0
+     },
+     "jovial_svg": {
+      "parse_us": 126.0,
+      "first_record_us": 11.0
+     }
+    },
+    "folder_dart_tool.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 174.0,
+      "first_record_us": 12.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 174.0,
+      "first_record_us": 12.0
+     },
+     "flutter_svg": {
+      "parse_us": 136.0,
+      "first_record_us": 6.0
+     },
+     "jovial_svg": {
+      "parse_us": 83.0,
+      "first_record_us": 10.0
+     }
+    },
+    "folder_dart_tool_open.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 169.0,
+      "first_record_us": 12.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 169.0,
+      "first_record_us": 12.0
+     },
+     "flutter_svg": {
+      "parse_us": 128.0,
+      "first_record_us": 6.0
+     },
+     "jovial_svg": {
+      "parse_us": 81.0,
+      "first_record_us": 10.0
+     }
+    },
+    "folder_docs.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 173.0,
+      "first_record_us": 13.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 173.0,
+      "first_record_us": 13.0
+     },
+     "flutter_svg": {
+      "parse_us": 137.0,
+      "first_record_us": 6.0
+     },
+     "jovial_svg": {
+      "parse_us": 112.0,
+      "first_record_us": 10.0
+     }
+    },
+    "folder_docs_open.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 178.0,
+      "first_record_us": 12.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 178.0,
+      "first_record_us": 12.0
+     },
+     "flutter_svg": {
+      "parse_us": 141.0,
+      "first_record_us": 6.0
+     },
+     "jovial_svg": {
+      "parse_us": 163.0,
+      "first_record_us": 10.0
+     }
+    },
+    "folder_folder.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 173.0,
+      "first_record_us": 12.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 173.0,
+      "first_record_us": 12.0
+     },
+     "flutter_svg": {
+      "parse_us": 130.0,
+      "first_record_us": 6.0
+     },
+     "jovial_svg": {
+      "parse_us": 97.0,
+      "first_record_us": 10.0
+     }
+    },
+    "folder_folder_open.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 181.0,
+      "first_record_us": 12.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 181.0,
+      "first_record_us": 12.0
+     },
+     "flutter_svg": {
+      "parse_us": 133.0,
+      "first_record_us": 6.0
+     },
+     "jovial_svg": {
+      "parse_us": 107.0,
+      "first_record_us": 10.0
+     }
+    },
+    "folder_git.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 178.0,
+      "first_record_us": 12.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 178.0,
+      "first_record_us": 12.0
+     },
+     "flutter_svg": {
+      "parse_us": 135.0,
+      "first_record_us": 6.0
+     },
+     "jovial_svg": {
+      "parse_us": 138.0,
+      "first_record_us": 10.0
+     }
+    },
+    "folder_git_open.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 174.0,
+      "first_record_us": 12.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 174.0,
+      "first_record_us": 12.0
+     },
+     "flutter_svg": {
+      "parse_us": 136.0,
+      "first_record_us": 6.0
+     },
+     "jovial_svg": {
+      "parse_us": 133.0,
+      "first_record_us": 10.0
+     }
+    },
+    "folder_github.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 177.0,
+      "first_record_us": 12.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 177.0,
+      "first_record_us": 12.0
+     },
+     "flutter_svg": {
+      "parse_us": 138.0,
+      "first_record_us": 6.0
+     },
+     "jovial_svg": {
+      "parse_us": 140.0,
+      "first_record_us": 10.0
+     }
+    },
+    "folder_github_open.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 184.0,
+      "first_record_us": 12.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 184.0,
+      "first_record_us": 12.0
+     },
+     "flutter_svg": {
+      "parse_us": 137.0,
+      "first_record_us": 3.0
+     },
+     "jovial_svg": {
+      "parse_us": 141.0,
+      "first_record_us": 10.0
+     }
+    },
+    "folder_lib.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 176.0,
+      "first_record_us": 12.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 176.0,
+      "first_record_us": 12.0
+     },
+     "flutter_svg": {
+      "parse_us": 137.0,
+      "first_record_us": 6.0
+     },
+     "jovial_svg": {
+      "parse_us": 121.0,
+      "first_record_us": 10.0
+     }
+    },
+    "folder_lib_open.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 174.0,
+      "first_record_us": 11.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 174.0,
+      "first_record_us": 11.0
+     },
+     "flutter_svg": {
+      "parse_us": 141.0,
+      "first_record_us": 6.0
+     },
+     "jovial_svg": {
+      "parse_us": 135.0,
+      "first_record_us": 10.0
+     }
+    },
+    "folder_node_modules.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 179.0,
+      "first_record_us": 12.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 179.0,
+      "first_record_us": 12.0
+     },
+     "flutter_svg": {
+      "parse_us": 150.0,
+      "first_record_us": 7.0
+     },
+     "jovial_svg": {
+      "parse_us": 204.0,
+      "first_record_us": 10.0
+     }
+    },
+    "folder_node_modules_open.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 177.0,
+      "first_record_us": 11.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 177.0,
+      "first_record_us": 11.0
+     },
+     "flutter_svg": {
+      "parse_us": 144.0,
+      "first_record_us": 7.0
+     },
+     "jovial_svg": {
+      "parse_us": 205.0,
+      "first_record_us": 10.0
+     }
+    },
+    "folder_scripts.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 177.0,
+      "first_record_us": 12.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 177.0,
+      "first_record_us": 12.0
+     },
+     "flutter_svg": {
+      "parse_us": 133.0,
+      "first_record_us": 6.0
+     },
+     "jovial_svg": {
+      "parse_us": 135.0,
+      "first_record_us": 10.0
+     }
+    },
+    "folder_scripts_open.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 173.0,
+      "first_record_us": 9.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 173.0,
+      "first_record_us": 9.0
+     },
+     "flutter_svg": {
+      "parse_us": 129.0,
+      "first_record_us": 3.0
+     },
+     "jovial_svg": {
+      "parse_us": 114.0,
+      "first_record_us": 10.0
+     }
+    },
+    "folder_src.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 175.0,
+      "first_record_us": 12.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 175.0,
+      "first_record_us": 12.0
+     },
+     "flutter_svg": {
+      "parse_us": 138.0,
+      "first_record_us": 6.0
+     },
+     "jovial_svg": {
+      "parse_us": 175.0,
+      "first_record_us": 10.0
+     }
+    },
+    "folder_src_open.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 178.0,
+      "first_record_us": 12.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 178.0,
+      "first_record_us": 12.0
+     },
+     "flutter_svg": {
+      "parse_us": 141.0,
+      "first_record_us": 6.0
+     },
+     "jovial_svg": {
+      "parse_us": 189.0,
+      "first_record_us": 10.0
+     }
+    },
+    "folder_test.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 176.0,
+      "first_record_us": 12.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 176.0,
+      "first_record_us": 12.0
+     },
+     "flutter_svg": {
+      "parse_us": 125.0,
+      "first_record_us": 6.0
+     },
+     "jovial_svg": {
+      "parse_us": 111.0,
+      "first_record_us": 10.0
+     }
+    },
+    "folder_test_open.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 174.0,
+      "first_record_us": 12.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 174.0,
+      "first_record_us": 12.0
+     },
+     "flutter_svg": {
+      "parse_us": 131.0,
+      "first_record_us": 6.0
+     },
+     "jovial_svg": {
+      "parse_us": 111.0,
+      "first_record_us": 10.0
+     }
+    },
+    "tick-02-solid.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 186.0,
+      "first_record_us": 12.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 186.0,
+      "first_record_us": 12.0
+     },
+     "flutter_svg": {
+      "parse_us": 123.0,
+      "first_record_us": 3.0
+     },
+     "jovial_svg": {
+      "parse_us": 97.0,
+      "first_record_us": 9.0
+     }
+    }
    }
   },
   "badges": {
    "fluffy_svg vector": {
-    "parse_us": 424.0,
-    "first_record_us": 620.0,
-    "first_raster_us": 137.0,
+    "parse_us": 290.0,
+    "first_record_us": 663.0,
+    "first_raster_us": 141.0,
     "warm_record_us": 5.0,
-    "warm_raster_us": 132.0
+    "warm_raster_us": 138.0
    },
    "fluffy_svg raster cache": {
-    "parse_us": 424.0,
-    "first_record_us": 620.0,
-    "first_raster_us": 137.0,
-    "warm_record_us": 7.0,
-    "warm_raster_us": 41.0,
-    "rasterize_once_us": 780.0
+    "parse_us": 290.0,
+    "first_record_us": 663.0,
+    "first_raster_us": 141.0,
+    "warm_record_us": 6.0,
+    "warm_raster_us": 20.0,
+    "rasterize_once_us": 904.0
    },
    "flutter_svg": {
-    "parse_us": 512.0,
+    "parse_us": 511.0,
     "first_record_us": 4.0,
-    "first_raster_us": 139.0,
-    "warm_record_us": 3.0,
-    "warm_raster_us": 119.0
+    "first_raster_us": 149.0,
+    "warm_record_us": 4.0,
+    "warm_raster_us": 128.0
    },
    "jovial_svg": {
-    "parse_us": 388.0,
+    "parse_us": 384.0,
     "first_record_us": 131.0,
-    "first_raster_us": 120.0,
+    "first_raster_us": 143.0,
     "warm_record_us": 112.0,
-    "warm_raster_us": 123.0
+    "warm_raster_us": 134.0
+   },
+   "per_file": {
+    "badgen_npm.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 694.0,
+      "first_record_us": 17.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 694.0,
+      "first_record_us": 17.0
+     },
+     "flutter_svg": {
+      "parse_us": 531.0,
+      "first_record_us": 4.0
+     },
+     "jovial_svg": {
+      "parse_us": 355.0,
+      "first_record_us": 124.0
+     }
+    },
+    "build_passing.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 325.0,
+      "first_record_us": 879.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 325.0,
+      "first_record_us": 879.0
+     },
+     "flutter_svg": {
+      "parse_us": 559.0,
+      "first_record_us": 4.0
+     },
+     "jovial_svg": {
+      "parse_us": 384.0,
+      "first_record_us": 154.0
+     }
+    },
+    "coverage.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 313.0,
+      "first_record_us": 868.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 313.0,
+      "first_record_us": 868.0
+     },
+     "flutter_svg": {
+      "parse_us": 542.0,
+      "first_record_us": 5.0
+     },
+     "jovial_svg": {
+      "parse_us": 384.0,
+      "first_record_us": 150.0
+     }
+    },
+    "discord.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 320.0,
+      "first_record_us": 901.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 320.0,
+      "first_record_us": 901.0
+     },
+     "flutter_svg": {
+      "parse_us": 674.0,
+      "first_record_us": 4.0
+     },
+     "jovial_svg": {
+      "parse_us": 533.0,
+      "first_record_us": 160.0
+     }
+    },
+    "downloads.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 287.0,
+      "first_record_us": 926.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 287.0,
+      "first_record_us": 926.0
+     },
+     "flutter_svg": {
+      "parse_us": 474.0,
+      "first_record_us": 4.0
+     },
+     "jovial_svg": {
+      "parse_us": 351.0,
+      "first_record_us": 132.0
+     }
+    },
+    "flat_square.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 344.0,
+      "first_record_us": 10.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 344.0,
+      "first_record_us": 10.0
+     },
+     "flutter_svg": {
+      "parse_us": 266.0,
+      "first_record_us": 4.0
+     },
+     "jovial_svg": {
+      "parse_us": 176.0,
+      "first_record_us": 67.0
+     }
+    },
+    "for_the_badge.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 189.0,
+      "first_record_us": 173.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 189.0,
+      "first_record_us": 173.0
+     },
+     "flutter_svg": {
+      "parse_us": 388.0,
+      "first_record_us": 4.0
+     },
+     "jovial_svg": {
+      "parse_us": 250.0,
+      "first_record_us": 68.0
+     }
+    },
+    "github_actions.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 580.0,
+      "first_record_us": 8.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 580.0,
+      "first_record_us": 8.0
+     },
+     "flutter_svg": {
+      "parse_us": 511.0,
+      "first_record_us": 4.0
+     },
+     "jovial_svg": {
+      "parse_us": 441.0,
+      "first_record_us": 113.0
+     }
+    },
+    "license_mit.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 287.0,
+      "first_record_us": 756.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 287.0,
+      "first_record_us": 756.0
+     },
+     "flutter_svg": {
+      "parse_us": 494.0,
+      "first_record_us": 4.0
+     },
+     "jovial_svg": {
+      "parse_us": 478.0,
+      "first_record_us": 143.0
+     }
+    },
+    "logo_github.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 262.0,
+      "first_record_us": 687.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 262.0,
+      "first_record_us": 687.0
+     },
+     "flutter_svg": {
+      "parse_us": 637.0,
+      "first_record_us": 4.0
+     },
+     "jovial_svg": {
+      "parse_us": 461.0,
+      "first_record_us": 152.0
+     }
+    },
+    "npm_version.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 237.0,
+      "first_record_us": 622.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 237.0,
+      "first_record_us": 622.0
+     },
+     "flutter_svg": {
+      "parse_us": 455.0,
+      "first_record_us": 4.0
+     },
+     "jovial_svg": {
+      "parse_us": 298.0,
+      "first_record_us": 131.0
+     }
+    },
+    "plastic.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 240.0,
+      "first_record_us": 663.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 240.0,
+      "first_record_us": 663.0
+     },
+     "flutter_svg": {
+      "parse_us": 446.0,
+      "first_record_us": 4.0
+     },
+     "jovial_svg": {
+      "parse_us": 299.0,
+      "first_record_us": 130.0
+     }
+    },
+    "pub_version.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 236.0,
+      "first_record_us": 587.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 236.0,
+      "first_record_us": 587.0
+     },
+     "flutter_svg": {
+      "parse_us": 426.0,
+      "first_record_us": 4.0
+     },
+     "jovial_svg": {
+      "parse_us": 271.0,
+      "first_record_us": 127.0
+     }
+    },
+    "social.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 290.0,
+      "first_record_us": 265.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 290.0,
+      "first_record_us": 265.0
+     },
+     "flutter_svg": {
+      "parse_us": 606.0,
+      "first_record_us": 5.0
+     },
+     "jovial_svg": {
+      "parse_us": 441.0,
+      "first_record_us": 112.0
+     }
+    }
    }
   },
   "illustrations": {
    "fluffy_svg vector": {
-    "parse_us": 1415.0,
-    "first_record_us": 2185.0,
-    "first_raster_us": 1117.0,
-    "warm_record_us": 22.0,
-    "warm_raster_us": 1116.0
+    "parse_us": 3626.0,
+    "first_record_us": 47.0,
+    "first_raster_us": 1113.0,
+    "warm_record_us": 3.0,
+    "warm_raster_us": 1068.0
    },
    "fluffy_svg raster cache": {
-    "parse_us": 1415.0,
-    "first_record_us": 2185.0,
-    "first_raster_us": 1117.0,
-    "warm_record_us": 22.0,
-    "warm_raster_us": 1116.0,
-    "rasterize_once_us": 219.0
+    "parse_us": 3626.0,
+    "first_record_us": 47.0,
+    "first_raster_us": 1113.0,
+    "warm_record_us": 3.0,
+    "warm_raster_us": 1068.0,
+    "rasterize_once_us": 186.0
    },
    "flutter_svg": {
-    "parse_us": 4914.0,
-    "first_record_us": 25.0,
-    "first_raster_us": 1154.0,
-    "warm_record_us": 24.0,
-    "warm_raster_us": 1080.0
+    "parse_us": 4722.0,
+    "first_record_us": 24.0,
+    "first_raster_us": 1094.0,
+    "warm_record_us": 23.0,
+    "warm_raster_us": 1042.0
    },
    "jovial_svg": {
-    "parse_us": 473.0,
-    "first_record_us": 45.0,
-    "first_raster_us": 567.0,
-    "warm_record_us": 39.0,
-    "warm_raster_us": 575.0
+    "parse_us": 438.0,
+    "first_record_us": 44.0,
+    "first_raster_us": 556.0,
+    "warm_record_us": 38.0,
+    "warm_raster_us": 544.0
+   },
+   "per_file": {
+    "flag_brazil.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 4916.0,
+      "first_record_us": 47.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 4916.0,
+      "first_record_us": 47.0
+     },
+     "flutter_svg": {
+      "parse_us": 4722.0,
+      "first_record_us": 24.0
+     },
+     "jovial_svg": {}
+    },
+    "flag_ecuador.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 8345.0,
+      "first_record_us": 148.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 8345.0,
+      "first_record_us": 148.0
+     },
+     "flutter_svg": {
+      "parse_us": 18719.0,
+      "first_record_us": 138.0
+     },
+     "jovial_svg": {
+      "parse_us": 24731.0,
+      "first_record_us": 960.0
+     }
+    },
+    "flag_mexico.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 3626.0,
+      "first_record_us": 50.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 3626.0,
+      "first_record_us": 50.0
+     },
+     "flutter_svg": {
+      "parse_us": 9672.0,
+      "first_record_us": 42.0
+     },
+     "jovial_svg": {
+      "parse_us": 14669.0,
+      "first_record_us": 319.0
+     }
+    },
+    "flag_spain.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 3723.0,
+      "first_record_us": 63.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 3723.0,
+      "first_record_us": 63.0
+     },
+     "flutter_svg": {
+      "parse_us": 8123.0,
+      "first_record_us": 58.0
+     },
+     "jovial_svg": {
+      "parse_us": 12859.0,
+      "first_record_us": 343.0
+     }
+    },
+    "flag_united_states.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 468.0,
+      "first_record_us": 15.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 468.0,
+      "first_record_us": 15.0
+     },
+     "flutter_svg": {
+      "parse_us": 395.0,
+      "first_record_us": 6.0
+     },
+     "jovial_svg": {
+      "parse_us": 241.0,
+      "first_record_us": 44.0
+     }
+    },
+    "twemoji_ferris_wheel.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 244.0,
+      "first_record_us": 10.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 244.0,
+      "first_record_us": 10.0
+     },
+     "flutter_svg": {
+      "parse_us": 276.0,
+      "first_record_us": 5.0
+     },
+     "jovial_svg": {
+      "parse_us": 438.0,
+      "first_record_us": 18.0
+     }
+    },
+    "twemoji_globe.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 167.0,
+      "first_record_us": 8.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 167.0,
+      "first_record_us": 8.0
+     },
+     "flutter_svg": {
+      "parse_us": 124.0,
+      "first_record_us": 3.0
+     },
+     "jovial_svg": {
+      "parse_us": 142.0,
+      "first_record_us": 9.0
+     }
+    },
+    "twemoji_lion.svg": {
+     "fluffy_svg vector": {
+      "parse_us": 222.0,
+      "first_record_us": 9.0
+     },
+     "fluffy_svg raster cache": {
+      "parse_us": 222.0,
+      "first_record_us": 9.0
+     },
+     "flutter_svg": {
+      "parse_us": 240.0,
+      "first_record_us": 4.0
+     },
+     "jovial_svg": {
+      "parse_us": 310.0,
+      "first_record_us": 15.0
+     }
+    }
    }
   }
  },
  "frames": {
   "icons": {
    "fluffy_svg raster cache": {
-    "ui_median_ms": 1.257,
-    "ui_p90_ms": 2.05,
-    "ui_p99_ms": 2.646,
-    "ui_max_ms": 3.328,
-    "raster_median_ms": 3.662,
-    "raster_p90_ms": 3.773,
-    "raster_p99_ms": 3.956,
-    "raster_max_ms": 4.285
+    "ui_median_ms": 1.233,
+    "ui_p90_ms": 2.144,
+    "ui_p99_ms": 2.38,
+    "ui_max_ms": 2.887,
+    "raster_median_ms": 1.284,
+    "raster_p90_ms": 1.346,
+    "raster_p99_ms": 1.503,
+    "raster_max_ms": 2.333
    },
    "fluffy_svg vector": {
-    "ui_median_ms": 1.193,
-    "ui_p90_ms": 1.947,
-    "ui_p99_ms": 2.139,
-    "ui_max_ms": 2.312,
-    "raster_median_ms": 3.773,
-    "raster_p90_ms": 3.949,
-    "raster_p99_ms": 4.093,
-    "raster_max_ms": 4.154
+    "ui_median_ms": 1.212,
+    "ui_p90_ms": 2.104,
+    "ui_p99_ms": 2.471,
+    "ui_max_ms": 2.936,
+    "raster_median_ms": 3.74,
+    "raster_p90_ms": 3.907,
+    "raster_p99_ms": 4.242,
+    "raster_max_ms": 4.672
    },
    "flutter_svg": {
-    "ui_median_ms": 1.211,
-    "ui_p90_ms": 1.988,
-    "ui_p99_ms": 2.196,
-    "ui_max_ms": 4.343,
-    "raster_median_ms": 3.65,
-    "raster_p90_ms": 3.808,
-    "raster_p99_ms": 3.954,
-    "raster_max_ms": 4.484
+    "ui_median_ms": 1.744,
+    "ui_p90_ms": 2.827,
+    "ui_p99_ms": 3.765,
+    "ui_max_ms": 4.654,
+    "raster_median_ms": 3.804,
+    "raster_p90_ms": 4.374,
+    "raster_p99_ms": 4.683,
+    "raster_max_ms": 5.183
    },
    "jovial_svg": {
-    "ui_median_ms": 1.161,
-    "ui_p90_ms": 1.999,
-    "ui_p99_ms": 2.189,
-    "ui_max_ms": 2.609,
-    "raster_median_ms": 3.767,
-    "raster_p90_ms": 3.954,
-    "raster_p99_ms": 4.229,
-    "raster_max_ms": 4.411
+    "ui_median_ms": 1.2,
+    "ui_p90_ms": 2.091,
+    "ui_p99_ms": 2.419,
+    "ui_max_ms": 3.926,
+    "raster_median_ms": 3.732,
+    "raster_p90_ms": 3.894,
+    "raster_p99_ms": 4.439,
+    "raster_max_ms": 4.965
    },
    "IconData glyphs": {
-    "ui_median_ms": 1.145,
-    "ui_p90_ms": 1.958,
-    "ui_p99_ms": 2.12,
-    "ui_max_ms": 2.213,
-    "raster_median_ms": 1.633,
-    "raster_p90_ms": 1.75,
-    "raster_p99_ms": 1.907,
-    "raster_max_ms": 3.967
+    "ui_median_ms": 1.186,
+    "ui_p90_ms": 2.128,
+    "ui_p99_ms": 2.302,
+    "ui_max_ms": 2.5,
+    "raster_median_ms": 1.599,
+    "raster_p90_ms": 1.665,
+    "raster_p99_ms": 1.736,
+    "raster_max_ms": 1.883
    }
   },
   "mixed": {
    "fluffy_svg raster cache": {
-    "ui_median_ms": 0.386,
-    "ui_p90_ms": 1.479,
-    "ui_p99_ms": 8.472,
-    "ui_max_ms": 10.527,
-    "raster_median_ms": 3.602,
-    "raster_p90_ms": 3.821,
-    "raster_p99_ms": 3.982,
-    "raster_max_ms": 4.011
+    "ui_median_ms": 0.384,
+    "ui_p90_ms": 1.346,
+    "ui_p99_ms": 8.695,
+    "ui_max_ms": 9.642,
+    "raster_median_ms": 1.733,
+    "raster_p90_ms": 1.938,
+    "raster_p99_ms": 2.011,
+    "raster_max_ms": 2.115
    },
    "fluffy_svg vector": {
-    "ui_median_ms": 0.348,
-    "ui_p90_ms": 1.408,
-    "ui_p99_ms": 5.517,
-    "ui_max_ms": 7.1,
-    "raster_median_ms": 5.743,
-    "raster_p90_ms": 8.184,
-    "raster_p99_ms": 8.742,
-    "raster_max_ms": 9.094
+    "ui_median_ms": 0.352,
+    "ui_p90_ms": 1.312,
+    "ui_p99_ms": 7.477,
+    "ui_max_ms": 8.604,
+    "raster_median_ms": 5.767,
+    "raster_p90_ms": 8.224,
+    "raster_p99_ms": 8.71,
+    "raster_max_ms": 8.83
    },
    "flutter_svg": {
-    "ui_median_ms": 0.347,
-    "ui_p90_ms": 1.32,
-    "ui_p99_ms": 2.028,
-    "ui_max_ms": 2.287,
-    "raster_median_ms": 12.811,
-    "raster_p90_ms": 14.826,
-    "raster_p99_ms": 16.037,
-    "raster_max_ms": 16.383
+    "ui_median_ms": 0.356,
+    "ui_p90_ms": 1.273,
+    "ui_p99_ms": 2.146,
+    "ui_max_ms": 2.815,
+    "raster_median_ms": 12.642,
+    "raster_p90_ms": 14.831,
+    "raster_p99_ms": 15.804,
+    "raster_max_ms": 17.291
    },
    "jovial_svg": {
-    "ui_median_ms": 0.272,
+    "ui_median_ms": 0.268,
     "ui_p90_ms": 0.68,
-    "ui_p99_ms": 1.686,
-    "ui_max_ms": 2.628,
-    "raster_median_ms": 5.65,
-    "raster_p90_ms": 8.012,
-    "raster_p99_ms": 8.408,
-    "raster_max_ms": 8.61
+    "ui_p99_ms": 1.637,
+    "ui_max_ms": 2.38,
+    "raster_median_ms": 5.649,
+    "raster_p90_ms": 8.097,
+    "raster_p99_ms": 8.412,
+    "raster_max_ms": 8.559
    }
   }
  },
@@ -194,92 +2393,92 @@
   "icons": {
    "fluffy_svg raster cache": {
     "frames": 600.0,
-    "cpu_ms": 3060.0,
-    "wall_ms": 2981.0,
-    "cpu_percent": 102.65011741026501,
-    "rss_before_mb": 456.4140625,
-    "rss_after_mb": 367.40625,
-    "max_rss_mb": 2659.51953125,
-    "dart_heap_mb": 132.72215270996094,
-    "raster_cache_kib": 1433.8125
+    "cpu_ms": 1700.0,
+    "wall_ms": 1616.0,
+    "cpu_percent": 105.1980198019802,
+    "rss_before_mb": 546.25390625,
+    "rss_after_mb": 456.62109375,
+    "max_rss_mb": 2744.8828125,
+    "dart_heap_mb": 119.70587158203125,
+    "raster_cache_kib": 637.3125
    },
    "fluffy_svg vector": {
     "frames": 600.0,
-    "cpu_ms": 3050.0,
-    "wall_ms": 3006.0,
-    "cpu_percent": 101.46373918829009,
-    "rss_before_mb": 469.72265625,
-    "rss_after_mb": 375.9765625,
-    "max_rss_mb": 2668.32421875,
-    "dart_heap_mb": 125.43415832519531,
+    "cpu_ms": 3110.0,
+    "wall_ms": 3056.0,
+    "cpu_percent": 101.76701570680628,
+    "rss_before_mb": 547.16015625,
+    "rss_after_mb": 457.87109375,
+    "max_rss_mb": 2746.55078125,
+    "dart_heap_mb": 129.40538024902344,
     "raster_cache_kib": 0.0
    },
    "flutter_svg": {
     "frames": 600.0,
-    "cpu_ms": 2980.0,
-    "wall_ms": 2924.0,
-    "cpu_percent": 101.91518467852258,
-    "rss_before_mb": 455.2890625,
-    "rss_after_mb": 362.921875,
-    "max_rss_mb": 2655.27734375,
-    "dart_heap_mb": 125.80899047851562,
+    "cpu_ms": 3040.0,
+    "wall_ms": 2984.0,
+    "cpu_percent": 101.87667560321715,
+    "rss_before_mb": 545.83203125,
+    "rss_after_mb": 455.4296875,
+    "max_rss_mb": 2744.12109375,
+    "dart_heap_mb": 127.00003051757812,
     "raster_cache_kib": 0.0
    },
    "jovial_svg": {
     "frames": 600.0,
-    "cpu_ms": 3050.0,
-    "wall_ms": 2991.0,
-    "cpu_percent": 101.97258441992645,
-    "rss_before_mb": 455.8984375,
-    "rss_after_mb": 361.81640625,
-    "max_rss_mb": 2654.1640625,
-    "dart_heap_mb": 115.66630554199219,
+    "cpu_ms": 3110.0,
+    "wall_ms": 3068.0,
+    "cpu_percent": 101.36897001303781,
+    "rss_before_mb": 545.921875,
+    "rss_after_mb": 455.51953125,
+    "max_rss_mb": 2744.21484375,
+    "dart_heap_mb": 113.85502624511719,
     "raster_cache_kib": 0.0
    }
   },
   "mixed": {
    "fluffy_svg raster cache": {
     "frames": 600.0,
-    "cpu_ms": 2590.0,
-    "wall_ms": 2525.0,
-    "cpu_percent": 102.57425742574257,
-    "rss_before_mb": 520.65234375,
-    "rss_after_mb": 385.49609375,
-    "max_rss_mb": 3840.5703125,
-    "dart_heap_mb": 144.81297302246094,
-    "raster_cache_kib": 9814.3125
+    "cpu_ms": 1450.0,
+    "wall_ms": 1407.0,
+    "cpu_percent": 103.05614783226723,
+    "rss_before_mb": 598.6640625,
+    "rss_after_mb": 463.046875,
+    "max_rss_mb": 3907.13671875,
+    "dart_heap_mb": 135.6776885986328,
+    "raster_cache_kib": 4364.9375
    },
    "fluffy_svg vector": {
     "frames": 600.0,
-    "cpu_ms": 3940.0,
-    "wall_ms": 3873.0,
-    "cpu_percent": 101.72992512264395,
-    "rss_before_mb": 517.8359375,
-    "rss_after_mb": 386.9453125,
-    "max_rss_mb": 3842.01171875,
-    "dart_heap_mb": 133.37144470214844,
+    "cpu_ms": 4000.0,
+    "wall_ms": 3961.0,
+    "cpu_percent": 100.9845998485231,
+    "rss_before_mb": 609.359375,
+    "rss_after_mb": 467.84765625,
+    "max_rss_mb": 3911.9296875,
+    "dart_heap_mb": 127.74858093261719,
     "raster_cache_kib": 0.0
    },
    "flutter_svg": {
     "frames": 600.0,
-    "cpu_ms": 7570.0,
-    "wall_ms": 7501.0,
-    "cpu_percent": 100.91987734968671,
-    "rss_before_mb": 545.75390625,
-    "rss_after_mb": 394.27734375,
-    "max_rss_mb": 3849.35546875,
-    "dart_heap_mb": 135.57762145996094,
+    "cpu_ms": 7660.0,
+    "wall_ms": 7593.0,
+    "cpu_percent": 100.88239167654419,
+    "rss_before_mb": 605.27734375,
+    "rss_after_mb": 467.453125,
+    "max_rss_mb": 3911.54296875,
+    "dart_heap_mb": 120.24591064453125,
     "raster_cache_kib": 0.0
    },
    "jovial_svg": {
     "frames": 600.0,
-    "cpu_ms": 3710.0,
-    "wall_ms": 3680.0,
-    "cpu_percent": 100.81521739130434,
-    "rss_before_mb": 539.58203125,
-    "rss_after_mb": 385.48828125,
-    "max_rss_mb": 3840.5625,
-    "dart_heap_mb": 111.89115905761719,
+    "cpu_ms": 3690.0,
+    "wall_ms": 3666.0,
+    "cpu_percent": 100.65466448445171,
+    "rss_before_mb": 595.34375,
+    "rss_after_mb": 456.26953125,
+    "max_rss_mb": 3900.35546875,
+    "dart_heap_mb": 113.00588989257812,
     "raster_cache_kib": 0.0
    }
   }

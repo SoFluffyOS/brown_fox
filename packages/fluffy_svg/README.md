@@ -66,7 +66,10 @@ widget draws again as they do.
 ## Caches
 
 Parsed documents live in `SvgCache.shared` (by text, bounded by count and
-characters). An icon is then drawn as a font's glyph is: `SvgRasterCache`
+characters). A document that does not depend on the size it is drawn at
+(one with a `viewBox` or a size of its own, and no filter, pattern or
+embedded picture) is recorded once when parsed, as flutter_svg compiles a
+picture, and drawn at any size by replaying that recording. An icon is then drawn as a font's glyph is: `SvgRasterCache`
 rasterizes it once per size and device pixel ratio (on the raster thread)
 and each frame draws that bitmap on whole device pixels. The color filter,
 and the tint of a picture painted only in `currentColor`, are applied as the
@@ -76,7 +79,7 @@ pictures larger than 512 by 512 device pixels, or drawn rotated, are drawn
 as vectors from `SvgPictureCache.shared` (by document and size, at most 512
 pictures). `FluffySvg.clearCaches()` empties all three.
 
-`tool/icon_bench.sh` times a frame of a list of 200 file icons: 2.2 ms from
+`tool/icon_bench.sh` times a frame of a list of 200 file icons: 2.3 ms from
 the raster cache, 5.3 ms as vectors, 5.2 ms with flutter_svg and 1.5 ms as
 font glyphs (flutter_tester, CPU raster); see [BENCHMARKS.md](BENCHMARKS.md).
 
@@ -104,12 +107,16 @@ Shapes and paths, transforms, `viewBox` and `preserveAspectRatio`, nested
 attributes through the CSS cascade, opacity, clip paths, masks, linear and
 radial gradients, patterns, markers, dashes, text with `tspan`, `textLength`
 and `lengthAdjust`, filters (blur, offset, flood, composite, merge, color
-matrix, linear component transfer, blend, drop shadow, tile, image (a
-picture or an element), and the CSS filter functions), `<image>` (see
-above), `image-rendering`, `<switch>` and conditional attributes, and
-`<a>`. Not drawn yet: lighting, turbulence, morphology, convolution and
-displacement filter primitives (they pass their input through), `<textPath>`, and SMIL animation; CSS filter functions are drawn,
-`url()` mixed with them is not.
+matrix, component transfer, blend, drop shadow, tile, image (a picture or
+an element), turbulence, diffuse and specular lighting with distant, point
+and spot lights, morphology, convolution and displacement, and the CSS
+filter functions), `<image>` (see above; a picture that cannot be had shows
+Chrome's broken-image icon), `image-rendering`, `<switch>` and conditional
+attributes, and `<a>`. The primitives that work pixel by pixel run in
+fragment shaders (`shaders/`) ported from the Skia code Chrome draws them
+with; they load once per process, and a picture drawn before they arrive is
+drawn again when they do. Not drawn yet: `<textPath>` and SMIL animation;
+CSS filter functions are drawn, `url()` mixed with them is not.
 A standalone file is read as XML: its prolog, DOCTYPE entities, CDATA and
 namespace prefixes are understood.
 
