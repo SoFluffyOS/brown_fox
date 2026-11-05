@@ -24,14 +24,16 @@ final class ElementSignals {
   var _worth = 0;
 
   /// Whether predicates may matter below a parent chain, by parent chain id:
-  /// `1` yes, `2` no, `0` not known yet.
+  /// `1` yes, `2` no, `0` not known yet. `null` where none is kept.
   final List<Uint8List?> _liveUnder = [];
-  var _liveHere = Uint8List(0);
+  Uint8List? _liveHere;
 
-  /// Whether liveness is kept per parent chain: a byte per predicate per
-  /// chain, so only while there are few predicates.
-  var _keepsLiveness = true;
-  static const int _livenessLimit = 256;
+  /// Liveness is kept a byte per predicate per parent chain, for as many
+  /// chains as fit in this many bytes; those past it work it out each time.
+  /// A page with 274 predicates, past the 256 a chain kept at most before,
+  /// worked out each one for every element.
+  static const int _livenessBudget = 1 << 22;
+  var _livenessBytes = 0;
   var _words = Int32List(0);
   var _bloom = 0;
   final List<int> _names = [];
@@ -42,18 +44,19 @@ final class ElementSignals {
   /// Starts over with the predicates of [table], which must be frozen.
   void reset(PredicateTable table) {
     _table = table;
-    _keepsLiveness = table.length <= _livenessLimit;
     _stamps = Int32List(table.length);
     _holding = Int32List(table.length);
     _worthReading = Int32List(table.length);
     _serial = 0;
     _liveUnder.clear();
+    _livenessBytes = 0;
     sets.clear();
   }
 
   /// Drops the interned sets; the ids handed out so far are void.
   void forgetSets() {
     _liveUnder.clear();
+    _livenessBytes = 0;
     sets.clear();
   }
 
@@ -67,12 +70,15 @@ final class ElementSignals {
     _serial++;
     _held = 0;
     _worth = 0;
-    if (_keepsLiveness) {
-      while (_liveUnder.length <= parent) {
-        _liveUnder.add(null);
-      }
-      _liveHere = _liveUnder[parent] ??= Uint8List(table.length);
+    while (_liveUnder.length <= parent) {
+      _liveUnder.add(null);
     }
+    var here = _liveUnder[parent];
+    if (here == null && _livenessBytes + table.length <= _livenessBudget) {
+      here = _liveUnder[parent] = Uint8List(table.length);
+      _livenessBytes += table.length;
+    }
+    _liveHere = here;
     _words = words;
     _bloom = bloom;
     _activate(table.triggeredBy(_arena.tagAtom[node]));
@@ -106,11 +112,12 @@ final class ElementSignals {
   /// Whether predicate [id] may matter below the parent chain being read.
   /// The answer holds for every element of that chain, so it is kept.
   bool _isLive(int id) {
-    if (!_keepsLiveness) return _table.isLive(id, _words, _bloom);
-    final known = _liveHere[id];
+    final here = _liveHere;
+    if (here == null) return _table.isLive(id, _words, _bloom);
+    final known = here[id];
     if (known != 0) return known == 1;
     final live = _table.isLive(id, _words, _bloom);
-    _liveHere[id] = switch (live) {
+    here[id] = switch (live) {
       true => 1,
       false => 2,
     };
