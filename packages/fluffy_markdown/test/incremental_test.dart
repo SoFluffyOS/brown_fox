@@ -102,6 +102,22 @@ void main() {
     }
   });
 
+  test('streaming a character at a time through every kind of block', () {
+    const markdown =
+        'Para\n\n1. one\n\n2. two\n\n- a\n\n* b\n\nText\n===\n\n'
+        '# h\n#x\n\n| a |\n|---|\n| 1 |\nrow\n\n> q\nlazy\n\n'
+        '```\ncode\n```\n\n- [ ] task\n  more\n\n<div>\n\n*in*\n\n'
+        '</div>\n\n[^n] and [l]\n\n[^n]: note\n\n[l]: /url\n';
+    final arena = DocumentArena(AtomTable(), capacity: 64);
+    final document = MarkdownDocument()..build(arena, '');
+    for (var end = 1; end <= markdown.length; end++) {
+      final text = markdown.substring(0, end);
+      document.update(arena, text);
+      expect(normalizedHtml(arena, 0), _whole(text), reason: text);
+      _expectLinear(arena);
+    }
+  });
+
   test('edits anywhere keep the tree a whole build makes', () {
     final random = Random(7);
     const pieces = [

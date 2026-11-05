@@ -1,5 +1,6 @@
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_html/fluffy_html.dart';
+import 'package:fluffy_markdown/src/block/block.dart';
 import 'package:fluffy_markdown/src/document/markdown_source_map.dart';
 import 'package:fluffy_markdown/src/emit/emit.dart';
 import 'package:fluffy_markdown/src/text/text.dart';
@@ -73,7 +74,12 @@ final class MarkdownDocument implements DocumentBuilder {
     _pendingSame = before == text;
     if (_pendingSame) return arena.length;
     final kept = _commonPrefix(before, text);
-    final first = _firstBlockToParse(builder, text, kept);
+    final first = _firstBlockToParse(
+      builder,
+      text,
+      kept,
+      appends: kept == before.length,
+    );
     if (first < 0) return DocumentArena.noNode;
     final topLevel = builder.topLevel;
     final cut = topLevel.firstNode[first];
@@ -137,12 +143,15 @@ final class MarkdownDocument implements DocumentBuilder {
   /// last up to [kept], or `-1` for the whole: the block holding the line
   /// [kept] is on, and the one before it when that line starts a block, as
   /// a changed line may join the block before it, as a lazy line or a
-  /// setext underline does.
+  /// setext underline does. Text that only [appends] to the last cannot
+  /// make a line join a block a blank line closed, nor indent it; only a
+  /// list a blank line leaves open takes a line that grows into an item.
   static int _firstBlockToParse(
     MarkdownBuilder builder,
     String text,
-    int kept,
-  ) {
+    int kept, {
+    required bool appends,
+  }) {
     var lineStart = kept;
     while (lineStart > 0 && !Chars.isLineEnd(text.codeUnitAt(lineStart - 1))) {
       lineStart--;
@@ -156,7 +165,14 @@ final class MarkdownDocument implements DocumentBuilder {
     }
     if (holder < 0) return -1;
     var first = holder;
-    if (blocks.lineStart[topLevel.block[holder]] == lineStart) first--;
+    final startsBlock = blocks.lineStart[topLevel.block[holder]] == lineStart;
+    final closedBefore =
+        appends &&
+        _followsBlankLine(text, lineStart) &&
+        !(holder > 0 &&
+            blocks.kind[topLevel.block[holder - 1]] == BlockKind.list &&
+            _mayStartItem(text, lineStart));
+    if (startsBlock && !closedBefore) first--;
     // Blocks that start on the same line go together.
     while (first > 0 &&
         blocks.lineStart[topLevel.block[first - 1]] ==
@@ -164,6 +180,41 @@ final class MarkdownDocument implements DocumentBuilder {
       first--;
     }
     return first;
+  }
+
+  /// Whether the line at [lineStart] may grow into a list item, which joins
+  /// a list a blank line does not close.
+  static bool _mayStartItem(String text, int lineStart) {
+    var cursor = lineStart;
+    while (cursor < text.length &&
+        Chars.isSpaceOrTab(text.codeUnitAt(cursor))) {
+      cursor++;
+    }
+    if (cursor >= text.length) return true;
+    final unit = text.codeUnitAt(cursor);
+    return unit == Chars.dash ||
+        unit == Chars.plus ||
+        unit == Chars.star ||
+        Chars.isDigit(unit);
+  }
+
+  /// Whether the line before the one at [lineStart] is blank.
+  static bool _followsBlankLine(String text, int lineStart) {
+    var cursor = lineStart;
+    if (cursor == 0) return false;
+    cursor--;
+    if (text.codeUnitAt(cursor) == Chars.lineFeed &&
+        cursor > 0 &&
+        text.codeUnitAt(cursor - 1) == Chars.carriageReturn) {
+      cursor--;
+    }
+    while (cursor > 0) {
+      final unit = text.codeUnitAt(cursor - 1);
+      if (Chars.isLineEnd(unit)) return true;
+      if (!Chars.isSpaceOrTab(unit)) return false;
+      cursor--;
+    }
+    return true;
   }
 
   /// The elements open where the block went in: [parent] and those above
