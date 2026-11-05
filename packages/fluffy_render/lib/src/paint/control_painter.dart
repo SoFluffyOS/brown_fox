@@ -1,8 +1,10 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/layout.dart';
+import 'package:fluffy_render/src/paint/control_palette.dart';
 import 'package:fluffy_render/src/paint/field_geometry.dart';
 
 /// Paints the inside of form controls: text fields, buttons, checkboxes,
@@ -95,6 +97,9 @@ final class ControlPainter {
     switch (type) {
       case 'hidden':
         return;
+      case 'checkbox' || 'radio'
+          when style.keywordOf(Prop.appearance) == Kw.none:
+        return;
       case 'checkbox':
         _checkbox(canvas, node, style, left, top, width, height);
       case 'radio':
@@ -137,6 +142,57 @@ final class ControlPainter {
     }
   }
 
+  /// The palette [node] in [style] is drawn in.
+  ControlPalette _palette(int node, ComputedStyle style) => ControlPalette.of(
+    style,
+    dark: engine.styles.colorSchemes.styleIsDark(style),
+    disabled: engine.arena.hasAttribute(node, Atoms.disabled),
+  );
+
+  /// The square Chrome draws a checkbox or radio button in: the largest
+  /// that fits its content box, centred.
+  static ui.Rect _square(double left, double top, double width, double height) {
+    final size = math.min(width, height);
+    return ui.Rect.fromLTWH(
+      left + (width - size) / 2,
+      top + (height - size) / 2,
+      size,
+      size,
+    );
+  }
+
+  /// Draws the field and the border both kinds share, as Chrome's theme
+  /// does, with corners of [radius]: the field a pixel in, so its edge
+  /// does not show past the border's antialiasing, and the border a
+  /// pixel's stroke within the square, unless [bordered] is false.
+  void _checkCommon(
+    ui.Canvas canvas,
+    ui.Rect square,
+    double radius,
+    ControlPalette palette, {
+    required bool bordered,
+  }) {
+    _paint.color = ui.Color(palette.background);
+    canvas.drawRRect(
+      ui.RRect.fromRectAndRadius(
+        square.deflate(1),
+        ui.Radius.circular(radius),
+      ),
+      _paint,
+    );
+    if (!bordered) return;
+    _stroke
+      ..color = ui.Color(palette.border)
+      ..strokeWidth = 1;
+    canvas.drawRRect(
+      ui.RRect.fromRectAndRadius(
+        square.deflate(0.5),
+        ui.Radius.circular(radius),
+      ),
+      _stroke,
+    );
+  }
+
   void _checkbox(
     ui.Canvas canvas,
     int node,
@@ -146,31 +202,42 @@ final class ControlPainter {
     double width,
     double height,
   ) {
-    final checked = engine.arena.controls.isChecked(node);
-    final rect = ui.RRect.fromRectAndRadius(
-      ui.Rect.fromLTWH(left, top, width, height),
-      const ui.Radius.circular(2),
+    final controls = engine.arena.controls;
+    final checked = controls.isChecked(node);
+    final mixed = controls.isIndeterminate(node);
+    final palette = _palette(node, style);
+    final square = _square(left, top, width, height);
+    if (square.isEmpty) return;
+    const radius = 2.0;
+    _checkCommon(canvas, square, radius, palette, bordered: !checked);
+    if (!checked && !mixed) return;
+    _paint.color = ui.Color(palette.accent);
+    canvas.drawRRect(
+      ui.RRect.fromRectAndRadius(square, const ui.Radius.circular(radius)),
+      _paint,
     );
-    _paint.color = ui.Color(switch (checked) {
-      true => 0xFF0075FF,
-      false => 0xFFFFFFFF,
-    });
-    canvas.drawRRect(rect, _paint);
-    _stroke
-      ..color = const ui.Color(0xFF767676)
-      ..strokeWidth = 1;
-    canvas.drawRRect(rect.deflate(0.5), _stroke);
-    if (!checked) return;
-    _stroke
-      ..color = const ui.Color(0xFFFFFFFF)
-      ..strokeWidth = 2
-      ..strokeCap = ui.StrokeCap.round;
+    final size = square.width;
+    if (mixed) {
+      final dash = ui.Rect.fromCenter(
+        center: square.center,
+        width: size * 0.6,
+        height: size * 0.16,
+      );
+      _paint.color = ui.Color(palette.mark);
+      canvas.drawRRect(
+        ui.RRect.fromRectAndRadius(dash, ui.Radius.circular(size * 0.04)),
+        _paint,
+      );
+      return;
+    }
     final path = ui.Path()
-      ..moveTo(left + width * 0.22, top + height * 0.52)
-      ..lineTo(left + width * 0.42, top + height * 0.72)
-      ..lineTo(left + width * 0.78, top + height * 0.3);
+      ..moveTo(square.left + size * 0.2, square.center.dy)
+      ..relativeLineTo(size * 0.2, size * 0.2)
+      ..lineTo(square.right - size * 0.2, square.top + size * 0.2);
+    _stroke
+      ..color = ui.Color(palette.mark)
+      ..strokeWidth = size * 0.16;
     canvas.drawPath(path, _stroke);
-    _stroke.strokeCap = ui.StrokeCap.butt;
   }
 
   void _radio(
@@ -183,20 +250,30 @@ final class ControlPainter {
     double height,
   ) {
     final checked = engine.arena.controls.isChecked(node);
-    final center = ui.Offset(left + width / 2, top + height / 2);
-    final radius = width / 2;
-    _paint.color = const ui.Color(0xFFFFFFFF);
-    canvas.drawCircle(center, radius, _paint);
-    _stroke
-      ..color = switch (checked) {
-        true => const ui.Color(0xFF0075FF),
-        false => const ui.Color(0xFF767676),
-      }
-      ..strokeWidth = 1;
-    canvas.drawCircle(center, radius - 0.5, _stroke);
+    final palette = _palette(node, style);
+    final square = _square(left, top, width, height);
+    if (square.isEmpty) return;
+    final radius = square.width / 2;
+    _checkCommon(canvas, square, radius, palette, bordered: true);
     if (!checked) return;
-    _paint.color = const ui.Color(0xFF0075FF);
-    canvas.drawCircle(center, radius * 0.5, _paint);
+    _stroke
+      ..color = ui.Color(palette.accent)
+      ..strokeWidth = 1;
+    canvas.drawRRect(
+      ui.RRect.fromRectAndRadius(
+        square.deflate(0.5),
+        ui.Radius.circular(radius),
+      ),
+      _stroke,
+    );
+    _paint.color = ui.Color(palette.accent);
+    canvas.drawRRect(
+      ui.RRect.fromRectAndRadius(
+        square.deflate(square.width * 0.2),
+        ui.Radius.circular(radius),
+      ),
+      _paint,
+    );
   }
 
   void _range(
