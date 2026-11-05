@@ -22,6 +22,8 @@ final class SvgAttributeCache {
   final Map<int, Affine?> _transforms = {};
   final Map<int, int> _references = {};
   final Map<int, bool> _cycles = {};
+  final Map<int, (double, double, double, double)?> _viewBoxes = {};
+  final Map<int, ((double, double)?, bool)> _aspects = {};
 
   /// Empties the cache when the document changed since it was filled.
   void _check() {
@@ -37,6 +39,8 @@ final class SvgAttributeCache {
     _transforms.clear();
     _references.clear();
     _cycles.clear();
+    _viewBoxes.clear();
+    _aspects.clear();
   }
 
   /// The path of [node] made by [make], kept.
@@ -57,6 +61,25 @@ final class SvgAttributeCache {
   int reference(int node, int Function() find) {
     _check();
     return _references[node] ??= find();
+  }
+
+  /// The `viewBox` of [node] read by [read], kept.
+  (double, double, double, double)? viewBox(
+    int node,
+    (double, double, double, double)? Function() read,
+  ) {
+    _check();
+    if (_viewBoxes.containsKey(node)) return _viewBoxes[node];
+    return _viewBoxes[node] = read();
+  }
+
+  /// The `preserveAspectRatio` of [node] read by [read], kept.
+  ((double, double)?, bool) aspect(
+    int node,
+    ((double, double)?, bool) Function() read,
+  ) {
+    _check();
+    return _aspects[node] ??= read();
   }
 
   /// Whether the `<use>` [node] leads back to itself, kept.

@@ -834,12 +834,22 @@ final class SvgRenderer
   /// Whether [svg] has a usable `viewBox`.
   bool hasViewBox(int svg) => _box(svg) != null;
 
-  (double, double, double, double)? _box(int svg) {
+  (double, double, double, double)? _box(int svg) =>
+      _kept.viewBox(svg, () => _readBox(svg));
+
+  /// `viewBox` attributes read since the process started; for tests.
+  static int viewBoxesRead = 0;
+
+  static final RegExp _listSeparators = RegExp(r'[\s,]+');
+  static final RegExp _spaces = RegExp(r'\s+');
+
+  (double, double, double, double)? _readBox(int svg) {
+    viewBoxesRead++;
     final raw = arena.attribute(svg, _viewBox);
     if (raw == null) return null;
     final parts = raw
         .trim()
-        .split(RegExp(r'[\s,]+'))
+        .split(_listSeparators)
         .map(double.tryParse)
         .toList();
     if (parts.length != 4) return null;
@@ -860,12 +870,18 @@ final class SvgRenderer
   /// `<image>` gives the document it shows.
   (int, String)? _aspectOverride;
 
-  ((double, double)?, bool) _aspect(int svg) {
-    final raw = switch (_aspectOverride) {
-      (final node, final value) when node == svg => value.trim(),
-      _ => (arena.attribute(svg, _preserve) ?? 'xMidYMid meet').trim(),
-    };
-    final words = raw.split(RegExp(r'\s+'));
+  ((double, double)?, bool) _aspect(int svg) => switch (_aspectOverride) {
+    (final node, final value) when node == svg => _readAspect(value.trim()),
+    _ => _kept.aspect(
+      svg,
+      () => _readAspect(
+        (arena.attribute(svg, _preserve) ?? 'xMidYMid meet').trim(),
+      ),
+    ),
+  };
+
+  ((double, double)?, bool) _readAspect(String raw) {
+    final words = raw.split(_spaces);
     var align = words.first.toLowerCase();
     if (align == 'defer' && words.length > 1) align = words[1].toLowerCase();
     final slice = words.contains('slice');
