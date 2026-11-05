@@ -470,9 +470,30 @@ final class HtmlParser {
       _popTo(Atoms.head, after: after, before: lessThan);
       return after;
     }
-    if (tag == Atoms.p && !_isOpen(Atoms.p)) return after;
+    if (tag == Atoms.p && !_isOpen(Atoms.p)) {
+      _emptyParagraph(lessThan, after);
+      return after;
+    }
     _popTo(tag, after: after, before: lessThan);
     return after;
+  }
+
+  /// The empty `<p>` an end p with no p open makes, as the tree builder
+  /// makes one: `<p>a<div>b</div></p>` ends in one, which takes the
+  /// margins of a paragraph.
+  void _emptyParagraph(int lessThan, int after) {
+    _tagStart = lessThan;
+    final node = arena.openNode(
+      tag: Atoms.p,
+      parent: _placeFor(Atoms.p),
+      buffer: _buffer,
+      start: lessThan,
+    );
+    _foster(node);
+    arena.sourceLength[node] = after - lessThan;
+    arena.sourceEnd[node] = after;
+    _push(node, Atoms.p);
+    _popTo(Atoms.p, after: after, before: lessThan);
   }
 
   int _markup(int lessThan) {

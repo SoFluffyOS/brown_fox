@@ -109,6 +109,13 @@ void main() {
       expect(dumpBody('<p>a<p>b'), 'body(p("a")p("b"))');
     });
 
+    test('an end p with no p open makes an empty p, as the tree builder '
+        'does', () {
+      expect(dumpBody('<p>a<div>b</div></p>'), 'body(p("a")div("b")p())');
+      expect(dumpBody('<div>a</p>b</div>'), 'body(div("a"p()"b"))');
+      expect(dumpBody('a</p>b'), 'body("a"p()"b")');
+    });
+
     test('li closes the previous li, even through inline elements', () {
       expect(dumpBody('<ul><li>a<li>b</ul>'), 'body(ul(li("a")li("b")))');
       expect(dumpBody('<ul><li><b>a<li>b</ul>'), 'body(ul(li(b("a"))li("b")))');
@@ -208,7 +215,6 @@ void main() {
 
     test('stray end tags are ignored', () {
       expect(dumpBody('<div>a</span></div>b'), 'body(div("a")"b")');
-      expect(dumpBody('a</p>b'), 'body("a""b")');
     });
 
     test('an end tag closes intermediate open elements', () {
