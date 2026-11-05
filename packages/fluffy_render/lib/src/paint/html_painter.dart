@@ -421,6 +421,7 @@ final class HtmlPainter {
   }) {
     final moving = boxes?._boxes ?? _moving;
     if (moving.isEmpty) return;
+    _decoration.scale = _engine.deviceScale;
     if (recordingsFor != null) _movingRecordings.beginFrame(recordingsFor);
     _scrollY = visible.top;
     final context = _openContext(null, _engine.rootElement());
@@ -460,6 +461,7 @@ final class HtmlPainter {
   }
 
   void _paintDocument(ui.Canvas canvas, ui.Rect visible) {
+    _decoration.scale = _engine.deviceScale;
     boxesPainted = 0;
     _accumulated.clear();
     _scrollY = visible.top;

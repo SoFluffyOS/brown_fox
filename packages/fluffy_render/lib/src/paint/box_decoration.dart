@@ -8,6 +8,29 @@ import 'package:fluffy_render/src/paint/border_ring.dart';
 final class BoxDecorationPainter {
   final ui.Paint _fill = ui.Paint();
 
+  /// How many pixels of the screen one CSS pixel takes: backgrounds and
+  /// borders fill whole pixels of it, as Chrome snaps a box's rect.
+  double scale = 1;
+
+  /// [box] with each edge of its rect on the nearest pixel of the screen
+  /// and its corners kept.
+  ui.RRect snapToScreen(ui.RRect box) {
+    double snap(double value) => (value * scale).roundToDouble() / scale;
+    final rect = ui.Rect.fromLTRB(
+      snap(box.left),
+      snap(box.top),
+      snap(box.right),
+      snap(box.bottom),
+    );
+    return ui.RRect.fromRectAndCorners(
+      rect,
+      topLeft: box.tlRadius,
+      topRight: box.trRadius,
+      bottomRight: box.brRadius,
+      bottomLeft: box.blRadius,
+    );
+  }
+
   /// The border box of [style] as a rounded rectangle, with radii scaled
   /// down when neighbours would overlap, as CSS requires.
   ui.RRect roundedBox(
@@ -91,6 +114,7 @@ final class BoxDecorationPainter {
     };
     if (color >> 24 == 0) return;
     _fill.color = ui.Color(color);
+    box = snapToScreen(box);
     if (box.tlRadius == ui.Radius.zero &&
         box.trRadius == ui.Radius.zero &&
         box.brRadius == ui.Radius.zero &&
@@ -165,6 +189,7 @@ final class BoxDecorationPainter {
     // The user-agent border of a button or text field takes 2px, as in
     // Chrome, which draws it as a thin grey line, fainter when disabled.
     if (native) {
+      box = snapToScreen(box);
       _fill.color = ui.Color(switch (pressed) {
         true => _pressedColors[colors[0]] ?? colors[0],
         false => colors[0],
