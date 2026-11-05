@@ -127,4 +127,19 @@ void main() {
     expect(rect.left, 20);
     expect(rect.width, closeTo(32, 0.01));
   });
+
+  test('the controls that isolate an inline box take no spacing', () {
+    // A list item set inline is isolated by the user agent's sheet; Chrome
+    // spaces only its letters, so the box before stands where it ends.
+    final doc = layoutHtml(
+      box(
+        'letter-spacing:3px',
+        '<li style="display:inline"><span id="b" style="display:inline-block;'
+            'width:20px;height:10px"></span></li><span id="a" '
+            'style="display:inline-block;width:20px;height:10px"></span>',
+      ),
+    );
+    expect(doc.layout.borderBoxInDocument(doc.byId('b')).left, 0);
+    expect(doc.layout.borderBoxInDocument(doc.byId('a')).left, 20);
+  });
 }

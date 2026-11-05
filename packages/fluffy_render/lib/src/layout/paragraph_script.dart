@@ -288,6 +288,7 @@ final class ParagraphScript {
     final at = math.max(from, stretch.start);
     if (at >= to) return 0;
     final unit = stretch.text.codeUnitAt(at - stretch.start);
+    if (_takesNoSpacing(unit)) return 0;
     final separator = unit == 0x20 || unit == 0xA0;
     return switch (separator) {
       true => stretch.separatorSpacing,
@@ -1862,31 +1863,41 @@ final class ParagraphScript {
       (final style, _) => style.letterSpacing,
       null => 0.0,
     };
-    final hasZeroWidth =
-        text.contains(_zeroWidth) || text.contains(_wordJoiner);
-    if (inside == null || spacing == 0 || !hasZeroWidth) {
+    if (inside == null || spacing == 0 || !_holdsUnspaced(text)) {
       _addSpaced(builder, text, inside);
       return;
     }
     var from = 0;
     for (var at = 0; at < text.length; at++) {
-      final char = text[at];
-      if (char != _zeroWidth && char != _wordJoiner) continue;
+      if (!_takesNoSpacing(text.codeUnitAt(at))) continue;
       if (at > from) _addSpaced(builder, text.substring(from, at), inside);
       builder
         ..pushStyle(_styles.cachedUnspacedStyle(inside.$1))
-        ..addText(char)
+        ..addText(text[at])
         ..pop();
       from = at + 1;
     }
     if (from < text.length) _addSpaced(builder, text.substring(from), inside);
   }
 
-  static const String _zeroWidth = '\u200B';
+  static bool _holdsUnspaced(String text) {
+    for (var at = 0; at < text.length; at++) {
+      if (_takesNoSpacing(text.codeUnitAt(at))) return true;
+    }
+    return false;
+  }
 
-  /// The word joiner written to keep text together, as after a slash, which
-  /// takes no letter spacing either.
-  static const String _wordJoiner = '\u2060';
+  /// Whether [unit] is written with no letter spacing, as Chrome spaces
+  /// none of them: a zero-width space, the word joiner written to keep text
+  /// together, as after a slash, and the controls that order bidirectional
+  /// text, which isolate an inline box such as a list item set inline.
+  static bool _takesNoSpacing(int unit) =>
+      unit == 0x200B ||
+      unit == 0x2060 ||
+      unit == 0x200E ||
+      unit == 0x200F ||
+      (unit >= 0x202A && unit <= 0x202E) ||
+      (unit >= 0x2066 && unit <= 0x2069);
 
   /// Adds [text] to [builder] in the style [inside] names. Where that style
   /// has word spacing, each space and no-break space stands in a style of
