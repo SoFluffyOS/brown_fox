@@ -33,6 +33,20 @@ map.sourceOffset(text, i);  // the offset of a character of a text node
   selection and streaming as for HTML.
 - `MarkdownBuilder` is the one-shot builder underneath.
 
+## HTML and selections
+
+`MarkdownHtml.of(markdown)` writes the tree as HTML laid out as cmark-gfm
+writes it (a line feed after each block, `<br />`, `<hr />`), for copying a
+document as HTML; it parses to the tree cmark-gfm's HTML parses to on every
+GFM example and README of the corpus.
+
+`MarkdownSourceMap.markdownBetween(startNode, startOffset, endNode,
+endOffset)` gives the Markdown a selection stands for: an end inside
+emphasis, a link, code, a code block or a table moves out to its edge
+(`word here` of `A *word* here` is `*word* here`), and paragraphs, headings,
+quotes and lists are cut where the selection is. fluffy_render's
+`HtmlDocumentController.selection` gives the nodes and offsets.
+
 ## Marks
 
 A host can mark what Markdown cannot say, such as a mention drawn as a chip,
