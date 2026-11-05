@@ -36,6 +36,8 @@ abstract final class PictureSource {
       if (query.isNotEmpty && !_matches(query, environment)) continue;
       final type = arena.attribute(candidate, Atoms.typeAttr)?.trim() ?? '';
       if (type.isNotEmpty && !_drawn(type)) continue;
+      // A srcset with no candidate that parses offers nothing.
+      if (_parse(set, environment.width).isEmpty) continue;
       return candidate;
     }
     return DocumentArena.noNode;

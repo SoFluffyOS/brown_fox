@@ -84,4 +84,14 @@ void main() {
     final none = imageIn('<picture><img alt="x"></picture>');
     expect(PictureSource.namesImage(none.$1, none.$2), isFalse);
   });
+
+  test('a source whose srcset has no candidate that parses is passed over', () {
+    expect(
+      urlOf(
+        '<picture><source srcset="a.jpg 1b.jpg 2c.jpg 3840w">'
+        '<img src="own.jpg"></picture>',
+      ),
+      'own.jpg',
+    );
+  });
 }
