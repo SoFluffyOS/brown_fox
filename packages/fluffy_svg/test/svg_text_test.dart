@@ -182,6 +182,14 @@ void main() {
       expect(px.at(15, 23), white);
     });
 
+    test('a <text> inside another shows nothing', () async {
+      final px = await renderSvg(
+        svg('<text x="10" y="20" font-size="10"><text>a</text></text>'),
+        height: 40,
+      );
+      expect(px.at(15, 17), white);
+    });
+
     test('textLength spreads the characters to the length', () async {
       final px = await renderSvg(
         svg('<text y="20" font-size="10" textLength="100">ab</text>'),

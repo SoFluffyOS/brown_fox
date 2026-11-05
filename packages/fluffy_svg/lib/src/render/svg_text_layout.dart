@@ -126,7 +126,6 @@ final class SvgTextLayout {
   late final int _xmlSpace = _atoms.intern('xml:space');
   late final int _tspan = _atoms.intern('tspan');
   late final int _a = _atoms.intern('a');
-  late final int _textAtom = _atoms.intern('text');
   late final int _textPathAtom = _atoms.intern('textpath');
   late final int _startOffset = _atoms.intern('startoffset');
 
@@ -364,7 +363,8 @@ final class SvgTextLayout {
         null => preserve,
       };
       // A `<textPath>` lays its characters along the path it names; one
-      // naming none, or inside another, shows nothing, as in Chrome.
+      // naming none, or inside another, shows nothing, as in Chrome, and so
+      // does a `<text>` inside another.
       final alongPath =
           shown &&
           tag == _textPathAtom &&
@@ -378,7 +378,7 @@ final class SvgTextLayout {
           preserve: preserve,
           path: path,
         );
-      } else if (shown && (tag == _tspan || tag == _a || tag == _textAtom)) {
+      } else if (shown && (tag == _tspan || tag == _a)) {
         _collect(child, glyphs, owners, preserve: keeps, path: path);
       } else if (alongPath) {
         _collect(child, glyphs, owners, preserve: keeps, path: child);
