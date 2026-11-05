@@ -2858,8 +2858,8 @@ final class HtmlPainter {
   }
 
   /// The broken-image icon of the picture [image] that did not load and
-  /// its `alt` text in [style] after it and below, wrapped at the width of
-  /// [content], whose top left they start at.
+  /// its `alt` text in [style] after it and below, on the lines layout set
+  /// it in at the width of [content], whose top left they start at.
   void _paintAltText(
     ui.Canvas canvas,
     int image,
@@ -2869,18 +2869,26 @@ final class HtmlPainter {
     paintBrokenImageIcon(canvas, content.topLeft);
     final text = BrokenAlt.textOf(_engine, image);
     if (text.isEmpty) return;
-    final paragraph = BrokenAlt.paragraph(_engine, text, style)
-      ..layout(ui.ParagraphConstraints(width: content.width));
-    // The first line's baseline at the text's ascent from the top, where
-    // layout put the line's baseline.
-    final ascent = BrokenAlt.firstLine(_engine, style).ascent;
-    paintParagraph(
-      canvas,
-      paragraph,
-      content.left,
-      content.top + ascent - paragraph.alphabeticBaseline,
-    );
-    paragraph.dispose();
+    final shown = BrokenAlt.shownLines(_engine, text, style, content.width);
+    final area = BrokenAlt.firstLine(_engine, style);
+    // Each line's baseline where layout put it: the text's ascent below the
+    // half of the leading its line height gives over the text.
+    final leading = (shown.lineHeight - area.ascent - area.descent) / 2;
+    for (final line in shown.lines) {
+      final paragraph = BrokenAlt.lineParagraph(_engine, line.text, style)
+        ..layout(const ui.ParagraphConstraints(width: double.infinity));
+      paintParagraph(
+        canvas,
+        paragraph,
+        content.left + line.left,
+        content.top +
+            line.top +
+            leading +
+            area.ascent -
+            paragraph.alphabeticBaseline,
+      );
+      paragraph.dispose();
+    }
   }
 
   /// A picture with no text to show that did not load and has a box of

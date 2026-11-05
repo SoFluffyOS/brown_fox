@@ -7,6 +7,19 @@ import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
 import 'package:fluffy_render/src/text/inline_metrics.dart';
 
+/// One line of `alt` text: what it shows and where it stands from the top
+/// left of the box's content.
+typedef AltLine = ({String text, double left, double top});
+
+/// The lines of `alt` text at one width, how tall each is, how tall they
+/// stand with the icon and where the last line's baseline is.
+typedef AltLines = ({
+  List<AltLine> lines,
+  double lineHeight,
+  double height,
+  double baseline,
+});
+
 /// The `alt` text a browser shows for a picture that did not load: the
 /// broken-image icon at the top left and the text after it, wrapping like
 /// any text. In a line the pair is a shrink-to-fit inline block, whatever
@@ -26,10 +39,7 @@ abstract final class BrokenAlt {
   // Keyed by the device scale too: lines stand a line height apart in the
   // pixels of the screen, and documents on screens of different pixel
   // ratios share this.
-  static final Map<
-    (String, ComputedStyle, double, int, double),
-    (double, double)
-  >
+  static final Map<(String, ComputedStyle, double, int, double), AltLines>
   _lines = {};
 
   /// Whether the picture [node] is given both a width and a height, by
@@ -115,6 +125,22 @@ abstract final class BrokenAlt {
     return script.build();
   }
 
+  /// One line of the text, [line], in [style], not laid out yet.
+  static ui.Paragraph lineParagraph(
+    LayoutEngine engine,
+    String line,
+    ComputedStyle style,
+  ) {
+    final script = ParagraphScript(
+      engine.text,
+      style,
+      ellipsis: false,
+      strut: true,
+      quirks: engine.styles.quirksMode,
+    )..addText(line);
+    return script.build();
+  }
+
   /// The narrowest and the widest the icon and [text] stand in [style]: the
   /// longest word or the icon, and the whole text on one line. Measured once
   /// per text, style and set of fonts.
@@ -139,12 +165,6 @@ abstract final class BrokenAlt {
 
   /// How tall the icon and [text] stand at [width], at least the icon, and
   /// where the last line's baseline is from their top.
-  ///
-  /// Chrome floats the icon at the top left and sets the text in lines of
-  /// its line height around it: a line beside the icon has the room it
-  /// leaves, a line whose first word does not fit there moves down below
-  /// it, and words are kept whole, breaking after spaces and hyphens, a
-  /// word wider than the box overflowing it on a line of its own.
   static (double, double) linesAt(
     LayoutEngine engine,
     String text,
@@ -155,6 +175,24 @@ abstract final class BrokenAlt {
     // Nothing but the icon: a line of text adds no height to it, and it
     // stands on the baseline as an empty inline block does.
     if (text.isEmpty) return (iconSize, iconSize);
+    final lines = shownLines(engine, text, style, width);
+    return (lines.height, lines.baseline);
+  }
+
+  /// The lines the icon and [text] are set in at [width], as layout sizes
+  /// them and the painter draws them.
+  ///
+  /// Chrome floats the icon at the top left and sets the text in lines of
+  /// its line height around it: a line beside the icon has the room it
+  /// leaves, a line whose first word does not fit there moves down below
+  /// it, and words are kept whole, breaking after spaces and hyphens, a
+  /// word wider than the box overflowing it on a line of its own.
+  static AltLines shownLines(
+    LayoutEngine engine,
+    String text,
+    ComputedStyle style,
+    double width,
+  ) {
     final key = (
       text,
       style,
@@ -182,11 +220,28 @@ abstract final class BrokenAlt {
       true => width - iconSize,
       false => width,
     };
+    final lines = <AltLine>[];
     var top = 0.0;
     var used = 0.0;
-    for (final (pieceWidth, trailing) in _pieces(built, text)) {
+    var lineStart = 0;
+    void endLine(int end) {
+      if (end <= lineStart) return;
+      lines.add((
+        text: text.substring(lineStart, end).trimRight(),
+        left: switch (top < iconSize) {
+          true => iconSize,
+          false => 0.0,
+        },
+        top: top,
+      ));
+      lineStart = end;
+    }
+
+    var start = 0;
+    for (final (pieceWidth, trailing, end) in _pieces(built, text)) {
       final fits = used + pieceWidth - trailing <= room(top);
       if (!fits && used > 0) {
+        endLine(start);
         top += lineHeight;
         used = 0;
       }
@@ -197,21 +252,25 @@ abstract final class BrokenAlt {
         top = iconSize;
       }
       used += pieceWidth;
+      start = end;
     }
-    final lines = (
-      math.max(iconSize, top + lineHeight),
+    endLine(text.length);
+    final shown = (
+      lines: lines,
+      lineHeight: lineHeight,
+      height: math.max(iconSize, top + lineHeight),
       // An inline block stands on the baseline of its last line.
-      top + (lineHeight - content) / 2 + area.ascent,
+      baseline: top + (lineHeight - content) / 2 + area.ascent,
     );
     built.dispose();
     if (_lines.length > 256) _lines.clear();
-    return _lines[key] = lines;
+    return _lines[key] = shown;
   }
 
   /// The pieces [text] breaks into, after spaces and hyphens, laid out in
-  /// [built] after the icon: how wide each is and how much of that is the
-  /// spaces it ends in.
-  static Iterable<(double, double)> _pieces(
+  /// [built] after the icon: how wide each is, how much of that is the
+  /// spaces it ends in and where it ends in [text].
+  static Iterable<(double, double, int)> _pieces(
     ui.Paragraph built,
     String text,
   ) sync* {
@@ -231,7 +290,7 @@ abstract final class BrokenAlt {
         true => 0.0,
         false => _spaceWidth(built, 1 + start + trimmed.length, 1 + end),
       };
-      yield (pieceWidth, trailing);
+      yield (pieceWidth, trailing, end);
       start = end;
     }
   }

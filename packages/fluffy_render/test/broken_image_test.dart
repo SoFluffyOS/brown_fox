@@ -63,6 +63,20 @@ void main() {
     expect(image.height, closeTo(16 + 10 + 10, 0.01));
   });
 
+  test('the alt text of a block picture is drawn on the lines it was laid '
+      'out in: a word too wide beside the icon below it, kept whole', () async {
+    final document = _page(
+      '<!doctype html><img alt="aaaaaaaaaa bb" src="x" width="50" '
+      'style="display:block;font:10px/10px Ahem">',
+    );
+    final pixels = await renderPixels(document, width: 120, height: 60);
+    // Nothing beside the icon, the long word from 16 to 26, bb from 26 to 36.
+    expect(pixels.at(30, 13), 0xFFFFFFFF);
+    expect(pixels.at(40, 20), 0xFF000000);
+    expect(pixels.at(15, 30), 0xFF000000);
+    expect(pixels.at(15, 38), 0xFFFFFFFF);
+  });
+
   test('a broken image with alt text is an inline block of its icon and a '
       'line of the text, standing on the text\'s baseline', () {
     final document = _page(
@@ -418,9 +432,10 @@ void main() {
     expect(icon, greaterThan(60));
     expect(pixels.at(20, 5), 0xFFFF0000);
     expect(pixels.at(65, 5), 0xFFFFFFFF);
-    // The second line, "cd ef", starts at the left and is cut at 15px.
-    expect(pixels.at(5, 12), 0xFFFF0000);
-    expect(pixels.at(5, 17), 0xFFFFFFFF);
+    // The second line, "cd", stands beside the icon, as its top is above
+    // the icon's bottom, and is cut at 15px.
+    expect(pixels.at(20, 12), 0xFFFF0000);
+    expect(pixels.at(20, 17), 0xFFFFFFFF);
   });
 
   test('a positioned picture shows its alt text inside its box', () async {
