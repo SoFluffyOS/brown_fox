@@ -153,9 +153,13 @@ final class SvgRenderer
   @override
   void drawChildren(ui.Canvas canvas, int node) {
     final outer = _copyParent;
+    final active = _activeCanvas;
     _copyParent = null;
     _children(canvas, node);
     _copyParent = outer;
+    // A pattern's tile is drawn on a canvas of its own, ended once drawn:
+    // the shape it paints goes on reading the canvas it is drawn on.
+    _activeCanvas = active;
   }
 
   @override
@@ -167,9 +171,11 @@ final class SvgRenderer
   @override
   void drawReferenced(ui.Canvas canvas, int node) {
     final outer = _copyParent;
+    final active = _activeCanvas;
     _copyParent = null;
     _element(canvas, node);
     _copyParent = outer;
+    _activeCanvas = active;
   }
 
   @override

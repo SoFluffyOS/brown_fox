@@ -66,6 +66,21 @@ void main() {
       expect(px.at(60, 50), 0xFF0000FF);
     });
 
+    test('a pattern a use gives fills and strokes its copy', () async {
+      final px = await renderSvg(
+        svg(
+          '<pattern id="p" patternUnits="userSpaceOnUse" width="10" '
+          'height="10"><rect width="10" height="10" fill="#008000"/>'
+          '</pattern><defs><g id="g"><rect x="20" y="20" width="60" '
+          'height="60" fill="context-fill" stroke="context-stroke" '
+          'stroke-width="10"/></g></defs>'
+          '<use xlink:href="#g" fill="url(#p)" stroke="url(#p)"/>',
+        ),
+      );
+      expect(px.at(50, 50), 0xFF008000);
+      expect(px.at(17, 50), 0xFF008000);
+    });
+
     test('without a context element the paint is none', () async {
       final px = await renderSvg(
         svg('<rect width="100" height="100" fill="context-fill"/>'),
