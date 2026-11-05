@@ -49,11 +49,12 @@ void main() {
       '<div id="b" style="display:table-cell;width:1%">'
       '<div style="width:50px;height:30px"></div></div></div>',
     );
-    expect(doc.boxOf('a').y, doc.boxOf('b').y);
+    // The row stands on the bottom of the content of the cell with no
+    // line, as in Chrome.
     expect(doc.boxOf('a').x, 0);
     expect(doc.boxOf('a').width, 250);
     expect(doc.boxOf('b').x, 250);
-    expect(doc.boxOf('t').height, 30);
+    expect(doc.boxOf('t').height, 42);
   });
 
   test('boxes in a CSS table with no cells stay blocks', () {

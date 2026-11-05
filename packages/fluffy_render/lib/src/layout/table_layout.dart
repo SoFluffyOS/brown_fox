@@ -1177,8 +1177,23 @@ final class TableLayouter {
     final align = engine.style(cell.node).keywordOf(Prop.verticalAlign);
     if (align != Kw.baseline) return null;
     final baseline = engine.store.baseline[cell.node];
-    if (baseline.isNaN) return null;
-    return baseline;
+    if (!baseline.isNaN) return baseline;
+    // A cell with no line stands on the bottom of its content, as in
+    // Chrome, and one with nothing in flow takes no part.
+    if (!_holdsFlow(cell.node)) return null;
+    final metrics = BoxMetrics(engine.style(cell.node), cell.width);
+    return metrics.contentTop + engine.store.flowHeight[cell.node];
+  }
+
+  /// Whether [node] holds a box or text in flow.
+  bool _holdsFlow(int node) {
+    for (final child in engine.flowChildren(node)) {
+      final kind = engine.classify(child);
+      if (kind == FlowKind.skip || kind == FlowKind.outOfFlow) continue;
+      if (engine.isCollapsibleBlank(child)) continue;
+      return true;
+    }
+    return false;
   }
 
   /// How far [cell] moves down to stand on the baseline of [row].
