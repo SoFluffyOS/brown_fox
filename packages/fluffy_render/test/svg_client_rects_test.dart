@@ -2,7 +2,7 @@ import 'dart:ui';
 
 import 'package:fluffy_render/fluffy_render.dart';
 import 'package:fluffy_render/testing/testing.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_test/flutter_test.dart' hide HitTester;
 
 /// Pages of transformed SVG elements; the expected boxes are what Chrome's
 /// getBoundingClientRect() gives for them.
@@ -109,6 +109,13 @@ void main() {
       );
       // 10 pixels of its user space, twice that on the page.
       _near(_box(document, 'd'), [54, 18, 60, 20]);
+    });
+
+    test('a pointer over its content hits the content', () {
+      final document = layoutHtml(page, width: 400, height: 300);
+      final hits = HitTester(document.layout);
+      expect(hits.hitTest(60, 28), document.byId('d'));
+      expect(hits.hitTest(36, 16), isNot(document.byId('d')));
     });
 
     test('paints its content where it stands, scaled', () async {

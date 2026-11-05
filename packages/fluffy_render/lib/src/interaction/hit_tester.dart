@@ -351,6 +351,9 @@ final class HitTester {
     };
     if (!outside) {
       candidates.add(_Candidate.box(node, x, y, width, height, shift, px, py));
+      if (engine.arena.tagAtom[node] == _svgAtom) {
+        _visitForeignObjects(node, px, py, scrollY, shift, candidates, context);
+      }
     }
     // Boxes with a negative `z-index` go under the content of a layer that
     // keeps them, above its own box.
@@ -392,6 +395,49 @@ final class HitTester {
           null => under,
           _ => null,
         },
+      );
+    }
+  }
+
+  late final int _svgAtom = engine.arena.atoms.intern('svg');
+
+  /// Tests the HTML content of the `<foreignObject>` elements of the `<svg>`
+  /// [svg] over it, the pointer carried from the page into each one's user
+  /// space and from there to where its content is laid out.
+  void _visitForeignObjects(
+    int svg,
+    double px,
+    double py,
+    double scrollY,
+    double shift,
+    List<_Candidate> candidates,
+    _Layer context,
+  ) {
+    final arena = engine.arena;
+    final atom = arena.atoms.lookup('foreignobject');
+    if (atom < 0) return;
+    final objects = engine.foreignObjects;
+    for (final node in arena.descendants(svg)) {
+      if (arena.tagAtom[node] != atom) continue;
+      if (objects.outerSvg(node) != svg) continue;
+      final placed = objects.placeOf(node, svg);
+      if (placed == null) continue;
+      final (matrix, box) = placed;
+      final inverse = matrix.inverse();
+      if (inverse == null) continue;
+      final (userX, userY) = inverse.apply(px, py);
+      final corner = engine.borderBoxInDocument(node).topLeft;
+      final store = engine.store;
+      _visit(
+        node,
+        corner.dx - engine.x(node) - store.offsetX[node],
+        corner.dy - engine.y(node) - store.offsetY[node],
+        corner.dx + userX - box.left,
+        corner.dy + userY - box.top,
+        scrollY,
+        shift,
+        candidates,
+        context,
       );
     }
   }
