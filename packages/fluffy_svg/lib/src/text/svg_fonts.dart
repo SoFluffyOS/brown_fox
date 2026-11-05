@@ -22,6 +22,11 @@ abstract interface class SvgTextStyler {
   ({double ascent, double descent})? fontExtent(ComputedStyle style);
 }
 
+/// A styler whose fonts stay as they are for the life of the process, so
+/// text set in them is shaped once for every picture (see
+/// [SvgShapeCache]).
+abstract interface class SvgSettledStyler implements SvgTextStyler {}
+
 /// Where SVG text gets its fonts: picks the font of each family list. A
 /// page passes the fonts its HTML text uses; a standalone picture uses
 /// [SvgFonts.platform] unless the host gives others.
@@ -51,12 +56,20 @@ final class PlatformSvgFonts implements SvgFonts {
   SvgTextStyler stylerFor(AtomTable atoms) => _PlatformStyler(atoms, this);
 }
 
-final class _PlatformStyler implements SvgTextStyler {
+final class _PlatformStyler implements SvgSettledStyler {
   _PlatformStyler(this.atoms, this.fonts);
 
   final AtomTable atoms;
   final PlatformSvgFonts fonts;
-  final Map<int, List<String>> _families = {};
+
+  /// The families of each `font-family` list, the same lists for every
+  /// picture over the same atoms: a text style hashes its fallback list by
+  /// identity, so text set alike is found alike (see [SvgShapeCache]).
+  static final Expando<Map<(PlatformSvgFonts, int), (String?, List<String>)>>
+  _familiesByAtoms = Expando();
+
+  late final Map<(PlatformSvgFonts, int), (String?, List<String>)> _families =
+      _familiesByAtoms[atoms] ??= {};
 
   @override
   void prepareText(String text, ComputedStyle style) {}
@@ -69,7 +82,7 @@ final class _PlatformStyler implements SvgTextStyler {
 
   @override
   ui.TextStyle textStyle(ComputedStyle style, {required int color}) {
-    final families = _familiesOf(style.fontFamilyAtom);
+    final (family, fallback) = _familiesOf(style.fontFamilyAtom);
     return ui.TextStyle(
       color: ui.Color(color),
       fontSize: style.fontSize,
@@ -78,16 +91,27 @@ final class _PlatformStyler implements SvgTextStyler {
         true => ui.FontStyle.italic,
         false => ui.FontStyle.normal,
       },
-      fontFamily: families.firstOrNull,
-      fontFamilyFallback: families.skip(1).toList(),
+      fontFamily: family,
+      fontFamilyFallback: fallback,
       letterSpacing: style.letterSpacing,
       wordSpacing: style.wordSpacing,
     );
   }
 
-  List<String> _familiesOf(int atom) {
-    if (atom < 0) return [fonts.sansSerif];
-    return _families[atom] ??= [
+  (String?, List<String>?) _familiesOf(int atom) {
+    if (atom < 0) return (fonts.sansSerif, null);
+    final (family, fallback) = _families[(fonts, atom)] ??= _read(atom);
+    return (
+      family,
+      switch (fallback.isEmpty) {
+        true => null,
+        false => fallback,
+      },
+    );
+  }
+
+  (String?, List<String>) _read(int atom) {
+    final names = [
       for (final raw in atoms.resolve(atom).split(','))
         if (raw.trim().replaceAll(RegExp('["\']'), '') case final name
             when name.isNotEmpty)
@@ -98,6 +122,10 @@ final class _PlatformStyler implements SvgTextStyler {
             _ => name,
           },
     ];
+    return switch (names) {
+      [] => (null, const []),
+      [final first, ...final rest] => (first, List.unmodifiable(rest)),
+    };
   }
 
   static ui.FontWeight _weight(double weight) =>

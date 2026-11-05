@@ -81,6 +81,37 @@ void main() {
       expect(plain.at(30, 48), white);
     });
 
+    test('text set in fonts that do not change is shaped once for every '
+        'picture that sets the same string in the same style', () async {
+      SvgTextLayout.forgetShapes();
+      const source =
+          '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="40">'
+          '<text x="5" y="20" font-size="10" fill="#fff">passing</text>'
+          '<text x="5" y="30" font-size="10" fill="#fff">passing</text>'
+          '<text x="5" y="10" font-size="12">build</text></svg>';
+      final shapedBefore = SvgTextLayout.shaped;
+      final builtBefore = SvgTextLayout.paragraphsBuilt;
+      final first = await renderSvg(source);
+      // One shaping per string and size, one paragraph drawn per string,
+      // size and fill.
+      expect(SvgTextLayout.shaped - shapedBefore, 2);
+      expect(SvgTextLayout.paragraphsBuilt - builtBefore, 2);
+      final second = await renderSvg(source);
+      expect(SvgTextLayout.shaped - shapedBefore, 2);
+      expect(SvgTextLayout.paragraphsBuilt - builtBefore, 2);
+      for (var y = 0; y < 40; y += 2) {
+        for (var x = 0; x < 100; x += 2) {
+          expect(second.at(x, y), first.at(x, y));
+        }
+      }
+      // Set in fonts a page may still be loading, it is shaped again.
+      const lined = _LineHeightFonts();
+      final shapedLined = SvgTextLayout.shaped;
+      await renderSvg(source, fonts: lined);
+      await renderSvg(source, fonts: lined);
+      expect(SvgTextLayout.shaped - shapedLined, 6);
+    });
+
     test('text-decoration draws its lines along the glyphs, whatever fonts '
         'set the text', () async {
       int below(SvgPixels px) {
@@ -111,6 +142,7 @@ void main() {
     test('characters dx, dy and rotate move are shaped together, kerning '
         'included, as Chrome shapes them; one at an x of its own starts '
         'anew', () async {
+      SvgTextLayout.forgetShapes();
       final before = SvgTextLayout.shaped;
       final px = await renderSvg(
         svg(

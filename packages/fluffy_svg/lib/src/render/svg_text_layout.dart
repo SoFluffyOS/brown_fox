@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_svg/src/render/svg_shape_cache.dart';
 import 'package:fluffy_svg/src/text/text.dart';
 
 /// What the text layout needs from the renderer drawing it.
@@ -113,6 +114,13 @@ final class SvgTextLayout {
   /// Runs of characters shaped for their advances since the process
   /// started; for tests.
   static int shaped = 0;
+
+  /// Paragraphs built to draw runs since the process started; for tests.
+  static int paragraphsBuilt = 0;
+
+  /// Forgets the text shaped for every picture (see [SvgShapeCache]), as
+  /// when the fonts it was set in changed.
+  static void forgetShapes() => SvgShapeCache.clear();
 
   DocumentArena get _arena => host.arena;
   late final AtomTable _atoms = _arena.atoms;
@@ -518,15 +526,15 @@ final class SvgTextLayout {
   }
 
   ui.Paragraph _paragraph(
-    _Run run,
+    String text,
     ComputedStyle style,
-    SvgTextStyler styler, {
+    ui.TextStyle textStyle, {
     double extraSpacing = 0,
     ui.Paint? foreground,
   }) {
     final builder = ui.ParagraphBuilder(
       ui.ParagraphStyle(textDirection: ui.TextDirection.ltr, maxLines: 1),
-    )..pushStyle(styler.textStyle(style, color: 0xFF000000));
+    )..pushStyle(textStyle);
     // The lines `text-decoration` draws, which the text engine draws along
     // the glyphs here, whatever the styler gives: a page's draws them apart.
     final lines = style.decorationLine;
@@ -541,12 +549,7 @@ final class SvgTextLayout {
             if (lines & DecorationLine.overline != 0)
               ui.TextDecoration.overline,
           ]),
-          decorationColor: ui.Color(switch (style.kindOf(
-            Prop.textDecorationColor,
-          )) {
-            ValueKind.color => style.numberOf(Prop.textDecorationColor).toInt(),
-            _ => style.color,
-          }),
+          decorationColor: ui.Color(_decorationColor(style)),
         ),
       );
     }
@@ -561,39 +564,116 @@ final class SvgTextLayout {
         ),
       );
     }
-    builder.addText(run.text);
+    builder.addText(text);
     return builder.build()
       ..layout(const ui.ParagraphConstraints(width: double.infinity));
   }
 
   /// Gives each character of [run] its advance.
   void _measure(_Run run, ComputedStyle style, SvgTextStyler styler) {
-    shaped++;
-    final paragraph = _paragraph(run, style, styler);
-    final metrics = paragraph.computeLineMetrics();
-    final (ascent, descent) = switch ((styler.fontExtent(style), metrics)) {
-      (final font?, _) => (font.ascent, font.descent),
-      (null, []) => (style.fontSize * 0.9, style.fontSize * 0.25),
-      (null, [final line, ...]) => (line.ascent, line.descent),
+    final text = run.text;
+    final textStyle = styler.textStyle(style, color: 0xFF000000);
+    final settled = styler is SvgSettledStyler;
+    final kept = switch (settled) {
+      true => SvgShapeCache.shapeOf(text, textStyle),
+      false => null,
     };
-    var offset = 0;
-    var left = 0.0;
-    for (final glyph in run.glyphs) {
+    final shape = kept ?? _shape(text, style, textStyle, run.glyphs);
+    if (settled && kept == null) {
+      SvgShapeCache.keepShape(text, textStyle, shape);
+    }
+    final (ascent, descent) = switch (styler.fontExtent(style)) {
+      final font? => (font.ascent, font.descent),
+      null => (shape.ascent, shape.descent),
+    };
+    for (final (index, glyph) in run.glyphs.indexed) {
       glyph
         ..ascent = ascent
-        ..descent = descent;
+        ..descent = descent
+        ..advance = shape.advances[index];
+    }
+  }
+
+  /// Shapes [text], the characters of [glyphs], for each one's advance.
+  SvgShape _shape(
+    String text,
+    ComputedStyle style,
+    ui.TextStyle textStyle,
+    List<_Glyph> glyphs,
+  ) {
+    shaped++;
+    final paragraph = _paragraph(text, style, textStyle);
+    final metrics = paragraph.computeLineMetrics();
+    final (ascent, descent) = switch (metrics) {
+      [] => (style.fontSize * 0.9, style.fontSize * 0.25),
+      [final line, ...] => (line.ascent, line.descent),
+    };
+    final advances = <double>[];
+    var offset = 0;
+    var left = 0.0;
+    for (final glyph in glyphs) {
       final end = offset + glyph.text.length;
       final boxes = paragraph.getBoxesForRange(offset, end);
       final right = switch (boxes.isEmpty) {
         true => left,
         false => boxes.map((box) => box.right).reduce(math.max),
       };
-      glyph.advance = math.max(0, right - left);
+      advances.add(math.max(0, right - left));
       left = math.max(left, right);
       offset = end;
     }
     paragraph.dispose();
+    return (advances: advances, ascent: ascent, descent: descent);
   }
+
+  /// The paragraph [run] is drawn with in [ink], kept for every picture
+  /// when [styler] keeps its fonts; [owned] when the caller disposes it.
+  (ui.Paragraph, bool owned) _inkedParagraph(
+    _Run run,
+    ComputedStyle style,
+    SvgTextStyler styler,
+    double extraSpacing,
+    ui.Paint ink,
+  ) {
+    final text = run.text;
+    final textStyle = styler.textStyle(style, color: 0xFF000000);
+    final lines = style.decorationLine;
+    final key = (
+      lines,
+      switch (lines) {
+        0 => 0,
+        _ => _decorationColor(style),
+      },
+      extraSpacing,
+      ink.color.toARGB32(),
+      ink.style,
+      ink.strokeWidth,
+      ink.strokeJoin,
+    );
+    final settled = styler is SvgSettledStyler && ink.shader == null;
+    if (settled) {
+      if (SvgShapeCache.paragraphOf(text, textStyle, key) case final kept?) {
+        return (kept, false);
+      }
+    }
+    paragraphsBuilt++;
+    final paragraph = _paragraph(
+      text,
+      style,
+      textStyle,
+      extraSpacing: extraSpacing,
+      foreground: ink,
+    );
+    if (!settled) return (paragraph, true);
+    SvgShapeCache.keepParagraph(text, textStyle, key, paragraph);
+    return (paragraph, false);
+  }
+
+  int _decorationColor(ComputedStyle style) =>
+      switch (style.kindOf(Prop.textDecorationColor)) {
+        ValueKind.color => style.numberOf(Prop.textDecorationColor).toInt(),
+        _ => style.color,
+      };
 
   /// Puts each character after the one before, at its own `x` and `y`
   /// when it has them, moved by `dx` and `dy`.
@@ -892,12 +972,12 @@ final class SvgTextLayout {
             ..strokeJoin = paint.strokeJoin,
       };
       if (shader != null) canvas.saveLayer(null, ui.Paint());
-      final paragraph = _paragraph(
+      final (paragraph, owned) = _inkedParagraph(
         run,
         style,
         styler,
-        extraSpacing: spacing,
-        foreground: ink,
+        spacing,
+        ink,
       );
       // The text engine draws the glyphs on the whole pixel nearest its
       // first baseline, which the canvas then rounds again; drawn from
@@ -927,7 +1007,7 @@ final class SvgTextLayout {
         canvas.drawParagraph(paragraph, ui.Offset(-lead, -drop));
       }
       canvas.restore();
-      paragraph.dispose();
+      if (owned) paragraph.dispose();
       if (shader == null) continue;
       canvas
         ..drawPaint(
