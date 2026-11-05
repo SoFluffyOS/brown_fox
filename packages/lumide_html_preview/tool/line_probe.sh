@@ -2,7 +2,10 @@
 # Compares line and box geometry between Chrome and the engine on the probe
 # pages in tool/line_probe/pages (font sizes, line heights, mixed inline
 # sizes, vertical-align, placeholders, block flow).
-#   tool/line_probe.sh [--chrome] [page ...]
+#   tool/line_probe.sh [--chrome] [--scale=2] [page ...]
+# --scale=2 lays the pages out at device scale 2, where Chrome lays out in
+# device pixels, and compares with Chrome's answers at that scale
+# (chrome/<page>@2x.json).
 # --chrome records Chrome's answers into tool/line_probe/chrome/<page>.json
 # first (headless, holding the machine-wide bench lock shared as a test suite
 # does). The engine side runs tool/line_probe_test.dart and prints, per page
@@ -15,16 +18,20 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 probe="$here/tool/line_probe"
 record=0
+scale=1
 pages=()
 for arg in "$@"; do
   case "$arg" in
     --chrome) record=1 ;;
+    --scale=*) scale=${arg#--scale=} ;;
     *) pages+=("$arg") ;;
   esac
 done
 if [ ${#pages[@]} -eq 0 ]; then
   for file in "$probe"/pages/*.html; do pages+=("$(basename "$file" .html)"); done
 fi
+suffix=""
+[ "$scale" = 1 ] || suffix="@${scale}x"
 if [ "$record" = 1 ]; then
   source "$here/../../tool/bench_lock.sh"
   work=$(mktemp -d "${TMPDIR:-/tmp}/line_probe.XXXXXX")
@@ -32,7 +39,7 @@ if [ "$record" = 1 ]; then
   cp "$probe/probe.js" "$work/probe.js"
   run_chrome() {
     env -u DISPLAY timeout 60 google-chrome --headless=new --no-sandbox --disable-gpu \
-      --hide-scrollbars --force-device-scale-factor=1 --window-size=800,600 \
+      --hide-scrollbars --force-device-scale-factor="$scale" --window-size=800,600 \
       --user-data-dir="$work/profile" --virtual-time-budget=5000 \
       --dump-dom "file://$work/$1.html" 2>/dev/null > "$work/$1.dump" || true
   }
@@ -48,7 +55,7 @@ reader = ('<script src="probe.js"></script><script>window.addEventListener('
 open(target, 'w', encoding='utf-8').write(text.replace('</body>', reader + '</body>'))
 PY
     bench_lock_shared_run run_chrome "$page"
-    python3 -I - "$work/$page.dump" "$probe/chrome/$page.json" <<'PY'
+    python3 -I - "$work/$page.dump" "$probe/chrome/$page$suffix.json" <<'PY'
 import html, json, os, re, sys
 dump, out = sys.argv[1], sys.argv[2]
 match = re.search(r'<pre id="__out">(.*?)</pre>', open(dump, encoding='utf-8').read(), re.S)
@@ -67,7 +74,7 @@ cd "$here"
 log=$(mktemp "${TMPDIR:-/tmp}/line_probe.XXXXXX")
 trap 'rm -f "$log"' EXIT
 probe_status=0
-PROBE_DIR="$probe" PROBE_PAGES="$(IFS=,; echo "${pages[*]}")" \
+PROBE_DIR="$probe" PROBE_SCALE="$scale" PROBE_PAGES="$(IFS=,; echo "${pages[*]}")" \
   "$here/../../tool/mem_cap.sh" flutter test tool/line_probe_test.dart >"$log" 2>&1 || probe_status=$?
 grep -E "^(Shell: )?(PROBE|OFF)|^!! killed|Error|Exception" "$log" | sed 's/^Shell: //' || true
 [ "$probe_status" -ne 137 ] || exit 137

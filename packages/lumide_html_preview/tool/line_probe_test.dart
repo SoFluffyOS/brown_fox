@@ -5,6 +5,8 @@
 // (the element whose id starts the key, as `m12` for `m12a~1`), so one case
 // off does not count against every case below it.
 //   PROBE_DIR    tool/line_probe     PROBE_PAGES  pages, comma-separated
+//   PROBE_SCALE  device scale to lay out at (default 1); Chrome's answers at
+//   another scale than 1 are read from chrome/<page>@<scale>x.json
 //   PROBE_SHOW=1 lists the vertical values further off than half a pixel,
 //   PROBE_SHOW=all the horizontal ones too
 //   PROBE_OUT    folder to write the engine's answers into
@@ -58,18 +60,27 @@ void main() {
       final showAll = env['PROBE_SHOW'] == 'all';
       final show = env['PROBE_SHOW'] == '1' || showAll;
       final outDir = env['PROBE_OUT'];
+      final scale = int.tryParse(env['PROBE_SCALE'] ?? '') ?? 1;
+      final suffix = switch (scale) {
+        1 => '',
+        _ => '@${scale}x',
+      };
       final vertical = _Tally();
       final relative = _Tally();
       final horizontal = _Tally();
       var missing = 0;
       for (final page in pages) {
-        final chromeFile = File('$dir/chrome/$page.json');
+        final chromeFile = File('$dir/chrome/$page$suffix.json');
         if (!chromeFile.existsSync()) {
           stdout.writeln('PROBE $page: no Chrome answers, run with --chrome');
           continue;
         }
         final chrome = jsonDecode(chromeFile.readAsStringSync()) as Map;
-        final engine = await _measure('$dir/pages/$page.html', reader);
+        final engine = await _measure(
+          '$dir/pages/$page.html',
+          reader,
+          scale.toDouble(),
+        );
         if (outDir != null) {
           Directory(outDir).createSync(recursive: true);
           File('$outDir/$page.json').writeAsStringSync(jsonEncode(engine));
@@ -161,9 +172,13 @@ const _viewportHeight = 457.0;
 String _caseOf(String key) =>
     RegExp(r'^[a-z]+\d+').firstMatch(key)?.group(0) ?? key;
 
-/// Lays out the page at [path] with [reader] added, lets its pictures load
+/// Lays out the page at [path] at device [scale] with [reader] added, lets its pictures load
 /// or fail as Chrome's virtual time does, and returns its answers.
-Future<Map<String, Object?>> _measure(String path, String reader) async {
+Future<Map<String, Object?>> _measure(
+  String path,
+  String reader,
+  double scale,
+) async {
   final html =
       File(
         path,
@@ -181,6 +196,8 @@ Future<Map<String, Object?>> _measure(String path, String reader) async {
   try {
     session.document.pump(_viewportWidth, _viewportHeight);
     session.reload(html);
+    // The page reloaded is a new document.
+    session.document.layout.deviceScale = scale;
     for (var round = 0; round < 20; round++) {
       await Future<void>.delayed(const Duration(milliseconds: 10));
       session.runtime?.tick(Duration(milliseconds: round * 16));
