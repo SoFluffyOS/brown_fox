@@ -92,14 +92,15 @@ final class TextFieldEditor implements PageEditor {
     false => '',
   };
 
-  /// The selection, the caret after the value when nothing placed one.
+  /// The selection, the caret before the value when nothing placed one, as
+  /// a field's selection starts out in Chrome and as script reads it.
   TextControlSelection get selection {
     final length = value.length;
     final stored = switch (isEditing) {
       true => _arena.controls.selectionOf(_node),
       false => null,
     };
-    if (stored == null) return TextControlSelection(length, length);
+    if (stored == null) return const TextControlSelection(0, 0);
     final end = stored.end.clamp(0, length);
     return TextControlSelection(
       stored.start.clamp(0, end),

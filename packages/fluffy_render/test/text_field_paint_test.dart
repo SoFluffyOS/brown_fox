@@ -23,6 +23,21 @@ void main() {
     expect(pixels.inkIn(45, 2, 97, 18), 0);
   });
 
+  test('a field script focuses draws its caret before its value, where '
+      'its selection starts as script reads it', () async {
+    final doc = layoutHtml('<input id="f" value="abcd" style="$_field">');
+    final controller = InteractionController(doc);
+    controller.focusNode(doc.byId('f'));
+    final pixels = await renderPixels(doc, width: 120, height: 30);
+    final caretX = FieldGeometry.of(
+      doc.layout,
+    ).caretRect(doc.byId('f'), 0).left.round();
+    expect(caretX, 0);
+    // The glyphs are solid: just past the text no caret is drawn.
+    expect(pixels.inkIn(41, 2, 60, 18), 0);
+    expect(controller.editor.selection.start, 0);
+  });
+
   test('a selection is highlighted and hides the caret', () async {
     final doc = layoutHtml('<input id="f" value="ab  cd" style="$_field">');
     final controller = InteractionController(doc);

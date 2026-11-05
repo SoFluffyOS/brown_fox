@@ -811,11 +811,11 @@ final class ControlPainter {
       ..restore();
   }
 
-  /// The field's selection, the caret at the end of its value when nothing
-  /// placed one.
+  /// The field's selection, the caret before its value when nothing placed
+  /// one, where Chrome starts it and script reads it.
   TextControlSelection _selection(int node, int length) {
     final stored = engine.arena.controls.selectionOf(node);
-    if (stored == null) return TextControlSelection(length, length);
+    if (stored == null) return const TextControlSelection(0, 0);
     final end = stored.end.clamp(0, length);
     return TextControlSelection(
       stored.start.clamp(0, end),
