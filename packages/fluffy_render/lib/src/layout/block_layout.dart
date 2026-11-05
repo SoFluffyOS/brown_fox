@@ -273,6 +273,18 @@ final class BlockLayouter {
       );
     }
     final contentWidth = borderBoxWidth - extraWidth;
+    // The height an aspect-ratio gives a box of no height of its own, which
+    // the percentages of its content resolve against, as in Chrome.
+    final ratioHeight = switch ((
+      replaced == null && definiteHeight == null,
+      aspectRatio(style),
+    )) {
+      (true, final ratio?) => switch (borderBox) {
+        true => math.max(0.0, borderBoxWidth / ratio - extraHeight),
+        false => contentWidth / ratio,
+      },
+      _ => null,
+    };
     final frame = deferral.enterBox(
       node,
       style,
@@ -404,7 +416,7 @@ final class BlockLayouter {
         metrics,
         collapseTop,
         collapseBottom,
-        definiteHeight,
+        definiteHeight ?? ratioHeight,
       );
       _forgetReplaced(node);
       contentHeight = flow.height;
@@ -456,18 +468,12 @@ final class BlockLayouter {
     }
 
     if (replaced == null && definiteHeight == null && !isTable) {
-      final ratio = aspectRatio(style);
       // Content taller than the ratio stretches the box only through the
       // automatic minimum height, which a set min-height or a box that
       // clips its overflow does without.
       final contentStretches =
           style.isAuto(Prop.minHeight) && !style.clipsContent;
-      if (ratio != null) {
-        // The ratio holds for the box box-sizing names.
-        final fromRatio = switch (borderBox) {
-          true => math.max(0.0, borderBoxWidth / ratio - extraHeight),
-          false => contentWidth / ratio,
-        };
+      if (ratioHeight case final fromRatio?) {
         contentHeight = switch (contentStretches) {
           true => math.max(contentHeight, fromRatio),
           false => fromRatio,
