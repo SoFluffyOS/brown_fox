@@ -37,4 +37,15 @@ void main() {
     expect(doc.boxOf('a').width, 30);
     expect(leftOf(doc, 'e'), closeTo(20, 0.01));
   });
+
+  test('a box holding only empty boxes is empty too', () {
+    // landing's ticker: a label, a space and a box of empty spans.
+    final doc = layoutHtml(
+      '<!DOCTYPE html><body style="margin:0;font:10px/10px Ahem">'
+      '<div id="a" style="float:left">X <span id="e"><span></span>'
+      '<span><span></span></span></span></div></body>',
+    );
+    expect(doc.boxOf('a').width, 10);
+    expect(leftOf(doc, 'e'), closeTo(10, 0.01));
+  });
 }

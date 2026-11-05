@@ -485,15 +485,38 @@ final class InlineBuilder {
 
   /// Whether the inline [node] holds nothing but white space that
   /// collapses, and no generated boxes.
-  bool _holdsNoContent(int node) {
+  bool _holdsNoContent(int node, [int depth = 0]) {
     var child = _arena.flatFirstChild(node);
     while (child != DocumentArena.noNode) {
-      if (!engine.isCollapsibleBlank(child)) return false;
+      final empty =
+          engine.isCollapsibleBlank(child) || _isEmptyBox(child, depth);
+      if (!empty) return false;
       child = _arena.flatNextSibling(child);
     }
     if (_arena.pseudoNodes.isEmpty) return true;
     return _arena.pseudoOf(node, before: true) == DocumentArena.noNode &&
         _arena.pseudoOf(node, before: false) == DocumentArena.noNode;
+  }
+
+  /// Whether [node] is an inline element that shows nothing, as its parent
+  /// is looked at by [_holdsNoContent]: no edges across, no controls that
+  /// order its text, and nothing in it; one that is not shown at all too.
+  bool _isEmptyBox(int node, int depth) {
+    if (depth > 8 || !_arena.isElement(node)) return false;
+    final style = engine.style(node);
+    if (style.isDisplayNone) return true;
+    final bare =
+        style.display == Kw.inline &&
+        !style.isOutOfFlow &&
+        !style.isFloat &&
+        BidiControls.around(style) == null &&
+        style.pxOf(Prop.marginLeft) == 0 &&
+        style.pxOf(Prop.marginRight) == 0 &&
+        style.pxOf(Prop.paddingLeft) == 0 &&
+        style.pxOf(Prop.paddingRight) == 0 &&
+        style.pxOf(Prop.borderLeftWidth) == 0 &&
+        style.pxOf(Prop.borderRightWidth) == 0;
+    return bare && _holdsNoContent(node, depth + 1);
   }
 
   /// The [boxes] of empty inline boxes met while a space waited, which
