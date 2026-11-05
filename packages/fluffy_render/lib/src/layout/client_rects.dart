@@ -111,9 +111,10 @@ final class ClientRects {
       };
     }
     final shift = _stickyShift(node) + _fixedShift(node);
+    final across = _stickyShiftX(node);
     final rects = _laidOut(node, style);
-    if (shift == 0) return rects;
-    return [for (final rect in rects) rect.translate(0, shift)];
+    if (shift == 0 && across == 0) return rects;
+    return [for (final rect in rects) rect.translate(across, shift)];
   }
 
   /// How far a fixed box [node] is in has moved down the document since the
@@ -337,6 +338,31 @@ final class ClientRects {
       child = _arena.flatNextSibling(child);
     }
     return true;
+  }
+
+  /// How far across the sticky boxes [node] is in, itself included, are
+  /// pushed, as the painter pushes them.
+  double _stickyShiftX(int node) {
+    var shift = 0.0;
+    var cursor = node;
+    while (cursor != DocumentArena.noNode && _arena.isElement(cursor)) {
+      final parent = _arena.flatParent(cursor);
+      if (engine.style(cursor).position == Kw.sticky &&
+          parent != DocumentArena.noNode &&
+          _arena.isElement(parent)) {
+        final box = engine.borderBoxInDocument(cursor);
+        final around = engine.borderBoxInDocument(parent);
+        shift += engine.stickyShiftX(
+          cursor,
+          left: box.left,
+          width: box.width,
+          parentLeft: around.left,
+          parentRight: around.right,
+        );
+      }
+      cursor = parent;
+    }
+    return shift;
   }
 
   /// How far the sticky boxes [node] is in, itself included, are pushed at

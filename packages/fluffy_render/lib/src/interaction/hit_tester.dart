@@ -247,12 +247,24 @@ final class HitTester {
     if (engine.deferral.isDeferred(node)) return;
     if (engine.anchorHidden(node)) return;
     final store = engine.store;
-    final x = parentX + engine.x(node) + store.offsetX[node];
+    var x = parentX + engine.x(node) + store.offsetX[node];
     final width = engine.width(node);
     final height = engine.height(node);
     var y = parentY + engine.y(node) + store.offsetY[node];
     if (style.position == Kw.sticky) {
       final parent = engine.arena.flatParent(node);
+      x += engine.stickyShiftX(
+        node,
+        left: x,
+        width: width,
+        parentLeft: parentX,
+        parentRight:
+            parentX +
+            switch (parent == DocumentArena.noNode) {
+              true => double.infinity,
+              false => engine.width(parent),
+            },
+      );
       final parentHeight = switch (parent == DocumentArena.noNode) {
         true => double.infinity,
         false => engine.height(parent),

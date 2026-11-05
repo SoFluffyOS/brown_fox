@@ -493,6 +493,45 @@ final class LayoutEngine {
     return shift.clamp(above, below);
   }
 
+  /// How far a `position: sticky` box is pushed across to stay at its
+  /// `left` or `right` inset from the page's view, which is not scrolled
+  /// across. [left] and [width] are its box in document space and
+  /// [parentLeft] and [parentRight] the box it may not leave. One that
+  /// sticks in a box of its own stays where it is.
+  double stickyShiftX(
+    int node, {
+    required double left,
+    required double width,
+    required double parentLeft,
+    required double parentRight,
+  }) {
+    final style = this.style(node);
+    if (style.position != Kw.sticky) return 0;
+    final view = viewWidth;
+    final shift = switch ((
+      style.kindOf(Prop.left) == ValueKind.length,
+      style.kindOf(Prop.right) == ValueKind.length,
+    )) {
+      (true, _) => math.max(0.0, style.lengthOf(Prop.left, view) - left),
+      (false, true) => math.min(
+        0.0,
+        view - style.lengthOf(Prop.right, view) - (left + width),
+      ),
+      (false, false) => 0.0,
+    };
+    if (shift == 0 || stickyPort(node) != null) return 0;
+    // Its margins stay inside the box it may not leave.
+    final after = math.max(
+      0.0,
+      parentRight - store.marginRight[node] - (left + width),
+    );
+    final before = math.min(
+      0.0,
+      parentLeft + store.marginLeft[node] - left,
+    );
+    return shift.clamp(before, after);
+  }
+
   /// The view a `position: sticky` box [node] sticks in when that is not
   /// the page's: the nearest box above it that scrolls its content, as the
   /// document y of its view's top with no box scrolled, how far it is

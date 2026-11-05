@@ -649,11 +649,15 @@ final class HtmlPainter {
     if (engine.deferral.isDeferred(node)) return;
     if (engine.anchorHidden(node)) return;
     final store = engine.store;
-    final x = parentX + engine.x(node) + store.offsetX[node];
+    final nominalX = parentX + engine.x(node) + store.offsetX[node];
     final width = engine.width(node);
     final height = engine.height(node);
     final nominalY = parentY + engine.y(node) + store.offsetY[node];
     final sticky = style.position == Kw.sticky;
+    final x = switch (sticky) {
+      true => nominalX + _stickyShiftX(node, nominalX, width, parentX),
+      false => nominalX,
+    };
     // One that sticks in a box of its own stays put as the page scrolls.
     if (sticky && _splitsMoving && _engine.stickyPort(node) == null) {
       if (_wrapDepth == 0) {
@@ -1391,9 +1395,11 @@ final class HtmlPainter {
     if (picture == null) return false;
     final nominalY = box.parentY + place.y + place.offsetY;
     final shift = _stickyShift(node, nominalY, place.height, box.parentY);
+    final nominalX = box.parentX + place.x + place.offsetX;
+    final across = _stickyShiftX(node, nominalX, place.width, box.parentX);
     canvas
       ..save()
-      ..translate(0, shift)
+      ..translate(across, shift)
       ..drawPicture(picture)
       ..restore();
     movingReplays++;
@@ -1476,6 +1482,22 @@ final class HtmlPainter {
     final child = _engine.arena.flatFirstChild(node);
     if (child != DocumentArena.noNode) return child;
     return _nextAfter(node, root);
+  }
+
+  double _stickyShiftX(int node, double left, double width, double parentLeft) {
+    if (node == _unstuck) return 0;
+    final parent = _engine.arena.flatParent(node);
+    final parentWidth = switch (parent == DocumentArena.noNode) {
+      true => double.infinity,
+      false => _engine.width(parent),
+    };
+    return _engine.stickyShiftX(
+      node,
+      left: left,
+      width: width,
+      parentLeft: parentLeft,
+      parentRight: parentLeft + parentWidth,
+    );
   }
 
   double _stickyShift(int node, double top, double height, double parentTop) {
