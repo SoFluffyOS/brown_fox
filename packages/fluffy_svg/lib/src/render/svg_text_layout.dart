@@ -25,6 +25,10 @@ abstract interface class SvgTextHost {
   /// [raw], a length, in user units against [basis] for percentages.
   double parseLength(String raw, double basis);
 
+  /// [raw], a length, in user units against [basis] for percentages, its
+  /// font-relative units of the font of [element].
+  double lengthIn(String raw, double basis, int element);
+
   /// The path the `<textPath>` [textPath] lays its characters along, in
   /// the user space of its text, or `null` when it names none.
   ui.Path? textPathOf(int textPath);
@@ -269,18 +273,18 @@ final class SvgTextLayout {
         (double.tryParse(value.substring(0, value.length - 1)) ?? 0) *
             style.fontSize /
             100,
-      _ => _shiftLength(value, style),
+      _ => _shiftLength(value, style, element),
     };
   }
 
-  double _shiftLength(String value, ComputedStyle style) {
+  double _shiftLength(String value, ComputedStyle style, int element) {
     final plain = double.tryParse(value);
     if (plain != null) return plain;
     final known = RegExp(
       r'^[+-]?(\d+\.?\d*|\.\d+)(px|mm|cm|in|pt|pc|em|ex|q)$',
     );
     if (!known.hasMatch(value)) return 0;
-    return host.parseLength(value, style.fontSize);
+    return host.lengthIn(value, style.fontSize, element);
   }
 
   /// The ascent and descent of the font of [style] together.
@@ -416,7 +420,7 @@ final class SvgTextLayout {
     if (raw == null) return null;
     final values = [
       for (final part in raw.trim().split(RegExp(r'[\s,]+')))
-        if (part.isNotEmpty) host.parseLength(part, basis),
+        if (part.isNotEmpty) host.lengthIn(part, basis, element),
     ];
     return switch (values.isEmpty) {
       true => null,
@@ -644,7 +648,7 @@ final class SvgTextLayout {
       final percent = double.tryParse(raw.substring(0, raw.length - 1));
       return (percent ?? 0) * total / 100;
     }
-    final length = host.parseLength(raw, total);
+    final length = host.lengthIn(raw, total, textPath);
     final author = host.authorLengthOf(textPath);
     return switch (author) {
       final declared? => length * total / declared,
@@ -677,7 +681,7 @@ final class SvgTextLayout {
     for (final (element, start, end) in owners) {
       final raw = _arena.attribute(element, _textLength);
       if (raw == null || end <= start) continue;
-      final length = host.parseLength(raw, host.viewportWidth);
+      final length = host.lengthIn(raw, host.viewportWidth, element);
       if (length < 0) continue;
       final first = glyphs[start];
       final last = glyphs[end - 1];

@@ -135,6 +135,15 @@ void main() {
       expect(px.at(60, 35), white);
     });
 
+    test('em and ex in text positions are of the text\'s own font', () async {
+      final px = await renderSvg(
+        svg('<text x="1em" y="2em" font-size="10">a</text>'),
+        height: 40,
+      );
+      expect(px.at(15, 17), black);
+      expect(px.at(25, 17), white);
+    });
+
     test('textLength spreads the characters to the length', () async {
       final px = await renderSvg(
         svg('<text y="20" font-size="10" textLength="100">ab</text>'),

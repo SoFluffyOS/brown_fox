@@ -249,6 +249,15 @@ final class SvgRenderer
   double parseLength(String raw, double basis) => _parseLength(raw, basis);
 
   @override
+  double lengthIn(String raw, double basis, int element) {
+    final outer = _lengthStyle;
+    _lengthStyle = styles.styleOf(element);
+    final length = _parseLength(raw, basis);
+    _lengthStyle = outer;
+    return length;
+  }
+
+  @override
   ui.Path? textPathOf(int textPath) {
     // Its own `path`, as far as it is valid, comes before the one it
     // names.
