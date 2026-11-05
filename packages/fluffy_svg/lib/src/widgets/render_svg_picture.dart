@@ -321,7 +321,14 @@ final class RenderSvgPicture extends RenderBox {
       pixelWidth / scaleX,
       pixelHeight / scaleY,
     );
-    final paint = Paint()..filterQuality = FilterQuality.low;
+    // One bitmap pixel to a device pixel: sampled without filtering, the
+    // bitmap lands on whole pixels wherever the layer is, as Flutter's own
+    // raster cache and a glyph do. Filtered, a layer placed between pixels
+    // blurred its edges and blended every pixel twice over; drawn with
+    // antialiasing, its edges were still cut across pixels.
+    final paint = Paint()
+      ..filterQuality = FilterQuality.none
+      ..isAntiAlias = false;
     if (_effectiveFilter case final filter?) paint.colorFilter = filter;
     if (flipped) {
       canvas

@@ -330,6 +330,46 @@ void main() {
       expect(SvgRasterCache.shared.misses, 1);
     });
 
+    testWidgets('a bitmap in a layer placed between device pixels keeps '
+        'its edges sharp, as a glyph does', (tester) async {
+      tester.view.devicePixelRatio = 2;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        host(
+          RepaintBoundary(
+            key: const ValueKey('shot'),
+            child: SizedBox(
+              width: 20,
+              height: 20,
+              child: Padding(
+                padding: const EdgeInsets.only(left: 2.2, top: 2.2),
+                child: Align(
+                  alignment: Alignment.topLeft,
+                  child: RepaintBoundary(
+                    child: FluffySvg.string(redSquare, width: 8, height: 8),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.runAsync(() => SvgRasterCache.shared.settled);
+      await tester.pump();
+      final render = tester.renderObject<RenderRepaintBoundary>(
+        find.byKey(const ValueKey('shot')),
+      );
+      final image = await tester.runAsync(() => render.toImage(pixelRatio: 2));
+      if (image == null) fail('no image');
+      final data = await tester.runAsync(image.toByteData);
+      if (data == null) fail('no pixels');
+      final alphas = {
+        for (var at = 3; at < data.lengthInBytes; at += 4) data.getUint8(at),
+      };
+      image.dispose();
+      expect(alphas, {0, 255});
+    });
+
     testWidgets('a large picture is drawn as vectors', (tester) async {
       await tester.pumpWidget(
         host(FluffySvg.string(redSquare, width: 600, height: 600)),
