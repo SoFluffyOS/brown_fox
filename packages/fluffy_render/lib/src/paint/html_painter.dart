@@ -18,6 +18,7 @@ import 'package:fluffy_render/src/paint/clip_shape.dart';
 import 'package:fluffy_render/src/paint/control_painter.dart';
 import 'package:fluffy_render/src/paint/field_geometry.dart';
 import 'package:fluffy_render/src/paint/filter_effect.dart';
+import 'package:fluffy_render/src/paint/focus_ring.dart';
 import 'package:fluffy_render/src/paint/moving_recordings.dart';
 import 'package:fluffy_render/src/paint/page_layers.dart';
 import 'package:fluffy_render/src/paint/segment_canvas.dart';
@@ -1047,14 +1048,7 @@ final class HtmlPainter {
       _backgrounds.paintMask(canvas, style, rounded, _lookupImage, _lookupSvg);
       canvas.restore();
     }
-    if (visibleBox) {
-      _backgrounds.paintOutline(
-        canvas,
-        style,
-        rounded,
-        scale: _engine.deviceScale,
-      );
-    }
+    if (visibleBox) _paintOutline(canvas, node, style, [rounded]);
     if (filterRecorder != null && svgFilter != DocumentArena.noNode) {
       canvas = filterCanvas;
       final content = filterRecorder.endRecording();
@@ -1097,6 +1091,60 @@ final class HtmlPainter {
 
   final Map<int, ClipShape?> _clipPathCache = {};
   final Map<int, ClipShape?> _clipRectCache = {};
+
+  /// Paints the outline of [node] around each of [boxes], a focus ring for
+  /// `outline-style: auto` that follows the shape of a control the user
+  /// agent draws.
+  void _paintOutline(
+    ui.Canvas canvas,
+    int node,
+    ComputedStyle style,
+    List<ui.RRect> boxes,
+  ) {
+    if (style.keywordOf(Prop.outlineStyle) != Kw.auto) {
+      for (final box in boxes) {
+        _backgrounds.paintOutline(
+          canvas,
+          style,
+          box,
+          scale: _engine.deviceScale,
+        );
+      }
+      return;
+    }
+    final (radius, circular) = _ringShape(node, style);
+    FocusRing.paint(
+      canvas,
+      style,
+      boxes,
+      _ringPaint,
+      dark: _engine.styles.colorSchemes.styleIsDark(style),
+      controlRadius: radius,
+      circular: circular,
+      scale: _engine.deviceScale,
+    );
+  }
+
+  final ui.Paint _ringPaint = ui.Paint();
+
+  /// The corners of the focus ring around [node]: those of the control the
+  /// user agent draws it as, round for a radio button, or `null` for the
+  /// box's own.
+  (double?, bool) _ringShape(int node, ComputedStyle style) {
+    if (style.keywordOf(Prop.appearance) == Kw.none) return (null, false);
+    const drawn = (2.0, false);
+    final arena = _engine.arena;
+    return switch (arena.tagAtom[node]) {
+      Atoms.button || Atoms.textarea => drawn,
+      Atoms.input => switch ((arena.attribute(node, Atoms.typeAttr) ?? '')
+          .toLowerCase()) {
+        'radio' => (null, true),
+        'range' || 'color' || 'file' || 'image' => (null, false),
+        _ => drawn,
+      },
+      _ => (null, false),
+    };
+  }
 
   /// The outline `clip-path`, or `clip` on an absolutely positioned box,
   /// cuts the border box at [x], [y] to, or `null` when nothing does.
@@ -1930,6 +1978,61 @@ final class HtmlPainter {
     }
     for (var index = 0; index < run.brokenImages.length; index++) {
       _paintBrokenInLine(canvas, run, index, left, top);
+    }
+    _paintInlineOutlines(canvas, run, left, textTop);
+  }
+
+  /// Outlines the inline boxes of [run] that have one, each piece of a box
+  /// on its own line, over the text, as Chrome rings a focused link.
+  void _paintInlineOutlines(
+    ui.Canvas canvas,
+    InlineRun run,
+    double left,
+    double top,
+  ) {
+    ui.Paragraph? paragraph;
+    for (final box in run.boxes) {
+      final style = _engine.style(box.node);
+      final outline = style.keywordOf(Prop.outlineStyle);
+      final drawn =
+          style.isVisible && outline != Kw.none && outline != Kw.hidden;
+      if (!drawn) continue;
+      final laid = paragraph ??= _engine.inline.paragraphFor(run);
+      final pieces = _withoutHangingSpaces(
+        laid,
+        laid.getBoxesForRange(box.start, box.end),
+      );
+      final metrics = BoxMetrics(style, 0);
+      final last = pieces.length - 1;
+      final rings = <ui.RRect>[];
+      for (var index = 0; index <= last; index++) {
+        final piece = pieces[index];
+        final rect = ui.Rect.fromLTRB(
+          left +
+              piece.left -
+              switch (index == 0) {
+                true => metrics.paddingLeft + metrics.borderLeft,
+                false => 0.0,
+              },
+          top + piece.top - metrics.paddingTop - metrics.borderTop,
+          left +
+              piece.right +
+              switch (index == last) {
+                true => metrics.paddingRight + metrics.borderRight,
+                false => 0.0,
+              },
+          top + piece.bottom + metrics.paddingBottom + metrics.borderBottom,
+        );
+        final rounded = _decoration.roundedBox(
+          style,
+          rect.left,
+          rect.top,
+          rect.width,
+          rect.height,
+        );
+        rings.add(rounded);
+      }
+      _paintOutline(canvas, box.node, style, rings);
     }
   }
 

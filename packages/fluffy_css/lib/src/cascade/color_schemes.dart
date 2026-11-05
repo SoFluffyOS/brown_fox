@@ -61,6 +61,9 @@ final class ColorSchemes {
   /// Whether an element listing [bits] is in a dark scheme.
   bool isDark(int bits) => _resolve(bits, _defaultDark);
 
+  /// Whether an element of [style] is in a dark scheme.
+  bool styleIsDark(ComputedStyle style) => isDark(_bitsOfStyle(style));
+
   bool _resolve(int bits, bool normalIsDark) => switch (bits & 3) {
     0 => normalIsDark,
     3 => _environment().prefersDark,

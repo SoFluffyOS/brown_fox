@@ -7,6 +7,7 @@ export 'package:fluffy_render/src/paint/broken_image_icon.dart';
 export 'package:fluffy_render/src/paint/clip_shape.dart';
 export 'package:fluffy_render/src/paint/control_painter.dart';
 export 'package:fluffy_render/src/paint/field_geometry.dart';
+export 'package:fluffy_render/src/paint/focus_ring.dart';
 export 'package:fluffy_render/src/paint/html_painter.dart';
 export 'package:fluffy_render/src/paint/moving_recordings.dart';
 export 'package:fluffy_render/src/paint/page_layers.dart';
