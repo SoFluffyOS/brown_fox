@@ -37,6 +37,21 @@ void main() {
     expect(image.width, 50);
   });
 
+  test("the alt text's lines stand a line height apart in the screen's "
+      'pixels, as Chrome stacks them', () {
+    final document = _page(
+      '<!doctype html><img id="i" alt="aaaaa bbbbb" src="x" width="100" '
+      'style="display:block;font:13.5px Ahem">',
+    );
+    double height() =>
+        document.layout.borderBoxInDocument(document.byId('i')).height;
+    // A line of 13.5px Ahem is 14 tall at scale 1, 13.5 at scale 2.
+    expect(height(), closeTo(28, 0.01));
+    document.layout.deviceScale = 2;
+    document.pump(300, 200);
+    expect(height(), closeTo(27, 0.01));
+  });
+
   test('the alt text of a block picture keeps a word wider than the picture '
       'whole, on a line below the icon, as Chrome does', () {
     final document = _page(
