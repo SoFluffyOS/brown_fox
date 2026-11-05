@@ -782,11 +782,6 @@ final class DeclarationParser {
           'inline-end' => 'right',
           _ => null,
         };
-      case 'outline-style':
-        return switch (lower) {
-          'auto' => 'solid',
-          _ => null,
-        };
       case 'flex-wrap':
         return switch (lower) {
           'balance' => 'wrap',
@@ -1830,9 +1825,9 @@ final class DeclarationParser {
         width = asWidth;
         continue;
       }
-      // `auto` is the focus ring style, drawn solid here.
+      // `auto` is the focus ring style.
       final asStyle = switch (token.toLowerCase()) {
-        'auto' => const CssValue.keyword(Kw.solid),
+        'auto' => const CssValue.keyword(Kw.auto),
         _ => _borderStyle(token),
       };
       if (asStyle != null && style == null) {

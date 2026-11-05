@@ -19,6 +19,8 @@ abstract final class SystemColors {
     'highlighttext': CssValue.schemeColor(0xFFFFFFFF, 0xFFFFFFFF),
     'mark': CssValue.schemeColor(0xFFFFFF00, 0xFFFFFF00),
     'marktext': CssValue.schemeColor(0xFF000000, 0xFF000000),
+    // The ring Chrome on Linux draws around what shows focus.
+    '-webkit-focus-ring-color': CssValue.schemeColor(0xFF101010, 0xFFEEEEEE),
     'accentcolor': CssValue.schemeColor(0xFF0075FF, 0xFF0075FF),
     'accentcolortext': CssValue.schemeColor(0xFFFFFFFF, 0xFFFFFFFF),
     'selecteditem': CssValue.schemeColor(0xFF1967D2, 0xFF99C8FF),
