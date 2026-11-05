@@ -200,8 +200,8 @@ abstract final class SvgPathParser {
           final rotation = v[2];
           final large = reader.flag();
           final sweep = reader.flag();
-          if (large < 0 || sweep < 0 || !reader.numbers(2))
-            return reader.complete;
+          final arcRead = large >= 0 && sweep >= 0 && reader.numbers(2);
+          if (!arcRead) return reader.complete;
           final ex = v[0] + dx;
           final ey = v[1] + dy;
           _arc(path, x, y, rx, ry, rotation, large == 1, sweep == 1, ex, ey);

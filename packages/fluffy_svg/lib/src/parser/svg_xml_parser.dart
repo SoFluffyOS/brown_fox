@@ -20,6 +20,10 @@ final class SvgXmlParser {
   static const String svgNamespace = 'http://www.w3.org/2000/svg';
 
   late SourceText _source;
+
+  /// The text [_source] holds, read directly: through the interface each
+  /// character read was a call the compiler could not inline.
+  late String _chars;
   late int _buffer;
   late int _length;
   var _stack = Int32List(32);
@@ -32,6 +36,7 @@ final class SvgXmlParser {
   int parse(String text) {
     final expanded = XmlEntities.expand(text);
     _source = StringSourceText(expanded);
+    _chars = expanded;
     _buffer = arena.registerSource(_source);
     _length = expanded.length;
     _depth = 0;
@@ -83,7 +88,7 @@ final class SvgXmlParser {
 
   int _indexOf(int unit, int from) {
     for (var index = from; index < _length; index++) {
-      if (_source.codeUnitAt(index) == unit) return index;
+      if (_chars.codeUnitAt(index) == unit) return index;
     }
     return -1;
   }
@@ -91,7 +96,7 @@ final class SvgXmlParser {
   int _indexOfText(String text, int from) {
     final first = text.codeUnitAt(0);
     for (var index = from; index + text.length <= _length; index++) {
-      if (_source.codeUnitAt(index) != first) continue;
+      if (_chars.codeUnitAt(index) != first) continue;
       if (_startsWith(text, index)) return index;
     }
     return -1;
@@ -100,7 +105,7 @@ final class SvgXmlParser {
   bool _startsWith(String text, int at) {
     if (at + text.length > _length) return false;
     for (var offset = 0; offset < text.length; offset++) {
-      if (_source.codeUnitAt(at + offset) != text.codeUnitAt(offset)) {
+      if (_chars.codeUnitAt(at + offset) != text.codeUnitAt(offset)) {
         return false;
       }
     }
@@ -112,7 +117,7 @@ final class SvgXmlParser {
 
   int _skipSpace(int from) {
     var cursor = from;
-    while (cursor < _length && _isSpace(_source.codeUnitAt(cursor))) {
+    while (cursor < _length && _isSpace(_chars.codeUnitAt(cursor))) {
       cursor++;
     }
     return cursor;
@@ -134,7 +139,7 @@ final class SvgXmlParser {
   int _markup(int lessThan) {
     final next = lessThan + 1;
     if (next >= _length) return _length;
-    final unit = _source.codeUnitAt(next);
+    final unit = _chars.codeUnitAt(next);
     if (unit == _question) return _skipPast('?>', next);
     if (unit == _bang) return _declaration(lessThan);
     if (unit == _slash) return _endTag(next + 1);
@@ -195,7 +200,7 @@ final class SvgXmlParser {
     var cursor = lessThan + 2;
     var bracket = 0;
     while (cursor < _length) {
-      final unit = _source.codeUnitAt(cursor);
+      final unit = _chars.codeUnitAt(cursor);
       if (unit == 0x5B) bracket++;
       if (unit == 0x5D) bracket--;
       if (unit == _gt && bracket <= 0) return cursor + 1;
@@ -212,7 +217,7 @@ final class SvgXmlParser {
   (int, int) _nameAt(int from) {
     var cursor = from;
     while (cursor < _length) {
-      final unit = _source.codeUnitAt(cursor);
+      final unit = _chars.codeUnitAt(cursor);
       if (_isSpace(unit) || unit == _gt || unit == _slash || unit == _equals) {
         break;
       }
@@ -225,7 +230,7 @@ final class SvgXmlParser {
   /// to the SVG namespace.
   int _elementName(int start, int end) {
     for (var index = start; index < end; index++) {
-      if (_source.codeUnitAt(index) != _colon) continue;
+      if (_chars.codeUnitAt(index) != _colon) continue;
       final prefix = _source.slice(start, index).toLowerCase();
       final isSvg = _svgPrefixes.any((bound) => bound.$1 == prefix);
       if (isSvg) {
@@ -251,7 +256,7 @@ final class SvgXmlParser {
     while (cursor < _length) {
       cursor = _skipSpace(cursor);
       if (cursor >= _length) break;
-      final unit = _source.codeUnitAt(cursor);
+      final unit = _chars.codeUnitAt(cursor);
       if (unit == _gt) {
         cursor++;
         break;
@@ -274,7 +279,7 @@ final class SvgXmlParser {
     if (nameEnd == nameStart) return from + 1;
     final name = arena.atoms.internSliceLower(_source, nameStart, nameEnd);
     var cursor = _skipSpace(nameEnd);
-    if (cursor >= _length || _source.codeUnitAt(cursor) != _equals) {
+    if (cursor >= _length || _chars.codeUnitAt(cursor) != _equals) {
       arena.addAttribute(
         node,
         name: name,
@@ -286,7 +291,7 @@ final class SvgXmlParser {
     }
     cursor = _skipSpace(cursor + 1);
     if (cursor >= _length) return cursor;
-    final quote = _source.codeUnitAt(cursor);
+    final quote = _chars.codeUnitAt(cursor);
     final quoted = quote == _doubleQuote || quote == _singleQuote;
     final valueStart = switch (quoted) {
       true => cursor + 1,
@@ -294,7 +299,7 @@ final class SvgXmlParser {
     };
     var valueEnd = valueStart;
     while (valueEnd < _length) {
-      final unit = _source.codeUnitAt(valueEnd);
+      final unit = _chars.codeUnitAt(valueEnd);
       if (quoted && unit == quote) break;
       if (!quoted && (_isSpace(unit) || unit == _gt)) break;
       valueEnd++;
