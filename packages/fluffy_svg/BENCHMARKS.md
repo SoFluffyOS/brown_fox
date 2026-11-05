@@ -2,14 +2,16 @@
 
 How closely fluffy_svg draws SVG as Chrome does, and what drawing costs,
 measured against two other Flutter SVG renderers on the same files at the
-same sizes. Every number below comes from one run on commit `291e80eb`
-(5 November 2026); the raw results are in [`benchmarks/`](benchmarks/).
+same sizes. The accuracy figures come from one run on commit `cbee88ee`,
+the timings from one run on the same fluffy_svg and fluffy_css as commit
+`5ea3c3e9` (5 November 2026); the two commits between them change no code
+the timed pictures run. The raw results are in [`benchmarks/`](benchmarks/).
 
 ## What was compared
 
 | | Version |
 |---|---|
-| fluffy_svg | this repository, commit `291e80eb` |
+| fluffy_svg | this repository, commit `cbee88ee` (timings `5ea3c3e9`) |
 | flutter_svg | 2.3.2 |
 | jovial_svg | 1.1.31 |
 | Headless Chrome (the reference) | 155.0.8059.84 |

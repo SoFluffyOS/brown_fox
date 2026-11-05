@@ -1,5 +1,5 @@
 date: 2026-11-05T08:17Z
-commit: 291e80eb
+commit: 5ea3c3e9 (measured before a rebase as 291e80eb, the same fluffy_svg and fluffy_css)
 cpu: AMD Ryzen 9 7945HX with Radeon Graphics, 32 threads
 memory: 30 GB
 os: Ubuntu 26.04.1 LTS, kernel 7.0.0-38-generic
