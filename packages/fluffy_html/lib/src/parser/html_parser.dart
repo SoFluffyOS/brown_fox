@@ -57,6 +57,55 @@ final class HtmlParser {
     _push(_root, Atoms.document);
   }
 
+  /// Goes on with a parse of [source], held in the arena's buffer [buffer],
+  /// from [offset], after the nodes made from the text past it were dropped
+  /// ([DocumentArena.truncate]): the markup grew or changed from there on.
+  /// [open] are the elements open at [offset], outermost first, the
+  /// document, `<html>` and `<body>`, and the text before [offset] must be
+  /// what the arena's nodes were parsed from. [finish] parses the rest;
+  /// the nodes it adds follow the arena's in pre-order.
+  void resume(
+    SourceText source, {
+    required int buffer,
+    required int offset,
+    required List<int> open,
+  }) {
+    _source = source;
+    _buffer = buffer;
+    _length = source.length;
+    _final = false;
+    _depth = 0;
+    _html = _head = _body = DocumentArena.noNode;
+    _styleNodes = [];
+    _scriptNodes = [];
+    _linkNodes = [];
+    _fosterTable = DocumentArena.noNode;
+    _scanStart = offset;
+    _cursor = offset;
+    for (final node in open) {
+      final tag = arena.tagAtom[node];
+      _push(node, tag);
+      switch (tag) {
+        case Atoms.html:
+          _html = node;
+        case Atoms.body:
+          _body = node;
+      }
+    }
+    _root = open.first;
+    if (_html != DocumentArena.noNode) {
+      var child = arena.firstChildIdx[_html];
+      while (child != DocumentArena.noNode && _head == DocumentArena.noNode) {
+        if (arena.tagAtom[child] == Atoms.head) _head = child;
+        child = arena.nextSiblingIdx[child];
+      }
+    }
+    _mode = switch (_body == DocumentArena.noNode) {
+      true => _Mode.afterHead,
+      false => _Mode.inBody,
+    };
+  }
+
   /// Parses the text that arrived since [begin] or the last call, up to the
   /// last tag, comment or element text that is complete; the rest waits for
   /// more text or [finish].
