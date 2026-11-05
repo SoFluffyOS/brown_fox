@@ -42,6 +42,25 @@ void main() {
       expect(px.at(70, 70), 0xFF0000FF);
     });
 
+    test('a filter is worked out on the pixels it is shown on, so a region '
+        'that starts between pixels does not blur what it filters', () async {
+      // The region, 10% around a box 21 wide, starts at 7.9.
+      final plain = await renderSvg(
+        svg('<rect x="10" y="10" width="21" height="21" fill="#0000ff"/>'),
+      );
+      final filtered = await renderSvg(
+        svg(
+          '<filter id="f"><feColorMatrix type="saturate" values="1"/>'
+          '</filter>'
+          '<rect x="10" y="10" width="21" height="21" fill="#0000ff" '
+          'filter="url(#f)"/>',
+        ),
+      );
+      for (final (x, y) in [(9, 20), (10, 20), (30, 20), (31, 20), (20, 9)]) {
+        expect(filtered.at(x, y), plain.at(x, y), reason: '($x, $y)');
+      }
+    });
+
     test('feOffset moves and feFlood fills the region', () async {
       final px = await renderSvg(
         svg(

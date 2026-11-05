@@ -175,11 +175,12 @@ final class SvgFilterEffect {
     if (region.isEmpty) return;
     final space = _space(
       canvas,
-      region,
+      _onPixels(canvas, region),
       bounds ?? region,
       boxUnits:
           (_attribute(filter, _primitiveUnits) ?? '').trim() ==
           'objectBoundingBox',
+      filterRegion: region,
     );
     if (space == null) return;
     final source = _source(space, draw);
@@ -328,6 +329,7 @@ final class SvgFilterEffect {
     ui.Rect region,
     ui.Rect bounds, {
     required bool boxUnits,
+    ui.Rect? filterRegion,
   }) {
     final transform = canvas.getTransform();
     var scaleX = math.sqrt(
@@ -337,8 +339,15 @@ final class SvgFilterEffect {
       transform[4] * transform[4] + transform[5] * transform[5],
     );
     if (scaleX <= 0 || scaleY <= 0) return null;
-    var width = (region.width * scaleX).ceil();
-    var height = (region.height * scaleY).ceil();
+    // A region on whole pixels spans a whole number of them, which the
+    // product only misses by a rounding error.
+    int pixels(double extent) =>
+        switch ((extent - extent.round()).abs() < 1e-6) {
+          true => extent.round(),
+          false => extent.ceil(),
+        };
+    var width = pixels(region.width * scaleX);
+    var height = pixels(region.height * scaleY);
     if (width <= 0 || height <= 0) return null;
     if (width * height > maxPixels) {
       final shrink = math.sqrt(maxPixels / (width * height));
@@ -353,6 +362,7 @@ final class SvgFilterEffect {
       scaleY: height / region.height,
       bounds: bounds,
       boxUnits: boxUnits,
+      filterRegion: filterRegion ?? region,
     );
   }
 
@@ -385,12 +395,19 @@ final class SvgFilterEffect {
 
   void _show(ui.Canvas canvas, _FilterSpace space, _Result result) {
     final shown = _inSpace(result, linear: false, space: space);
+    final clipped = space.filterRegion != space.region;
+    if (clipped) {
+      canvas
+        ..save()
+        ..clipRect(space.filterRegion);
+    }
     canvas.drawImageRect(
       shown,
       ui.Rect.fromLTWH(0, 0, space.width.toDouble(), space.height.toDouble()),
       space.region,
       ui.Paint()..filterQuality = ui.FilterQuality.low,
     );
+    if (clipped) canvas.restore();
   }
 
   /// Draws what [draw] paints for [node] through the CSS filter functions
@@ -1443,10 +1460,16 @@ final class _FilterSpace {
     required this.scaleY,
     required this.bounds,
     required this.boxUnits,
+    required this.filterRegion,
   });
 
-  /// The filter region in user units.
+  /// What the pixels cover in user units: the filter region grown to whole
+  /// pixels of the canvas, so what is filtered is drawn on the pixels it is
+  /// shown on.
   final ui.Rect region;
+
+  /// The filter region in user units, which results are clipped to.
+  final ui.Rect filterRegion;
   final int width;
   final int height;
   final double scaleX;
@@ -1458,8 +1481,13 @@ final class _FilterSpace {
   /// Whether primitive lengths are fractions of [bounds].
   final bool boxUnits;
 
-  ui.Rect get pixelRegion =>
-      ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble());
+  /// The filter region in pixels.
+  ui.Rect get pixelRegion => ui.Rect.fromLTRB(
+    toPixelX(filterRegion.left),
+    toPixelY(filterRegion.top),
+    toPixelX(filterRegion.right),
+    toPixelY(filterRegion.bottom),
+  );
 
   double toPixelX(double user) => (user - region.left) * scaleX;
   double toPixelY(double user) => (user - region.top) * scaleY;
