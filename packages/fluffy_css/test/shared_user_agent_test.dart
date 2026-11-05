@@ -143,6 +143,24 @@ void main() {
     );
   });
 
+  test('an engine over a document with no sheet of its own makes no rule '
+      'index', () {
+    StyleEngine document() {
+      final arena = DocumentArena(documentAtoms());
+      HtmlParser(arena).parse(const StringSourceText('<p id="p">x</p>'));
+      return StyleEngine(arena, sharedAtoms: true)..resolveAll();
+    }
+
+    document();
+    final before = RuleIndex.made;
+    final engine = document();
+    // Its empty sets, replaced by the first build, made 27.
+    expect(RuleIndex.made - before, 0);
+    final arena = engine.arena;
+    final p = engine.styleOf(arena.elementById(arena.atoms.intern('p')));
+    expect(p.pxOf(Prop.marginTop), 16);
+  });
+
   test('a document styled whole looks over no rule to learn what may wait '
       'unstyled', () {
     final arena = DocumentArena(documentAtoms());

@@ -162,7 +162,12 @@ final class ParentBuckets {
 /// alternative of an `:is()` or `:where()`, as Blink and Stylo bucket rules
 /// by attribute and pseudo-class.
 final class RuleIndex {
-  RuleIndex({this.optgroupTag = -1});
+  RuleIndex({this.optgroupTag = -1}) {
+    made++;
+  }
+
+  /// Indexes made since the process started; for tests and profiling.
+  static int made = 0;
 
   /// The atom of `optgroup`, which has no fixed atom, for `:disabled`.
   final int optgroupTag;

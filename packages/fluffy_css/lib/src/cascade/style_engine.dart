@@ -291,33 +291,37 @@ final class StyleEngine implements StyleInvalidation {
   final Set<int> _everStyled = {};
   var _nextOrder = 0;
   var _indexStale = true;
-  var _index = RuleSet();
-  var _beforeIndex = RuleSet();
-  var _afterIndex = RuleSet();
+
+  /// No rules, which every set reads until the first index is built.
+  static final RuleSet _noRules = RuleSet();
+  static IndexedRule _sameEntry(IndexedRule entry) => entry;
+  var _index = RuleSet.borrowing(_noRules, _sameEntry);
+  var _beforeIndex = RuleSet.borrowing(_noRules, _sameEntry);
+  var _afterIndex = RuleSet.borrowing(_noRules, _sameEntry);
 
   /// The `::before` and `::after` rules that set `content`: a box exists only
   /// when one of these matches, so most elements never run the full gather.
-  var _beforeContent = RuleSet();
-  var _afterContent = RuleSet();
+  var _beforeContent = RuleSet.borrowing(_noRules, _sameEntry);
+  var _afterContent = RuleSet.borrowing(_noRules, _sameEntry);
 
   /// The `::marker` rules, and the box each list item they reach keeps its
   /// marker style on, with the text a `content` rule gives the marker.
-  var _markerIndex = RuleSet();
+  var _markerIndex = RuleSet.borrowing(_noRules, _sameEntry);
   final Map<int, int> _markers = {};
   final Map<int, String?> _markerContents = {};
   late final int _markerAtom = arena.atoms.intern('::marker');
 
   /// The `::backdrop` rules, and the box each element of the top layer keeps
   /// its backdrop style on.
-  var _backdropIndex = RuleSet();
+  var _backdropIndex = RuleSet.borrowing(_noRules, _sameEntry);
   final Map<int, int> _backdrops = {};
   late final int _backdropAtom = arena.atoms.intern('::backdrop');
 
   /// The `::placeholder` rules, and the box each text field keeps its
   /// placeholder style on.
-  var _placeholderIndex = RuleSet();
+  var _placeholderIndex = RuleSet.borrowing(_noRules, _sameEntry);
   final Map<int, int> _placeholders = {};
-  var _selectionIndex = RuleSet();
+  var _selectionIndex = RuleSet.borrowing(_noRules, _sameEntry);
   final Map<int, int> _selections = {};
   late final int _selectionAtom = arena.atoms.intern('::selection');
   late final int _placeholderAtom = arena.atoms.intern('::placeholder');
