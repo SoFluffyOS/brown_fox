@@ -51,8 +51,9 @@ Future<Pixels> renderPixels(
   bool showScrollbars = true,
   int scale = 1,
 }) async {
-  document.pump(width.toDouble(), height.toDouble());
+  // The page is laid out in the pixels of the screen it is drawn on.
   document.layout.deviceScale = scale.toDouble();
+  document.pump(width.toDouble(), height.toDouble());
   final recorder = ui.PictureRecorder();
   final canvas = ui.Canvas(recorder)..scale(scale.toDouble());
   canvas.drawRect(
