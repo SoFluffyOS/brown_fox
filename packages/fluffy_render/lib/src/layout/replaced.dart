@@ -139,6 +139,19 @@ class ReplacedSizes {
         final width = attributeWidth ?? 300;
         final height = attributeHeight ?? 150;
         return (width: width, height: height, ratio: true);
+      // Ten and five ems by one, as Chrome's user-agent sheet sizes them.
+      case 'progress':
+        return (
+          width: style.fontSize * 10,
+          height: style.fontSize,
+          ratio: false,
+        );
+      case 'meter':
+        return (
+          width: style.fontSize * 5,
+          height: style.fontSize,
+          ratio: false,
+        );
       case 'video' || 'iframe' || 'audio' || 'embed':
         return (
           width: attributeWidth ?? 300,
@@ -350,12 +363,12 @@ class ReplacedSizes {
   }
 
   /// Whether [node] is a box Chrome stands on the bottom of its border box
-  /// rather than of its margin box: a checkbox or a radio button.
+  /// rather than of its margin box: a checkbox, a radio button or a range.
   bool standsOnBorderBox(DocumentArena arena, int node) {
     if (arena.tagAtom[node] != Atoms.input) return false;
     final type = (arena.attribute(node, Atoms.typeAttr) ?? 'text')
         .toLowerCase();
-    return type == 'checkbox' || type == 'radio';
+    return type == 'checkbox' || type == 'radio' || type == 'range';
   }
 
   /// Whether [node] is an inline `<svg>` that has a `viewBox` but no size of

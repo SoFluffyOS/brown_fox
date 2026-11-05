@@ -6,6 +6,7 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/layout.dart';
 import 'package:fluffy_render/src/paint/control_palette.dart';
 import 'package:fluffy_render/src/paint/field_geometry.dart';
+import 'package:fluffy_render/src/paint/gauge_value.dart';
 
 /// Paints the inside of form controls: text fields, buttons, checkboxes,
 /// radios, selects, ranges and textareas.
@@ -43,8 +44,11 @@ final class ControlPainter {
   /// Whether [node] is a control this painter draws the inside of.
   bool paints(int node) => switch (engine.arena.tagAtom[node]) {
     Atoms.input || Atoms.select || Atoms.textarea => true,
-    _ => false,
+    final tag => tag == _progressAtom || tag == _meterAtom,
   };
+
+  late final int _progressAtom = engine.arena.atoms.intern('progress');
+  late final int _meterAtom = engine.arena.atoms.intern('meter');
 
   /// Paints [node] with its border box at `(x, y)`, [w] by [h].
   void paint(
@@ -70,6 +74,8 @@ final class ControlPainter {
       false => (y + baseline).roundToDouble(),
     };
     switch (arena.tagAtom[node]) {
+      case final tag when tag == _progressAtom || tag == _meterAtom:
+        _gauge(canvas, node, style, left, top, width, height);
       case Atoms.input when _fields.isTextField(node):
         _field(canvas, node, style, x, y, w, h);
       case Atoms.input:
@@ -105,7 +111,7 @@ final class ControlPainter {
       case 'radio':
         _radio(canvas, node, style, left, top, width, height);
       case 'range':
-        _range(canvas, left, top, width, height);
+        _range(canvas, node, style, left, top, width, height);
       case 'submit' || 'button' || 'reset':
         final label =
             arena.attribute(node, Atoms.valueAttr) ??
@@ -276,24 +282,130 @@ final class ControlPainter {
     );
   }
 
-  void _range(
+  /// The rectangle [rect] on whole pixels of the screen, as Chrome's
+  /// theme draws a control's parts.
+  ui.Rect _snapped(ui.Rect rect) {
+    final scale = engine.deviceScale;
+    double snap(double value) => (value * scale).roundToDouble() / scale;
+    return ui.Rect.fromLTRB(
+      snap(rect.left),
+      snap(rect.top),
+      snap(rect.right),
+      snap(rect.bottom),
+    );
+  }
+
+  /// Draws a progress bar or a meter as Chrome's theme does: an 8px
+  /// groove across the box, a progress bar's filled with the accent up to
+  /// its value under a translucent edge, a meter's bordered and filled
+  /// inside the border in green, yellow or red by how good its value is.
+  void _gauge(
     ui.Canvas canvas,
+    int node,
+    ComputedStyle style,
     double left,
     double top,
     double width,
     double height,
   ) {
-    final middle = top + height / 2;
-    _paint.color = const ui.Color(0xFFBBBBBB);
-    canvas.drawRRect(
-      ui.RRect.fromRectAndRadius(
-        ui.Rect.fromLTWH(left, middle - 2, width, 4),
-        const ui.Radius.circular(2),
-      ),
-      _paint,
+    if (style.keywordOf(Prop.appearance) == Kw.none) return;
+    final box = _snapped(ui.Rect.fromLTWH(left, top, width, height));
+    final palette = _palette(node, style);
+    final middle = box.center.dy;
+    final groove = ui.RRect.fromRectAndRadius(
+      ui.Rect.fromLTRB(box.left, middle - 4, box.right, middle + 4),
+      const ui.Radius.circular(4),
     );
-    _paint.color = const ui.Color(0xFF0075FF);
-    canvas.drawCircle(ui.Offset(left + width / 2, middle), 7, _paint);
+    final meter = engine.arena.tagAtom[node] == _meterAtom;
+    final gauge = switch (meter) {
+      true => MeterGauge.of(engine.arena, node),
+      false => ProgressGauge.of(engine.arena, node),
+    };
+    _paint.color = ui.Color(palette.track);
+    canvas.drawRRect(groove, _paint);
+    if (meter) {
+      _stroke
+        ..color = ui.Color(palette.meterEdge)
+        ..strokeWidth = 1;
+      canvas.drawRRect(groove.deflate(0.5), _stroke);
+    }
+    final fill = switch (meter) {
+      true => groove.deflate(1),
+      false => groove,
+    };
+    final reach = fill.left + fill.width * gauge.fraction;
+    _paint.color = ui.Color(switch (gauge.region) {
+      GaugeRegion.optimum => palette.meterGood,
+      GaugeRegion.suboptimum => palette.meterFair,
+      GaugeRegion.evenLessGood => palette.meterPoor,
+      GaugeRegion.progress => palette.trackAccent,
+    });
+    canvas
+      ..save()
+      ..clipRect(ui.Rect.fromLTRB(fill.left, fill.top, reach, fill.bottom))
+      ..drawRRect(fill, _paint)
+      ..restore();
+    if (meter) return;
+    _stroke
+      ..color = ui.Color(palette.trackEdge)
+      ..strokeWidth = 1;
+    canvas.drawRRect(groove.deflate(0.5), _stroke);
+  }
+
+  /// Draws a range as Chrome's theme does: an 8px groove a pixel in from
+  /// the sides, filled with the accent up to the thumb, its edge over both,
+  /// and a 16px thumb on whole pixels.
+  void _range(
+    ui.Canvas canvas,
+    int node,
+    ComputedStyle style,
+    double left,
+    double top,
+    double width,
+    double height,
+  ) {
+    if (style.keywordOf(Prop.appearance) == Kw.none) return;
+    final palette = _palette(node, style);
+    final box = _snapped(ui.Rect.fromLTWH(left, top, width, height));
+    final middle = box.center.dy;
+    final track = ui.RRect.fromRectAndRadius(
+      ui.Rect.fromLTRB(box.left + 1, middle - 4, box.right - 1, middle + 4),
+      const ui.Radius.circular(4),
+    );
+    const thumbSize = 16.0;
+    final thumbLeft =
+        box.left +
+        ((box.width - thumbSize) * _rangeFraction(node)).roundToDouble();
+    final thumbCenter = ui.Offset(thumbLeft + thumbSize / 2, middle);
+    _paint.color = ui.Color(palette.track);
+    canvas.drawRRect(track, _paint);
+    _paint.color = ui.Color(palette.trackAccent);
+    canvas
+      ..save()
+      ..clipRect(
+        ui.Rect.fromLTRB(box.left, track.top, thumbCenter.dx, track.bottom),
+      )
+      ..drawRRect(track, _paint)
+      ..restore();
+    _stroke
+      ..color = ui.Color(palette.trackEdge)
+      ..strokeWidth = 1;
+    canvas.drawRRect(track.deflate(0.5), _stroke);
+    canvas.drawCircle(thumbCenter, thumbSize / 2 - 0.5, _paint);
+  }
+
+  /// How far along from its minimum to its maximum the value of the range
+  /// [node] stands, its middle when it has none that reads.
+  double _rangeFraction(int node) {
+    final arena = engine.arena;
+    double read(int atom, double fallback) =>
+        double.tryParse(arena.attribute(node, atom) ?? '') ?? fallback;
+    final min = read(arena.atoms.intern('min'), 0);
+    final max = math.max(min, read(arena.atoms.intern('max'), 100));
+    if (max == min) return 0;
+    final value =
+        double.tryParse(arena.controls.value(node)) ?? min + (max - min) / 2;
+    return (value.clamp(min, max) - min) / (max - min);
   }
 
   void _select(

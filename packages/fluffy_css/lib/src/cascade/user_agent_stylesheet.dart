@@ -98,12 +98,14 @@ input[type="checkbox"], input[type="radio"] { width: 13px; height: 13px; padding
 input[type="checkbox"] { margin: 3px 3px 3px 4px; }
 input[type="radio"] { margin: 3px 3px 0 5px; }
 input[type="range"], input[type="file"], input[type="image"] { border: none; }
+input[type="range" i] { margin: 2px; padding: 0; background-color: transparent; }
 input[type="color"] { border: 1px solid light-dark(#767676, #858585); }
 input[type="submit"], input[type="button"], input[type="reset"] { background-color: buttonface; border: 2px outset light-dark(#767676, #6b6b6b); border-radius: 3px; padding: 1px 6px; text-align: center; cursor: default; }
 img[align="left" i] { margin-right: 3px; }
 img[align="right" i] { margin-left: 3px; }
 select { padding: 0; background-color: buttonface; }
 button, input, select, textarea, meter, progress { appearance: auto; }
+progress, meter { display: inline-block; box-sizing: border-box; vertical-align: -0.2em; }
 button, select, input[type="submit"], input[type="button"], input[type="reset"], input[type="search"], input[type="color"], input[type="checkbox"], input[type="radio"] { box-sizing: border-box; }
 textarea { white-space: pre-wrap; font-family: Monaspace, monospace; padding: 2px; }
 label { cursor: default; }
