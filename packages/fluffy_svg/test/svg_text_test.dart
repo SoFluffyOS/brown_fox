@@ -156,6 +156,15 @@ void main() {
       },
     );
 
+    test('a textLength of zero is ignored', () async {
+      final px = await renderSvg(
+        svg('<text x="10" y="20" textLength="0" font-size="10">ab</text>'),
+        height: 40,
+      );
+      expect(px.at(15, 17), black);
+      expect(px.at(25, 17), black);
+    });
+
     test('textLength spreads the characters to the length', () async {
       final px = await renderSvg(
         svg('<text y="20" font-size="10" textLength="100">ab</text>'),

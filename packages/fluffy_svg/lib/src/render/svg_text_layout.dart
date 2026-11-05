@@ -700,7 +700,8 @@ final class SvgTextLayout {
       final raw = _arena.attribute(element, _textLength);
       if (raw == null || end <= start) continue;
       final length = host.lengthIn(raw, host.viewportWidth, element);
-      if (length < 0) continue;
+      // Chrome lays out a text of no length as it would be without.
+      if (length <= 0) continue;
       final first = glyphs[start];
       final last = glyphs[end - 1];
       final natural = last.left + last.advance + last.spacing - first.left;
