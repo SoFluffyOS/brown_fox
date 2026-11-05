@@ -869,6 +869,9 @@ final class BlockLayouter {
       };
     }
     final below = runTop + run.height;
+    // Floats to the left that fit on a run of one line push it right, as
+    // the line then starts past them.
+    var pushed = 0.0;
     for (final child in trailing) {
       final style = engine.style(child);
       final box = BoxMetrics(style, run.width);
@@ -889,6 +892,18 @@ final class BlockLayouter {
         },
       );
       if (fits) room -= outer;
+      if (fits && style.floatSide == Kw.left) pushed += outer;
+    }
+    final blockStyle = engine.style(run.block);
+    final startsLeft =
+        blockStyle.keywordOf(Prop.direction) != Kw.rtl &&
+        switch (blockStyle.keywordOf(Prop.textAlign)) {
+          Kw.left || Kw.start || Kw.justify => true,
+          _ => false,
+        };
+    if (pushed > 0 && lines.length == 1 && startsLeft) {
+      run.x += pushed;
+      engine.inline.placeRun(run);
     }
   }
 
