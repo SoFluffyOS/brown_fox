@@ -5,6 +5,7 @@ import 'package:fluffy_css/fluffy_css.dart';
 
 import 'package:fluffy_render/src/layout/bidi_line_order.dart';
 import 'package:fluffy_render/src/layout/line_geometry.dart';
+import 'package:fluffy_render/src/layout/line_seams.dart';
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
 import 'package:fluffy_render/src/layout/text_decorations.dart';
 import 'package:fluffy_render/src/layout/upright_glyphs.dart';
@@ -132,6 +133,40 @@ final class LaidParagraph implements ui.Paragraph {
     }
     return bands;
   }
+
+  /// The cuts that follow the glyphs between the text engine's lines that
+  /// stand closer there than once laid out, by the line above each; none
+  /// where a cut at the line's band keeps each line whole.
+  Map<int, Float64List> get _seams => _lineSeams ??= _readSeams();
+
+  Map<int, Float64List>? _lineSeams;
+
+  Map<int, Float64List> _readSeams() {
+    final count = lines.count;
+    final baselines = _baselines;
+    final bands = _engineBands;
+    Map<int, Float64List>? seams;
+    for (var line = 0; line + 1 < count; line++) {
+      final pitch = baselines[line + 1] - baselines[line];
+      final laid = lines.descentOf(line) + lines.ascentOf(line + 1);
+      if (laid <= pitch + _seamSlack) continue;
+      double drawnShift(int of) =>
+          baselines[of] - (native.getLineMetricsAt(of)?.baseline ?? 0);
+      (seams ??= {})[line] = LineSeams.of(
+        native,
+        text,
+        line,
+        bands[line],
+        aboveShift: drawnShift(line),
+        belowShift: drawnShift(line + 1),
+      );
+    }
+    return seams ?? const {};
+  }
+
+  /// How much taller two lines may stand laid out than the text engine set
+  /// them before their glyphs may cross the band between them.
+  static const double _seamSlack = 0.5;
 
   /// The line of the text engine's paragraph [y] falls in.
   int _engineLineAt(double y) {
@@ -422,12 +457,30 @@ final class LaidParagraph implements ui.Paragraph {
         true => 1e9,
         false => bands[last] + y,
       };
+      final group = line;
       line = last + 1;
       final outside = to < shown.top || from > shown.bottom;
       if (outside) continue;
+      final seams = _seams;
+      final upper = seams[group - 1];
+      final lower = seams[last];
+      canvas.save();
+      if (upper == null && lower == null) {
+        canvas.clipRect(ui.Rect.fromLTRB(-1e9, from, 1e9, to));
+      } else {
+        canvas.clipPath(
+          LineSeams.between(
+            upper,
+            from - y,
+            lower,
+            to - y,
+            left + x,
+            y,
+          ),
+          doAntiAlias: false,
+        );
+      }
       canvas
-        ..save()
-        ..clipRect(ui.Rect.fromLTRB(-1e9, from, 1e9, to))
         ..drawParagraph(native, ui.Offset(left + x, y))
         ..restore();
       draws++;
@@ -506,6 +559,7 @@ final class LaidParagraph implements ui.Paragraph {
     lines = _measure(native);
     _engineBaselines = null;
     _bands = null;
+    _lineSeams = null;
     _sharedShift = null;
     _order = null;
     _orderKnown = false;
