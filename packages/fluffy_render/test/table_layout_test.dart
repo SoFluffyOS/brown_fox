@@ -49,8 +49,10 @@ void main() {
       '<div id="b" style="display:table-cell;width:1%">'
       '<div style="width:50px;height:30px"></div></div></div>',
     );
-    // The row stands on the bottom of the content of the cell with no
-    // line, as in Chrome.
+    // The box stands in an anonymous cell, on the row's baseline: the
+    // bottom of the content of the cell beside it, which has no line, as
+    // in Chrome.
+    expect(doc.boxOf('a').y, 22);
     expect(doc.boxOf('a').x, 0);
     expect(doc.boxOf('a').width, 250);
     expect(doc.boxOf('b').x, 250);

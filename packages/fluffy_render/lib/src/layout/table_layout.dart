@@ -206,7 +206,11 @@ final class TableLayouter {
   _Row _anonymousRow(List<int> cells) {
     final row = _Row(DocumentArena.noNode);
     for (final child in cells) {
-      row.cells.add(_cellOf(child));
+      final isCell = engine.style(child).display == Kw.tableCell;
+      row.cells.add(switch (isCell) {
+        true => _cellOf(child),
+        false => _Cell.anonymous([child]),
+      });
     }
     return row;
   }
@@ -263,10 +267,7 @@ final class TableLayouter {
     final run = <int>[];
     void flushRun() {
       if (run.isEmpty) return;
-      row.cells.add(switch (run.length) {
-        1 => _cellOf(run.first),
-        _ => _Cell.anonymous(List<int>.of(run)),
-      });
+      row.cells.add(_Cell.anonymous(List<int>.of(run)));
       run.clear();
     }
 
@@ -1383,7 +1384,19 @@ final class TableLayouter {
     var reach = row.height;
     for (final cell in row.cells) {
       if (cell.run.isNotEmpty) {
-        _placeRun(cell, row, widths, spacing, contentWidth, fromRight);
+        _placeRun(
+          cell,
+          row,
+          widths,
+          spacing,
+          contentWidth,
+          fromRight,
+          // Without a row element the boxes sit straight in the table box.
+          switch (row.node == DocumentArena.noNode) {
+            true => (contentLeft, contentTop + top),
+            false => (-spacing, 0.0),
+          },
+        );
         continue;
       }
       final last = math.min(rows.length - 1, index + cell.rowSpan - 1);
@@ -1478,8 +1491,8 @@ final class TableLayouter {
     engine.arena.dirtyFlags[row.node] &= ~DirtyFlags.layout;
   }
 
-  /// Places the boxes of the anonymous cell [cell] in the row element of
-  /// [row], on the row's baseline.
+  /// Places the boxes of the anonymous cell [cell] of [row] on the row's
+  /// baseline, from [origin] in the box they sit in.
   void _placeRun(
     _Cell cell,
     _Row row,
@@ -1487,6 +1500,7 @@ final class TableLayouter {
     double spacing,
     double contentWidth,
     bool fromRight,
+    (double, double) origin,
   ) {
     var left = spacing;
     for (var column = 0; column < cell.column; column++) {
@@ -1496,7 +1510,12 @@ final class TableLayouter {
     final drop = _baselineDrop(row, cell);
     for (var index = 0; index < cell.run.length; index++) {
       final (x, y) = cell.offsets[index];
-      engine.setPosition(cell.run[index], left - spacing + x, drop + y);
+      final (originX, originY) = origin;
+      engine.setPosition(
+        cell.run[index],
+        originX + left + x,
+        originY + drop + y,
+      );
     }
   }
 }
