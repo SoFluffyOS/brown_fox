@@ -71,11 +71,14 @@ String _fixed(double value) => value.toStringAsFixed(1);
 
 void _compare(String label, String markdown, {required int repeat}) {
   final arena = DocumentArena(AtomTable(), capacity: 1024);
-  final document = MarkdownDocument();
+  final builder = MarkdownBuilder(arena);
   final native = _best(() {
     arena.reset();
-    document.build(arena, markdown);
+    builder.build(markdown);
   }, repeat: repeat);
+  // What the builder keeps for updates: its block and line lanes.
+  final blockBytes =
+      builder.blocks.length * (17 * 4 + 1) + builder.blocks.lineLength * 12;
   final nodes = arena.length;
   final overrides = arena.textOverrides.length;
   final copied = arena.textOverrides.values.fold(
@@ -103,7 +106,7 @@ void _compare(String label, String markdown, {required int repeat}) {
     '${((convert + parse) / native).toStringAsFixed(1)}x; '
     'nodes $nodes native / ${htmlArena.length} HTML; '
     'text copied $overrides nodes $copied chars, $values attribute values; '
-    'HTML string $htmlLength chars',
+    'HTML string $htmlLength chars; block lanes $blockBytes bytes',
   );
 }
 
