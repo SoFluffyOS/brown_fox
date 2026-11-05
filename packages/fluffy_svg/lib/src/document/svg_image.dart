@@ -184,6 +184,8 @@ final class SvgImage {
       embeds: embeds,
       mayBlend: mayBlend,
     );
+    // Shown as an image, the picture's viewport is its own size.
+    renderer.cssViewport = (width, height);
     rasterizes =
         rasterizes ||
         filters.any((filter) => !renderer.filterDrawsAsLayer(filter));

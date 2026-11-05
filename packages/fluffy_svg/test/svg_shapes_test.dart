@@ -15,4 +15,38 @@ void main() {
     );
     expect(px.at(50, 50), white);
   });
+
+  test('a length with a unit it does not know is an error, and units are '
+      'read in any case', () async {
+    final px = await renderSvg(
+      svg(
+        '<rect x="10" y="10" width="44mmx" height="80" fill="#00ff00"/>'
+        '<rect x="0" y="0" width="80Q" height="10q" fill="#00ff00"/>',
+      ),
+    );
+    expect(px.at(30, 50), white);
+    // 80Q is 20 mm, 75.6 pixels.
+    expect(px.at(70, 5), green);
+    expect(px.at(78, 5), white);
+  });
+
+  test('vw, vh, vmin and vmax are of the size the picture is shown at in '
+      'CSS pixels, not of its user space', () async {
+    final px = await renderSvg(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" '
+      'viewBox="0 0 100 50">'
+      '<rect width="25vw" height="10vh" fill="#00ff00"/>'
+      '<rect y="20" width="10vmax" height="10vmin" fill="#00ff00"/></svg>',
+      width: 200,
+      height: 100,
+    );
+    // 25vw is 50 user units, 100 pixels; 10vh 10 units, 20 pixels.
+    expect(px.at(90, 10), green);
+    expect(px.at(110, 10), white);
+    expect(px.at(10, 25), white);
+    // 10vmax 20 units, 10vmin 10 units, from 20 down.
+    expect(px.at(35, 45), green);
+    expect(px.at(45, 45), white);
+    expect(px.at(35, 65), white);
+  });
 }

@@ -413,6 +413,10 @@ final class SvgRenderer
     _viewportHeight = height;
     _depth = 0;
     _root = svg;
+    if (_painting == 0) {
+      _outerWidth = width;
+      _outerHeight = height;
+    }
     _painting++;
     try {
       _paintRoot(canvas, svg, opacity: opacity);
@@ -1608,27 +1612,51 @@ final class SvgRenderer
   }
 
   double _parseLength(String raw, double basis, [double fallback = 0]) {
-    final match = RegExp(
-      r'^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*([a-z%]*)',
-    ).firstMatch(raw);
+    final match = _lengthPattern.firstMatch(raw);
     if (match == null) return fallback;
     final number = double.tryParse(match.group(1) ?? '');
     if (number == null) return fallback;
-    return switch (match.group(2)) {
+    final (viewportWidth, viewportHeight) =
+        cssViewport ?? (_outerWidth, _outerHeight);
+    return switch ((match.group(2) ?? '').toLowerCase()) {
+      '' || 'px' => number,
       '%' => number * basis / 100,
-      'em' || 'rem' || 'ex' || 'ch' || 'ic' || 'lh' || 'rlh' => _fontRelative(
-        match.group(2) ?? '',
-        number,
-      ),
+      final unit
+          when unit == 'em' ||
+              unit == 'rem' ||
+              unit == 'ex' ||
+              unit == 'ch' ||
+              unit == 'ic' ||
+              unit == 'lh' ||
+              unit == 'rlh' =>
+        _fontRelative(unit, number),
       'q' => number * 96 / 25.4 / 4,
       'pt' => number * 4 / 3,
       'pc' => number * 16,
       'in' => number * 96,
       'cm' => number * 96 / 2.54,
       'mm' => number * 96 / 25.4,
-      _ => number,
+      'vw' || 'vi' => number * viewportWidth / 100,
+      'vh' || 'vb' => number * viewportHeight / 100,
+      'vmin' => number * math.min(viewportWidth, viewportHeight) / 100,
+      'vmax' => number * math.max(viewportWidth, viewportHeight) / 100,
+      // A unit no length has makes the value an error.
+      _ => fallback,
     };
   }
+
+  static final RegExp _lengthPattern = RegExp(
+    r'^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*([a-zA-Z%]*)\s*$',
+  );
+
+  /// The size, in CSS pixels, of the viewport `vw`, `vh`, `vmin` and
+  /// `vmax` are shares of: for a picture shown as an image, the size it is
+  /// shown at. Unset, the viewport of the outermost `<svg>` drawn.
+  (double, double)? cssViewport;
+
+  /// The viewport of the outermost `<svg>` being drawn.
+  var _outerWidth = 100.0;
+  var _outerHeight = 100.0;
 
   // ───────────── shapes ─────────────
 
