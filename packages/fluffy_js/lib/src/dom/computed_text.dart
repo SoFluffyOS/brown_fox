@@ -319,6 +319,15 @@ final class ComputedText {
     if (_verticalRadius(prop) case final vertical?) {
       return pair(written, vertical);
     }
+    final hasVerticalSpacing =
+        prop == Prop.borderSpacing &&
+        style.kindOf(Prop.borderSpacingY) != ValueKind.auto;
+    if (hasVerticalSpacing) {
+      return pair(
+        written,
+        JsComputedStyle.serialize(atoms, style, Prop.borderSpacingY),
+      );
+    }
     if (prop == Prop.textIndent) {
       final bits = style.numberOf(Prop.textIndentMode).toInt();
       return TextIndentMode.write(written, bits);

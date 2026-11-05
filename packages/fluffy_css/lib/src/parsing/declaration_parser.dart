@@ -173,6 +173,7 @@ final class DeclarationParser {
     if (_verticalRadii[direct] case final vertical?) {
       return _cornerRadiusPair(direct, vertical, value);
     }
+    if (direct == Prop.borderSpacing) return _borderSpacing(value);
     if (direct >= 0) {
       final parsed = _longhand(direct, value);
       if (parsed == null) return null;
@@ -317,7 +318,7 @@ final class DeclarationParser {
     }
     final direct = PropertyTable.idOf(property);
     final longhands = switch (direct >= 0) {
-      true => [direct, ?_verticalRadii[direct]],
+      true => [direct, ?_verticalRadii[direct], ?_verticalSpacing[direct]],
       false => _longhandsOf(property),
     };
     if (longhands.isEmpty) return null;
@@ -674,6 +675,30 @@ final class DeclarationParser {
     Prop.borderBottomLeftRadius: Prop.borderBottomLeftRadiusY,
   };
 
+  /// The longhand keeping a table's vertical border spacing.
+  static const Map<int, int> _verticalSpacing = {
+    Prop.borderSpacing: Prop.borderSpacingY,
+  };
+
+  /// `border-spacing`: one length for both directions, or the horizontal
+  /// then the vertical one, the vertical `auto` when it is the horizontal.
+  List<LonghandValue>? _borderSpacing(String text) {
+    final tokens = ValueParser.tokens(text);
+    final lengths = [
+      for (final token in tokens) _nonNegative(ValueParser.length(token)),
+    ];
+    final (horizontal, vertical) = switch (lengths) {
+      [final across?] => (across, CssValue.auto),
+      [final across?, final down?] => (across, down),
+      _ => (null, null),
+    };
+    if (horizontal == null || vertical == null) return null;
+    return [
+      (prop: Prop.borderSpacing, value: horizontal),
+      (prop: Prop.borderSpacingY, value: vertical),
+    ];
+  }
+
   /// A corner's horizontal radius, of the one or two lengths it is given.
   CssValue? _cornerRadius(String text) => _cornerLengths(text)?.$1;
 
@@ -807,10 +832,6 @@ final class DeclarationParser {
         final comma = lower.lastIndexOf(',');
         if (comma < 0) return null;
         return lower.substring(comma + 1).trim();
-      case 'border-spacing':
-        final tokens = ValueParser.tokens(lower);
-        if (tokens.length != 2) return null;
-        return tokens.first;
     }
     if (!_alignments.contains(property)) return null;
     final words = lower.split(RegExp(r'\s+'));

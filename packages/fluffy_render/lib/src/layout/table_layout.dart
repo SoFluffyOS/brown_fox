@@ -327,6 +327,7 @@ final class TableLayouter {
       width - spacing * (columns.length + 1),
     );
     if (rows.isEmpty) return 0;
+    final down = _verticalSpacingOf(engine.style(parent), rows);
     return _layoutRows(
       parent,
       rows,
@@ -335,8 +336,9 @@ final class TableLayouter {
       width,
       left,
       top,
-      spacing,
+      down,
       null,
+      down: down,
       anonymous: true,
     );
   }
@@ -358,6 +360,19 @@ final class TableLayouter {
   double _spacing(ComputedStyle style) {
     if (style.keywordOf(Prop.borderCollapse) == Kw.collapse) return 0;
     return style.pxOf(Prop.borderSpacing);
+  }
+
+  /// The border spacing between the rows of a table with [rows]: the
+  /// second length of `border-spacing`, or its only one, and none when no
+  /// row has a cell.
+  double _verticalSpacingOf(ComputedStyle style, List<_Row> rows) {
+    final hasCells = rows.any((row) => row.cells.isNotEmpty);
+    if (!hasCells) return 0;
+    if (style.keywordOf(Prop.borderCollapse) == Kw.collapse) return 0;
+    if (style.kindOf(Prop.borderSpacingY) == ValueKind.auto) {
+      return style.pxOf(Prop.borderSpacing);
+    }
+    return style.pxOf(Prop.borderSpacingY);
   }
 
   /// Gives the boxes of the table [table] the borders they draw if its
@@ -786,6 +801,7 @@ final class TableLayouter {
         engine.store.captionRoom.remove(node);
     }
     final contentTop = metrics.contentTop + above;
+    final down = _verticalSpacingOf(style, rows);
     var cursor = _layoutRows(
       node,
       rows,
@@ -794,15 +810,16 @@ final class TableLayouter {
       contentWidth,
       metrics.contentLeft,
       contentTop,
-      spacing,
+      down,
       definiteHeight,
+      down: down,
     );
     for (final other in others) {
       engine.block.layout(other, contentWidth, bfcRoot: true);
       engine.setPosition(other, metrics.contentLeft, contentTop + cursor);
       cursor += engine.height(other);
     }
-    if (rows.isEmpty) cursor -= spacing;
+    if (rows.isEmpty) cursor -= down;
     return math.max(0.0, cursor);
   }
 
@@ -990,6 +1007,7 @@ final class TableLayouter {
     double contentTop,
     double top,
     double? tableHeight, {
+    required double down,
     bool anonymous = false,
   }) {
     // Rows stack down the page, so those that start below what layout
@@ -1050,14 +1068,14 @@ final class TableLayouter {
         }
       }
       row.height = height;
-      rowTop += height + spacing;
+      rowTop += height + down;
     }
     deferral.flowY = flowY;
     for (var index = 0; index < rows.length; index++) {
       for (final cell in rows[index].cells) {
         if (cell.rowSpan == 1) continue;
         final last = math.min(rows.length - 1, index + cell.rowSpan - 1);
-        var total = spacing * (last - index);
+        var total = down * (last - index);
         for (var row = index; row <= last; row++) {
           total += rows[row].height;
         }
@@ -1066,7 +1084,7 @@ final class TableLayouter {
       }
     }
     if (tableHeight != null && rows.isNotEmpty) {
-      _fillHeight(rows, tableHeight, tableHeight - top - spacing * rows.length);
+      _fillHeight(rows, tableHeight, tableHeight - top - down * rows.length);
     }
     // A table that reads from the right puts its first column at the right.
     final fromRight = engine.style(table).keywordOf(Prop.direction) == Kw.rtl;
@@ -1082,9 +1100,10 @@ final class TableLayouter {
         contentLeft,
         contentTop,
         cursor,
+        down: down,
         fromRight: fromRight,
       );
-      cursor += row.height + spacing;
+      cursor += row.height + down;
     }
     return cursor;
   }
@@ -1204,6 +1223,7 @@ final class TableLayouter {
     double contentLeft,
     double contentTop,
     double top, {
+    required double down,
     required bool fromRight,
   }) {
     final row = rows[index];
@@ -1212,7 +1232,7 @@ final class TableLayouter {
       final last = math.min(rows.length - 1, index + cell.rowSpan - 1);
       var height = row.height;
       for (var below = index + 1; below <= last; below++) {
-        height += spacing + rows[below].height;
+        height += down + rows[below].height;
       }
       // A row of no cell is its own anonymous cell.
       final isRow = cell.node == row.node;

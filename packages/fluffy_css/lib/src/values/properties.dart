@@ -453,7 +453,12 @@ abstract final class Prop {
   /// corner when it is not `none`.
   static const int resize = 231;
 
-  static const int count = 232;
+  /// The vertical border spacing of a table, `auto` where it is the
+  /// horizontal one: a longhand of its own that pages cannot name, set by
+  /// `border-spacing`.
+  static const int borderSpacingY = 232;
+
+  static const int count = 233;
 }
 
 abstract final class PropertyTable {
@@ -2594,6 +2599,13 @@ abstract final class PropertyTable {
         Kw.inline,
         Kw.auto,
       },
+    ),
+    PropertyInfo(
+      '-internal-border-spacing-y',
+      Grammar.lengthAuto,
+      inherited: true,
+      affectsLayout: true,
+      initial: CssValue.auto,
     ),
   ];
 
