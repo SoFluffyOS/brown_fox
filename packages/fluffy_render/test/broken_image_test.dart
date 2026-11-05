@@ -77,6 +77,22 @@ void main() {
     expect(pixels.at(15, 38), 0xFFFFFFFF);
   });
 
+  test('the alt text of a picture is drawn in a block that aligns its text '
+      'to the right or the centre', () async {
+    for (final align in ['right', 'center']) {
+      final document = _page(
+        '<!doctype html><div style="text-align:$align;font:10px/10px Ahem">'
+        '<img alt="ab" src="x"></div>',
+      );
+      final pixels = await renderPixels(document, width: 300, height: 30);
+      var ink = 0;
+      for (var x = 0; x < 300; x++) {
+        if (pixels.at(x, 5) == 0xFF000000) ink++;
+      }
+      expect(ink, greaterThanOrEqualTo(18), reason: align);
+    }
+  });
+
   test('a broken image with alt text is an inline block of its icon and a '
       'line of the text, standing on the text\'s baseline', () {
     final document = _page(

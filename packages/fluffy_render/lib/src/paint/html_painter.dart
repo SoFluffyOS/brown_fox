@@ -2883,10 +2883,21 @@ final class HtmlPainter {
     for (final line in shown.lines) {
       final paragraph = BrokenAlt.lineParagraph(_engine, line.text, style)
         ..layout(const ui.ParagraphConstraints(width: double.infinity));
+      // As wide as the line, which the text's alignment then cannot move
+      // out of reach, and drawn from where the line starts in it.
+      paragraph.layout(
+        ui.ParagraphConstraints(
+          width: paragraph.maxIntrinsicWidth.ceilToDouble() + 1,
+        ),
+      );
+      final start = switch (paragraph.computeLineMetrics()) {
+        [final first, ...] => first.left,
+        _ => 0.0,
+      };
       paintParagraph(
         canvas,
         paragraph,
-        content.left + line.left,
+        content.left + line.left - start,
         content.top +
             line.top +
             leading +
