@@ -863,7 +863,12 @@ final class InlineLayouter {
       (false, true) => LayoutUnit.ceil(
         IntrinsicSizer.widestPiece(paragraph, script.plainText),
       ),
-      (false, false) => LayoutUnit.ceil(paragraph.minIntrinsicWidth),
+      (false, false) => LayoutUnit.ceil(
+        math.max(
+          paragraph.minIntrinsicWidth,
+          LongWordLines.widestGlued(script, paragraph),
+        ),
+      ),
     };
     final target = math.max(width, widest);
     if (forces && target > width) {

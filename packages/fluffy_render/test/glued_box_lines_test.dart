@@ -28,4 +28,18 @@ void main() {
     expect(sup[0], 0);
     expect(sup[1], greaterThan(15));
   });
+
+  test('a word glued to a box that starts its line and does not fit '
+      'overflows the line whole, as one word does', () {
+    final doc = layoutHtml(
+      '<!DOCTYPE html><body style="margin:0;font:10px/20px Ahem">'
+      '<div id="d" style="width:60px">word<span id="s" '
+      'style="vertical-align:middle">mid</span>tail more</div>',
+    );
+    final span = doc.rect('s');
+    // After word on the first line, and more alone on the second.
+    expect(span[0], closeTo(40, 0.01));
+    expect(span[1], lessThan(15));
+    expect(doc.rect('d')[3], lessThan(45));
+  });
 }

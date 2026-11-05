@@ -26,6 +26,8 @@ final class LongWordLines {
   static const int _space = 0x20;
   static const int _newLine = 0x0A;
   static const int _zeroWidth = 0x200B;
+  static const int _joiner = 0x2060;
+  static const int _box = 0xFFFC;
 
   /// Whether the lines of text in [style] are forced around long words: only
   /// text that collapses its spaces or keeps its line breaks wraps at spaces
@@ -75,10 +77,11 @@ final class LongWordLines {
   ) {
     final units = _unitsOf(script);
     final changes = <int, int>{};
+    final emptied = <int>{};
     final breaks = <int, int>{};
     var settled = false;
     for (var pass = 0; pass < _passes && !settled; pass++) {
-      final trial = script.build(rewritten: changes)
+      final trial = script.build(rewritten: changes, emptied: emptied)
         ..layout(ui.ParagraphConstraints(width: width));
       final word = _brokenWord(trial, units);
       if (word == null) {
@@ -103,6 +106,10 @@ final class LongWordLines {
       // the other words make.
       changes.addAll(breaks);
       for (var at = start; at < end; at++) {
+        if (units[at] == _box) {
+          emptied.add(at);
+          continue;
+        }
         changes[at] = _zeroWidth;
       }
       for (final MapEntry(:key, :value) in changes.entries) {
@@ -177,12 +184,16 @@ final class LongWordLines {
     while (lineStart < units.length) {
       final lineEnd = _lineEnd(paragraph, lineStart);
       if (lineEnd <= lineStart) return null;
-      if (_cutsWord(units, lineEnd)) {
+      if (_cutsWord(units, lineEnd) || _cutsGlued(units, lineEnd)) {
         var end = lineEnd;
-        while (end < units.length && _isWordUnit(units[end])) {
+        while (end < units.length && _inWord(units, end)) {
           end++;
         }
-        return (_wordStart(units, lineEnd), end);
+        var start = lineEnd;
+        while (start > 0 && _inWord(units, start - 1)) {
+          start--;
+        }
+        return (start, end);
       }
       lineStart = _afterSpaces(units, lineEnd);
     }
@@ -210,6 +221,63 @@ final class LongWordLines {
       lineEnd < units.length &&
       _isWordUnit(units[lineEnd - 1]) &&
       _isWordUnit(units[lineEnd]);
+
+  /// Whether a line ending at [lineEnd] parts a box set apart from the
+  /// text it is glued to by a word joiner (see `GluedLines`), which Chrome
+  /// lays out with that text as one word.
+  static bool _cutsGlued(Uint16List units, int lineEnd) =>
+      lineEnd > 0 &&
+      lineEnd < units.length &&
+      _inWord(units, lineEnd - 1) &&
+      _inWord(units, lineEnd) &&
+      (_isGlue(units, lineEnd - 1) || _isGlue(units, lineEnd));
+
+  /// Whether the unit at [at] belongs to a word: a letter or digit, a word
+  /// joiner or a box one stands beside.
+  static bool _inWord(Uint16List units, int at) =>
+      _isWordUnit(units[at]) || _isGlue(units, at);
+
+  static bool _isGlue(Uint16List units, int at) => switch (units[at]) {
+    _joiner => true,
+    _box =>
+      (at > 0 && units[at - 1] == _joiner) ||
+          (at + 1 < units.length && units[at + 1] == _joiner),
+    _ => false,
+  };
+
+  /// The widest word of [script] that holds a box glued to its text, as
+  /// [unwrapped], the script laid out on one line, sets it: the text engine
+  /// breaks on either side of the box, so its narrowest width leaves such
+  /// a word out. Zero when there is none.
+  static double widestGlued(ParagraphScript script, ui.Paragraph unwrapped) {
+    if (!script.gluesBoxes) return 0;
+    final units = _unitsOf(script);
+    var widest = 0.0;
+    var at = 0;
+    while (at < units.length) {
+      if (!_inWord(units, at)) {
+        at++;
+        continue;
+      }
+      final start = at;
+      var glued = false;
+      while (at < units.length && _inWord(units, at)) {
+        glued = glued || _isGlue(units, at);
+        at++;
+      }
+      if (!glued) continue;
+      final boxes = unwrapped.getBoxesForRange(start, at);
+      if (boxes.isEmpty) continue;
+      var left = boxes.first.left;
+      var right = boxes.first.right;
+      for (final box in boxes) {
+        left = math.min(left, box.left);
+        right = math.max(right, box.right);
+      }
+      widest = math.max(widest, right - left);
+    }
+    return widest;
+  }
 
   static int _wordStart(Uint16List units, int inside) {
     var start = math.max(inside - 1, 0);
