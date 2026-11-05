@@ -378,12 +378,16 @@ final class SvgFilterEffect {
   /// [functions] (`blur`, `drop-shadow` and the color functions), in sRGB,
   /// one after the other. `false` when one is invalid, so the filter does
   /// not apply.
+  ///
+  /// [box], when given, is what they filter covers in place of the box of
+  /// [node]: what the filters before them in a list drew.
   bool applyFunctions(
     ui.Canvas canvas,
     int node,
     List<(String, String)> functions,
-    void Function(ui.Canvas canvas) draw,
-  ) {
+    void Function(ui.Canvas canvas) draw, {
+    ui.Rect? box,
+  }) {
     final steps = <_Step>[];
     var margin = 0.0;
     for (final (name, arguments) in functions) {
@@ -392,7 +396,7 @@ final class SvgFilterEffect {
       steps.add(step);
       margin += step.reach;
     }
-    final bounds = host.localBounds(node);
+    final bounds = box ?? host.localBounds(node);
     if (bounds == null || bounds.isEmpty) return true;
     final region = bounds.inflate(margin + 1);
     final space = _space(canvas, region, bounds, boxUnits: false);
@@ -408,6 +412,38 @@ final class SvgFilterEffect {
       region: space.pixelRegion,
     ));
     return true;
+  }
+
+  /// What [node] filtered by the `<filter>` [filter] can cover, its filter
+  /// region, in its user space; `null` when it draws nothing.
+  ui.Rect? regionFor(int node, int filter) {
+    final bounds = host.localBounds(node);
+    final userUnits =
+        (_attribute(filter, _filterUnits) ?? '').trim() == 'userSpaceOnUse';
+    if (!userUnits && (bounds == null || bounds.isEmpty)) return null;
+    final region = _region(filter, bounds, userUnits: userUnits);
+    if (region.isEmpty) return null;
+    return region;
+  }
+
+  /// How far the CSS filter functions [functions] reach past what they
+  /// filter, in user units, for [node].
+  double reachOf(int node, List<(String, String)> functions) {
+    final style = host.styleOf(node);
+    var reach = 0.0;
+    for (final (name, arguments) in functions) {
+      reach += _step(name, arguments.trim(), style)?.reach ?? 0;
+    }
+    return reach;
+  }
+
+  /// Whether every function of [functions] is valid for [node]; one that
+  /// is not leaves a whole `filter` list without effect.
+  bool validFunctions(int node, List<(String, String)> functions) {
+    final style = host.styleOf(node);
+    return functions.every(
+      (function) => _step(function.$1, function.$2.trim(), style) != null,
+    );
   }
 
   _Step? _step(String name, String arguments, ComputedStyle style) {
@@ -434,7 +470,7 @@ final class SvgFilterEffect {
     List<double>? matrix(List<double>? Function() build) => build();
     switch (name) {
       case 'blur':
-        if (arguments.endsWith('%')) return null;
+        if (arguments.endsWith('%') || _bareLength(arguments)) return null;
         final radius = switch (arguments.isEmpty) {
           true => 0.0,
           false => host.parseLength(arguments, 0),
@@ -500,6 +536,14 @@ final class SvgFilterEffect {
     }
   }
 
+  /// Whether [text] is a number other than 0 without a unit, which CSS
+  /// takes for no length (an SVG `filter` attribute's `drop-shadow()`
+  /// lengths came in pixels from the cascade).
+  static bool _bareLength(String text) {
+    final number = double.tryParse(text.trim());
+    return number != null && number != 0;
+  }
+
   _Step _colorStep(List<double> values) => _Step(0, (canvas, image, _) {
     canvas.drawImage(
       image,
@@ -532,7 +576,7 @@ final class SvgFilterEffect {
     for (final token in tokens) {
       final asNumber = RegExp(r'^[+-]?[\d.]').hasMatch(token);
       if (asNumber) {
-        if (token.endsWith('%')) return null;
+        if (token.endsWith('%') || _bareLength(token)) return null;
         lengths.add(host.parseLength(token, 0));
         continue;
       }

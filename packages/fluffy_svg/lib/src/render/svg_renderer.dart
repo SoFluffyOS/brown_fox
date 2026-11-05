@@ -388,29 +388,13 @@ final class SvgRenderer
     final mask = _masking.maskOf(svg, rootStyle);
     if (mask != DocumentArena.noNode) canvas.saveLayer(null, ui.Paint());
     if (clip is SvgLayerClip) canvas.saveLayer(null, ui.Paint());
-    switch (_filterOf(rootStyle)) {
-      case _NoFilter():
-        _children(canvas, svg);
-      case _BrokenFilter():
-        break;
-      case _FilterElement(:final element):
-        if (!_filters.drawsAsLayer(element)) readsResolution = true;
-        _filters.apply(
-          canvas,
-          svg,
-          element,
-          (target) => _children(target, svg),
-        );
-      case _FilterFunctions(:final functions):
-        readsResolution = true;
-        final applied = _filters.applyFunctions(
-          canvas,
-          svg,
-          functions,
-          (target) => _children(target, svg),
-        );
-        if (!applied) _children(canvas, svg);
-    }
+    _drawFiltered(
+      canvas,
+      svg,
+      rootStyle,
+      _filterOf(rootStyle),
+      (target) => _children(target, svg),
+    );
     if (clip case final SvgLayerClip layer) {
       _masking.applyLayerClip(canvas, layer);
     }
@@ -939,37 +923,13 @@ final class SvgRenderer
     final mask = _masking.maskOf(node, style);
     if (mask != DocumentArena.noNode) canvas.saveLayer(null, ui.Paint());
     if (clip is SvgLayerClip) canvas.saveLayer(null, ui.Paint());
-    final filter = _filterOf(style);
-    switch (filter) {
-      case _NoFilter():
-        _content(canvas, node, name, style, copy);
-      case _BrokenFilter():
-        break;
-      case _FilterElement(:final element) when _filtering.contains(element):
-        // A filter that draws, through <feImage>, what it filters draws
-        // it unfiltered.
-        _content(canvas, node, name, style, copy);
-      case _FilterElement(:final element):
-        _filtering.add(element);
-        if (!_filters.drawsAsLayer(element)) readsResolution = true;
-        _filters.apply(
-          canvas,
-          node,
-          element,
-          (target) => _content(target, node, name, style, copy),
-        );
-        _filtering.remove(element);
-      case _FilterFunctions(:final functions):
-        readsResolution = true;
-        final applied = _filters.applyFunctions(
-          canvas,
-          node,
-          functions,
-          (target) => _content(target, node, name, style, copy),
-        );
-        // An invalid function leaves the element unfiltered.
-        if (!applied) _content(canvas, node, name, style, copy);
-    }
+    _drawFiltered(
+      canvas,
+      node,
+      style,
+      _filterOf(style),
+      (target) => _content(target, node, name, style, copy),
+    );
     if (clip case final SvgLayerClip layer) {
       _masking.applyLayerClip(canvas, layer);
     }
@@ -979,6 +939,94 @@ final class SvgRenderer
     canvas.restore();
     _copyParent = outer;
     _depth--;
+  }
+
+  /// Draws what [draw] paints for [node], whose style is [style], through
+  /// [filter].
+  void _drawFiltered(
+    ui.Canvas canvas,
+    int node,
+    ComputedStyle style,
+    _Filter filter,
+    void Function(ui.Canvas canvas) draw, {
+    ui.Rect? box,
+  }) {
+    switch (filter) {
+      case _NoFilter():
+        draw(canvas);
+      case _BrokenFilter():
+        break;
+      case _FilterElement(:final element)
+          when (_filtering[node] ?? 0) >= _filters.reentries(element):
+        // An element an <feImage> reaches while it is being filtered is
+        // drawn unfiltered (see [SvgFilterEffect.reentries]).
+        draw(canvas);
+      case _FilterElement(:final element):
+        _filtering[node] = (_filtering[node] ?? 0) + 1;
+        if (!_filters.drawsAsLayer(element)) readsResolution = true;
+        _filters.apply(canvas, node, element, draw);
+        _filtering[node] = (_filtering[node] ?? 1) - 1;
+      case _FilterFunctions(:final functions):
+        readsResolution = true;
+        // Their lengths in `em` are of the element's font.
+        final outer = _lengthStyle;
+        _lengthStyle = style;
+        final applied = _filters.applyFunctions(
+          canvas,
+          node,
+          functions,
+          draw,
+          box: box,
+        );
+        _lengthStyle = outer;
+        // An invalid function leaves the element unfiltered.
+        if (!applied) draw(canvas);
+      case _FilterChain(:final steps)
+          when !steps.every(
+            (step) => switch (step) {
+              _FilterFunctions(:final functions) => _filters.validFunctions(
+                node,
+                functions,
+              ),
+              _ => true,
+            },
+          ):
+        // An invalid function leaves the element unfiltered.
+        draw(canvas);
+      case _FilterChain(:final steps):
+        // Each filter of the list filters what the ones before it drew,
+        // which covers as far as their regions and reach go.
+        final extents = <ui.Rect?>[localBounds(node)];
+        for (final step in steps) {
+          final before = extents.last;
+          extents.add(switch (step) {
+            _FilterElement(:final element) => _filters.regionFor(
+              node,
+              element,
+            ),
+            _FilterFunctions(:final functions) => before?.inflate(
+              _filters.reachOf(node, functions),
+            ),
+            _ => before,
+          });
+        }
+        void through(ui.Canvas target, int count) {
+          if (count == 0) {
+            draw(target);
+            return;
+          }
+          _drawFiltered(
+            target,
+            node,
+            style,
+            steps[count - 1],
+            (inner) => through(inner, count - 1),
+            box: extents[count - 1],
+          );
+        }
+
+        through(canvas, steps.length);
+    }
   }
 
   /// The `<filter>` element a CSS `filter` value names when it is a single
@@ -1028,9 +1076,9 @@ final class SvgRenderer
   /// the resolution it is drawn at.
   bool filterDrawsAsLayer(int filter) => _filters.drawsAsLayer(filter);
 
-  /// The filters being applied, so one an `<feImage>` reaches again is
-  /// not applied within itself.
-  final Set<int> _filtering = {};
+  /// How many times each element is being filtered, so one an `<feImage>`
+  /// reaches again is filtered no deeper than Chrome filters it.
+  final Map<int, int> _filtering = {};
 
   /// The `<filter>` the `filter` style of [style] names.
   _Filter _filterOf(ComputedStyle style) {
@@ -1039,23 +1087,46 @@ final class SvgRenderer
     return _filterOfText(_atoms.resolve(atom).trim());
   }
 
-  /// The filter a `filter` value [text] names.
+  /// The filter a `filter` value [text] names: a `<filter>` by its URL,
+  /// CSS filter functions, or a list of both, each filtering what those
+  /// before it drew. In a list, a URL that names no filter is left out, as
+  /// Chrome leaves it.
   _Filter _filterOfText(String text) {
     final match = RegExp(
       r'''^url\(\s*["']?#([^"')\s]+)["']?\s*\)$''',
     ).firstMatch(text);
     if (match == null) {
-      final functions = [
+      final calls = [
         for (final call in RegExp(
-          r'([a-z-]+)\(((?:[^()]|\([^()]*\))*)\)',
-        ).allMatches(text.toLowerCase()))
-          (call.group(1) ?? '', call.group(2) ?? ''),
+          r'([a-zA-Z-]+)\(((?:[^()]|\([^()]*\))*)\)',
+        ).allMatches(text))
+          ((call.group(1) ?? '').toLowerCase(), call.group(2) ?? ''),
       ];
-      final known =
-          functions.isNotEmpty &&
-          functions.every((function) => function.$1 != 'url');
-      if (!known) return const _NoFilter();
-      return _FilterFunctions(functions);
+      if (calls.isEmpty) return const _NoFilter();
+      final steps = <_Filter>[];
+      var functions = <(String, String)>[];
+      for (final (name, arguments) in calls) {
+        if (name != 'url') {
+          functions.add((name, arguments.toLowerCase()));
+          continue;
+        }
+        if (functions.isNotEmpty) steps.add(_FilterFunctions(functions));
+        functions = [];
+        switch (_filterOfText('url($arguments)')) {
+          case _NoFilter():
+            break;
+          case _BrokenFilter():
+            return const _BrokenFilter();
+          case final named:
+            steps.add(named);
+        }
+      }
+      if (functions.isNotEmpty) steps.add(_FilterFunctions(functions));
+      return switch (steps.length) {
+        0 => const _NoFilter(),
+        1 => steps.first,
+        _ => _FilterChain(steps),
+      };
     }
     final target = arena.elementById(_atoms.intern(match.group(1) ?? ''));
     final isFilter =
@@ -2107,6 +2178,14 @@ final class _FilterFunctions extends _Filter {
   const _FilterFunctions(this.functions);
 
   final List<(String, String)> functions;
+}
+
+/// Filters applied one after the other, each to what the ones before it
+/// drew.
+final class _FilterChain extends _Filter {
+  const _FilterChain(this.steps);
+
+  final List<_Filter> steps;
 }
 
 final class _FilterElement extends _Filter {

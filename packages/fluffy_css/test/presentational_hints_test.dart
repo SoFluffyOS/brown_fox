@@ -182,14 +182,15 @@ void main() {
     });
   });
 
-  test('filter functions on svg take lengths without units', () {
+  test('drop-shadow() on svg takes lengths without units, blur() does not, '
+      'as in Chrome', () {
     final doc = StyledDocument(
       '<svg><rect id="b" filter="blur(3)"/>'
       '<rect id="d" filter="drop-shadow(2 3 rgb(0 0 0))"/></svg>',
     );
     String raw(String id) =>
         doc.arena.atoms.resolve(doc.styleOfId(id).rawAtom(Prop.filter));
-    expect(raw('b'), 'blur(3px)');
+    expect(doc.styleOfId('b').rawAtom(Prop.filter), lessThan(0));
     expect(raw('d'), 'drop-shadow(2px 3px rgb(0 0 0))');
   });
 

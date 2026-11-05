@@ -97,6 +97,41 @@ void main() {
       expect(px.at(75, 29) & 0xFF, inInclusiveRange(40, 240));
     });
 
+    test('a list of filters applies each to what those before it drew, '
+        'leaving out a URL that names none', () async {
+      final px = await renderSvg(
+        svg(
+          '<filter id="o" filterUnits="userSpaceOnUse" x="0" y="0" '
+          'width="100" height="100"><feOffset dx="50"/></filter>'
+          '<rect width="40" height="40" fill="#ff0000" '
+          'filter="url(#o) grayscale(1)"/>'
+          '<rect y="60" width="40" height="40" fill="#ff0000" '
+          'filter="url(#nope) grayscale(1)"/>',
+        ),
+      );
+      expect(px.at(20, 20), 0xFFFFFFFF);
+      final moved = px.at(70, 20);
+      expect(moved & 0xFFFFFF, isNot(0xFFFFFF));
+      expect((moved >> 16) & 0xFF, moved & 0xFF);
+      final grey = px.at(20, 80);
+      expect((grey >> 16) & 0xFF, grey & 0xFF);
+    });
+
+    test(
+      'an invalid function in a list leaves the element unfiltered',
+      () async {
+        final px = await renderSvg(
+          svg(
+            '<filter id="o" filterUnits="userSpaceOnUse" x="0" y="0" '
+            'width="100" height="100"><feOffset dx="50"/></filter>'
+            '<rect width="40" height="40" fill="#ff0000" '
+            'filter="url(#o) blur(5%)"/>',
+          ),
+        );
+        expect(px.at(20, 20), 0xFFFF0000);
+      },
+    );
+
     test(
       "a filter's href brings it no primitives: it hides the element",
       () async {
@@ -142,13 +177,30 @@ void main() {
   });
 
   group('css filter functions', () {
+    test('blur() takes no length without a unit; the drop-shadow() of the '
+        'attribute does, and its em lengths are of the font', () async {
+      final px = await renderSvg(
+        svg(
+          '<rect x="10" y="10" width="30" height="30" fill="#000" '
+          'filter="blur(4)"/>'
+          '<rect x="60" y="10" width="30" height="30" fill="#000" '
+          'filter="drop-shadow(0 20 0 #00f)"/>'
+          '<rect x="10" y="50" width="30" height="20" fill="#000" '
+          'font-size="40" filter="drop-shadow(#00f 0 0.5em 0)"/>',
+        ),
+      );
+      expect(px.at(9, 25), 0xFFFFFFFF);
+      expect(px.at(75, 45), 0xFF0000FF);
+      expect(px.at(25, 85), 0xFF0000FF);
+    });
+
     test('grayscale and blur apply in order', () async {
       final px = await renderSvg(
         svg(
           '<rect x="10" y="10" width="30" height="80" fill="#ff0000" '
           'filter="grayscale(1)"/>'
           '<rect x="60" y="30" width="30" height="40" fill="#000000" '
-          'filter="blur(3)"/>',
+          'filter="blur(3px)"/>',
         ),
       );
       final grey = px.at(25, 50);
@@ -222,6 +274,25 @@ void main() {
       expect(px.at(50, 50), 0xFF00FF00);
       expect(px.at(25, 25), 0xFFFFFFFF);
       expect(px.at(75, 75), 0xFFFFFFFF);
+    });
+
+    test('an element its own filter images is filtered once more when the '
+        'filter writes none of its region, then drawn unfiltered, as Chrome '
+        'draws the cycle', () async {
+      String moved(String region) => svg(
+        '<filter id="f" $region><feImage href="#r"/></filter>'
+        '<rect id="r" x="20" y="20" width="60" height="60" fill="#f00" '
+        'filter="url(#f)"/>',
+      );
+      // The filter region's corner, (14, 14), moves the copy each time.
+      final twice = await renderSvg(moved(''));
+      expect(twice.at(45, 60), 0xFFFFFFFF);
+      expect(twice.at(52, 60), 0xFFFF0000);
+      final once = await renderSvg(
+        moved('x="-0.1" y="-0.1" width="1.2" height="1.2"'),
+      );
+      expect(once.at(30, 60), 0xFFFFFFFF);
+      expect(once.at(40, 60), 0xFFFF0000);
     });
 
     test('an element that draws its own filter draws unfiltered', () async {

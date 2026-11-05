@@ -171,8 +171,9 @@ final class PresentationalHints {
   final Int32List _svgFoundIndex = Int32List(64);
   final Int32List _svgFoundSlot = Int32List(64);
 
-  /// [filter] with the bare numbers of its `blur()` and `drop-shadow()`
-  /// lengths in pixels, as an SVG attribute takes them.
+  /// [filter] with the bare numbers of its `drop-shadow()` lengths in
+  /// pixels, as Chrome takes them in an SVG attribute; those of `blur()`
+  /// it does not take there either.
   static String _filterUnits(String filter) => filter.replaceAllMapped(
     _lengthFunction,
     (match) {
@@ -194,7 +195,7 @@ final class PresentationalHints {
     },
   );
   static final RegExp _lengthFunction = RegExp(
-    r'(blur|drop-shadow)\(((?:[^()]|\([^()]*\))*)\)',
+    r'(drop-shadow)\(((?:[^()]|\([^()]*\))*)\)',
   );
 
   /// [value] with each number that has no unit in pixels, as an SVG
