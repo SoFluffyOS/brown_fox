@@ -609,6 +609,25 @@ final class IntrinsicSizer {
   /// has no line breaks forbidden.
   var _atomicsNarrow = false;
 
+  /// The max-content width of [items] in [block] with their words shaped
+  /// whole: the breaks min-content adds inside them cut Arabic letters
+  /// from the ones they join and kerned pairs apart.
+  double _wholeWordsWidth(int block, List<int> items) {
+    final builder = InlineBuilder(
+      engine,
+      blockNode: block,
+      width: unbounded,
+      mode: AtomicMode.measure,
+      minimumBreaks: false,
+      items: items,
+    )..addAll(items);
+    final paragraph = builder.finish().build();
+    paragraph.layout(const ui.ParagraphConstraints(width: unbounded));
+    final width = LayoutUnit.ceil(paragraph.maxIntrinsicWidth);
+    paragraph.dispose();
+    return width;
+  }
+
   (double, double) _runWidths(int block, List<int> items) {
     final builder = InlineBuilder(
       engine,
@@ -648,7 +667,11 @@ final class IntrinsicSizer {
     final paragraph = script.build();
     paragraph.layout(const ui.ParagraphConstraints(width: unbounded));
     // Shaped widths are kept in sixty-fourths, as Chrome keeps them.
-    final longest = LayoutUnit.ceil(paragraph.maxIntrinsicWidth);
+    final longest = switch (builder.wordsBrokenForMinimum &&
+        !builder.blockNoWrap) {
+      true => _wholeWordsWidth(block, items),
+      false => LayoutUnit.ceil(paragraph.maxIntrinsicWidth),
+    };
     // Text that never wraps cannot be squeezed below its full width.
     final result = (
       switch (builder.blockNoWrap) {

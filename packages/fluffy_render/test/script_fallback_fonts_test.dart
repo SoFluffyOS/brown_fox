@@ -98,4 +98,19 @@ void main() {
     expect(document.boxOf('b').height, 21);
     expect(document.boxOf('c').height, 18);
   });
+
+  test('Arabic that may break anywhere is as wide at its widest as its '
+      'letters joined', () {
+    if (!_available) return markTestSkipped('the fonts are not installed');
+    final document = _layout(
+      '<span id="a" style="display:inline-block">المحتويات</span><br>'
+      '<span id="b" style="display:inline-block;word-break:break-word">'
+      'المحتويات</span><br>'
+      '<span id="c" style="display:inline-block;overflow-wrap:anywhere">'
+      'المحتويات</span>',
+    );
+    final joined = document.boxOf('a').width;
+    expect(document.boxOf('b').width, joined);
+    expect(document.boxOf('c').width, joined);
+  });
 }

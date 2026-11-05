@@ -49,6 +49,7 @@ final class InlineBuilder {
     this.collapseFrom = DocumentArena.noNode,
     this.isolatedEdges = const {},
     this.wrapMarks = false,
+    this.minimumBreaks = true,
     Set<int> cloneBreaks = const {},
     List<int> items = const [],
   }) : cloned = ClonedEdges(cloneBreaks) {
@@ -139,6 +140,17 @@ final class InlineBuilder {
   /// Whether those break points are there for measuring alone, so a
   /// paragraph built for it must not stand in for the layout's.
   var breaksOnlyInMinimum = false;
+
+  /// Whether a measured paragraph adds the break opportunities inside words
+  /// that only its min-content counts (`overflow-wrap: anywhere`,
+  /// `word-break: break-word`); without them its words are shaped whole,
+  /// as its max-content is.
+  final bool minimumBreaks;
+
+  /// Whether break opportunities were added inside words for min-content
+  /// alone, which part the words' shaping: their joined letters and kerned
+  /// pairs.
+  var wordsBrokenForMinimum = false;
 
   /// Whether the text being measured keeps its spaces, as `break-spaces` text
   /// does, so its narrowest line holds a word and the space after it.
@@ -2072,6 +2084,7 @@ final class InlineBuilder {
         mode == AtomicMode.measure || mode == AtomicMode.measureLeast;
     final leastBreaks =
         measuring &&
+        minimumBreaks &&
         (style.keywordOf(Prop.overflowWrap) == Kw.anywhere ||
             style.keywordOf(Prop.wordBreak) == Kw.breakWord);
     final wordBreak = style.keywordOf(Prop.wordBreak);
@@ -2083,7 +2096,10 @@ final class InlineBuilder {
       };
     }
     breaksInsideWords = true;
-    if (leastBreaks && !breakAll) breaksOnlyInMinimum = true;
+    if (leastBreaks && !breakAll) {
+      breaksOnlyInMinimum = true;
+      wordsBrokenForMinimum = true;
+    }
     final out = StringBuffer();
     for (var index = 0; index < text.length; index++) {
       final unit = text.codeUnitAt(index);
