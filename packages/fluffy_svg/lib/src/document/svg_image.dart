@@ -18,10 +18,22 @@ final class SvgImage {
     this.height,
     this._embeds, {
     required bool sized,
-  }) : _sized = sized;
+    required bool record,
+    required bool fixedFonts,
+  }) : _sized = sized,
+       _record = record,
+       _fixedFonts = fixedFonts;
 
   /// Whether the root gives a width or a height of its own.
   final bool _sized;
+
+  /// Whether the document may be recorded once and replayed (see
+  /// [isRecorded]).
+  final bool _record;
+
+  /// Whether text is set in fonts the platform's text engine has, which
+  /// change only when [invalidate] says so.
+  final bool _fixedFonts;
 
   final SvgRenderer _renderer;
   final int _root;
@@ -39,6 +51,7 @@ final class SvgImage {
     SvgFonts fonts = SvgFonts.platform,
     int? currentColor,
     int depth = 0,
+    bool record = true,
   }) {
     // An icon has a handful of nodes; the default lanes hold a thousand,
     // about 100 KB a picture. The lanes grow if more are needed.
@@ -98,7 +111,7 @@ final class SvgImage {
         height = declaredHeight ?? 150;
     }
     final embeds = SvgImageEmbeds(fonts, depth: depth);
-    return SvgImage._(
+    final image = SvgImage._(
       SvgRenderer(
         arena: arena,
         styles: engine,
@@ -110,7 +123,79 @@ final class SvgImage {
       height,
       embeds,
       sized: declaredWidth != null || declaredHeight != null,
+      record: record,
+      fixedFonts: fonts is PlatformSvgFonts,
     );
+    image._recordIfFixed();
+    return image;
+  }
+
+  /// What the root holds, recorded once in its own user space, so drawing
+  /// it at any size replays it (see [isRecorded]).
+  ui.Picture? _recording;
+
+  /// The viewport the recording was made in.
+  var _recordedWidth = 0.0;
+  var _recordedHeight = 0.0;
+
+  /// Set once a recording read the resolution it was drawn at, which
+  /// replaying it at another scale would get wrong.
+  var _scaleBound = false;
+
+  /// Whether the document is drawn by replaying what was recorded of it
+  /// when parsed (as flutter_svg compiles a picture), rather than from its
+  /// tree each time. It is unless it lays out in the box it is shown in (no
+  /// `viewBox` and no size of its own), shows pictures, which arrive
+  /// later, sets text in fonts a page may still be loading, or draws
+  /// filters or patterns, which are rasterized at the resolution drawn at.
+  bool get isRecorded => _recording != null;
+
+  bool get _recordable =>
+      _record &&
+      !_scaleBound &&
+      !hasImages &&
+      (_hasViewBox || _scales) &&
+      (_fixedFonts || !hasText);
+
+  /// Without a viewBox, a document with a size of its own lays out at that
+  /// size and is scaled to the box; one with neither lays out in the box.
+  bool get _scales => !_hasViewBox && _sized && width > 0 && height > 0;
+
+  void _recordIfFixed() {
+    if (!_recordable) return;
+    final (width, height) = switch (_hasViewBox) {
+      true => (0.0, 0.0),
+      false => (this.width, this.height),
+    };
+    final viewport = ui.Rect.fromLTWH(0, 0, width, height);
+    final (_, viewportWidth, viewportHeight) = _renderer.viewportOf(
+      _root,
+      viewport,
+    );
+    _renderer.readsResolution = false;
+    final recorder = ui.PictureRecorder();
+    _renderer.paintContent(
+      ui.Canvas(recorder),
+      _root,
+      viewportWidth,
+      viewportHeight,
+    );
+    final picture = recorder.endRecording();
+    if (_renderer.readsResolution) {
+      _scaleBound = true;
+      picture.dispose();
+      return;
+    }
+    _recording = picture;
+    _recordedWidth = viewportWidth;
+    _recordedHeight = viewportHeight;
+  }
+
+  /// Drops what was recorded of the document, as when fonts its text is set
+  /// in arrived; the next draw records it again.
+  void invalidate() {
+    _recording?.dispose();
+    _recording = null;
   }
 
   /// Draws the document scaled to fill [target]. A document without a
@@ -132,16 +217,37 @@ final class SvgImage {
     }
     // Without a viewBox or a size of its own, the document lays out in the
     // box it is shown in, unscaled.
-    final scales = !_hasViewBox && _sized && width > 0 && height > 0;
-    if (!scales) {
-      _renderer.paint(canvas, _root, target, aspect: aspect);
+    final dest = switch (_scales) {
+      true => ui.Rect.fromLTWH(0, 0, width, height),
+      false => target,
+    };
+    if (_scales) {
+      canvas
+        ..translate(target.left, target.top)
+        ..scale(target.width / width, target.height / height);
+    }
+    if (_recording == null) _recordIfFixed();
+    final recording = _recording;
+    if (recording == null || dest.width <= 0 || dest.height <= 0) {
+      _renderer.paint(canvas, _root, dest, aspect: aspect);
       canvas.restore();
       return;
     }
-    canvas
-      ..translate(target.left, target.top)
-      ..scale(target.width / width, target.height / height);
-    _renderer.paint(canvas, _root, ui.Rect.fromLTWH(0, 0, width, height));
+    final (fit, viewportWidth, viewportHeight) = _renderer.viewportOf(
+      _root,
+      dest,
+      aspect: aspect,
+    );
+    final sameViewport =
+        viewportWidth == _recordedWidth && viewportHeight == _recordedHeight;
+    if (!sameViewport) {
+      _renderer.paint(canvas, _root, dest, aspect: aspect);
+      canvas.restore();
+      return;
+    }
+    canvas.clipRect(dest);
+    if (!fit.isIdentity) canvas.transform(fit.toMatrix4());
+    canvas.drawPicture(recording);
     canvas.restore();
   }
 
@@ -173,6 +279,7 @@ final class SvgImage {
   Future<bool> loadImages({SvgFetcher? fetch}) async {
     final made = await _embeds.load(_imageHrefs, fetch: fetch);
     if (made) {
+      invalidate();
       for (final listener in List.of(_listeners)) {
         listener();
       }

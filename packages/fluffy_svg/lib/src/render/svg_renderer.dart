@@ -103,8 +103,14 @@ final class SvgRenderer
   /// resolution patterns are drawn at.
   ui.Canvas? _activeCanvas;
 
+  /// Whether drawing read the resolution of the canvas it drew on, as
+  /// filters and pattern tiles do, which are rasterized at it: a picture
+  /// recorded so cannot be scaled.
+  bool readsResolution = false;
+
   @override
   Affine get deviceTransform {
+    readsResolution = true;
     final canvas = _activeCanvas;
     if (canvas == null) return Affine.identity;
     final m = canvas.getTransform();
@@ -239,50 +245,83 @@ final class SvgRenderer
     bool opacity = true,
   }) {
     if (dest.width <= 0 || dest.height <= 0) return;
+    canvas.save();
+    canvas.clipRect(dest);
+    final (fit, width, height) = viewportOf(svg, dest, aspect: aspect);
+    if (!fit.isIdentity) canvas.transform(fit.toMatrix4());
+    paintContent(canvas, svg, width, height, opacity: opacity);
+    canvas.restore();
+  }
+
+  /// How the `<svg>` element [svg] drawn into [dest] maps its user space
+  /// onto the canvas (its `viewBox` fitted by its `preserveAspectRatio`,
+  /// or [aspect] in its place), and the width and height of its viewport
+  /// in user space, which percentages read.
+  (Affine, double, double) viewportOf(
+    int svg,
+    ui.Rect dest, {
+    String? aspect,
+  }) {
     _aspectOverride = switch (aspect) {
       final value? => (svg, value),
       null => null,
     };
-    canvas.save();
-    canvas.clipRect(dest);
     final box = _box(svg);
-    var width = dest.width;
-    var height = dest.height;
-    if (box != null) {
-      final (minX, minY, boxWidth, boxHeight) = box;
-      final (align, slice) = _aspect(svg);
-      var scaleX = dest.width / boxWidth;
-      var scaleY = dest.height / boxHeight;
-      if (align != null) {
-        final scale = switch (slice) {
-          true => math.max(scaleX, scaleY),
-          false => math.min(scaleX, scaleY),
-        };
-        scaleX = scale;
-        scaleY = scale;
-      }
-      final spareX = dest.width - boxWidth * scaleX;
-      final spareY = dest.height - boxHeight * scaleY;
-      final offsetX = switch (align) {
-        (final horizontal, _)? => spareX * horizontal,
-        null => 0.0,
-      };
-      final offsetY = switch (align) {
-        (_, final vertical)? => spareY * vertical,
-        null => 0.0,
-      };
-      canvas.translate(dest.left + offsetX, dest.top + offsetY);
-      canvas.scale(scaleX, scaleY);
-      canvas.translate(-minX, -minY);
-      width = boxWidth;
-      height = boxHeight;
-    } else {
-      canvas.translate(dest.left, dest.top);
+    if (box == null) {
+      return (
+        Affine.translate(dest.left, dest.top),
+        dest.width,
+        dest.height,
+      );
     }
+    final (minX, minY, boxWidth, boxHeight) = box;
+    final (align, slice) = _aspect(svg);
+    var scaleX = dest.width / boxWidth;
+    var scaleY = dest.height / boxHeight;
+    if (align != null) {
+      final scale = switch (slice) {
+        true => math.max(scaleX, scaleY),
+        false => math.min(scaleX, scaleY),
+      };
+      scaleX = scale;
+      scaleY = scale;
+    }
+    final spareX = dest.width - boxWidth * scaleX;
+    final spareY = dest.height - boxHeight * scaleY;
+    final offsetX = switch (align) {
+      (final horizontal, _)? => spareX * horizontal,
+      null => 0.0,
+    };
+    final offsetY = switch (align) {
+      (_, final vertical)? => spareY * vertical,
+      null => 0.0,
+    };
+    final fit = Affine(
+      scaleX,
+      0,
+      0,
+      scaleY,
+      dest.left + offsetX - minX * scaleX,
+      dest.top + offsetY - minY * scaleY,
+    );
+    return (fit, boxWidth, boxHeight);
+  }
+
+  /// Paints what the `<svg>` element [svg] holds in its own user space,
+  /// with its own clip, mask, opacity and filter, in a viewport [width] by
+  /// [height] (see [viewportOf]).
+  void paintContent(
+    ui.Canvas canvas,
+    int svg,
+    double width,
+    double height, {
+    bool opacity = true,
+  }) {
     _viewportWidth = width;
     _viewportHeight = height;
     _depth = 0;
     _root = svg;
+    canvas.save();
     // The root's own clip, mask, opacity and filter apply to the picture.
     final rootStyle = styles.styleOf(svg);
     final clip = _masking.clipOf(svg, rootStyle);
@@ -310,6 +349,7 @@ final class SvgRenderer
       case _BrokenFilter():
         break;
       case _FilterElement(:final element):
+        readsResolution = true;
         _filters.apply(
           canvas,
           svg,
@@ -317,6 +357,7 @@ final class SvgRenderer
           (target) => _children(target, svg),
         );
       case _FilterFunctions(:final functions):
+        readsResolution = true;
         final applied = _filters.applyFunctions(
           canvas,
           svg,
@@ -864,6 +905,7 @@ final class SvgRenderer
         _content(canvas, node, name, style, copy);
       case _FilterElement(:final element):
         _filtering.add(element);
+        readsResolution = true;
         _filters.apply(
           canvas,
           node,
@@ -872,6 +914,7 @@ final class SvgRenderer
         );
         _filtering.remove(element);
       case _FilterFunctions(:final functions):
+        readsResolution = true;
         final applied = _filters.applyFunctions(
           canvas,
           node,
@@ -926,6 +969,7 @@ final class SvgRenderer
     _viewportHeight = box.height;
     _activeCanvas = canvas;
     try {
+      readsResolution = true;
       _filters.apply(canvas, filter, filter, draw, box: box);
     } finally {
       _viewportWidth = savedWidth;

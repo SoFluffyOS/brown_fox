@@ -469,9 +469,13 @@ void main() {
       expect(cache.misses, 1);
       await tester.pump();
       expect(cache.misses, 1);
+      final image = SvgCache.shared.parse(text);
+      expect(image?.isRecorded, isTrue);
       await tester.binding.handleSystemMessage({'type': 'fontsChange'});
+      expect(image?.isRecorded, isFalse);
       await tester.pump();
       expect(cache.misses, 2);
+      expect(image?.isRecorded, isTrue);
     });
   });
 }

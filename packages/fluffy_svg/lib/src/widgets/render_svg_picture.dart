@@ -94,6 +94,7 @@ final class RenderSvgPicture extends RenderBox {
   void _stale() {
     final picture = _image;
     if (picture == null) return;
+    picture.invalidate();
     _cache.evict(picture);
     _rasterCache.evict(picture);
     markNeedsPaint();
