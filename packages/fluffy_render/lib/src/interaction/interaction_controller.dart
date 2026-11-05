@@ -49,7 +49,7 @@ final class InteractionController {
     if (identical(scripts, _connectedScripts)) return;
     _connectedScripts = scripts;
     if (scripts case final SelectionSource source) {
-      source.onScriptSelection = _scriptSelected;
+      source.listenForScriptSelection(_scriptSelected);
     }
   }
 

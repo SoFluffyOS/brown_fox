@@ -33,8 +33,10 @@ document.addEventListener('selectionchange', () => changes++);
   test('the host hears what script selects, not what the user did', () {
     final dom = DomHarness('<p id="p">one two</p>');
     final heard = <String>[];
-    dom.runtime.onScriptSelection = (anchor, focus) => heard.add(
-      '${anchor?.node}:${anchor?.offset}-${focus?.node}:${focus?.offset}',
+    dom.runtime.listenForScriptSelection(
+      (anchor, focus) => heard.add(
+        '${anchor?.node}:${anchor?.offset}-${focus?.node}:${focus?.offset}',
+      ),
     );
     final p = dom.byId('p');
     final text = dom.arena.firstChildIdx[p];
@@ -50,8 +52,9 @@ document.addEventListener('selectionchange', () => changes++);
     final dom = DomHarness('<p id="p">one two</p>');
     dom.run("getSelection().selectAllChildren(document.getElementById('p'));");
     final heard = <String>[];
-    dom.runtime.onScriptSelection = (anchor, focus) =>
-        heard.add('${anchor?.offset}-${focus?.offset}');
+    dom.runtime.listenForScriptSelection(
+      (anchor, focus) => heard.add('${anchor?.offset}-${focus?.offset}'),
+    );
     expect(heard, ['0-1']);
   });
 }

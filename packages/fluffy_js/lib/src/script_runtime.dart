@@ -1418,7 +1418,7 @@ final class ScriptRuntime
   void userClearedSelection() => ranges.clearFromUser();
 
   @override
-  set onScriptSelection(
+  void listenForScriptSelection(
     void Function(BoundaryPoint? anchor, BoundaryPoint? focus)? listener,
   ) => ranges.onScriptChange = listener;
 

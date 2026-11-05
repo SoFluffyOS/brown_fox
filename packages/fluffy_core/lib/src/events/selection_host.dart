@@ -22,9 +22,9 @@ typedef BoundaryPoint = ({int node, int offset});
 /// A script engine whose selection script can change, so the host can draw
 /// what script selected.
 abstract interface class SelectionSource {
-  /// Called after script changed the selection, with its anchor and focus,
-  /// both `null` when script emptied it.
-  set onScriptSelection(
+  /// Calls [listener] after script changed the selection, with its anchor
+  /// and focus, both `null` when script emptied it.
+  void listenForScriptSelection(
     void Function(BoundaryPoint? anchor, BoundaryPoint? focus)? listener,
   );
 }

@@ -404,7 +404,7 @@ final class _Source implements ScriptHost, SelectionSource {
   void Function(BoundaryPoint? anchor, BoundaryPoint? focus)? listener;
 
   @override
-  set onScriptSelection(
+  void listenForScriptSelection(
     void Function(BoundaryPoint? anchor, BoundaryPoint? focus)? value,
   ) => listener = value;
 
