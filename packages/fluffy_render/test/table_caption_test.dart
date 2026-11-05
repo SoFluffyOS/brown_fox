@@ -47,4 +47,17 @@ void main() {
     expect(rect(tall, 't'), [3, 3, 80, 120]);
     expect(rect(tall, 'd'), [17, 37, 52, 72]);
   });
+
+  test('a table whose borders collapse has no padding', () {
+    final doc = layoutHtml(
+      '<!DOCTYPE html><body style="margin:0;font:16px/20px Ahem">'
+      '<table id="t" style="border-collapse:collapse;border:3px solid;'
+      'padding:7px"><tr><td id="d" style="border:1px solid">a</td></tr>'
+      '</table>',
+    );
+    final table = doc.rect('t');
+    final cell = doc.rect('d');
+    expect(cell[0] - table[0], 1.5);
+    expect(cell[1] - table[1], 1.5);
+  });
 }

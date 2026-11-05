@@ -22,15 +22,15 @@ final class BoxMetrics {
       borderRight = style.pxOf(Prop.borderRightWidth),
       borderBottom = style.pxOf(Prop.borderBottomWidth),
       borderLeft = style.pxOf(Prop.borderLeftWidth),
-      paddingTop = _padding(style.lengthOf(Prop.paddingTop, basis)),
+      paddingTop = _padding(style, Prop.paddingTop, basis),
       gutterRight = ScrollbarGutter.end(style),
       gutterLeft = ScrollbarGutter.start(style),
       paddingRight =
-          _padding(style.lengthOf(Prop.paddingRight, basis)) +
+          _padding(style, Prop.paddingRight, basis) +
           ScrollbarGutter.end(style),
-      paddingBottom = _padding(style.lengthOf(Prop.paddingBottom, basis)),
+      paddingBottom = _padding(style, Prop.paddingBottom, basis),
       paddingLeft =
-          _padding(style.lengthOf(Prop.paddingLeft, basis)) +
+          _padding(style, Prop.paddingLeft, basis) +
           ScrollbarGutter.start(style);
 
   /// No margin, border or padding: the box of a table row laid out as the
@@ -57,7 +57,14 @@ final class BoxMetrics {
 
   static double _unit(double px) => LayoutUnit.truncate(px);
 
-  static double _padding(double px) => math.max(0, LayoutUnit.truncate(px));
+  /// The padding on one side; a table whose borders collapse has none.
+  static double _padding(ComputedStyle style, int prop, double basis) {
+    final collapsedTable =
+        (style.display == Kw.table || style.display == Kw.inlineTable) &&
+        style.keywordOf(Prop.borderCollapse) == Kw.collapse;
+    if (collapsedTable) return 0;
+    return math.max(0, LayoutUnit.truncate(style.lengthOf(prop, basis)));
+  }
 
   double marginTop;
   double marginRight;
