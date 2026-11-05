@@ -718,4 +718,14 @@ void main() {
       expect(imageWidth(), closeTo(16 + textWidth(), 1));
     }, skip: !available);
   });
+
+  test('a broken block picture whose attributes give both sizes keeps '
+      'their ratio where its style sets its height to auto', () {
+    final document = _page(
+      '<!doctype html><img id="i" alt="ab" src="x" width="200" height="100" '
+      'style="display:block;width:100px;height:auto">',
+    );
+    final image = document.layout.borderBoxInDocument(document.byId('i'));
+    expect((image.width, image.height), (100, 50));
+  });
 }

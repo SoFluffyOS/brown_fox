@@ -43,14 +43,16 @@ abstract final class BrokenAlt {
   _lines = {};
 
   /// Whether the picture [node] is given both a width and a height, by
-  /// attributes or by [style].
+  /// attributes or by [style]: an attribute counts even where the style sets
+  /// its size to auto, as Chrome keeps the box of a broken picture whose
+  /// attributes give both, its ratio then giving the size set aside.
   static bool isSized(LayoutEngine engine, int node, ComputedStyle style) {
     final arena = engine.arena;
     final sized = engine.sizedBy(node);
     return (style.kindOf(Prop.width) == ValueKind.length ||
-            givesSize(arena, sized, Atoms.width, style: style)) &&
+            givesSize(arena, sized, Atoms.width)) &&
         (style.kindOf(Prop.height) == ValueKind.length ||
-            givesSize(arena, sized, Atoms.height, style: style));
+            givesSize(arena, sized, Atoms.height));
   }
 
   /// Whether [style], a picture's, sets the size the `width` or `height`
