@@ -612,6 +612,7 @@ final class ControlPainter {
     final arena = engine.arena;
     final rowHeight = height / rows;
     final dark = engine.styles.colorSchemes.styleIsDark(style);
+    final ascent = engine.text.boxes.font(style).ascent;
     var row = 0;
     for (final option in arena.descendants(node)) {
       if (row >= rows) break;
@@ -637,6 +638,9 @@ final class ControlPainter {
         width - ControlMetrics.listBoxTextStart,
         ui.TextAlign.left,
         centerVertically: rowHeight,
+        // An option's padding is all below its text, which stands on its
+        // font's ascent below the row's top.
+        baselineY: (rowTop + ascent).roundToDouble(),
       );
       row++;
     }
