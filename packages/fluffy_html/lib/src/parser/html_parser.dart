@@ -18,8 +18,10 @@ final class HtmlParser {
   late SourceText _source;
   late int _buffer;
   late int _length;
-  var _stack = Int32List(64);
-  var _tags = Int32List(64);
+  // Grown as a page nests deeper; small, since a Markdown document keeps
+  // its parser for its updates.
+  var _stack = Int32List(16);
+  var _tags = Int32List(16);
   var _depth = 0;
   var _mode = _Mode.initial;
   var _root = DocumentArena.noNode;
