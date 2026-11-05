@@ -96,6 +96,16 @@ void main() {
       expectBrokenIcon(px);
     });
 
+    test('a picture at a web URL a picture shown as an image cannot fetch is '
+        'its broken-image icon, as in Chrome; one at a relative URL shows '
+        'nothing', () async {
+      expectBrokenIcon(
+        await drawnAfterLoad(wholeImage('https://example.org/a.png')),
+      );
+      final relative = await drawnAfterLoad(wholeImage('a.png'));
+      expect(relative.at(50, 50), 0xFFFFFFFF);
+    });
+
     test('a gzipped SVG in a data: URL is shown as Chrome\'s broken-image '
         'icon, as Chrome shows it', () async {
       final packed = base64.encode(gzip.encode(utf8.encode(redSvg)));

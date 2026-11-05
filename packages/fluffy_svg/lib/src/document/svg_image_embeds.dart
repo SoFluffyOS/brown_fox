@@ -87,7 +87,7 @@ final class SvgImageEmbeds implements SvgEmbeds {
       // What is asked for and cannot be had shows Chrome's broken-image
       // icon; what is not asked for, a URL an image never fetches, nothing.
       if (bytes == null) {
-        if (fetch != null || data != null) {
+        if (fetch != null || data != null || _isWebUrl(key)) {
           _found[key] = const SvgBrokenEmbedded();
           made = true;
         }
@@ -114,6 +114,14 @@ final class SvgImageEmbeds implements SvgEmbeds {
 
   static bool _namesSvg(String mimeType) =>
       mimeType.toLowerCase().contains('svg');
+
+  /// Whether [href] is an absolute web URL, which a picture shown as an
+  /// image cannot fetch: Chrome shows its broken-image icon for it, and
+  /// nothing for a relative one.
+  static bool _isWebUrl(String href) {
+    final lower = href.toLowerCase();
+    return lower.startsWith('http://') || lower.startsWith('https://');
+  }
 
   /// Whether every picture of [hrefs] is a bitmap [load] made: drawing
   /// them then reads nothing of the resolution, and nothing more arrives.
