@@ -84,7 +84,11 @@ final class SvgImage {
       capacity: (source.length ~/ 32).clamp(16, 1024),
     );
     final document = SvgXmlParser(arena).parse(source);
-    final engine = StyleEngine(arena, pool: pool, sharedAtoms: true);
+    // Every element of a picture is drawn, so all are styled in one pass;
+    // past the first 800 a page's would be left for when something reads
+    // them, one at a time, which costs more each.
+    final engine = StyleEngine(arena, pool: pool, sharedAtoms: true)
+      ..styleOnDemand = false;
     if (currentColor case final color?) {
       final hex = (((color & 0xFFFFFF) << 8) | (color >>> 24))
           .toRadixString(16)
