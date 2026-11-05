@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:fluffy_css/fluffy_css.dart';
 
+import 'package:fluffy_render/src/layout/bidi_line_order.dart';
 import 'package:fluffy_render/src/layout/line_geometry.dart';
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
 import 'package:fluffy_render/src/layout/text_decorations.dart';
@@ -33,6 +34,17 @@ final class LaidParagraph implements ui.Paragraph {
 
   Float64List? _engineBaselines;
   Float64List? _bands;
+
+  /// Where the pieces of lines with boxes move to stand in the order the
+  /// bidirectional algorithm gives them; read once asked for.
+  BidiLineOrder? _order;
+  var _orderKnown = false;
+
+  BidiLineOrder? get _bidi {
+    if (_orderKnown) return _order;
+    _orderKnown = true;
+    return _order = BidiLineOrder.of(script, native);
+  }
 
   /// How far every line moves, when all move alike; `null` until known, and
   /// NaN when they do not.
@@ -162,6 +174,11 @@ final class LaidParagraph implements ui.Paragraph {
 
   /// [box] of the text engine's paragraph, moved to where its line stands.
   ui.TextBox _laidBox(ui.TextBox box) {
+    if (_bidi case final order?) {
+      final line = _engineLineAt((box.top + box.bottom) / 2);
+      final across = order.shiftAt(line, (box.left + box.right) / 2);
+      if (across != 0) box = _moved(box, 0, across);
+    }
     final shift = _shiftAt(box.top, box.bottom);
     if (!lines.movesAcross) return _moved(box, shift);
     final line = _engineLineAt((box.top + box.bottom) / 2);
@@ -224,35 +241,55 @@ final class LaidParagraph implements ui.Paragraph {
   List<double> outerDrops = const [];
 
   void _paintText(ui.Canvas canvas, double left, double top) {
-    final shifts = lines.textShifts;
-    if (shifts.isEmpty) {
+    final order = _bidi;
+    if (lines.textShifts.isEmpty && order == null) {
       _paintLines(canvas, left, top);
       return;
     }
-    // Text an inline box moves off the baseline is cut out of the
-    // paragraph and drawn again moved, within its own boxes.
-    final cuts = _shiftedCuts(left, top);
+    // Text an inline box moves off the baseline, and pieces of a line the
+    // bidirectional order moves along it, are cut out of the paragraph and
+    // drawn again moved, within their own boxes.
+    final textCuts = _shiftedCuts(left, top);
+    final pieceCuts = _orderedCuts(left, top);
     canvas.save();
-    for (final (rect, _) in cuts) {
+    for (final (rect, _, _) in textCuts) {
+      canvas.clipRect(rect, clipOp: ui.ClipOp.difference);
+    }
+    for (final (rect, _) in pieceCuts) {
       canvas.clipRect(rect, clipOp: ui.ClipOp.difference);
     }
     _paintLines(canvas, left, top);
     canvas.restore();
-    for (final (rect, drop) in cuts) {
+    for (final (rect, across) in pieceCuts) {
       canvas
         ..save()
-        ..clipRect(rect.shift(ui.Offset(0, drop)));
-      _paintLines(canvas, left, top + drop);
+        ..clipRect(rect.shift(ui.Offset(across, 0)));
+      for (final (text, _, _) in textCuts) {
+        canvas.clipRect(
+          text.shift(ui.Offset(across, 0)),
+          clipOp: ui.ClipOp.difference,
+        );
+      }
+      _paintLines(canvas, left + across, top);
+      canvas.restore();
+    }
+    for (final (rect, across, drop) in textCuts) {
+      canvas
+        ..save()
+        ..clipRect(rect.shift(ui.Offset(across, drop)));
+      _paintLines(canvas, left + across, top + drop);
       canvas.restore();
     }
   }
 
   /// Where each stretch of text drawn off the baseline stands when the
   /// paragraph is drawn at [left], [top]: across its boxes in the text
-  /// engine's paragraph, down the band of its line, with how far it moves.
-  List<(ui.Rect, double)> _shiftedCuts(double left, double top) {
+  /// engine's paragraph, down the band of its line, with how far it moves
+  /// across and down.
+  List<(ui.Rect, double, double)> _shiftedCuts(double left, double top) {
     final shifts = lines.textShifts;
-    final cuts = <(ui.Rect, double)>[];
+    final order = _bidi;
+    final cuts = <(ui.Rect, double, double)>[];
     for (var index = 0; index + 2 < shifts.length; index += 3) {
       final start = shifts[index].toInt();
       final end = shifts[index + 1].toInt();
@@ -262,14 +299,57 @@ final class LaidParagraph implements ui.Paragraph {
         if (line >= lines.count) continue;
         final lineTop = top + lines.topOf(line);
         final across = lines.leftOf(line);
+        final parts = switch (order) {
+          final order? => order.partsOf(line, box.left, box.right),
+          null => [(box.left, box.right, 0.0)],
+        };
+        for (final (partLeft, partRight, moved) in parts) {
+          cuts.add((
+            ui.Rect.fromLTRB(
+              left + across + partLeft,
+              lineTop,
+              left + across + partRight,
+              lineTop + lines.heightOf(line),
+            ),
+            moved,
+            drop,
+          ));
+        }
+      }
+    }
+    return cuts;
+  }
+
+  /// Where each piece the bidirectional order moves stands as the text
+  /// engine draws it when the paragraph is drawn at [left], [top], down the
+  /// band of its line, with how far right it moves.
+  List<(ui.Rect, double)> _orderedCuts(double left, double top) {
+    final order = _bidi;
+    if (order == null) return const [];
+    final cuts = <(ui.Rect, double)>[];
+    final count = lines.count;
+    for (final line in order.lines) {
+      if (line >= count) continue;
+      // The first and last lines reach as far as their glyphs may.
+      final lineTop = switch (line) {
+        0 => -1e9,
+        _ => top + lines.topOf(line),
+      };
+      final lineBottom = switch (line == count - 1) {
+        true => 1e9,
+        false => top + lines.topOf(line) + lines.heightOf(line),
+      };
+      final across = left + lines.leftOf(line);
+      final moves = order.movesOn(line);
+      for (var index = 0; index + 2 < moves.length; index += 3) {
         cuts.add((
           ui.Rect.fromLTRB(
-            left + across + box.left,
+            across + moves[index],
             lineTop,
-            left + across + box.right,
-            lineTop + lines.heightOf(line),
+            across + moves[index + 1],
+            lineBottom,
           ),
-          drop,
+          moves[index + 2],
         ));
       }
     }
@@ -373,7 +453,7 @@ final class LaidParagraph implements ui.Paragraph {
   /// engine's paragraph as it lies, `null` when text an inline box moves is
   /// cut out at a place that depends on more.
   Float64List? get baselinePhases {
-    if (lines.textShifts.isNotEmpty) return null;
+    if (lines.textShifts.isNotEmpty || _bidi != null) return null;
     final phases = <double>[];
     for (var line = 0; line < lines.count; line++) {
       final baseline = lines.baselineOf(line);
@@ -427,6 +507,8 @@ final class LaidParagraph implements ui.Paragraph {
     _engineBaselines = null;
     _bands = null;
     _sharedShift = null;
+    _order = null;
+    _orderKnown = false;
   }
 
   @override
@@ -463,28 +545,56 @@ final class LaidParagraph implements ui.Paragraph {
     int end,
     ui.BoxHeightStyle boxHeightStyle,
     ui.BoxWidthStyle boxWidthStyle,
-  ) => [
-    for (final box in native.getBoxesForRange(
+  ) {
+    final boxes = native.getBoxesForRange(
       start,
       end,
       boxHeightStyle: boxHeightStyle,
       boxWidthStyle: boxWidthStyle,
-    ))
-      _laidBox(box),
-  ];
+    );
+    final order = _bidi;
+    if (order == null) return [for (final box in boxes) _laidBox(box)];
+    // A box of the text engine's may hold pieces that part once ordered.
+    return [
+      for (final box in boxes)
+        for (final (left, right, _) in order.partsOf(
+          _engineLineAt((box.top + box.bottom) / 2),
+          box.left,
+          box.right,
+        ))
+          _laidBox(
+            ui.TextBox.fromLTRBD(
+              left,
+              box.top,
+              right,
+              box.bottom,
+              box.direction,
+            ),
+          ),
+    ];
+  }
 
   @override
   List<ui.TextBox> getBoxesForPlaceholders() {
     final boxes = native.getBoxesForPlaceholders();
     final tops = lines.placeholderTops;
     final placed = tops.length == boxes.length;
+    final order = _bidi;
+    double across(int line, ui.TextBox box) =>
+        lines.leftOf(line) +
+        switch (order) {
+          null => 0,
+          final order => order.shiftAt(line, (box.left + box.right) / 2),
+        };
     return [
       for (var index = 0; index < boxes.length; index++)
         switch (placed && lines.placeholderLines[index] >= 0) {
           true => ui.TextBox.fromLTRBD(
-            boxes[index].left + lines.leftOf(lines.placeholderLines[index]),
+            boxes[index].left +
+                across(lines.placeholderLines[index], boxes[index]),
             tops[index],
-            boxes[index].right + lines.leftOf(lines.placeholderLines[index]),
+            boxes[index].right +
+                across(lines.placeholderLines[index], boxes[index]),
             tops[index] + boxes[index].bottom - boxes[index].top,
             boxes[index].direction,
           ),
@@ -504,7 +614,14 @@ final class LaidParagraph implements ui.Paragraph {
       true => lines.leftOf(lines.lineAt(offset.dy)),
       false => 0.0,
     };
-    return ui.Offset(offset.dx - across, _engineY(offset.dy));
+    final x = switch (_bidi) {
+      final order? when lines.count > 0 => order.engineX(
+        lines.lineAt(offset.dy),
+        offset.dx - across,
+      ),
+      _ => offset.dx - across,
+    };
+    return ui.Offset(x, _engineY(offset.dy));
   }
 
   @override
@@ -523,7 +640,9 @@ final class LaidParagraph implements ui.Paragraph {
 
   ui.GlyphInfo _movedGlyph(ui.GlyphInfo glyph) {
     final bounds = glyph.graphemeClusterLayoutBounds;
-    final line = switch (_shared == null || lines.movesAcross) {
+    final line = switch (_shared == null ||
+        lines.movesAcross ||
+        _bidi != null) {
       true =>
         native.getLineNumberAt(glyph.graphemeClusterCodeUnitRange.start) ??
             _engineLineAt(bounds.center.dy),
@@ -533,10 +652,16 @@ final class LaidParagraph implements ui.Paragraph {
       final shared? => shared,
       null => shiftOf(line),
     };
-    final across = switch (bounds.width == 0) {
-      true => _acrossOf(line) + lines.breakGlyphOf(line),
-      false => _acrossOf(line),
+    final ordered = switch (_bidi) {
+      final order? => order.shiftAt(line, bounds.center.dx),
+      null => 0.0,
     };
+    final across =
+        ordered +
+        switch (bounds.width == 0) {
+          true => _acrossOf(line) + lines.breakGlyphOf(line),
+          false => _acrossOf(line),
+        };
     return ui.GlyphInfo(
       bounds.shift(ui.Offset(across, shift)),
       glyph.graphemeClusterCodeUnitRange,

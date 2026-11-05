@@ -5,6 +5,7 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/line_plan.dart';
 import 'package:fluffy_render/src/layout/punctuation_trim.dart';
 import 'package:fluffy_render/src/layout/reading_direction.dart';
+import 'package:fluffy_render/src/text/bidi/bidi.dart';
 import 'package:fluffy_render/src/text/inline_metrics.dart';
 import 'package:fluffy_render/src/text/system_fonts/system_fonts.dart';
 import 'package:fluffy_render/src/text/text_shadows.dart';
@@ -1154,6 +1155,38 @@ final class ParagraphScript {
       }
     }
     return out.toString();
+  }
+
+  /// The paragraph's text as the text engine reads its directions: a
+  /// replacement character for each box or spacer and the space a tab or
+  /// an edge's room is written as.
+  String get bidiText {
+    final out = StringBuffer();
+    for (var index = 0; index < _ops.length; index++) {
+      final arg = _args[index];
+      switch (_ops[index]) {
+        case _text when arg is String:
+          out.write(arg);
+        case _placeholder:
+          out.write(_objectReplacement);
+      }
+    }
+    return out.toString();
+  }
+
+  /// Whether the text engine may set this paragraph's boxes in another
+  /// order than the bidirectional algorithm does: it sets them as if
+  /// they read from the left, which only differs in a paragraph that
+  /// reads from the right or holds text that may.
+  bool get mayMisorderBoxes {
+    if (!hasPlaceholders) return false;
+    if (readsRight) return true;
+    for (var index = 0; index < _ops.length; index++) {
+      final arg = _args[index];
+      if (_ops[index] != _text || arg is! String) continue;
+      if (BidiClass.mayReadRight(arg)) return true;
+    }
+    return false;
   }
 
   /// Tells [visitor] what the script holds, in order.

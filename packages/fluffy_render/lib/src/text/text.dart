@@ -1,3 +1,4 @@
+export 'package:fluffy_render/src/text/bidi/bidi.dart';
 export 'package:fluffy_render/src/text/device_units.dart';
 export 'package:fluffy_render/src/text/font_char_widths.dart';
 export 'package:fluffy_render/src/text/font_resolver.dart';
