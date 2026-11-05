@@ -22,6 +22,9 @@ double best(void Function() work, {int runs = 7, int times = 20}) {
   return fastest;
 }
 
+/// First draws timed inside a [best] run.
+final List<double> firstDraws = [];
+
 void drawOnce(String source) {
   final image = SvgImage.parse(source);
   final recorder = ui.PictureRecorder();
@@ -75,5 +78,35 @@ void main() {
     expect(cache.misses, 1);
     expect(millis, lessThan(0.5), reason: '200 icons $millis ms');
     cache.clear();
+  });
+
+  test('an illustration is drawn by replaying what was recorded when it '
+      'was parsed: the flag of Mexico, under 0.5 ms', () {
+    final flag = File(
+      'tool/corpus/illustrations/flag_mexico.svg',
+    ).readAsStringSync();
+    final millis = best(() {
+      final image = SvgImage.parse(flag);
+      if (image == null) return;
+      final clock = Stopwatch()..start();
+      final recorder = ui.PictureRecorder();
+      image.paint(ui.Canvas(recorder), const ui.Rect.fromLTWH(0, 0, 400, 400));
+      recorder.endRecording().dispose();
+      clock.stop();
+      firstDraws.add(clock.elapsedMicroseconds / 1000);
+    }, times: 5);
+    expect(millis, greaterThan(0));
+    firstDraws.sort();
+    final fastest = firstDraws.first;
+    firstDraws.clear();
+    expect(fastest, lessThan(0.5), reason: 'first draw $fastest ms');
+  });
+
+  test('the 280 KB flag of Ecuador is parsed and recorded under 40 ms', () {
+    final flag = File(
+      'tool/corpus/illustrations/flag_ecuador.svg',
+    ).readAsStringSync();
+    final millis = best(() => drawOnce(flag), runs: 3, times: 2);
+    expect(millis, lessThan(40), reason: 'Ecuador $millis ms');
   });
 }
