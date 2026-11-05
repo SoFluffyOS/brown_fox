@@ -53,8 +53,10 @@ void main() {
           wallCapMs: 3000,
         );
         final document = session.document;
-        // The selections script made are drawn, as the view draws them.
-        InteractionController(document).connectScripts();
+        // The selections and focus script made are drawn, as the view
+        // draws them.
+        final interaction = InteractionController(document)..connectScripts();
+        session.attachInteraction(interaction);
         // Pictures load when first painted.
         final warm = ui.PictureRecorder();
         HtmlPainter(

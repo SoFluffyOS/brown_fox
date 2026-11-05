@@ -433,6 +433,8 @@ final class InputApi extends ElementApiBase {
         end: valueOf(node).length,
         direction: 'none',
       );
+      // Chrome focuses the field it selects.
+      ctx.onFocus?.call(node);
       return undefined;
     });
     vm.accessor(

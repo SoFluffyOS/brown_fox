@@ -263,6 +263,10 @@ class PreviewSession extends ChangeNotifier {
   Canvas2dBackend? _canvases;
   PreviewImages? _images;
   InteractionController? _interaction;
+
+  /// The element the page's scripts focused before a view showed the page,
+  /// which the view's interaction controller takes when it is hooked.
+  int _pendingFocus = DocumentArena.noNode;
   var _created = false;
   var _stylesDirty = false;
 
@@ -1124,7 +1128,7 @@ class PreviewSession extends ChangeNotifier {
       ..beforeLoad = ((fire) => _loadAfterPictures(runtime, images, fire))
       ..onStyleSheetsChanged = _styleSheetsChanged
       ..onTitleChanged = _titleChanged
-      ..onFocusRequest = ((node) => _interaction?.focusNode(node))
+      ..onFocusRequest = _focusRequested
       ..onClickRequest = ((node) {
         final interaction = _interaction;
         if (interaction == null) return false;
@@ -1132,7 +1136,7 @@ class PreviewSession extends ChangeNotifier {
         return true;
       })
       ..onSubmitRequest = ((node) => _submitForm(node, DocumentArena.noNode))
-      ..activeElement = (() => _interaction?.focused ?? DocumentArena.noNode)
+      ..activeElement = (() => _interaction?.focused ?? _pendingFocus)
       ..focusDelegate = ((root, {autofocusOnly = false}) =>
           _interaction?.focusDelegate(root, autofocusOnly: autofocusOnly) ??
           DocumentArena.noNode)
@@ -1967,6 +1971,7 @@ class PreviewSession extends ChangeNotifier {
     _canvases = null;
     _images = null;
     _interaction = null;
+    _pendingFocus = DocumentArena.noNode;
     _created = false;
     return page;
   }
@@ -2085,15 +2090,27 @@ class PreviewSession extends ChangeNotifier {
       _images?.dispose();
       _images = null;
       _interaction = null;
+      _pendingFocus = DocumentArena.noNode;
     }
     _current?.dispose();
     _current = null;
     _created = false;
   }
 
+  void _focusRequested(int node) {
+    if (_interaction case final interaction?) {
+      interaction.focusNode(node);
+      return;
+    }
+    _pendingFocus = node;
+  }
+
   /// Hooks the interaction controller the view created, for script requests.
   void attachInteraction(InteractionController interaction) {
     _interaction = interaction;
+    final pending = _pendingFocus;
+    _pendingFocus = DocumentArena.noNode;
+    if (pending != DocumentArena.noNode) interaction.focusNode(pending);
     interaction
       ..onNavigate = _navigate
       ..onLink = ((href, target) => _navigate(
