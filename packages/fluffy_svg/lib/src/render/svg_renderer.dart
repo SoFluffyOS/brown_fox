@@ -840,6 +840,10 @@ final class SvgRenderer
   /// `viewBox` attributes read since the process started; for tests.
   static int viewBoxesRead = 0;
 
+  /// Blurs made for filters drawn as layers since the process started; for
+  /// tests.
+  static int get layerBlursMade => SvgFilterEffect.layerBlursMade;
+
   static final RegExp _listSeparators = RegExp(r'[\s,]+');
   static final RegExp _spaces = RegExp(r'\s+');
 

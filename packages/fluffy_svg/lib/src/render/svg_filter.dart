@@ -259,6 +259,44 @@ final class SvgFilterEffect {
     return (math.max(0, parts.first), math.max(0, parts.last));
   }
 
+  /// The blurs layers were drawn through, by deviations and whether they
+  /// blur in linear RGB: a filter made once is handed to the text engine's
+  /// canvas once, and badges blur their text's shadow alike.
+  static final Map<(double, double, bool), ui.ImageFilter> _layerBlurs = {};
+  static const int _keptLayerBlurs = 32;
+
+  /// Blurs made for layers since the process started; for tests.
+  static int layerBlursMade = 0;
+
+  static ui.ImageFilter _layerBlur(
+    double sigmaX,
+    double sigmaY, {
+    required bool linear,
+  }) {
+    final key = (sigmaX, sigmaY, linear);
+    if (_layerBlurs[key] case final known?) return known;
+    layerBlursMade++;
+    final blurring = ui.ImageFilter.blur(
+      sigmaX: math.max(sigmaX, 0.0001),
+      sigmaY: math.max(sigmaY, 0.0001),
+      tileMode: ui.TileMode.decal,
+    );
+    final made = switch (linear) {
+      true => ui.ImageFilter.compose(
+        outer: ui.ImageFilter.compose(
+          outer: const ui.ColorFilter.linearToSrgbGamma(),
+          inner: blurring,
+        ),
+        inner: const ui.ColorFilter.srgbToLinearGamma(),
+      ),
+      false => blurring,
+    };
+    if (_layerBlurs.length >= _keptLayerBlurs) {
+      _layerBlurs.remove(_layerBlurs.keys.first);
+    }
+    return _layerBlurs[key] = made;
+  }
+
   /// Draws what [draw] paints through [layer], the primitives of [filter],
   /// in a layer of [canvas] clipped to the filter region.
   void _applyLayer(
@@ -291,21 +329,7 @@ final class SvgFilterEffect {
       final sigmaX = blur.x * unitX;
       final sigmaY = blur.y * unitY;
       if (sigmaX > 0 || sigmaY > 0) {
-        final blurring = ui.ImageFilter.blur(
-          sigmaX: math.max(sigmaX, 0.0001),
-          sigmaY: math.max(sigmaY, 0.0001),
-          tileMode: ui.TileMode.decal,
-        );
-        paint.imageFilter = switch (blur.linear) {
-          true => ui.ImageFilter.compose(
-            outer: ui.ImageFilter.compose(
-              outer: const ui.ColorFilter.linearToSrgbGamma(),
-              inner: blurring,
-            ),
-            inner: const ui.ColorFilter.srgbToLinearGamma(),
-          ),
-          false => blurring,
-        };
+        paint.imageFilter = _layerBlur(sigmaX, sigmaY, linear: blur.linear);
       }
     }
     canvas

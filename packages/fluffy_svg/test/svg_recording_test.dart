@@ -114,21 +114,23 @@ void main() {
       }
     });
 
-    test('its viewBox is read once while the document stays as it is',
-        () async {
-      final before = SvgRenderer.viewBoxesRead;
-      final image = SvgImage.parse(
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">'
-        '<path d="M2 2h20v20H2z"/></svg>',
-      );
-      expect(image, isNotNull);
-      if (image == null) return;
-      await Future<void>.microtask(() {});
-      for (final size in [24, 48, 48]) {
-        await pixels(image, size, size);
-      }
-      expect(SvgRenderer.viewBoxesRead - before, 1);
-    });
+    test(
+      'its viewBox is read once while the document stays as it is',
+      () async {
+        final before = SvgRenderer.viewBoxesRead;
+        final image = SvgImage.parse(
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">'
+          '<path d="M2 2h20v20H2z"/></svg>',
+        );
+        expect(image, isNotNull);
+        if (image == null) return;
+        await Future<void>.microtask(() {});
+        for (final size in [24, 48, 48]) {
+          await pixels(image, size, size);
+        }
+        expect(SvgRenderer.viewBoxesRead - before, 1);
+      },
+    );
 
     test('one laid out in the box it is shown in is not', () async {
       final image = await parsed(

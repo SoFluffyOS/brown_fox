@@ -1,3 +1,4 @@
+import 'package:fluffy_svg/fluffy_svg.dart';
 import 'package:fluffy_svg/testing/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -59,6 +60,19 @@ void main() {
       for (final (x, y) in [(9, 20), (10, 20), (30, 20), (31, 20), (20, 9)]) {
         expect(filtered.at(x, y), plain.at(x, y), reason: '($x, $y)');
       }
+    });
+
+    test('a blur drawn as a layer is made once for every picture that '
+        'blurs as much', () async {
+      const source =
+          '<filter id="s"><feGaussianBlur stdDeviation="0.71"/></filter>'
+          '<text x="5" y="20" filter="url(#s)" fill="#010101">a</text>'
+          '<text x="5" y="40" filter="url(#s)" fill="#010101">b</text>';
+      await renderSvg(svg(source));
+      final before = SvgRenderer.layerBlursMade;
+      await renderSvg(svg(source));
+      await renderSvg(svg(source));
+      expect(SvgRenderer.layerBlursMade - before, 0);
     });
 
     test('feOffset moves and feFlood fills the region', () async {
