@@ -166,7 +166,40 @@ final class SvgTextLayout {
     return _bounds(laid.$1, style);
   }
 
+  /// Texts laid out during one drawing of the document, which reads the
+  /// box of a text for its paint and filter region and then draws it: the
+  /// same text in the same style and viewport is laid out once. Kept only
+  /// while [keepsLayouts], as script may change the document between
+  /// drawings.
+  final Map<(int, ComputedStyle, double, double), (List<_Glyph>, List<_Run>)?>
+  _laid = {};
+
+  /// Whether layouts are kept (see [_laid]); turning it off forgets them.
+  bool get keepsLayouts => _keepsLayouts;
+  set keepsLayouts(bool keeps) {
+    _keepsLayouts = keeps;
+    if (!keeps) _laid.clear();
+  }
+
+  var _keepsLayouts = false;
+
+  /// Layouts of text since the process started; for tests.
+  static int laidOut = 0;
+
   (List<_Glyph>, List<_Run>)? _layout(int node, SvgTextStyler styler) {
+    if (!_keepsLayouts) return _layoutAnew(node, styler);
+    final key = (
+      node,
+      host.styleOf(node),
+      host.viewportWidth,
+      host.viewportHeight,
+    );
+    if (_laid.containsKey(key)) return _laid[key];
+    return _laid[key] = _layoutAnew(node, styler);
+  }
+
+  (List<_Glyph>, List<_Run>)? _layoutAnew(int node, SvgTextStyler styler) {
+    laidOut++;
     final glyphs = <_Glyph>[];
     final owners = <(int, int, int)>[];
     _collect(node, glyphs, owners, preserve: _preserves(node));

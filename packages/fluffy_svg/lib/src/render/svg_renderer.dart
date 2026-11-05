@@ -416,6 +416,7 @@ final class SvgRenderer
     if (_painting == 0) {
       _outerWidth = width;
       _outerHeight = height;
+      _textLayout.keepsLayouts = true;
     }
     _painting++;
     try {
@@ -2430,6 +2431,7 @@ final class SvgRenderer
   var _copyReadsPlace = false;
 
   void _forgetInstances() {
+    _textLayout.keepsLayouts = false;
     for (final picture in _copies.values) {
       picture.dispose();
     }

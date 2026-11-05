@@ -112,6 +112,22 @@ void main() {
       expect(SvgTextLayout.shaped - shapedLined, 6);
     });
 
+    test('a text is laid out once a drawing, though its gradient and its '
+        'filter read its box', () async {
+      final before = SvgTextLayout.laidOut;
+      await renderSvg(
+        svg(
+          '<linearGradient id="g"><stop offset="0" stop-color="#f00"/>'
+          '<stop offset="1" stop-color="#00f"/></linearGradient>'
+          '<filter id="f"><feOffset dx="1"/><feGaussianBlur '
+          'stdDeviation="1"/></filter>'
+          '<text x="5" y="20" font-size="10" fill="url(#g)" '
+          'filter="url(#f)">laid</text>',
+        ),
+      );
+      expect(SvgTextLayout.laidOut - before, 1);
+    });
+
     test('text-decoration draws its lines along the glyphs, whatever fonts '
         'set the text', () async {
       int below(SvgPixels px) {
