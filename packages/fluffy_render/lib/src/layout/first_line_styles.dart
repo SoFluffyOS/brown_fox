@@ -1,0 +1,101 @@
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/layout/layout_engine.dart';
+
+/// The `::first-line` styles the first formatted line of a block is written
+/// in: its own, and those of the blocks it starts, whose first formatted
+/// line is its first line too.
+abstract final class FirstLineStyles {
+  /// What each style on the first line of the run of [items] in [block]
+  /// becomes, or `null` when the run does not start the block or no
+  /// `::first-line` rule reaches it.
+  static ComputedStyle Function(ComputedStyle)? of(
+    LayoutEngine engine,
+    int block,
+    List<int> items,
+  ) {
+    final styles = engine.styles;
+    if (!styles.hasFirstLines || items.isEmpty) return null;
+    final arena = engine.arena;
+    if (!_anyAround(engine, block)) return null;
+    if (!_startsBlock(engine, block, items.first)) return null;
+    final layers = <(ComputedStyle, ComputedStyle)>[];
+    var holder = block;
+    while (holder != DocumentArena.noNode && arena.isElement(holder)) {
+      if (styles.firstLineOf(holder) case final line?) {
+        layers.add((engine.style(holder), line));
+      }
+      final parent = arena.flatParent(holder);
+      if (parent == DocumentArena.noNode || !arena.isElement(parent)) break;
+      final passesUp =
+          _isBlockFlow(engine.style(holder)) &&
+          _isBlockFlow(engine.style(parent)) &&
+          _startsBlock(engine, parent, holder);
+      if (!passesUp) break;
+      holder = parent;
+    }
+    if (layers.isEmpty) return null;
+    // The outermost block's line is around the inner ones'.
+    final outermostFirst = layers.reversed.toList();
+    final known = Map<ComputedStyle, ComputedStyle>.identity();
+    return (style) => known[style] ??= _restyled(
+      styles,
+      style,
+      outermostFirst,
+    );
+  }
+
+  /// Whether [block] or a block around it in the same block flow has a
+  /// `::first-line` style: a page with such rules matches few blocks, and
+  /// asking whether a run starts its blocks goes over their children.
+  static bool _anyAround(LayoutEngine engine, int block) {
+    final arena = engine.arena;
+    final styles = engine.styles;
+    var holder = block;
+    while (holder != DocumentArena.noNode && arena.isElement(holder)) {
+      if (styles.firstLineOf(holder) != null) return true;
+      if (!_isBlockFlow(engine.style(holder))) return false;
+      holder = arena.flatParent(holder);
+    }
+    return false;
+  }
+
+  static ComputedStyle _restyled(
+    StyleEngine styles,
+    ComputedStyle style,
+    List<(ComputedStyle, ComputedStyle)> layers,
+  ) {
+    var out = style;
+    for (final (block, line) in layers) {
+      out = styles.onFirstLine(out, block, line);
+    }
+    return out;
+  }
+
+  /// Whether [first] is the first thing in [block] that makes a line or a
+  /// box in its flow: only collapsible space, and boxes out of the flow or
+  /// not shown, come before it.
+  static bool _startsBlock(LayoutEngine engine, int block, int first) {
+    final arena = engine.arena;
+    for (final child in engine.flowChildren(block)) {
+      if (child == first) return true;
+      if (arena.isElement(child)) {
+        final style = engine.style(child);
+        final skipped =
+            style.isDisplayNone || style.isOutOfFlow || style.isFloat;
+        if (!skipped) return false;
+        continue;
+      }
+      if (arena.tagAtom[child] != Atoms.text) continue;
+      if (arena.textOf(child).trim().isNotEmpty) return false;
+    }
+    return false;
+  }
+
+  /// Whether a box in [style] lays its content out in block flow, through
+  /// which a first formatted line reaches.
+  static bool _isBlockFlow(ComputedStyle style) => switch (style.display) {
+    Kw.block || Kw.listItem => true,
+    _ => false,
+  };
+}

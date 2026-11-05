@@ -10,6 +10,7 @@ import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/cloned_edges.dart';
 import 'package:fluffy_render/src/layout/edge_line_ends.dart';
 import 'package:fluffy_render/src/layout/edge_sides.dart';
+import 'package:fluffy_render/src/layout/first_line_styles.dart';
 import 'package:fluffy_render/src/layout/float_lines.dart';
 import 'package:fluffy_render/src/layout/glued_lines.dart';
 import 'package:fluffy_render/src/layout/inline_builder.dart';
@@ -68,8 +69,13 @@ final class InlineLayouter {
       ),
       null => null,
     };
+    final firstLineStyle = FirstLineStyles.of(engine, block, items);
+    FirstLine? firstLine;
     // Measuring a stretch of plain text shaped its paragraph already.
-    final measured = switch (indented || head != null || beside != null) {
+    final measured = switch (indented ||
+        head != null ||
+        beside != null ||
+        firstLineStyle != null) {
       true => null,
       false => engine.measured.take(engine.pass, block, items),
     };
@@ -97,6 +103,7 @@ final class InlineLayouter {
         isolated: isolated,
         cloneBreaks: cloneBreaks,
         beside: beside != null,
+        firstLine: firstLine,
       );
       spans = builder.spans;
       boxes = builder.boxes;
@@ -172,6 +179,31 @@ final class InlineLayouter {
           boxesKept: false,
           beside: beside,
         );
+      }
+    }
+    // The first line is written in its `::first-line` styles: laid out in
+    // them throughout first, which finds where it ends, then written in
+    // them up to there.
+    if (firstLineStyle != null) {
+      ParagraphScript writeFirstLine(int end) {
+        shaped.paragraph?.dispose();
+        firstLine = (end: end, restyle: firstLineStyle);
+        final written = build().finish();
+        shaped = _shape(
+          written,
+          null,
+          width,
+          noWrap,
+          boxesKept: false,
+          beside: beside,
+          needsLines: true,
+        );
+        return written;
+      }
+
+      script = writeFirstLine(_wholeParagraph);
+      if (_firstLineEnd(shaped.paragraph) case final end?) {
+        script = writeFirstLine(end);
       }
     }
     // A box whose edges were written for the text around it and that is
@@ -635,6 +667,7 @@ final class InlineLayouter {
     bool noWrap, {
     required bool boxesKept,
     FloatRoom? beside,
+    bool needsLines = false,
   }) {
     // Lines beside floats are planned on native paragraphs, and their
     // numbers are not kept for the same script clear of floats.
@@ -650,9 +683,13 @@ final class InlineLayouter {
     }
     final free = beside == null;
     // Edges set for the text around them are checked against the lines of a
-    // paragraph, which numbers kept or worked out in Dart do not have.
+    // paragraph, which numbers kept or worked out in Dart do not have, and
+    // where a first line ends is read from them.
     final checked =
-        script.edgeSuspects.isNotEmpty || script.holdsClonedBoxes || !free;
+        script.edgeSuspects.isNotEmpty ||
+        script.holdsClonedBoxes ||
+        !free ||
+        needsLines;
     final cached =
         !checked && (script.isRepeatable || (script.hasBoxes && boxesKept));
     if (measured == null && cached) {
@@ -773,6 +810,16 @@ final class InlineLayouter {
     );
   }
 
+  /// A first line long enough to hold any paragraph.
+  static const int _wholeParagraph = 1 << 40;
+
+  /// Where the first line of [paragraph] ends in its text, or `null` when
+  /// it is its only line, written in its first line's styles already.
+  static int? _firstLineEnd(ui.Paragraph? paragraph) {
+    if (paragraph == null || paragraph.numberOfLines < 2) return null;
+    return paragraph.getLineBoundary(const ui.TextPosition(offset: 0)).end;
+  }
+
   InlineBuilder _build(
     int block,
     List<int> items,
@@ -783,6 +830,7 @@ final class InlineLayouter {
     Set<int> isolated = const {},
     Set<int> cloneBreaks = const {},
     bool beside = false,
+    FirstLine? firstLine,
   }) {
     final rest = switch (head) {
       (:final count, atomics: _, height: _) => items.sublist(count),
@@ -798,6 +846,7 @@ final class InlineLayouter {
       isolatedEdges: isolated,
       cloneBreaks: cloneBreaks,
       wrapMarks: beside,
+      firstLine: firstLine,
       items: rest,
     );
     if (head != null) builder.addHead(head.height);

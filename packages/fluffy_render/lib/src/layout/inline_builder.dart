@@ -51,6 +51,7 @@ final class InlineBuilder {
     this.isolatedEdges = const {},
     this.wrapMarks = false,
     this.minimumBreaks = true,
+    FirstLine? firstLine,
     Set<int> cloneBreaks = const {},
     List<int> items = const [],
   }) : cloned = ClonedEdges(cloneBreaks) {
@@ -79,6 +80,7 @@ final class InlineBuilder {
       ellipsis: clips,
       strut: strut,
       quirks: engine.styles.quirksMode,
+      firstLine: firstLine,
     );
     if (indent != 0) _indentBy(indent);
   }

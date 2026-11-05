@@ -559,6 +559,13 @@ input.width.height
 layout.img.alt.width
 layout.firstletter.float
 layout.firstletter.inline
+layout.firstline.size
+layout.firstline.lines
+layout.firstline.nested
+layout.firstline.notfirst
+css.firstline.computed
+css.firstline.single
+css.firstline.query
 input.showPicker
 input.dirty.reset
 textarea.props

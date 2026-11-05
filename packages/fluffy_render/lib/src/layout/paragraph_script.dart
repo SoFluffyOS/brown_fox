@@ -48,6 +48,10 @@ abstract interface class ScriptVisitor {
   });
 }
 
+/// The first formatted line of a paragraph in its `::first-line` styles:
+/// where in the text it ends and what each style written on it becomes.
+typedef FirstLine = ({int end, ComputedStyle Function(ComputedStyle) restyle});
+
 /// What a paragraph is made of, written down before any native object exists:
 /// the block's style, then styles pushed and popped and text added. Two
 /// scripts that match make the same paragraph, so the numbers one yielded
@@ -60,9 +64,55 @@ final class ParagraphScript {
     required this.ellipsis,
     required this.strut,
     this.quirks = false,
-  }) {
+    FirstLine? firstLine,
+  }) : _firstLine = firstLine {
     _root = _styles.freshBoxes.box(blockStyle);
     pushStyle(blockStyle);
+  }
+
+  /// The first line in its `::first-line` styles, while the text written
+  /// has not reached its end; `null` once it has, or with no such styles.
+  FirstLine? _firstLine;
+
+  /// The pushes open while the first line is written, as they were asked
+  /// for: three entries each, the op, the style or [_none] and the salt of
+  /// its shape hash. They are opened again as asked for where the line ends.
+  final List<Object> _firstOpen = [];
+
+  /// The style [style] is written in: its first line's where the text
+  /// written is still on the first line.
+  ComputedStyle _styleFor(ComputedStyle style) => switch (_firstLine) {
+    final line? => line.restyle(style),
+    null => style,
+  };
+
+  void _pushOf(int op, ComputedStyle style, int salt) {
+    final used = _styleFor(style);
+    if (_firstLine != null) _firstOpen.addAll([op, style, salt]);
+    _record(op, used, _shapeOf(used) ^ salt);
+  }
+
+  /// Ends the first line's styles where the text about to be written at
+  /// [_end] reaches the first line's end: the pushes open are closed and
+  /// opened again in the styles asked for.
+  void _leaveFirstLine() {
+    final line = _firstLine;
+    if (line == null || _end < line.end) return;
+    _firstLine = null;
+    final open = _firstOpen.length ~/ 3;
+    for (var index = 0; index < open; index++) {
+      _record(_pop, _none, 0);
+    }
+    for (var at = 0; at + 2 < _firstOpen.length; at += 3) {
+      final op = _firstOpen[at] as int;
+      switch (_firstOpen[at + 1]) {
+        case final ComputedStyle style:
+          _record(op, style, _shapeOf(style) ^ (_firstOpen[at + 2] as int));
+        default:
+          _record(op, _none, 0);
+      }
+    }
+    _firstOpen.clear();
   }
 
   static const int _push = 0;
@@ -238,8 +288,8 @@ final class ParagraphScript {
   final List<int> edgeSuspects = [];
 
   void pushStyle(ComputedStyle style) {
-    _noteBox(style);
-    _record(_push, style, _shapeOf(style));
+    _noteBox(_styleFor(style));
+    _pushOf(_push, style, 0);
   }
 
   /// How far the text engine draws the glyphs of a line to the right of
@@ -435,25 +485,32 @@ final class ParagraphScript {
 
   /// Pushes [style] for the capitals that stand in for lowercase letters.
   void pushSmallCaps(ComputedStyle style) =>
-      _record(_pushSmallCaps, style, _shapeOf(style) ^ 0x5CA9);
+      _pushOf(_pushSmallCaps, style, 0x5CA9);
 
   /// Pushes [style] without the text decoration, for the spacing around text.
   void pushPlainStyle(ComputedStyle style) {
-    _noteBox(style);
-    _record(_pushPlain, style, _shapeOf(style));
+    _noteBox(_styleFor(style));
+    _pushOf(_pushPlain, style, 0);
   }
 
   /// Pushes a style that only removes the decoration, so boxes inside a link
   /// are not underlined.
-  void pushUndecorated() => _record(_pushUndecorated, _none, 0);
+  void pushUndecorated() {
+    if (_firstLine != null) _firstOpen.addAll([_pushUndecorated, _none, 0]);
+    _record(_pushUndecorated, _none, 0);
+  }
 
-  void pop() => _record(_pop, _none, 0);
+  void pop() {
+    if (_firstLine != null && _firstOpen.length >= 3) {
+      _firstOpen.length -= 3;
+    }
+    _record(_pop, _none, 0);
+  }
 
   /// Pushes the style of CJK glyphs set upright in vertical lines: [style]
   /// unseen, as they advance down the line as far as across it. The glyphs
   /// are drawn afterwards, as [uprights] lists them.
-  void pushUpright(ComputedStyle style) =>
-      _record(_pushUpright, style, _shapeOf(style) ^ 0x0B1D);
+  void pushUpright(ComputedStyle style) => _pushOf(_pushUpright, style, 0x0B1D);
 
   /// The stretches of upright glyphs, in paragraph order, each a run of
   /// glyphs in one style that advance alike down the line.
@@ -549,6 +606,20 @@ final class ParagraphScript {
   int _adjacentAt = -1;
 
   void addText(String text) {
+    if (_firstLine case final line?) {
+      final cut = line.end - _end;
+      if (cut > 0 && cut < text.length) {
+        _writeText(text.substring(0, cut));
+        _leaveFirstLine();
+        _writeText(text.substring(cut));
+        return;
+      }
+      _leaveFirstLine();
+    }
+    _writeText(text);
+  }
+
+  void _writeText(String text) {
     if (text.isNotEmpty) {
       lastUnit = text.codeUnitAt(text.length - 1);
       endsInSpace = lastUnit == 0x20;
@@ -942,6 +1013,7 @@ final class ParagraphScript {
     TabStops? tab,
   }) {
     if (_styles.cachedRoomStyle(style, width) == null) return false;
+    _leaveFirstLine();
     if (tab != null) _tabs.add(_Tab(_ops.length, _end, tab, width));
     _record(
       _pushRoom,
@@ -1092,6 +1164,7 @@ final class ParagraphScript {
     required double baselineOffset,
     LineAlign align = LineAlign.baseline,
   }) {
+    _leaveFirstLine();
     hasPlaceholders = true;
     hasBoxes = true;
     lastUnit = -1;
@@ -1133,6 +1206,7 @@ final class ParagraphScript {
   /// Room of [width] on the line that holds nothing, for the padding,
   /// border and margin of inline boxes and for `text-indent`.
   void addSpacer(double width, {int? hash, bool indent = false}) {
+    _leaveFirstLine();
     if (!indent) edgeSpacers.add(_end);
     hasPlaceholders = true;
     endsInSpace = false;

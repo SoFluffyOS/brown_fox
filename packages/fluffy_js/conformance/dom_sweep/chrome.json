@@ -1,6 +1,6 @@
 {
  "chrome": "Google Chrome 155.0.8059.84",
- "captured": "2026-11-05",
+ "captured": "2026-11-06",
  "results": {
   "ins.beforebegin": "<I#x>",
   "ins.afterbegin": "\"I\"",
@@ -559,6 +559,13 @@
   "layout.img.alt.width": "[0,true,10,0]",
   "layout.firstletter.float": "[true,true,false]",
   "layout.firstletter.inline": "[true,\"Abc\"]",
+  "layout.firstline.size": "[true,true]",
+  "layout.firstline.lines": "[true,true]",
+  "layout.firstline.nested": "[true]",
+  "layout.firstline.notfirst": "[true]",
+  "css.firstline.computed": "[\"rgb(255, 0, 0)\",\"2px\",\"700\",false]",
+  "css.firstline.single": "[\"rgb(0, 0, 255)\",\"rgb(0, 0, 255)\"]",
+  "css.firstline.query": "[null,false]",
   "input.showPicker": "\"function\"",
   "input.dirty.reset": "\"y\"",
   "textarea.props": "[\"hello\",\"hello\",5,\"textarea\",2,20,\"\",\"f\"]",
