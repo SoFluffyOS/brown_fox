@@ -8,9 +8,22 @@ import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/text/inline_metrics.dart';
 
 final class _Cell {
-  _Cell(this.node, this.span, this.rowSpan);
+  _Cell(this.node, this.span, this.rowSpan) : run = const [];
+
+  /// The anonymous cell CSS wraps around [run], boxes in a row with cells
+  /// that are no cells themselves.
+  _Cell.anonymous(this.run) : node = run.first, span = 1, rowSpan = 1;
 
   final int node;
+
+  /// The boxes of an anonymous cell, empty for a cell of its own.
+  final List<int> run;
+
+  /// Where each box of [run] stands in the anonymous cell.
+  final List<(double, double)> offsets = [];
+
+  /// The baseline of an anonymous cell, from its top.
+  double runBaseline = 0;
   final int span;
   final int rowSpan;
   int column = 0;
@@ -245,10 +258,91 @@ final class TableLayouter {
       if (_holdsContent(node)) row.cells.add(_Cell(node, 1, 1));
       return row;
     }
+    // Boxes in a row that are no cells stand in one anonymous cell for each
+    // run of them, as CSS 2 wraps them.
+    final run = <int>[];
+    void flushRun() {
+      if (run.isEmpty) return;
+      row.cells.add(switch (run.length) {
+        1 => _cellOf(run.first),
+        _ => _Cell.anonymous(List<int>.of(run)),
+      });
+      run.clear();
+    }
+
     for (final child in children) {
+      final isCell =
+          _isTablePart(child) && engine.style(child).display == Kw.tableCell;
+      if (!isCell) {
+        run.add(child);
+        continue;
+      }
+      flushRun();
       row.cells.add(_cellOf(child));
     }
+    flushRun();
     return row;
+  }
+
+  /// Lays out the boxes of the anonymous cell [cell] down its width: blocks
+  /// one under the other, their margins collapsed between them, and inline
+  /// boxes side by side in lines. Returns its height.
+  double _layoutRun(_Cell cell) {
+    final store = engine.store;
+    cell.offsets.clear();
+    var cursor = 0.0;
+    var margin = 0.0;
+    var lineLeft = 0.0;
+    var lineHeight = 0.0;
+    double? baseline;
+    void endLine() {
+      if (lineLeft == 0 && lineHeight == 0) return;
+      cursor += lineHeight;
+      lineLeft = 0;
+      lineHeight = 0;
+    }
+
+    for (final member in cell.run) {
+      final isInline = engine.classify(member) == FlowKind.inline;
+      if (isInline) {
+        engine.block.layout(member, cell.width, shrinkToFit: true);
+        if (lineLeft == 0 && lineHeight == 0) {
+          cursor += margin;
+          margin = 0;
+        }
+        final left = lineLeft + store.marginLeft[member];
+        final top = cursor + store.marginTop[member];
+        cell.offsets.add((left, top));
+        final memberBaseline = store.baseline[member];
+        if (baseline == null && !memberBaseline.isNaN) {
+          baseline = top + memberBaseline;
+        }
+        lineLeft = left + engine.width(member) + store.marginRight[member];
+        lineHeight = math.max(
+          lineHeight,
+          store.marginTop[member] +
+              engine.height(member) +
+              store.marginBottom[member],
+        );
+        continue;
+      }
+      endLine();
+      engine.block.layout(member, cell.width, bfcRoot: true);
+      cursor += math.max(margin, store.marginTop[member]);
+      cell.offsets.add((store.marginLeft[member], cursor));
+      final memberBaseline = store.baseline[member];
+      if (baseline == null && !memberBaseline.isNaN) {
+        baseline = cursor + memberBaseline;
+      }
+      cursor += engine.height(member);
+      margin = store.marginBottom[member];
+    }
+    endLine();
+    // The cell holds the margin below its last block.
+    cursor += margin;
+    // A cell with no line has its baseline at the bottom of its content.
+    cell.runBaseline = baseline ?? cursor;
+    return cursor;
   }
 
   /// Whether the row [node] holds a box or text to lay out.
@@ -398,6 +492,8 @@ final class TableLayouter {
     var columns = 0;
     for (var index = 0; index < rows.length; index++) {
       for (final cell in rows[index].cells) {
+        // An anonymous cell draws no border.
+        if (cell.run.isNotEmpty) continue;
         cells.add(
           CollapseCell(cell.node, index, cell.column, cell.span, cell.rowSpan),
         );
@@ -613,6 +709,7 @@ final class TableLayouter {
     final firstRow = rows.where((row) => row.cells.isNotEmpty).firstOrNull;
     if (firstRow == null) return;
     for (final cell in firstRow.cells) {
+      if (cell.run.isNotEmpty) continue;
       final spanned = [
         for (var index = cell.column; index < cell.column + cell.span; index++)
           if (index < columns.length && !fromColumns.contains(index)) index,
@@ -682,6 +779,10 @@ final class TableLayouter {
   /// sets the cell's maximum instead, past which the column does not grow
   /// for it, as in the CSS table algorithm Chrome follows.
   bool _measureCell(_Cell cell) {
+    if (cell.run.isNotEmpty) {
+      _measureRun(cell);
+      return false;
+    }
     final style = engine.style(cell.node);
     if (style.display == Kw.tableRow) {
       cell.minimum = engine.intrinsic.minContent(cell.node);
@@ -718,8 +819,34 @@ final class TableLayouter {
     return true;
   }
 
+  /// The widths of the anonymous cell [cell]: the widest of its boxes, or
+  /// at the most its inline boxes side by side.
+  void _measureRun(_Cell cell) {
+    final store = engine.store;
+    var minimum = 0.0;
+    var maximum = 0.0;
+    var line = 0.0;
+    for (final member in cell.run) {
+      final margins = store.marginLeft[member] + store.marginRight[member];
+      final least = engine.intrinsic.minContent(member) + margins;
+      final most = engine.intrinsic.maxContent(member) + margins;
+      minimum = math.max(minimum, least);
+      final isInline = engine.classify(member) == FlowKind.inline;
+      if (isInline) {
+        line += most;
+        maximum = math.max(maximum, line);
+        continue;
+      }
+      line = 0;
+      maximum = math.max(maximum, most);
+    }
+    cell.minimum = minimum;
+    cell.maximum = math.max(minimum, maximum);
+  }
+
   /// The percentage of the table's width [cell] asks for, or 0.
   double _percentOf(_Cell cell) {
+    if (cell.run.isNotEmpty) return 0;
     final style = engine.style(cell.node);
     if (style.display == Kw.tableRow) return 0;
     if (style.kindOf(Prop.width) != ValueKind.length) return 0;
@@ -1023,6 +1150,13 @@ final class TableLayouter {
       var estimatedAll = row.cells.isNotEmpty;
       for (final cell in row.cells) {
         cell.width = _cellWidth(cell, widths, spacing);
+        if (cell.run.isNotEmpty) {
+          estimatedAll = false;
+          deferral.flowY = rowTop;
+          cell.natural = _layoutRun(cell);
+          height = math.max(height, cell.natural);
+          continue;
+        }
         cell.estimated =
             estimates &&
             deferral.estimate(
@@ -1055,7 +1189,10 @@ final class TableLayouter {
         // What the content reaches below its baseline, whatever height the
         // cell is set to.
         final metrics = BoxMetrics(engine.style(cell.node), cell.width);
-        final reach = metrics.extraHeight + engine.store.flowHeight[cell.node];
+        final reach = switch (cell.run.isEmpty) {
+          true => metrics.extraHeight + engine.store.flowHeight[cell.node],
+          false => cell.natural,
+        };
         below = math.max(below, reach - at);
       }
       if (below > 0) height = math.max(height, row.baseline + below);
@@ -1174,6 +1311,7 @@ final class TableLayouter {
   /// aligned on the baseline of its row, or `null`.
   double? _ownBaseline(_Cell cell) {
     if (cell.rowSpan != 1 || cell.estimated) return null;
+    if (cell.run.isNotEmpty) return cell.runBaseline;
     final align = engine.style(cell.node).keywordOf(Prop.verticalAlign);
     if (align != Kw.baseline) return null;
     final baseline = engine.store.baseline[cell.node];
@@ -1244,6 +1382,10 @@ final class TableLayouter {
     final row = rows[index];
     var reach = row.height;
     for (final cell in row.cells) {
+      if (cell.run.isNotEmpty) {
+        _placeRun(cell, row, widths, spacing, contentWidth, fromRight);
+        continue;
+      }
       final last = math.min(rows.length - 1, index + cell.rowSpan - 1);
       var height = row.height;
       for (var below = index + 1; below <= last; below++) {
@@ -1328,8 +1470,33 @@ final class TableLayouter {
     if (!isOwnCell) {
       store.overflowRight[row.node] = rowWidth;
       store.overflowBottom[row.node] = reach;
-      store.paintItems[row.node] = [for (final cell in row.cells) cell.node];
+      store.paintItems[row.node] = [
+        for (final cell in row.cells)
+          if (cell.run.isEmpty) cell.node else ...cell.run,
+      ];
     }
     engine.arena.dirtyFlags[row.node] &= ~DirtyFlags.layout;
+  }
+
+  /// Places the boxes of the anonymous cell [cell] in the row element of
+  /// [row], on the row's baseline.
+  void _placeRun(
+    _Cell cell,
+    _Row row,
+    List<double> widths,
+    double spacing,
+    double contentWidth,
+    bool fromRight,
+  ) {
+    var left = spacing;
+    for (var column = 0; column < cell.column; column++) {
+      left += widths[column] + spacing;
+    }
+    if (fromRight) left = contentWidth - left - cell.width;
+    final drop = _baselineDrop(row, cell);
+    for (var index = 0; index < cell.run.length; index++) {
+      final (x, y) = cell.offsets[index];
+      engine.setPosition(cell.run[index], left - spacing + x, drop + y);
+    }
   }
 }
