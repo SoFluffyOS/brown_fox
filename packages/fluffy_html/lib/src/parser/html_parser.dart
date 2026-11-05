@@ -223,6 +223,144 @@ final class HtmlParser {
     return created;
   }
 
+  /// Starts a document a host builds element by element, such as a
+  /// Markdown parser over [source]: [openElement], [addText] and
+  /// [closeElement] add the host's nodes and [parseMarkup] parses markup
+  /// written between them in place. They share one stack of open elements,
+  /// so the tree is the one the markup the host stands for would parse to:
+  /// an element the host opens inside a `<div>` its markup left open goes
+  /// in that div, and closing a host element closes what its markup left
+  /// open inside it. [finishHosted] closes the rest.
+  void beginHosted(SourceText source) {
+    begin(source);
+    _length = source.length;
+  }
+
+  /// Starts building into an arena that holds the nodes made from [source]
+  /// before [offset], where [open] are the elements open there, outermost
+  /// first, as [resume] does for markup.
+  void resumeHosted(
+    SourceText source, {
+    required int buffer,
+    required int offset,
+    required List<int> open,
+  }) {
+    resume(source, buffer: buffer, offset: offset, open: open);
+  }
+
+  /// Start and end tags that [parseMarkup] reads as text, as GitHub's tag
+  /// filter keeps a `<script>` or `<iframe>` written in Markdown from
+  /// working: a tag named here followed by a space, `>` or `/>`.
+  Set<int>? refusedTags;
+
+  /// The element what is added next goes in.
+  int get insertionParent => _stack[_depth - 1];
+
+  /// Opens a [tag] element of the host's, whose source runs from [start]
+  /// to [end] up to its content, where the markup's rules put it: it
+  /// closes an open paragraph when a start tag of its kind would. A void
+  /// element is closed at once. Returns the node.
+  int openElement(int tag, {required int start, required int end}) {
+    _tagStart = start;
+    final node = arena.openNode(
+      tag: tag,
+      parent: _placeFor(tag),
+      buffer: _buffer,
+      start: start,
+      length: end - start,
+    );
+    _foster(node);
+    _enter(node, tag, selfClosing: false);
+    return node;
+  }
+
+  /// Closes the nearest open [tag] element and what is open inside it, as
+  /// its end tag would; the element ends at [end]. A paragraph markup
+  /// closed before its end leaves an empty one, as `</p>` does.
+  void closeElement(int tag, {required int end}) {
+    if (tag == Atoms.p && !_isOpen(Atoms.p)) {
+      _emptyParagraph(end, end);
+      return;
+    }
+    _popTo(tag, after: end, before: end);
+  }
+
+  /// The source buffer the parse reads, which text spans name.
+  int get buffer => _buffer;
+
+  /// Adds a text node over `[start, start + length)` of the source, or of
+  /// the source [buffer], where text goes. Returns the node.
+  int addText(int start, int length, {int? buffer}) {
+    final leaf = arena.addLeaf(
+      tag: Atoms.text,
+      parent: _placeForText(),
+      buffer: buffer ?? _buffer,
+      start: start,
+      length: length,
+    );
+    _foster(leaf);
+    return leaf;
+  }
+
+  /// Parses `[start, end)` of the source as markup in place: its elements
+  /// open and close on the stack the host's share. [source] and [buffer]
+  /// name another text to read, such as markup the host had to put
+  /// together from pieces.
+  void parseMarkup(int start, int end, {SourceText? source, int? buffer}) {
+    final ownSource = _source;
+    final ownBuffer = _buffer;
+    if (source != null && buffer != null) {
+      _source = source;
+      _buffer = buffer;
+    }
+    _final = true;
+    _length = end;
+    _scanStart = start;
+    _cursor = start;
+    _scan();
+    _flushText(_scanStart, end);
+    _source = ownSource;
+    _buffer = ownBuffer;
+    _length = ownSource.length;
+  }
+
+  /// Closes every open element, the last at [end] or the source's end, and
+  /// returns what was built. The document has a body, empty or not.
+  HtmlParseResult finishHosted({int? end}) {
+    _ensureBody();
+    _length = end ?? _source.length;
+    _closeAll();
+    return HtmlParseResult(
+      root: _root,
+      bufferId: _buffer,
+      styleNodes: _styleNodes,
+      scriptNodes: _scriptNodes,
+      linkNodes: _linkNodes,
+    );
+  }
+
+  /// Whether the tag at [lessThan] is one of [refusedTags].
+  bool _isRefused(int lessThan, {required bool isEnd}) {
+    final refused = refusedTags;
+    if (refused == null) return false;
+    final nameStart = switch (isEnd) {
+      true => lessThan + 2,
+      false => lessThan + 1,
+    };
+    var cursor = nameStart;
+    while (cursor < _length && !_isNameEnd(_source.codeUnitAt(cursor))) {
+      cursor++;
+    }
+    if (cursor >= _length) return false;
+    final unit = _source.codeUnitAt(cursor);
+    final ends =
+        unit != _slash ||
+        (cursor + 1 < _length && _source.codeUnitAt(cursor + 1) == _gt);
+    if (!ends) return false;
+    final tag = arena.atoms.internSliceLower(_source, nameStart, cursor);
+    return refused.contains(tag);
+  }
+
   int _lastChild(int node) => arena.lastChildIdx[node];
 
   /// The scripts and styles found by the last fragment parse.
@@ -284,6 +422,12 @@ final class HtmlParser {
           _isAsciiLetter(_source.codeUnitAt(next + 1));
       final startsMarkup = unit == _bang || unit == _question;
       if (!startsTag && !startsEnd && !startsMarkup) {
+        index++;
+        continue;
+      }
+      final refused =
+          (startsTag || startsEnd) && _isRefused(index, isEnd: startsEnd);
+      if (refused) {
         index++;
         continue;
       }
