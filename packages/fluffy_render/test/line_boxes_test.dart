@@ -81,6 +81,18 @@ void main() {
     expect(document.boxOf('b').y, 0);
   });
 
+  test('a checkbox of any height stands on the bottom of its border box', () {
+    final document = layoutHtml(
+      '<!DOCTYPE html><p id="p" style="margin:0"><input id="big" '
+      'type="checkbox" style="width:30px;height:30px;margin:0"><input '
+      'id="small" type="checkbox" style="margin:0"></p>',
+    );
+    final big = document.boxOf('big');
+    final small = document.boxOf('small');
+    expect(small.y + small.height, big.y + big.height);
+    expect(big.y, 0);
+  });
+
   test('a length in vertical-align moves an image off the baseline', () {
     final document = layoutHtml(
       '<!DOCTYPE html><p id="p" style="margin:0">x<img id="i" width="5" '

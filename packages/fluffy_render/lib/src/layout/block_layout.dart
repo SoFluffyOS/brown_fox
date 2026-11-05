@@ -348,9 +348,6 @@ final class BlockLayouter {
         );
         baseline = (contentHeight - lineHeight) / 2 + lineBaseline;
       }
-      if (engine.replaced.standsOnBorderBox(engine.arena, node)) {
-        baseline = contentHeight + metrics.paddingBottom + metrics.borderBottom;
-      }
       if (engine.isBrokenBlockPicture(node, style) &&
           !BrokenAlt.givesSize(engine.arena, node, Atoms.height)) {
         // An `aspect-ratio` gives it the height its width asks, whatever it
@@ -503,6 +500,12 @@ final class BlockLayouter {
         finalContentHeight,
         _viewRoom(margins) - extraHeight,
       );
+    }
+    // A checkbox or radio button stands on the bottom of its border box,
+    // however tall a set height makes it.
+    if (replaced != null && engine.replaced.standsOnBorderBox(arena, node)) {
+      baseline =
+          finalContentHeight + metrics.paddingBottom + metrics.borderBottom;
     }
     if (replaced != null && _isBrokenSizedPicture(node, style)) {
       // The fallback of a sized picture stands on the bottom of its content:
