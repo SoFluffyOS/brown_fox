@@ -201,6 +201,30 @@ final class SvgRenderer
     }
   }
 
+  /// [localBounds] of [node] as it reads now, worked out when first asked:
+  /// most copies a `<use>` shows never paint with their context's paint
+  /// servers, and the box of each would cost as much as drawing it.
+  ui.Rect? Function() _boundsLater(int node) {
+    final width = _viewportWidth;
+    final height = _viewportHeight;
+    final depth = _depth;
+    return () {
+      final savedWidth = _viewportWidth;
+      final savedHeight = _viewportHeight;
+      final savedDepth = _depth;
+      _viewportWidth = width;
+      _viewportHeight = height;
+      _depth = depth;
+      try {
+        return _ownExtent(node, Affine.identity);
+      } finally {
+        _viewportWidth = savedWidth;
+        _viewportHeight = savedHeight;
+        _depth = savedDepth;
+      }
+    };
+  }
+
   @override
   ComputedStyle styleOf(int node) => styles.styleOf(node);
 
@@ -1078,7 +1102,7 @@ final class SvgRenderer
           style,
           outerContext,
           space: Affine(m[0], m[1], m[4], m[5], m[12], m[13]),
-          bounds: localBounds(node),
+          measure: _boundsLater(node),
         );
         _use(canvas, node, copy);
         _paintContext = outerContext;
@@ -2089,7 +2113,7 @@ final class _FilterElement extends _Filter {
 /// The style of an element whose paints `context-fill` and
 /// `context-stroke` name, and the context it was drawn in.
 final class _PaintContext {
-  const _PaintContext(this.style, this.outer, {this.space, this.bounds});
+  _PaintContext(this.style, this.outer, {this.space, this.measure});
 
   final ComputedStyle style;
   final _PaintContext? outer;
@@ -2098,5 +2122,6 @@ final class _PaintContext {
   /// there, which its paint servers are laid out on; `null` for a marker's
   /// shape, whose own box serves.
   final Affine? space;
-  final ui.Rect? bounds;
+  final ui.Rect? Function()? measure;
+  late final ui.Rect? bounds = measure?.call();
 }

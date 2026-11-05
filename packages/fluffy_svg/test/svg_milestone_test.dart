@@ -104,6 +104,20 @@ void main() {
     expect(fastest, lessThan(0.5), reason: 'first draw $fastest ms');
   });
 
+  test('recording the flag of Brazil, whose stars are 54 copies drawn by '
+      '<use>, costs well under three times parsing it', () {
+    final flag = File(
+      'tool/corpus/illustrations/flag_brazil.svg',
+    ).readAsStringSync();
+    final parsed = best(() => SvgImage.parse(flag, record: false), times: 10);
+    final recorded = best(() => SvgImage.parse(flag), times: 10);
+    expect(
+      recorded,
+      lessThan(parsed * 2.3),
+      reason: 'parsed $parsed ms, parsed and recorded $recorded ms',
+    );
+  });
+
   test('the 280 KB flag of Ecuador is parsed and recorded under 40 ms', () {
     final flag = File(
       'tool/corpus/illustrations/flag_ecuador.svg',
