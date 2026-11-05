@@ -932,14 +932,22 @@ final class InlineBuilder {
   /// Keeps an inline element set apart as a box with the text before it
   /// where the line breaking rules give no break between that text and its
   /// own, as Chrome lays both out as one text: `3.13.7<sup>[3]</sup>`.
+  /// Where they give one with no space there, as in `word.<sup>[3]</sup>`,
+  /// it is marked, so a line beside a float can end at it.
   void _glueBefore(int node) {
     final before = script.lastUnit;
     if (before < 0) return;
     final (first, _) = _edgeUnits(node);
     if (first < 0) return;
     final pair = String.fromCharCodes([before, first]);
-    if (LineBreakRules.mayBreakInside(pair)) return;
-    _join();
+    if (!LineBreakRules.mayBreakInside(pair)) {
+      _join();
+      return;
+    }
+    final spaced = before == 0x20 || before == WrapMarks.zeroWidth;
+    if (spaced) return;
+    script.addText(String.fromCharCode(WrapMarks.zeroWidth));
+    _length++;
   }
 
   /// Keeps the text after an inline element set apart as a box with it,

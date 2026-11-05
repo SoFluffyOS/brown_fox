@@ -205,4 +205,19 @@ void main() {
       (0, 50, 20),
     ]);
   });
+
+  test('a line beside a float may end before a raised element where the '
+      'text before it lets it, with no space there', () {
+    // "bb." then "[1]": a line may wrap after the full stop, as before a
+    // reference that follows one; the line beside the float ends there
+    // rather than at the space before "bb.".
+    final doc = layoutHtml(
+      '<div id="d" style="width:100px"><span class="l" '
+      'style="width:40px;height:20px"></span>aa bb.<span id="s" '
+      'style="vertical-align:4px">[1]</span> cc</div>',
+      css: css,
+    );
+    expect(lines(doc, 'd'), [(40, 100, 0)]);
+    expect(doc.rect('s')[0], closeTo(40, 0.01));
+  });
 }
