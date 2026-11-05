@@ -287,6 +287,11 @@ final class RenderSvgPicture extends RenderBox {
     canvas.restore();
   }
 
+  /// The bitmap drawn last was replaced by one rasterized ahead of time.
+  void _settled() {
+    if (attached) markNeedsPaint();
+  }
+
   /// Draws [picture] into [target] as a cached bitmap on whole device
   /// pixels; false when it is to be drawn as vectors.
   bool _drawRaster(
@@ -304,6 +309,7 @@ final class RenderSvgPicture extends RenderBox {
     final pixelHeight = (target.height * scaleY).round();
     final raster = _rasterCache.rasterOf(picture, pixelWidth, pixelHeight);
     if (raster == null) return false;
+    _rasterCache.onSettled(picture, pixelWidth, pixelHeight, _settled);
     // Whole device pixels, relative to the layer, as glyphs are placed.
     final deviceLeft = ((m[12] + target.left * m[0]) * _devicePixelRatio)
         .roundToDouble();

@@ -21,6 +21,10 @@ Widget host(Widget child) => Directionality(
 );
 
 Future<int> pixelAt(WidgetTester tester, int x, int y) async {
+  // Bitmaps rasterized ahead replace the ones drawn first, and the
+  // pictures paint again with them.
+  await tester.runAsync(() => SvgRasterCache.shared.settled);
+  await tester.pump();
   final render = tester.renderObject<RenderRepaintBoundary>(
     find.byKey(const ValueKey('shot')),
   );
@@ -280,6 +284,50 @@ void main() {
         expect(await pixelAt(tester, 20, 5), color.toARGB32());
       }
       expect(cache.misses, 1);
+    });
+
+    test(
+      'the bitmap drawn at once is replaced by one rasterized ahead',
+      () async {
+        final cache = SvgRasterCache();
+        final image = SvgImage.parse(redSquare);
+        if (image == null) fail('no picture');
+        final first = cache.rasterOf(image, 32, 32);
+        expect(cache.isSettled(image, 32, 32), isFalse);
+        var told = 0;
+        cache.onSettled(image, 32, 32, () => told++);
+        await cache.settled;
+        expect(cache.isSettled(image, 32, 32), isTrue);
+        expect(told, 1);
+        final settled = cache.rasterOf(image, 32, 32);
+        expect(identical(settled, first), isFalse);
+        expect(cache.misses, 1);
+        expect(cache.bytes, 32 * 32 * 4);
+        cache.clear();
+      },
+    );
+
+    testWidgets('a picture paints again with the bitmap rasterized ahead', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 2;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        host(
+          FluffySvg.string(
+            redSquare,
+            width: 16,
+            height: 16,
+            excludeFromSemantics: true,
+          ),
+        ),
+      );
+      final render = tester.renderObject(find.byType(FluffySvg));
+      await tester.runAsync(() => SvgRasterCache.shared.settled);
+      expect(render.debugNeedsPaint, isTrue);
+      await tester.pump();
+      expect(render.debugNeedsPaint, isFalse);
+      expect(SvgRasterCache.shared.misses, 1);
     });
 
     testWidgets('a large picture is drawn as vectors', (tester) async {
