@@ -88,6 +88,10 @@ parentElement | return [document.documentElement.parentElement, document.documen
 hidden.prop | var b=$('#box'); b.hidden=true; return [b.getAttribute('hidden'), b.hidden]
 title.lang.dir | var b=$('#box'); b.lang='en'; b.dir='rtl'; return [b.title, b.lang, b.dir, b.getAttribute('dir')]
 id.prop | var b=$('#box'); b.id='q'; return [b.id, document.getElementById('q')===b]
+id.duplicate.first | S.insertAdjacentHTML('beforeend','<i id=dup1>a</i><b id=dup1>b</b>'); return document.getElementById('dup1').nodeName
+id.duplicate.inserted.before | var a=document.createElement('i'); a.id='dup2'; S.appendChild(a); var b=document.createElement('b'); b.id='dup2'; S.insertBefore(b, a); return document.getElementById('dup2').nodeName
+id.duplicate.first.gives.up | S.insertAdjacentHTML('beforeend','<p id=w3><i id=dup3>a</i><b id=dup3>b</b></p>'); var w=document.getElementById('w3'); w.firstChild.removeAttribute('id'); var first=document.getElementById('dup3'); w.lastChild.id='other'; return [first.nodeName, document.getElementById('dup3')]
+id.duplicate.querySelector | S.insertAdjacentHTML('beforeend','<i id=dup4>a</i><b id=dup4>b</b>'); return document.querySelector('#dup4').nodeName + document.querySelectorAll('#dup4').length
 tabIndex | return [$('#box').tabIndex, $('#i1').tabIndex, $('#lnk').tabIndex, $('#btn').tabIndex]
 accessKey | var b=$('#box'); b.accessKey='k'; return b.getAttribute('accesskey')
 scrollIntoView | var r=$('#box').scrollIntoView(); return r

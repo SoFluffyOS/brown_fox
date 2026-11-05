@@ -85,6 +85,10 @@ parentElement
 hidden.prop
 title.lang.dir
 id.prop
+id.duplicate.first
+id.duplicate.inserted.before
+id.duplicate.first.gives.up
+id.duplicate.querySelector
 tabIndex
 accessKey
 scrollIntoView

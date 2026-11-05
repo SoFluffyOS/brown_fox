@@ -164,6 +164,15 @@ final class DocumentArena {
   int _classPoolLength = 0;
 
   final Map<int, int> idIndex = {};
+
+  /// Ids more than one element was given, whose first in tree order
+  /// [elementById] looks for; `null` until worked out after lanes were
+  /// adopted, which keep no record of them.
+  Set<int>? _sharedIds = {};
+
+  /// The answers for [_sharedIds], kept while the tree and attributes stay.
+  final Map<int, int> _firstById = {};
+  var _firstByIdKey = (-1, -1, -1);
   final Map<int, String> textOverrides = {};
   final Map<int, String> attrOverrides = {};
   final Map<int, List<int>> eventListeners = {};
@@ -245,6 +254,7 @@ final class DocumentArena {
     pipelineDirtyMask = DirtyFlags.clean;
     structureVersion++;
     idIndex.clear();
+    _sharedIds = {};
     textOverrides.clear();
     attrOverrides.clear();
     eventListeners.clear();
@@ -353,6 +363,7 @@ final class DocumentArena {
     for (var index = 0; index + 1 < ids.length; index += 2) {
       idIndex[ids[index]] = ids[index + 1];
     }
+    _sharedIds = null;
     isLinear = lanes.isLinear;
     structureVersion++;
     pipelineDirtyMask |= DirtyFlags.all;
@@ -478,6 +489,7 @@ final class DocumentArena {
     final value = atoms.intern(attributeAt(slot));
     idAtom[copy] = value;
     final holder = idIndex[value];
+    _noteHolder(holder, copy, value);
     final held =
         holder != null && idAtom[holder] == value && isInside(holder, 0);
     if (!held) idIndex[value] = copy;
@@ -1176,12 +1188,42 @@ final class DocumentArena {
   /// Depth-first descendants of [node] in document order, by links.
   Iterable<int> descendants(int node) => DescendantWalk(this, node);
 
-  /// The first node whose id attribute atom is [idValue], if attached.
+  /// The first element in tree order whose id attribute atom is [idValue],
+  /// as Chrome finds it; else the last given it, which may be in no tree.
   int elementById(int idValue) {
+    final shared = _sharedIds ??= _findSharedIds();
+    if (shared.contains(idValue)) {
+      final key = (structureVersion, attributeVersion, _length);
+      if (key != _firstByIdKey) {
+        _firstById.clear();
+        _firstByIdKey = key;
+      }
+      final first = _firstById[idValue] ??= _firstInTree(idValue);
+      if (first != noNode) return first;
+    }
     final node = idIndex[idValue];
     if (node == null) return noNode;
     if (idAtom[node] != idValue) return noNode;
     return node;
+  }
+
+  int _firstInTree(int idValue) {
+    if (_length == 0) return noNode;
+    for (final node in descendants(0)) {
+      if (idAtom[node] == idValue) return node;
+    }
+    return noNode;
+  }
+
+  Set<int> _findSharedIds() {
+    final seen = <int>{};
+    final shared = <int>{};
+    for (var node = 0; node < _length; node++) {
+      final value = idAtom[node];
+      if (value == Atoms.none) continue;
+      if (!seen.add(value)) shared.add(value);
+    }
+    return shared;
   }
 
   void _linkAttribute(int node, int slot) {
@@ -1216,7 +1258,15 @@ final class DocumentArena {
     if (name != Atoms.idAttr) return;
     final value = atoms.intern(attributeAt(slot));
     idAtom[node] = value;
+    _noteHolder(idIndex[value], node, value);
     idIndex[value] = node;
+  }
+
+  /// Notes [value] as shared when [holder], the element the index named for
+  /// it, still carries it as [node] takes it too.
+  void _noteHolder(int? holder, int node, int value) {
+    if (holder == null || holder == node || idAtom[holder] != value) return;
+    _sharedIds?.add(value);
   }
 
   void _indexClasses(int node, int slot) {
