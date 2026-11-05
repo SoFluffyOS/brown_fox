@@ -2119,9 +2119,13 @@ final class InlineBuilder {
     final wordBreak = style.keywordOf(Prop.wordBreak);
     final breakAll = wordBreak == Kw.breakAll;
     if (!breakAll && !leastBreaks) {
+      final spaced = switch (style.whiteSpace == Kw.normal) {
+        true => LineBreakRules.markSpaceWraps(text),
+        false => text,
+      };
       return switch (wordBreak == Kw.keepAll) {
-        true => _keepWords(_joinSlashes(text)),
-        false => _joinSlashes(text),
+        true => _keepWords(_joinSlashes(spaced)),
+        false => _joinSlashes(spaced),
       };
     }
     breaksInsideWords = true;

@@ -125,4 +125,43 @@ abstract final class LineBreakRules {
         last == 0x202F ||
         last == 0xA0;
   }
+
+  /// Whether a line may wrap after a space before [unit] in Chrome where
+  /// the Unicode rules keep the space with it: a comma, full stop, colon,
+  /// semicolon, closing parenthesis or bracket, slash or Arabic comma.
+  /// Chrome wraps after any space.
+  static bool wrapsBefore(int unit) => switch (unit) {
+    0x2C || 0x2E || 0x3A || 0x3B || 0x29 || 0x5D || 0x2F || 0x060C => true,
+    _ => false,
+  };
+
+  static const int _zeroWidthSpace = 0x200B;
+
+  /// [text] with a zero-width space after each space a character of
+  /// [wrapsBefore] follows, so the text engine may wrap there as Chrome
+  /// does; a space that starts [text] is left alone.
+  static String markSpaceWraps(String text) {
+    var first = -1;
+    for (var index = 1; index + 1 < text.length; index++) {
+      if (_spaceWraps(text, index)) {
+        first = index;
+        break;
+      }
+    }
+    if (first < 0) return text;
+    final out = StringBuffer(text.substring(0, first + 1))
+      ..writeCharCode(_zeroWidthSpace);
+    for (var index = first + 1; index < text.length; index++) {
+      out.writeCharCode(text.codeUnitAt(index));
+      if (_spaceWraps(text, index)) out.writeCharCode(_zeroWidthSpace);
+    }
+    return out.toString();
+  }
+
+  /// Whether a mark follows the space at [index] of [text].
+  static bool _spaceWraps(String text, int index) =>
+      index > 0 &&
+      index + 1 < text.length &&
+      text.codeUnitAt(index) == 0x20 &&
+      wrapsBefore(text.codeUnitAt(index + 1));
 }

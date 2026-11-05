@@ -8,6 +8,7 @@ import 'package:fluffy_render/src/layout/culled_inline.dart';
 import 'package:fluffy_render/src/layout/laid_paragraph.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
+import 'package:fluffy_render/src/layout/line_break_rules.dart';
 import 'package:fluffy_render/src/layout/preserved_space.dart';
 import 'package:fluffy_render/src/layout/three_d_space.dart';
 import 'package:fluffy_render/src/layout/transform_list.dart';
@@ -1004,11 +1005,24 @@ final class ClientRects {
     // zero-width space before each that follows another.
     final keepsBreaks = engine.style(node).whiteSpace == Kw.preLine;
     var afterBreak = false;
+    // A space a mark of LineBreakRules.markSpaceWraps follows, past the
+    // leading spaces of the text.
+    final marksSpaces =
+        !breaksAll && engine.style(node).whiteSpace == Kw.normal;
+    var seenWord = false;
     final end = offset.clamp(0, raw.length);
     for (var index = 0; index < end; index++) {
       final unit = raw.codeUnitAt(index);
       final isSpace =
           unit == 0x20 || unit == 0x09 || unit == 0x0A || unit == 0x0C;
+      final marked =
+          marksSpaces &&
+          seenWord &&
+          afterSpace &&
+          !isSpace &&
+          LineBreakRules.wrapsBefore(unit);
+      if (marked) shown++;
+      if (!isSpace) seenWord = true;
       if (keepsBreaks && unit == 0x0A) {
         if (afterBreak) shown += 2;
         if (!afterSpace) shown++;
