@@ -28,9 +28,24 @@ void main() {
     controller.pointerDown(5, 10, 0);
     controller.editor.selectRange(2, 4);
     final pixels = await renderPixels(doc, width: 120, height: 30);
-    expect(pixels.at(25, 10), ControlPainter.selectionColor);
+    expect(pixels.at(25, 10), ControlPainter.pageSelectionColor);
     expect(pixels.at(45, 10), 0xFF000000);
   });
+
+  test(
+    'the selection of a focused field is drawn as one on the page, its text '
+    'white',
+    () async {
+      final doc = layoutHtml('<input id="f" value="abcd" style="$_field">');
+      final controller = InteractionController(doc);
+      controller.pointerDown(5, 10, 0);
+      controller.editor.selectRange(0, 2);
+      final pixels = await renderPixels(doc, width: 120, height: 30);
+      // Ahem glyphs fill their box but for its bottom fifth.
+      expect(pixels.at(5, 8), ControlPainter.selectedTextColor);
+      expect(pixels.at(25, 8), 0xFF000000);
+    },
+  );
 
   test('an unfocused field shows the start of a long value, clipped', () async {
     final doc = layoutHtml(

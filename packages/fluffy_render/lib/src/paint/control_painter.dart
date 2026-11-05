@@ -18,9 +18,6 @@ final class ControlPainter {
   final Map<int, (String, int, double)> _signatures = {};
   late final FieldGeometry _fields = FieldGeometry.of(engine);
 
-  /// The highlight behind selected text in a field.
-  static const int selectionColor = 0xFFB3D7FF;
-
   /// The highlight behind selected text while the user agent's colours are
   /// dark, deep enough for light text to read on it.
   static const int darkSelectionColor = 0xFF3A5A8C;
@@ -38,12 +35,6 @@ final class ControlPainter {
         false => pageSelectionColor,
       };
 
-  /// The selection highlight for the colours [engine]'s page is shown in.
-  static int selectionColorOf(LayoutEngine engine) =>
-      switch (engine.styles.isDark) {
-        true => darkSelectionColor,
-        false => selectionColor,
-      };
   final ui.Paint _paint = ui.Paint();
   final ui.Paint _stroke = ui.Paint()..style = ui.PaintingStyle.stroke;
 
@@ -343,29 +334,50 @@ final class ControlPainter {
       );
     }
     final selection = _selection(node, value.length);
-    if (focused && !selection.isCollapsed) {
-      _paint.color = ui.Color(selectionColorOf(engine));
-      for (final rect in _fields.selectionRects(
-        node,
-        selection.start,
-        selection.end,
-      )) {
-        canvas.drawRect(rect.shift(ui.Offset(x, y)), _paint);
+    // Chrome draws the selection of the focused field as it draws one on
+    // the page, or as its `::selection` rule says, and none in a field
+    // that is not focused.
+    final selected = switch (focused && !selection.isCollapsed) {
+      true => [
+        for (final rect in _fields.selectionRects(
+          node,
+          selection.start,
+          selection.end,
+        ))
+          rect.shift(ui.Offset(x, y)),
+      ],
+      false => const <ui.Rect>[],
+    };
+    final styled = switch (selected.isEmpty) {
+      true => null,
+      false => engine.styles.selectionOf(node),
+    };
+    if (selected.isNotEmpty) {
+      _paint.color = ui.Color(switch (styled?.backgroundColor) {
+        final color? when color >> 24 != 0 => color,
+        _ => pageSelectionColorOf(engine),
+      });
+      for (final rect in selected) {
+        canvas.drawRect(rect, _paint);
       }
     }
     if (!showsPlaceholder) {
       final paragraph = _fields.paragraph(node, box.width);
       final scroll = _fields.scrollOf(node);
-      canvas.drawParagraph(
-        paragraph,
-        ui.Offset(
-          x + box.left - scroll.dx,
-          y +
-              box.top +
-              _fields.textTop(node, paragraph, box.height) -
-              scroll.dy,
-        ),
+      final at = ui.Offset(
+        x + box.left - scroll.dx,
+        y + box.top + _fields.textTop(node, paragraph, box.height) - scroll.dy,
       );
+      canvas.drawParagraph(paragraph, at);
+      if (selected.isNotEmpty) {
+        _paintSelectedText(
+          canvas,
+          paragraph,
+          at,
+          selected,
+          styled?.color ?? selectedTextColor,
+        );
+      }
     }
     if (focused) {
       if (_fields.composingOf(node) case (final start, final end)) {
@@ -390,6 +402,37 @@ final class ControlPainter {
       }
     }
     canvas.restore();
+  }
+
+  /// Draws [paragraph] at [at] again inside [selected] in [ink], the color
+  /// selected text takes.
+  void _paintSelectedText(
+    ui.Canvas canvas,
+    ui.Paragraph paragraph,
+    ui.Offset at,
+    List<ui.Rect> selected,
+    int ink,
+  ) {
+    final area = ui.Path();
+    var bounds = selected.first;
+    for (final rect in selected) {
+      area.addRect(rect);
+      bounds = bounds.expandToInclude(rect);
+    }
+    canvas
+      ..save()
+      ..clipPath(area)
+      ..saveLayer(
+        bounds,
+        ui.Paint()
+          ..colorFilter = ui.ColorFilter.mode(
+            ui.Color(ink),
+            ui.BlendMode.srcIn,
+          ),
+      )
+      ..drawParagraph(paragraph, at)
+      ..restore()
+      ..restore();
   }
 
   /// The field's selection, the caret at the end of its value when nothing
