@@ -596,7 +596,12 @@ final class HtmlPainter {
       ], _lookupImage(source));
       if (drawn) return;
     }
-    _decoration.paintBorders(canvas, style, box);
+    _decoration.paintBorders(
+      canvas,
+      style,
+      box,
+      scale: _engine.deviceScale,
+    );
   }
 
   ui.Image? _lookupImage(String url) => _engine.replaced.imageForUrl(url);
@@ -1022,7 +1027,14 @@ final class HtmlPainter {
       _backgrounds.paintMask(canvas, style, rounded, _lookupImage, _lookupSvg);
       canvas.restore();
     }
-    if (visibleBox) _backgrounds.paintOutline(canvas, style, rounded);
+    if (visibleBox) {
+      _backgrounds.paintOutline(
+        canvas,
+        style,
+        rounded,
+        scale: _engine.deviceScale,
+      );
+    }
     if (filterRecorder != null && svgFilter != DocumentArena.noNode) {
       canvas = filterCanvas;
       final content = filterRecorder.endRecording();

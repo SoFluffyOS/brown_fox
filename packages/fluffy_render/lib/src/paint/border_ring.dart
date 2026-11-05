@@ -9,14 +9,17 @@ import 'package:fluffy_render/src/layout/text_decorations.dart';
 /// as Chrome draws them.
 abstract final class BorderRing {
   /// Draws the ring inside [outer] whose sides, top, right, bottom and left,
-  /// are [widths] wide in [styles] and [colors].
+  /// are [widths] wide in [styles] and [colors], on a device [scale] pixels
+  /// to the pixel, which sets how dashes and dots are drawn, as Chrome
+  /// sizes them by the device pixels a side is thick.
   static void paint(
     ui.Canvas canvas,
     ui.RRect outer,
     List<double> widths,
     List<int> styles,
-    List<int> colors,
-  ) {
+    List<int> colors, {
+    double scale = 1,
+  }) {
     final [top, right, bottom, left] = widths;
     final inner = deflated(outer, left, top, right, bottom);
     final shown = [
@@ -40,7 +43,7 @@ abstract final class BorderRing {
     final rounded = !outer.isRect;
     final dashes = styles[0] == Kw.dashed || styles[0] == Kw.dotted;
     if (uniform && rounded && dashes) {
-      _roundDashes(canvas, outer, widths[0], styles[0], colors[0]);
+      _roundDashes(canvas, outer, widths[0], styles[0], colors[0], scale);
       return;
     }
     canvas.save();
@@ -73,6 +76,7 @@ abstract final class BorderRing {
         side,
         styles[side],
         colors[side],
+        scale,
       );
       canvas.restore();
     }
@@ -150,6 +154,7 @@ abstract final class BorderRing {
     int side,
     int lineStyle,
     int color,
+    double scale,
   ) {
     final width = widths[side];
     final paint = ui.Paint();
@@ -211,7 +216,15 @@ abstract final class BorderRing {
         );
         canvas.drawRect(outer.outerRect, paint);
       case Kw.dashed || Kw.dotted:
-        _sideDashes(canvas, outer.outerRect, widths, side, lineStyle, color);
+        _sideDashes(
+          canvas,
+          outer.outerRect,
+          widths,
+          side,
+          lineStyle,
+          color,
+          scale,
+        );
       default:
         paint.color = ui.Color(color);
         canvas.drawRect(outer.outerRect, paint);
@@ -227,6 +240,7 @@ abstract final class BorderRing {
     int side,
     int lineStyle,
     int color,
+    double scale,
   ) {
     final width = widths[side];
     final across = side == 0 || side == 2;
@@ -235,7 +249,7 @@ abstract final class BorderRing {
       false => outer.height,
     };
     final paint = ui.Paint()..color = ui.Color(color);
-    final pattern = DashPattern.of(width, lineStyle, length);
+    final pattern = DashPattern.of(width, lineStyle, length, scale: scale);
     // A side's dashes run along it, left to right or top to bottom.
     ui.Rect band(double from, double to) => switch (side) {
       0 => ui.Rect.fromLTRB(
@@ -278,30 +292,42 @@ abstract final class BorderRing {
   }
 
   /// A rounded ring of one width, style and color, dashed or dotted along
-  /// the line through its middle all the way round.
+  /// the line through its middle all the way round, from where its top side
+  /// leaves the top left corner, clockwise, as Chrome strokes it.
   static void _roundDashes(
     ui.Canvas canvas,
     ui.RRect outer,
     double width,
     int lineStyle,
     int color,
+    double scale,
   ) {
     final middle = deflated(outer, width / 2, width / 2, width / 2, width / 2);
-    final metrics = (ui.Path()..addRRect(middle)).computeMetrics().toList();
+    final metrics = _clockwise(middle).computeMetrics().toList();
     final paint = ui.Paint()
       ..color = ui.Color(color)
       ..style = ui.PaintingStyle.stroke
       ..strokeWidth = width;
     for (final metric in metrics) {
       final length = metric.length;
-      final pattern = DashPattern.of(width, lineStyle, length, closed: true);
+      // Chrome spaces the dashes by the whole device pixels the line is
+      // long.
+      final pattern = DashPattern.of(
+        width,
+        lineStyle,
+        (length * scale).floorToDouble() / scale,
+        closed: true,
+        scale: scale,
+      );
       if (pattern == null) {
         canvas.drawPath(metric.extractPath(0, length), paint);
         continue;
       }
       for (final from in pattern.starts(length)) {
+        // A round dot is a round cap on a dash of no length, centred where
+        // the dash starts.
         if (pattern.round) {
-          final at = metric.getTangentForOffset(from + width / 2);
+          final at = metric.getTangentForOffset(from);
           if (at == null) continue;
           canvas.drawCircle(
             at.position,
@@ -316,6 +342,38 @@ abstract final class BorderRing {
         );
       }
     }
+  }
+
+  /// The outline of [box] from the end of its top left corner on its top
+  /// side, clockwise.
+  static ui.Path _clockwise(ui.RRect box) {
+    final path = ui.Path()..moveTo(box.left + box.tlRadiusX, box.top);
+    // Each corner of [box] in turn: its point, its radii, and which way its
+    // centre lies from that point, and where its arc starts.
+    final corners = [
+      (box.right, box.top, box.trRadiusX, box.trRadiusY, -1.0, 1.0, -0.5),
+      (box.right, box.bottom, box.brRadiusX, box.brRadiusY, -1.0, -1.0, 0.0),
+      (box.left, box.bottom, box.blRadiusX, box.blRadiusY, 1.0, -1.0, 0.5),
+      (box.left, box.top, box.tlRadiusX, box.tlRadiusY, 1.0, 1.0, 1.0),
+    ];
+    for (final (x, y, rx, ry, towardsX, towardsY, from) in corners) {
+      final round = rx > 0 && ry > 0;
+      if (!round) {
+        path.lineTo(x, y);
+        continue;
+      }
+      path.arcTo(
+        ui.Rect.fromCenter(
+          center: ui.Offset(x + towardsX * rx, y + towardsY * ry),
+          width: rx * 2,
+          height: ry * 2,
+        ),
+        from * math.pi,
+        math.pi / 2,
+        false,
+      );
+    }
+    return path..close();
   }
 
   /// The color side [side] of a [sunk] or raised border in [color] takes:
@@ -371,15 +429,18 @@ final class DashPattern {
   const DashPattern._(this.dash, this.gap, {required this.round});
 
   /// The pattern along a line [length] long, or `null` where there is no
-  /// room for it and the line is drawn whole.
+  /// room for it and the line is drawn whole. Its shape follows the device
+  /// pixels the line is thick, [scale] to the pixel.
   static DashPattern? of(
     double width,
     int lineStyle,
     double length, {
     bool closed = false,
+    double scale = 1,
   }) {
-    final round = lineStyle == Kw.dotted && width > 3;
-    final (dash, gap) = switch ((lineStyle, width >= 3)) {
+    final thick = width * scale;
+    final round = lineStyle == Kw.dotted && thick > 3;
+    final (dash, gap) = switch ((lineStyle, thick >= 3)) {
       (Kw.dotted, _) => (width, width),
       (_, true) => (width * 2, width),
       _ => (width * 3, width * 2),

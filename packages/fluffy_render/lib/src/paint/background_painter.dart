@@ -363,7 +363,14 @@ final class BackgroundPainter {
 
   // ───────────── outline ─────────────
 
-  void paintOutline(ui.Canvas canvas, ComputedStyle style, ui.RRect box) {
+  /// Draws the outline of [style] round [box], on a device [scale] pixels
+  /// to the pixel.
+  void paintOutline(
+    ui.Canvas canvas,
+    ComputedStyle style,
+    ui.RRect box, {
+    double scale = 1,
+  }) {
     final lineStyle = style.keywordOf(Prop.outlineStyle);
     if (lineStyle == Kw.none || lineStyle == Kw.hidden) return;
     final width = style.pxOf(Prop.outlineWidth);
@@ -383,6 +390,7 @@ final class BackgroundPainter {
         [width, width, width, width],
         [lineStyle, lineStyle, lineStyle, lineStyle],
         [color, color, color, color],
+        scale: scale,
       );
       return;
     }

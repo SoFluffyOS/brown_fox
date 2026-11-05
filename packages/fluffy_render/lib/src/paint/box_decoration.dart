@@ -103,7 +103,14 @@ final class BoxDecorationPainter {
   static const int _nativeBorderColor = 0xFF767676;
   static const int _nativeDisabledColor = 0x4D767676;
 
-  void paintBorders(ui.Canvas canvas, ComputedStyle style, ui.RRect box) {
+  /// Draws the border of [style] round [box], on a device [scale] pixels to
+  /// the pixel.
+  void paintBorders(
+    ui.Canvas canvas,
+    ComputedStyle style,
+    ui.RRect box, {
+    double scale = 1,
+  }) {
     final top = _width(style, Prop.borderTopWidth);
     final right = _width(style, Prop.borderRightWidth);
     final bottom = _width(style, Prop.borderBottomWidth);
@@ -137,7 +144,7 @@ final class BoxDecorationPainter {
       canvas.drawDRRect(box, box.deflate(1), _fill);
       return;
     }
-    BorderRing.paint(canvas, box, widths, styles, colors);
+    BorderRing.paint(canvas, box, widths, styles, colors, scale: scale);
   }
 
   double _width(ComputedStyle style, int prop) => style.pxOf(prop);

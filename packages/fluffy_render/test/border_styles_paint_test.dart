@@ -88,4 +88,36 @@ void main() {
     final pixels = await renderPixels(doc, width: 120, height: 80);
     expect(_runs(pixels, 8, 8, 92, 0xFF000000), greaterThan(5));
   });
+
+  test(
+    'a rounded dashed border starts its first dash where the top side '
+    'leaves the top left corner',
+    () async {
+      final doc = layoutHtml(
+        '<div style="$_box;border:2px dashed black;border-radius:10px"></div>',
+      );
+      final pixels = await renderPixels(doc, width: 120, height: 80);
+      // The line through the middle leaves the corner at x 10, and its
+      // dashes are 6 long.
+      expect(pixels.at(11, 1), 0xFF000000);
+      expect(pixels.at(15, 1), 0xFF000000);
+      expect(pixels.at(18, 1), 0xFFFFFFFF);
+    },
+  );
+
+  test(
+    'dashes are shaped by the device pixels a side is thick: 2px at device '
+    'scale 2 is dashed as 4 device pixels are',
+    () async {
+      final doc = layoutHtml(
+        '<div style="margin:0;width:58px;height:20px;'
+        'border:2px dashed black"></div>',
+      );
+      final pixels = await renderPixels(doc, width: 80, height: 40, scale: 2);
+      // 124 device pixels: 11 dashes of 8 with gaps of 3.6.
+      expect(pixels.at(5, 1), 0xFF000000);
+      expect(pixels.at(9, 1), 0xFFFFFFFF);
+      expect(_runs(pixels, 1, 0, 124, 0xFF000000), 11);
+    },
+  );
 }
