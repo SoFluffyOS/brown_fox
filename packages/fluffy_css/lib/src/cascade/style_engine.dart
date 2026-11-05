@@ -230,6 +230,19 @@ final class StyleEngine implements StyleInvalidation {
     RuleSet(optgroupTag: _optgroupAtom),
     RuleSet(optgroupTag: _optgroupAtom),
   );
+  _IndexBuild _borrowingBuild(_IndexBuild from) => _IndexBuild(
+    _sheetsVersion,
+    List.of(_authorSheets),
+    RuleSet.borrowing(from.index, _ownEntry),
+    RuleSet.borrowing(from.beforeIndex, _ownEntry),
+    RuleSet.borrowing(from.afterIndex, _ownEntry),
+    RuleSet.borrowing(from.beforeContent, _ownEntry),
+    RuleSet.borrowing(from.afterContent, _ownEntry),
+    RuleSet.borrowing(from.markerIndex, _ownEntry),
+    RuleSet.borrowing(from.backdropIndex, _ownEntry),
+    RuleSet.borrowing(from.placeholderIndex, _ownEntry),
+    RuleSet.borrowing(from.selectionIndex, _ownEntry),
+  );
   late final ContainerQueries _containers = ContainerQueries(
     arena,
     styleOf,
@@ -386,7 +399,9 @@ final class StyleEngine implements StyleInvalidation {
   final Float64List _initialFirst = Float64List(Prop.count);
   final Float64List _initialSecond = Float64List(Prop.count);
 
-  var _gatherSerial = 0;
+  /// Counts gathers across every engine: entries of the user-agent index
+  /// that several documents read mark the gather that met them last.
+  static var _gatherSerial = 0;
   final List<int> _matchKeys = [];
   final List<DeclarationBlock> _matchBlocks = [];
   final List<int> _assignedProps = [];
@@ -1728,7 +1743,9 @@ final class StyleEngine implements StyleInvalidation {
   }
 
   _IndexBuild _startIndex() {
-    final build = _emptyBuild()
+    // The user-agent rules are read where they were filed for every
+    // document; the sets copy them only when an author rule is filed.
+    final build = _borrowingBuild(_userAgentIndex())
       ..siblings = _userAgent.hasSiblingCombinators
       ..relational = _userAgent.hasRelational
       ..relationalSiblings = _userAgent.relationalLooksAtSiblings
@@ -1736,7 +1753,6 @@ final class StyleEngine implements StyleInvalidation {
     build.contexts.addAll(_userAgent.contexts);
     build.hasBases.addAll(_userAgent.hasBases);
     build.siblingBases.addAll(_userAgent.siblingBases);
-    build.seedFrom(_userAgentIndex(), _ownEntry);
     final sheets = build.sheets;
     final rules = sheets.fold<int>(
       0,
@@ -4312,20 +4328,6 @@ final class _IndexBuild {
   var sheet = 0;
   var rule = 0;
   final Stopwatch clock = Stopwatch();
-
-  /// Starts every set as a copy of [other]'s, each entry as [own] gives
-  /// it.
-  void seedFrom(_IndexBuild other, IndexedRule Function(IndexedRule) own) {
-    index.seedFrom(other.index, own);
-    beforeIndex.seedFrom(other.beforeIndex, own);
-    afterIndex.seedFrom(other.afterIndex, own);
-    beforeContent.seedFrom(other.beforeContent, own);
-    afterContent.seedFrom(other.afterContent, own);
-    markerIndex.seedFrom(other.markerIndex, own);
-    backdropIndex.seedFrom(other.backdropIndex, own);
-    placeholderIndex.seedFrom(other.placeholderIndex, own);
-    selectionIndex.seedFrom(other.selectionIndex, own);
-  }
 
   void add(StyleRule rule, int origin, [int scope = 0, int base = 0]) {
     switch (rule.selector.pseudoElement) {

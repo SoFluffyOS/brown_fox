@@ -90,6 +90,59 @@ void main() {
     expect(p.pxOf(Prop.marginTop), 16);
   });
 
+  test('a document with no sheet of its own copies no rule index: it reads '
+      'the one built for every document', () {
+    StyleEngine document() {
+      final arena = DocumentArena(documentAtoms());
+      HtmlParser(arena).parse(
+        const StringSourceText(
+          '<p id="p">x</p><button id="b" disabled>b</button>',
+        ),
+      );
+      return StyleEngine(arena, sharedAtoms: true)..resolveAll();
+    }
+
+    document();
+    final before = RuleIndex.copies;
+    final engine = document();
+    // Each document copied the user-agent index's 27 halves.
+    expect(RuleIndex.copies - before, 0);
+    final arena = engine.arena;
+    final p = engine.styleOf(arena.elementById(arena.atoms.intern('p')));
+    expect(p.pxOf(Prop.marginTop), 16);
+    final button = engine.styleOf(arena.elementById(arena.atoms.intern('b')));
+    final ownArena = DocumentArena(AtomTable());
+    HtmlParser(ownArena).parse(
+      const StringSourceText('<button id="b" disabled>b</button>'),
+    );
+    final own = StyleEngine(ownArena)..resolveAll();
+    final ownButton = own.styleOf(
+      ownArena.elementById(ownArena.atoms.intern('b')),
+    );
+    expect(button.color, ownButton.color);
+    // A sheet added later files its rules into a copy of its own.
+    engine
+      ..addAuthorSheet('p { margin-top: 3px }')
+      ..resolveAll();
+    expect(
+      engine
+          .styleOf(arena.elementById(arena.atoms.intern('p')))
+          .pxOf(
+            Prop.marginTop,
+          ),
+      3,
+    );
+    // The index every document reads is left as it was.
+    final next = document();
+    final nextArena = next.arena;
+    expect(
+      next
+          .styleOf(nextArena.elementById(nextArena.atoms.intern('p')))
+          .pxOf(Prop.marginTop),
+      16,
+    );
+  });
+
   test('documents sharing the user-agent index match its rules filed under '
       'several tags each on their own', () {
     const html =

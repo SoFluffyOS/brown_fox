@@ -192,6 +192,10 @@ final class RuleIndex {
   final List<IndexedRule> universal = [];
   final List<IndexedRule> _all = [];
 
+  /// The entries of [_all] under media conditions, the only ones the
+  /// environment switches.
+  final List<IndexedRule> _withMedia = [];
+
   /// Rules whose subject is `:host`, by the shadow root they come from.
   final Map<int, List<IndexedRule>> hostRules = {};
 
@@ -202,6 +206,10 @@ final class RuleIndex {
   final List<IndexedRule> partRules = [];
 
   int get length => _all.length;
+
+  /// Indexes started as a copy of another since the process started; for
+  /// tests and profiling.
+  static int copies = 0;
 
   /// Every rule added, in order.
   Iterable<IndexedRule> get entries => _all;
@@ -216,6 +224,7 @@ final class RuleIndex {
   /// [own] gives it: the user-agent rules every document files first come
   /// from one index built once instead of being filed again for each.
   void seedFrom(RuleIndex other, IndexedRule Function(IndexedRule) own) {
+    copies++;
     _copyBuckets(other.byId, byId, own);
     _copyBuckets(other.byClass, byClass, own);
     _copyBuckets(other.byTag, byTag, own);
@@ -226,6 +235,7 @@ final class RuleIndex {
     byParent.seedFrom(other.byParent, own);
     universal.addAll(other.universal.map(own));
     _all.addAll(other._all.map(own));
+    _withMedia.addAll(other._withMedia.map(own));
     _copyBuckets(other.hostRules, hostRules, own);
     slottedRules.addAll(other.slottedRules.map(own));
     partRules.addAll(other.partRules.map(own));
@@ -236,6 +246,7 @@ final class RuleIndex {
     final rule = entry.rule;
     final scope = entry.scope;
     _all.add(entry);
+    if (rule.media.isNotEmpty) _withMedia.add(entry);
     if (rule.selector.pseudoElement == PseudoElement.slotted) {
       slottedRules.add(entry);
       return;
@@ -373,11 +384,22 @@ final class RuleIndex {
     _ => null,
   };
 
+  /// Whether [applyEnvironment] would switch a rule on or off.
+  bool wouldSwitch(MediaEnvironment environment) {
+    for (final entry in _withMedia) {
+      final active = entry.rule.media.every(
+        (condition) => condition.matches(environment),
+      );
+      if (active != entry.active) return true;
+    }
+    return false;
+  }
+
   /// Re-evaluates every rule's media conditions and returns whether any rule
   /// switched on or off.
   bool applyEnvironment(MediaEnvironment environment) {
     var changed = false;
-    for (final entry in _all) {
+    for (final entry in _withMedia) {
       final active = entry.rule.media.every(
         (condition) => condition.matches(environment),
       );
