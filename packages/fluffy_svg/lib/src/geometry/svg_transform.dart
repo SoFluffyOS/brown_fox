@@ -78,6 +78,9 @@ final class Affine {
     return Affine(cosine, sine, -sine, cosine, 0, 0);
   }
 
+  /// Lists [parse] read since the process started; for tests.
+  static int generalParses = 0;
+
   /// Parses an SVG `transform` attribute or a CSS `transform` value:
   /// `translate()`, `scale()`, `rotate()`, `skewX()`, `skewY()`, `matrix()`
   /// and the CSS axis forms. Unknown functions are skipped. Translations
@@ -90,6 +93,7 @@ final class Affine {
     double fontSize = 16,
     double rootFontSize = 16,
   }) {
+    generalParses++;
     var result = identity;
     visitFunctions(
       text,
@@ -106,7 +110,126 @@ final class Affine {
   /// `patternTransform` attribute, which, unlike CSS, lets white space stand
   /// between a function's name and its parenthesis.
   static Affine parseAttribute(String text) =>
-      parse(text.replaceAll(_spaceBeforeParenthesis, '('));
+      _plainList(text) ?? parse(text.replaceAll(_spaceBeforeParenthesis, '('));
+
+  /// [text] read as a list of functions whose arguments are plain numbers,
+  /// as nearly every `transform` attribute is, without the regular
+  /// expressions [parse] reads units and math functions with; `null` when
+  /// something else is there.
+  static Affine? _plainList(String text) {
+    final length = text.length;
+    final arguments = <double>[];
+    var result = identity;
+    var at = 0;
+    while (true) {
+      at = _afterSpaces(text, at, commas: true);
+      if (at >= length) return result;
+      final nameStart = at;
+      while (at < length && _isLetter(text.codeUnitAt(at))) {
+        at++;
+      }
+      if (at == nameStart) return null;
+      final name = text.substring(nameStart, at).toLowerCase();
+      at = _afterSpaces(text, at, commas: false);
+      if (at >= length || text.codeUnitAt(at) != 0x28) return null;
+      at++;
+      arguments.clear();
+      while (true) {
+        at = _afterSpaces(text, at, commas: true);
+        if (at >= length) return null;
+        if (text.codeUnitAt(at) == 0x29) break;
+        final end = _plainNumberEnd(text, at);
+        if (end < 0) return null;
+        final number = double.tryParse(text.substring(at, end));
+        if (number == null) return null;
+        arguments.add(number);
+        at = end;
+      }
+      at++;
+      double value(int index, double fallback) =>
+          switch (index < arguments.length) {
+            true => arguments[index],
+            false => fallback,
+          };
+      double plainLength(int index, double basis) => value(index, 0);
+      final known = _plainFunctions.contains(name);
+      if (!known) return null;
+      result = result.multiply(step(name, value, plainLength, 0, 0));
+    }
+  }
+
+  static const Set<String> _plainFunctions = {
+    'translate',
+    'scale',
+    'rotate',
+    'skewx',
+    'skewy',
+    'matrix',
+  };
+
+  static bool _isLetter(int unit) =>
+      (unit >= 0x61 && unit <= 0x7a) || (unit >= 0x41 && unit <= 0x5a);
+
+  static int _afterSpaces(String text, int from, {required bool commas}) {
+    var at = from;
+    while (at < text.length) {
+      final unit = text.codeUnitAt(at);
+      final space =
+          unit == 0x20 ||
+          unit == 0x09 ||
+          unit == 0x0A ||
+          unit == 0x0D ||
+          unit == 0x0C ||
+          (commas && unit == 0x2C);
+      if (!space) break;
+      at++;
+    }
+    return at;
+  }
+
+  /// Where the plain number at [from] ends, or -1 when there is none or a
+  /// unit follows it.
+  static int _plainNumberEnd(String text, int from) {
+    final length = text.length;
+    var at = from;
+    if (at < length) {
+      final sign = text.codeUnitAt(at);
+      if (sign == 0x2B || sign == 0x2D) at++;
+    }
+    var digits = 0;
+    while (at < length && _isDigit(text.codeUnitAt(at))) {
+      at++;
+      digits++;
+    }
+    if (at < length && text.codeUnitAt(at) == 0x2E) {
+      at++;
+      while (at < length && _isDigit(text.codeUnitAt(at))) {
+        at++;
+        digits++;
+      }
+    }
+    if (digits == 0) return -1;
+    if (at < length && (text.codeUnitAt(at) | 0x20) == 0x65) {
+      var exponent = at + 1;
+      if (exponent < length) {
+        final sign = text.codeUnitAt(exponent);
+        if (sign == 0x2B || sign == 0x2D) exponent++;
+      }
+      final exponentStart = exponent;
+      while (exponent < length && _isDigit(text.codeUnitAt(exponent))) {
+        exponent++;
+      }
+      if (exponent == exponentStart) return -1;
+      at = exponent;
+    }
+    final unitFollows =
+        at < length &&
+        (_isLetter(text.codeUnitAt(at)) || text.codeUnitAt(at) == 0x25);
+    if (unitFollows) return -1;
+    return at;
+  }
+
+  static bool _isDigit(int unit) => unit >= 0x30 && unit <= 0x39;
 
   static final RegExp _spaceBeforeParenthesis = RegExp(r'\s+\(');
 
