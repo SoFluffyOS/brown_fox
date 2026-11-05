@@ -36,6 +36,10 @@ final class StyleStats {
   int fullMatchesWithAncestors = 0;
   int matchedWithAncestors = 0;
 
+  /// Rules looked over to learn which elements styling may leave waiting
+  /// and which may get generated boxes.
+  int reachRules = 0;
+
   void reset() {
     nodesStyled = 0;
     candidates = 0;
@@ -47,5 +51,6 @@ final class StyleStats {
     styleShares = 0;
     fullMatchesWithAncestors = 0;
     matchedWithAncestors = 0;
+    reachRules = 0;
   }
 }

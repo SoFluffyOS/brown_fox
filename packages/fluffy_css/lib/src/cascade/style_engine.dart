@@ -589,7 +589,7 @@ final class StyleEngine implements StyleInvalidation {
 
   /// Room for the ancestor filter of an element styled on its own.
   final Int32List _demandWords = Int32List(AncestorBloom.words * 2);
-  late final EstimateRisk _risk = EstimateRisk(matcher);
+  late final EstimateRisk _riskReach = EstimateRisk(matcher);
 
   /// Set while layout runs: an element styled then waits to get its
   /// `::before` and `::after` boxes until [flushHeldBoxes], so the tree
@@ -1007,8 +1007,50 @@ final class StyleEngine implements StyleInvalidation {
     }
   }
 
-  late final RuleReach _beforeBoxes = RuleReach(matcher);
-  late final RuleReach _afterBoxes = RuleReach(matcher);
+  late final RuleReach _beforeBoxesReach = RuleReach(matcher);
+  late final RuleReach _afterBoxesReach = RuleReach(matcher);
+
+  RuleReach get _beforeBoxes {
+    _settleReaches();
+    return _beforeBoxesReach;
+  }
+
+  RuleReach get _afterBoxes {
+    _settleReaches();
+    return _afterBoxesReach;
+  }
+
+  EstimateRisk get _risk {
+    _settleReaches();
+    return _riskReach;
+  }
+
+  /// Whether [_risk] and the boxes' reaches are to be worked out again from
+  /// the index, which only styling left for later needs: a document styled
+  /// whole, as a standalone picture, never looks its rules over for them.
+  var _reachesStale = true;
+
+  void _settleReaches() {
+    if (!_reachesStale) return;
+    _reachesStale = false;
+    _riskReach.clear();
+    _beforeBoxesReach.clear();
+    _afterBoxesReach.clear();
+    for (final entry in _beforeContent.everything.entries) {
+      _beforeBoxesReach.add(entry.rule.selector);
+      stats.reachRules++;
+    }
+    for (final entry in _afterContent.everything.entries) {
+      _afterBoxesReach.add(entry.rule.selector);
+      stats.reachRules++;
+    }
+    for (final set in [_index, _beforeIndex, _afterIndex, _markerIndex]) {
+      for (final entry in set.everything.entries) {
+        _riskReach.addRule(entry.rule);
+        stats.reachRules++;
+      }
+    }
+  }
 
   /// The custom properties [node] passes to its children, for
   /// [instanceStyle].
@@ -1290,6 +1332,7 @@ final class StyleEngine implements StyleInvalidation {
   /// rather than once per chain, which needs no other part of the index
   /// built again; and flags the elements they can match.
   void _indexAdded(List<_AuthorSheet> added) {
+    _settleReaches();
     var states = _stateMask;
     for (final scoped in added) {
       states |= scoped.sheet.stateMask;
@@ -1937,25 +1980,7 @@ final class StyleEngine implements StyleInvalidation {
     _indexedSheets = List.of(_authorSheets);
     _indexedQuirks = _quirksMode;
     _epoch++;
-    _risk.clear();
-    _beforeBoxes.clear();
-    _afterBoxes.clear();
-    for (final entry in beforeContent.everything.entries) {
-      _beforeBoxes.add(entry.rule.selector);
-    }
-    for (final entry in afterContent.everything.entries) {
-      _afterBoxes.add(entry.rule.selector);
-    }
-    for (final set in [
-      index,
-      beforeIndex,
-      afterIndex,
-      markerIndex,
-    ]) {
-      for (final entry in set.everything.entries) {
-        _risk.addRule(entry.rule);
-      }
-    }
+    _reachesStale = true;
     _shareCache.clear();
     _scopeMemo.clear();
   }

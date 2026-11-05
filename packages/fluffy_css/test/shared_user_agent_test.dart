@@ -143,6 +143,21 @@ void main() {
     );
   });
 
+  test('a document styled whole looks over no rule to learn what may wait '
+      'unstyled', () {
+    final arena = DocumentArena(documentAtoms());
+    HtmlParser(arena).parse(
+      const StringSourceText('<p id="p">x</p><q id="q">y</q>'),
+    );
+    final engine = StyleEngine(arena, sharedAtoms: true)
+      ..styleOnDemand = false
+      ..resolveAll();
+    // Every user-agent rule was looked over after each index build.
+    expect(engine.stats.reachRules, 0);
+    final p = engine.styleOf(arena.elementById(arena.atoms.intern('p')));
+    expect(p.pxOf(Prop.marginTop), 16);
+  });
+
   test('documents sharing the user-agent index match its rules filed under '
       'several tags each on their own', () {
     const html =
