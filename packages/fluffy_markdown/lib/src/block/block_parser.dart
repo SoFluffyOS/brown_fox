@@ -390,8 +390,8 @@ final class BlockParser {
         _advanceOffset(_firstNonspace + matched - _offset, columns: false);
       } else if (!indented &&
           first == Chars.lessThan &&
-          _htmlBlockType(containerKind, maybeLazy: maybeLazy) > 0) {
-        final type = _htmlBlockType(containerKind, maybeLazy: maybeLazy);
+          _htmlBlockType(containerKind) > 0) {
+        final type = _htmlBlockType(containerKind);
         container = _addChild(container, BlockKind.htmlBlock, _firstNonspace);
         blocks.data0[container] = type;
       } else if (!indented &&
@@ -566,12 +566,13 @@ final class BlockParser {
     return table;
   }
 
-  int _htmlBlockType(int containerKind, {required bool maybeLazy}) {
+  /// The type of the HTML block the line starts, or `0`. Type 7 may start
+  /// where a paragraph goes on lazily, as cmark-gfm lets it.
+  int _htmlBlockType(int containerKind) {
     final type = BlockScanners.htmlBlockStart(_text, _firstNonspace, _lineEnd);
     if (type > 0) return type;
     final allowsSeventh =
         containerKind != BlockKind.paragraph &&
-        !maybeLazy &&
         BlockScanners.htmlBlockStart7(_text, _firstNonspace, _lineEnd);
     return switch (allowsSeventh) {
       true => 7,

@@ -1,0 +1,36 @@
+# README corpus, fetched 2026-11-05 through the GitHub API (repos/OWNER/REPO/readme).
+# The .cmark.html beside each is cmark-gfm 27d942c with -e footnotes -e table -e strikethrough -e autolink -e tagfilter -e tasklist --unsafe.
+# repo	path	blob sha	url	bytes
+facebook/react	README.md	6dd74794143a0ebfb6c6f094d3f2632d87ad628a	https://github.com/react/react/blob/main/README.md	5296
+microsoft/vscode	README.md	b7770cecdd10433d6e7f072a3e2adf2f41bbedc2	https://github.com/microsoft/vscode/blob/main/README.md	6728
+flutter/flutter	README.md	b9e6bc763380cabef9330c92478816ff79dbcae7	https://github.com/flutter/flutter/blob/master/README.md	6946
+vuejs/core	README.md	7fa7ccea105f40c3823e3c89de0a07f8fb15ef73	https://github.com/vuejs/core/blob/main/README.md	2741
+tensorflow/tensorflow	README.md	2ada91b134b2bc6daa60ca6265f1290f38a748c1	https://github.com/tensorflow/tensorflow/blob/master/README.md	7738
+kubernetes/kubernetes	README.md	831bf0164f8e625d70c35a99ae23fd3522870f52	https://github.com/kubernetes/kubernetes/blob/master/README.md	4236
+rust-lang/rust	README.md	ed35016eb3a238614741e5922a06b9bf83f9780e	https://github.com/rust-lang/rust/blob/main/README.md	3304
+golang/go	README.md	71c9d1dc2993880f38d227085d1b48c4070d1e85	https://github.com/golang/go/blob/master/README.md	1454
+nodejs/node	README.md	ff4d05e1cd9b29072f15eedde1ce10234a6d2b31	https://github.com/nodejs/node/blob/main/README.md	42695
+denoland/deno	README.md	8173eb951062916cc112a8fb7c0e120b1c945975	https://github.com/denoland/deno/blob/main/README.md	3807
+sindresorhus/awesome	readme.md	0acaa99d5f45582ecf70f987213f59ae1855226f	https://github.com/sindresorhus/awesome/blob/main/readme.md	78330
+freeCodeCamp/freeCodeCamp	README.md	19f0d9e28b93f2b2b254e2a33f73f324c3486406	https://github.com/freeCodeCamp/freeCodeCamp/blob/main/README.md	7206
+ohmyzsh/ohmyzsh	README.md	a443e1f109e5762f3cdf271fa8c8f6a73c1eef5a	https://github.com/ohmyzsh/ohmyzsh/blob/master/README.md	23381
+twbs/bootstrap	README.md	76007fe97efcffbe47724d00d4990eebcc114290	https://github.com/twbs/bootstrap/blob/main/README.md	12643
+electron/electron	README.md	7d33299fe56c920773450231df41427edee69852	https://github.com/electron/electron/blob/main/README.md	4450
+microsoft/TypeScript	README.md	6747f248166398f68f316709cbf2fab3e6006b85	https://github.com/microsoft/TypeScript/blob/main/README.md	2691
+vercel/next.js	readme.md	5784281f81edbceb46d272ce48186e4eec9914f2	https://github.com/vercel/next.js/blob/canary/readme.md	3105
+tailwindlabs/tailwindcss	README.md	5f532607d00a72faf633c2c1d613c9369fe27c35	https://github.com/tailwindlabs/tailwindcss/blob/main/README.md	1838
+yt-dlp/yt-dlp	README.md	750fae655ea0d5221bf49901508deb44681f3db0	https://github.com/yt-dlp/yt-dlp/blob/master/README.md	179127
+public-apis/public-apis	README.md	12fc89cdea054149aea0c6a6e351451fb281b9c9	https://github.com/public-apis/public-apis/blob/master/README.md	340848
+jwasham/coding-interview-university	README.md	95a0d31a935c01c94f4b04ea5d8b7fc436c3dcf4	https://github.com/jwasham/coding-interview-university/blob/main/README.md	136655
+kamranahmedse/developer-roadmap	readme.md	95dcd56f09d361a9243239ac48e9a9677f5712dd	https://github.com/nilbuild/developer-roadmap/blob/master/readme.md	10003
+EbookFoundation/free-programming-books	README.md	4381df60280381cac21503d7ad91ac0babf17936	https://github.com/EbookFoundation/free-programming-books/blob/main/README.md	16002
+pytorch/pytorch	README.md	b8bf1f0d89dd38c771984b9ab61a14956642e0be	https://github.com/pytorch/pytorch/blob/main/README.md	23629
+ansible/ansible	README.md	ed464e118bf451b1274cee7994d0b66f1774c632	https://github.com/ansible/ansible/blob/devel/README.md	6154
+neovim/neovim	README.md	e92d0961d7307a7e539b68d5b5ba840727000e00	https://github.com/neovim/neovim/blob/master/README.md	5261
+dart-lang/sdk	README.md	f385fe87cd113b47f0d4cd4c32c5e531b37de02a	https://github.com/dart-lang/sdk/blob/main/README.md	2946
+rails/rails	README.md	2db661bbb768df422fc31a548c987f3072f6b564	https://github.com/rails/rails/blob/main/README.md	4786
+microsoft/PowerToys	README.md	ae0ed8458fac186d8543f1397646907720af2434	https://github.com/microsoft/PowerToys/blob/main/README.md	9874
+junegunn/fzf	README.md	55005aa38acef7b1ca655eb5ac3765a88fdfafba	https://github.com/junegunn/fzf/blob/master/README.md	42726
+BurntSushi/ripgrep	README.md	54a7158a564faae22988da41efb1ef279e06fe5e	https://github.com/BurntSushi/ripgrep/blob/master/README.md	21599
+mermaid-js/mermaid	README.md	b1e2bcbcef35a8f93002c1832f1136eacc85e386	https://github.com/mermaid-js/mermaid/blob/develop/README.md	24999
+ggerganov/llama.cpp	README.md	a72afcae664ae5217bfac8959582ea4b8e436a89	https://github.com/ggml-org/llama.cpp/blob/master/README.md	7676

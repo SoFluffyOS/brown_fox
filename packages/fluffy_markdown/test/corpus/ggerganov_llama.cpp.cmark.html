@@ -1,0 +1,175 @@
+<h1>llama.cpp</h1>
+<p><img src="https://raw.githubusercontent.com/ggml-org/llama.brand/refs/heads/master/cover/llama-cpp/cover-llama-cpp-dark.svg" alt="llama" /></p>
+<div align="center">
+<p><b>LLM inference in C/C++</b></p>
+<p><a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT" /></a>
+<a href="https://github.com/ggml-org/llama.cpp/releases?q=tag:v0"><img src="https://img.shields.io/github/v/release/ggml-org/llama.cpp?filter=v*&amp;color=brightgreen" alt="Release" /></a>
+<a href="https://github.com/ggml-org/llama.cpp/releases?q=b"><img src="https://img.shields.io/github/v/release/ggml-org/llama.cpp?label=nightly&amp;filter=b*&amp;color=orange" alt="Nightly" /></a>
+<a href="https://github.com/ggml-org/llama.cpp/actions/workflows/server.yml"><img src="https://img.shields.io/github/actions/workflow/status/ggml-org/llama.cpp/server.yml?label=Server" alt="Server" /></a>
+<a href="https://github.com/ggml-org/llama.cpp/actions/workflows/docker.yml"><img src="https://img.shields.io/github/actions/workflow/status/ggml-org/llama.cpp/docker.yml?label=Docker" alt="Docker" /></a>
+<a href="https://github.com/ggml-org/llama.cpp/actions/workflows/winget.yml"><img src="https://img.shields.io/github/actions/workflow/status/ggml-org/llama.cpp/winget.yml?label=Winget" alt="Winget" /></a></p>
+<p><a href="https://github.com/ggml-org/ggml">ggml</a> / <a href="https://github.com/ggml-org/llama.cpp/blob/master/docs/ops.md">ops</a> / <a href="https://github.com/ggml-org/llama.cpp/pulls?q=is%3Apr%20is%3Aopen%20draft%3AFalse%20(author%3Asanmai%20OR%20author%3Argerganov%20OR%20author%3AKitaitiMakoto%20OR%20author%3Adanbev%20OR%20author%3Aaldehir%20OR%20author%3Amax-krasnyansky%20OR%20author%3ACISC%20OR%20author%3Aggerganov%20OR%20author%3Aam17an%20OR%20author%3Ajhen0409%20OR%20author%3Abartowski1182%20OR%20author%3Anikwen%20OR%20author%3Ahipudding%20OR%20author%3Aravi9%20OR%20author%3AServeurpersoCom%20OR%20author%3Athelittlefireman%20OR%20author%3Apwilkin%20OR%20author%3Areeselevine%20OR%20author%3Angxson%20OR%20author%3Ajeffbolznv%20OR%20author%3Amarty1885%20OR%20author%3A0cc4m%20OR%20author%3ATitaniumtown%20OR%20author%3Aangt%20OR%20author%3AIMbackK%20OR%20author%3Aarthw%20OR%20author%3AJohannesGaessler%20OR%20author%3AORippler%20OR%20author%3Aruixiang63%20OR%20author%3Axctan%20OR%20author%3AmasterFoad%20OR%20author%3Aallozaur%20OR%20author%3AAndreas-Krebbel%20OR%20author%3Ayomaytk%20OR%20author%3Aaendk%20OR%20author%3Awine99%20OR%20author%3Agaugarg-nv%20OR%20author%3Ataronaeo%20OR%20author%3Aforforever73%20OR%20author%3Achaxu01%20OR%20author%3Alhez%20OR%20author%3AAlekseiNikiforovIBM%20OR%20author%3Anetrunnereve%20OR%20author%3Afairydreaming%20OR%20author%3Aynankani)%20sort%3Aupdated-desc">maintainer PRs</a> / <a href="https://github.com/ggml-org/llama.cpp-dev">dev stats</a> / <a href="https://github.com/ggml-org/llama.cpp/issues/9289">lib llama API</a> / <a href="https://github.com/ggml-org/llama.cpp/issues/9291">llama-server REST API</a></p>
+</div>
+<h2>Quick start</h2>
+<p>A few options to get <code>llama.cpp</code> installed on your machine:</p>
+<pre><code class="language-bash"># curl
+curl -LsSf https://llama.app/install.sh | sh
+
+# powershell
+irm https://llama.app/install.ps1 | iex
+</code></pre>
+<ul>
+<li>Visit <a href="https://llama.app">https://llama.app</a> and follow the instructions</li>
+<li>Run with Docker - see our <a href="docs/docker.md">Docker documentation</a></li>
+<li>Download pre-built binaries from the <a href="https://github.com/ggml-org/llama.cpp/releases">releases page</a></li>
+<li>Build from source by cloning this repository - check out <a href="docs/build.md">our build guide</a></li>
+</ul>
+<p>Once installed:</p>
+<pre><code class="language-sh"># Download and run a model directly from Hugging Face
+llama cli -hf ggml-org/Qwen3.5-0.8B-GGUF
+
+# Launch OpenAI-compatible API server
+llama serve -hf ggml-org/Qwen3.5-0.8B-GGUF
+</code></pre>
+<table align="center">
+    <tr>
+        <td align="center" width=50%>
+            <img width="1310" height="888" alt="VLM session with `llama cli`" src="https://github.com/user-attachments/assets/88726b48-1713-48aa-a525-95a02e78afc4" />
+            <i>VLM session with <b>llama cli</b></i>
+        </td>
+        <td align="center">
+            <img width="1392" height="958" alt="Built-in web UI against `llama serve` running Qwen 3.6" src="https://github.com/user-attachments/assets/b402f972-2e32-4def-8771-8d849f08cf2e" />
+            <i>Built-in web UI against <b>llama serve</b></i>
+        </td>
+    </tr>
+<table>
+<h2>Description</h2>
+<p>The main goal of <code>llama.cpp</code> is to enable LLM (and VLM) inference with minimal setup and state-of-the-art performance on
+a wide range of hardware - locally and in the cloud.</p>
+<ul>
+<li>Plain C/C++ implementation without any dependencies</li>
+<li>Apple silicon is a first-class citizen - optimized via ARM NEON, Accelerate and Metal frameworks</li>
+<li>AVX, AVX2, AVX512 and AMX support for x86 architectures</li>
+<li>RVV, ZVFH, ZFH, ZICBOP and ZIHINTPAUSE support for RISC-V architectures</li>
+<li>1.5-bit, 2-bit, 3-bit, 4-bit, 5-bit, 6-bit, and 8-bit integer quantization for faster inference and reduced memory use</li>
+<li>Custom CUDA kernels for running LLMs on NVIDIA GPUs (support for AMD GPUs via HIP and Moore Threads GPUs via MUSA)</li>
+<li>Vulkan and SYCL backend support</li>
+<li>CPU+GPU hybrid inference to partially accelerate models larger than the total VRAM capacity</li>
+</ul>
+<p>The <code>llama.cpp</code> project is build on top of the <a href="https://github.com/ggml-org/ggml">ggml</a> library.</p>
+<h2>Supported backends</h2>
+<table>
+<thead>
+<tr>
+<th>Backend</th>
+<th>Target devices</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="docs/build.md#blas-build">BLAS</a></td>
+<td>All</td>
+</tr>
+<tr>
+<td><a href="docs/backend/BLIS.md">BLIS</a></td>
+<td>All</td>
+</tr>
+<tr>
+<td><a href="docs/build.md#cann">CANN</a></td>
+<td>Huawei Ascend NPU</td>
+</tr>
+<tr>
+<td><a href="docs/build.md#cuda">CUDA</a></td>
+<td>Nvidia GPU</td>
+</tr>
+<tr>
+<td><a href="docs/build.md#hip">HIP</a></td>
+<td>AMD GPU</td>
+</tr>
+<tr>
+<td><a href="docs/backend/snapdragon/README.md">Hexagon</a></td>
+<td>Snapdragon</td>
+</tr>
+<tr>
+<td><a href="docs/backend/zDNN.md">IBM zDNN</a></td>
+<td>IBM Z &amp; LinuxONE</td>
+</tr>
+<tr>
+<td><a href="docs/build.md#musa">MUSA</a></td>
+<td>Moore Threads GPU</td>
+</tr>
+<tr>
+<td><a href="docs/build.md#metal-build">Metal</a></td>
+<td>Apple Silicon</td>
+</tr>
+<tr>
+<td><a href="docs/backend/OPENCL.md">OpenCL</a></td>
+<td>Adreno GPU</td>
+</tr>
+<tr>
+<td><a href="docs/backend/OPENVINO.md">OpenVINO [In Progress]</a></td>
+<td>Intel CPUs, GPUs, and NPUs</td>
+</tr>
+<tr>
+<td><a href="https://github.com/ggml-org/llama.cpp/tree/master/tools/rpc">RPC</a></td>
+<td>All</td>
+</tr>
+<tr>
+<td><a href="docs/backend/SYCL.md">SYCL</a></td>
+<td>Intel GPU</td>
+</tr>
+<tr>
+<td><a href="docs/backend/VirtGPU.md">VirtGPU</a></td>
+<td>VirtGPU APIR</td>
+</tr>
+<tr>
+<td><a href="docs/build.md#vulkan">Vulkan</a></td>
+<td>GPU</td>
+</tr>
+<tr>
+<td><a href="docs/build.md#webgpu">WebGPU</a></td>
+<td>All</td>
+</tr>
+<tr>
+<td><a href="docs/build.md#zendnn">ZenDNN</a></td>
+<td>AMD CPU</td>
+</tr>
+</tbody>
+</table>
+<h2>Documentation</h2>
+<h4>Tools</h4>
+<ul>
+<li><a href="tools/cli/README.md">cli</a></li>
+<li><a href="tools/completion/README.md">completion</a></li>
+<li><a href="tools/server/README.md">server</a></li>
+<li><a href="grammars/README.md">GBNF grammars</a></li>
+</ul>
+<h4>Development</h4>
+<ul>
+<li><a href="docs/build.md">How to build</a></li>
+<li><a href="docs/docker.md">Running on Docker</a></li>
+<li><a href="docs/android.md">Build on Android</a></li>
+<li><a href="docs/multi-gpu.md">Multi-GPU usage</a></li>
+<li><a href="docs/development/token_generation_performance_tips.md">Performance troubleshooting</a></li>
+<li><a href="https://github.com/ggml-org/llama.cpp/wiki/GGML-Tips-&amp;-Tricks">GGML tips &amp; tricks</a></li>
+<li><a href="docs/xcframework.md">XCFramework</a></li>
+<li><a href="docs/completions.md">Completions</a></li>
+<li><a href="docs/models.md">Models</a></li>
+<li><a href="docs/release.md">Release process</a></li>
+</ul>
+<h2>Contributing</h2>
+<ul>
+<li>Contributors can open PRs</li>
+<li>Collaborators will be invited based on contributions</li>
+<li>Maintainers can push to branches in the <code>llama.cpp</code> repo and merge PRs into the <code>master</code> branch</li>
+<li>Any help with managing issues, PRs and projects is very appreciated!</li>
+<li>Read the <a href="CONTRIBUTING.md">CONTRIBUTING.md</a> for more information</li>
+</ul>
+<h2>Acknowledgements</h2>
+<ul>
+<li><a href="https://github.com/yhirose/cpp-httplib">yhirose/cpp-httplib</a> - Single-header HTTP server, used by <code>llama-server</code> - MIT license</li>
+<li><a href="https://github.com/nothings/stb">nothings/stb</a> - Single-header image format decoder, used by multimodal subsystem - Public domain</li>
+<li><a href="https://github.com/nlohmann/json">nlohmann/json</a> - Single-header JSON library, used by various tools/examples - MIT License</li>
+<li><a href="https://github.com/mackron/miniaudio">mackron/miniaudio</a> - Single-header audio format decoder, used by multimodal subsystem - Public domain</li>
+<li><a href="https://github.com/sheredom/subprocess.h">sheredom/subprocess.h</a> - Single-header process launching solution for C and C++ - Public domain</li>
+</ul>

@@ -1,0 +1,406 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/pytorch/pytorch/raw/main/docs/source/_static/img/pytorch-logo-light.png" />
+  <source media="(prefers-color-scheme: light)" srcset="https://github.com/pytorch/pytorch/raw/main/docs/source/_static/img/pytorch-logo-dark.png" />
+  <img src="https://github.com/pytorch/pytorch/raw/main/docs/source/_static/img/pytorch-logo-dark.png" alt="PyTorch logo" />
+</picture>
+<hr />
+<p>PyTorch is a Python package that provides two high-level features:</p>
+<ul>
+<li>Tensor computation (like NumPy) with strong GPU acceleration</li>
+<li>Deep neural networks built on a tape-based autograd system</li>
+</ul>
+<p>You can reuse your favorite Python packages such as NumPy, SciPy, and Cython to extend PyTorch when needed.</p>
+<p>Our trunk health (Continuous Integration signals) can be found at <a href="https://hud.pytorch.org/ci/pytorch/pytorch/main">hud.pytorch.org</a>.</p>
+<!-- toc -->
+<ul>
+<li><a href="#more-about-pytorch">More About PyTorch</a>
+<ul>
+<li><a href="#a-gpu-ready-tensor-library">A GPU-Ready Tensor Library</a></li>
+<li><a href="#dynamic-neural-networks-tape-based-autograd">Dynamic Neural Networks: Tape-Based Autograd</a></li>
+<li><a href="#python-first">Python First</a></li>
+<li><a href="#imperative-experiences">Imperative Experiences</a></li>
+<li><a href="#fast-and-lean">Fast and Lean</a></li>
+<li><a href="#extensions-without-pain">Extensions Without Pain</a></li>
+</ul>
+</li>
+<li><a href="#installation">Installation</a>
+<ul>
+<li><a href="#binaries">Binaries</a>
+<ul>
+<li><a href="#nvidia-jetson-platforms">NVIDIA Jetson Platforms</a></li>
+</ul>
+</li>
+<li><a href="#from-source">From Source</a>
+<ul>
+<li><a href="#prerequisites">Prerequisites</a>
+<ul>
+<li><a href="#nvidia-cuda-support">NVIDIA CUDA Support</a></li>
+<li><a href="#amd-rocm-support">AMD ROCm Support</a></li>
+<li><a href="#intel-gpu-support">Intel GPU Support</a></li>
+</ul>
+</li>
+<li><a href="#get-the-pytorch-source">Get the PyTorch Source</a></li>
+<li><a href="#install-dependencies">Install Dependencies</a></li>
+<li><a href="#install-pytorch">Install PyTorch</a>
+<ul>
+<li><a href="#adjust-build-options-optional">Adjust Build Options (Optional)</a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li><a href="#docker-image">Docker Image</a>
+<ul>
+<li><a href="#using-pre-built-images">Using pre-built images</a></li>
+<li><a href="#building-the-image-yourself">Building the image yourself</a></li>
+</ul>
+</li>
+<li><a href="#previous-versions">Previous Versions</a></li>
+</ul>
+</li>
+<li><a href="#getting-started">Getting Started</a></li>
+<li><a href="#resources">Resources</a></li>
+<li><a href="#communication">Communication</a></li>
+<li><a href="#releases-and-contributing">Releases and Contributing</a></li>
+<li><a href="#the-team">The Team</a></li>
+<li><a href="#license">License</a></li>
+</ul>
+<!-- tocstop -->
+<h2>More About PyTorch</h2>
+<p><a href="https://pytorch.org/tutorials/beginner/basics/intro.html">Learn the basics of PyTorch</a></p>
+<p>At a granular level, PyTorch is a library that consists of the following components:</p>
+<table>
+<thead>
+<tr>
+<th>Component</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://pytorch.org/docs/stable/torch.html"><strong>torch</strong></a></td>
+<td>A Tensor library like NumPy, with strong GPU support</td>
+</tr>
+<tr>
+<td><a href="https://pytorch.org/docs/stable/autograd.html"><strong>torch.autograd</strong></a></td>
+<td>A tape-based automatic differentiation library that supports all differentiable Tensor operations in torch</td>
+</tr>
+<tr>
+<td><a href="https://pytorch.org/docs/stable/nn.html"><strong>torch.nn</strong></a></td>
+<td>A neural networks library deeply integrated with autograd designed for maximum flexibility</td>
+</tr>
+<tr>
+<td><a href="https://pytorch.org/docs/stable/multiprocessing.html"><strong>torch.multiprocessing</strong></a></td>
+<td>Python multiprocessing, but with magical memory sharing of torch Tensors across processes. Useful for data loading and Hogwild training</td>
+</tr>
+<tr>
+<td><a href="https://pytorch.org/docs/stable/data.html"><strong>torch.utils</strong></a></td>
+<td>DataLoader and other utility functions for convenience</td>
+</tr>
+</tbody>
+</table>
+<p>Usually, PyTorch is used either as:</p>
+<ul>
+<li>A replacement for NumPy to use the power of GPUs.</li>
+<li>A deep learning research platform that provides maximum flexibility and speed.</li>
+</ul>
+<p>Elaborating Further:</p>
+<h3>A GPU-Ready Tensor Library</h3>
+<p>If you use NumPy, then you have used Tensors (a.k.a. ndarray).</p>
+<p><img src="https://github.com/pytorch/pytorch/raw/main/docs/source/_static/img/tensor_illustration.png" alt="Tensor illustration" /></p>
+<p>PyTorch provides Tensors that can live either on the CPU or the GPU and accelerates the
+computation by a huge amount.</p>
+<p>We provide a wide variety of tensor routines to accelerate and fit your scientific computation needs
+such as slicing, indexing, mathematical operations, linear algebra, reductions.
+And they are fast!</p>
+<h3>Dynamic Neural Networks: Tape-Based Autograd</h3>
+<p>PyTorch has a unique way of building neural networks: using and replaying a tape recorder.</p>
+<p>Most frameworks such as TensorFlow, Theano, Caffe, and CNTK have a static view of the world.
+One has to build a neural network and reuse the same structure again and again.
+Changing the way the network behaves means that one has to start from scratch.</p>
+<p>With PyTorch, we use a technique called reverse-mode auto-differentiation, which allows you to
+change the way your network behaves arbitrarily with zero lag or overhead. Our inspiration comes
+from several research papers on this topic, as well as current and past work such as
+<a href="https://github.com/twitter/torch-autograd">torch-autograd</a>,
+<a href="https://github.com/HIPS/autograd">autograd</a>,
+<a href="https://chainer.org">Chainer</a>, etc.</p>
+<p>While this technique is not unique to PyTorch, it's one of the fastest implementations of it to date.
+You get the best of speed and flexibility for your crazy research.</p>
+<p><img src="https://github.com/pytorch/pytorch/raw/main/docs/source/_static/img/dynamic_graph.gif" alt="Dynamic graph" /></p>
+<h3>Python First</h3>
+<p>PyTorch is not a Python binding into a monolithic C++ framework.
+It is built to be deeply integrated into Python.
+You can use it naturally like you would use <a href="https://www.numpy.org/">NumPy</a> / <a href="https://www.scipy.org/">SciPy</a> / <a href="https://scikit-learn.org">scikit-learn</a> etc.
+You can write your new neural network layers in Python itself, using your favorite libraries
+and use packages such as <a href="https://cython.org/">Cython</a> and <a href="https://numba.pydata.org/">Numba</a>.
+Our goal is to not reinvent the wheel where appropriate.</p>
+<h3>Imperative Experiences</h3>
+<p>PyTorch is designed to be intuitive, linear in thought, and easy to use.
+When you execute a line of code, it gets executed. There isn't an asynchronous view of the world.
+When you drop into a debugger or receive error messages and stack traces, understanding them is straightforward.
+The stack trace points to exactly where your code was defined.
+We hope you never spend hours debugging your code because of bad stack traces or asynchronous and opaque execution engines.</p>
+<h3>Fast and Lean</h3>
+<p>PyTorch has minimal framework overhead. We integrate acceleration libraries
+such as <a href="https://software.intel.com/mkl">Intel MKL</a> and NVIDIA (<a href="https://developer.nvidia.com/cudnn">cuDNN</a>, <a href="https://developer.nvidia.com/nccl">NCCL</a>) to maximize speed.
+At the core, its CPU and GPU Tensor and neural network backends
+are mature and have been tested for years.</p>
+<p>Hence, PyTorch is quite fast — whether you run small or large neural networks.</p>
+<p>The memory usage in PyTorch is extremely efficient compared to Torch or some of the alternatives.
+We've written custom memory allocators for the GPU to make sure that
+your deep learning models are maximally memory efficient.
+This enables you to train bigger deep learning models than before.</p>
+<h3>Extensions Without Pain</h3>
+<p>Writing new neural network modules, or interfacing with PyTorch's Tensor API, was designed to be straightforward
+and with minimal abstractions.</p>
+<p>You can write new neural network layers in Python using the torch API
+<a href="https://pytorch.org/tutorials/advanced/numpy_extensions_tutorial.html">or your favorite NumPy-based libraries such as SciPy</a>.</p>
+<p>If you want to write your layers in C/C++, we provide a convenient extension API that is efficient and with minimal boilerplate.
+No wrapper code needs to be written. You can see <a href="https://pytorch.org/tutorials/advanced/cpp_extension.html">a tutorial here</a> and <a href="https://github.com/pytorch/extension-cpp">an example here</a>.</p>
+<h2>Installation</h2>
+<h3>Binaries</h3>
+<p>Commands to install binaries via Conda or pip wheels are on our website: <a href="https://pytorch.org/get-started/locally/">https://pytorch.org/get-started/locally/</a></p>
+<h4>NVIDIA Jetson Platforms</h4>
+<p>Python wheels for NVIDIA's Jetson Nano, Jetson TX1/TX2, Jetson Xavier NX/AGX, and Jetson AGX Orin are provided <a href="https://forums.developer.nvidia.com/t/pytorch-for-jetson-version-1-10-now-available/72048">here</a> and the L4T container is published <a href="https://catalog.ngc.nvidia.com/orgs/nvidia/containers/l4t-pytorch">here</a></p>
+<p>They require JetPack 4.2 and above, and <a href="https://github.com/dusty-nv">@dusty-nv</a> and <a href="https://github.com/ptrblck">@ptrblck</a> are maintaining them.</p>
+<h3>From Source</h3>
+<h4>Prerequisites</h4>
+<p>If you are installing from source, you will need:</p>
+<ul>
+<li>Python 3.11 or later</li>
+<li>A compiler that fully supports C++20, such as clang or gcc (gcc 11.3.0 or newer is required, on Linux)</li>
+<li>Visual Studio or Visual Studio Build Tool (Windows only)</li>
+<li>At least 10 GB of free disk space</li>
+<li>30-60 minutes for the initial build (subsequent rebuilds are much faster)</li>
+</ul>
+<p>* PyTorch CI uses Visual C++ BuildTools, which come with Visual Studio Enterprise,
+Professional, or Community Editions. You can also install the build tools from
+<a href="https://visualstudio.microsoft.com/visual-cpp-build-tools/">https://visualstudio.microsoft.com/visual-cpp-build-tools/</a>. The build tools <em>do not</em>
+come with Visual Studio Code by default.</p>
+<p>An example of environment setup is shown below:</p>
+<ul>
+<li>Linux:</li>
+</ul>
+<pre><code class="language-bash">$ source &lt;CONDA_INSTALL_DIR&gt;/bin/activate
+$ conda create -y -n &lt;CONDA_NAME&gt;
+$ conda activate &lt;CONDA_NAME&gt;
+</code></pre>
+<ul>
+<li>Windows:</li>
+</ul>
+<pre><code class="language-bash">$ source &lt;CONDA_INSTALL_DIR&gt;\Scripts\activate.bat
+$ conda create -y -n &lt;CONDA_NAME&gt;
+$ conda activate &lt;CONDA_NAME&gt;
+$ call &quot;C:\Program Files\Microsoft Visual Studio\&lt;VERSION&gt;\Community\VC\Auxiliary\Build\vcvarsall.bat&quot; x64
+</code></pre>
+<p>A conda environment is not required.  You can also do a PyTorch build in a
+standard virtual environment, e.g., created with tools like <code>uv</code>, provided
+your system has installed all the necessary dependencies unavailable as pip
+packages (e.g., CUDA, MKL.)</p>
+<h5>NVIDIA CUDA Support</h5>
+<p>If you want to compile with CUDA support, <a href="https://pytorch.org/get-started/locally/">select a supported version of CUDA from our support matrix</a>, then install the following:</p>
+<ul>
+<li><a href="https://developer.nvidia.com/cuda-downloads">NVIDIA CUDA</a></li>
+<li><a href="https://developer.nvidia.com/cudnn">NVIDIA cuDNN</a> v9.0 or above</li>
+<li><a href="https://gist.github.com/ax3l/9489132">Compiler</a> compatible with CUDA</li>
+</ul>
+<p>Note: You could refer to the <a href="https://docs.nvidia.com/deeplearning/cudnn/backend/latest/reference/support-matrix.html">cuDNN Support Matrix</a> for cuDNN versions with the various supported CUDA, CUDA driver, and NVIDIA hardware.</p>
+<p>If you want to disable CUDA support, export the environment variable <code>USE_CUDA=0</code>.
+Other potentially useful environment variables are documented in <a href="./cmake/EnvVarForwarding.cmake"><code>cmake/EnvVarForwarding.cmake</code></a>.  If
+CUDA is installed in a non-standard location, set PATH so that the nvcc you
+want to use can be found (e.g., <code>export PATH=/usr/local/cuda-12.8/bin:$PATH</code>).</p>
+<p>If you are building for NVIDIA's Jetson platforms (Jetson Nano, TX1, TX2, AGX Xavier), Instructions to install PyTorch for Jetson Nano are <a href="https://devtalk.nvidia.com/default/topic/1049071/jetson-nano/pytorch-for-jetson-nano/">available here</a></p>
+<h5>AMD ROCm Support</h5>
+<p>If you want to compile with ROCm support, install</p>
+<ul>
+<li><a href="https://rocm.docs.amd.com/en/latest/deploy/linux/quick_start.html">AMD ROCm</a> 4.0 and above installation</li>
+<li>ROCm is currently supported only for Linux systems.</li>
+</ul>
+<p>By default the build system expects ROCm to be installed in <code>/opt/rocm</code>. If ROCm is installed in a different directory, the <code>ROCM_PATH</code> environment variable must be set to the ROCm installation directory. The build system automatically detects the AMD GPU architecture. Optionally, the AMD GPU architecture can be explicitly set with the <code>PYTORCH_ROCM_ARCH</code> environment variable <a href="https://rocm.docs.amd.com/projects/install-on-linux/en/latest/reference/system-requirements.html#supported-gpus">AMD GPU architecture</a></p>
+<p>If you want to disable ROCm support, export the environment variable <code>USE_ROCM=0</code>.
+Other potentially useful environment variables are documented in <a href="./cmake/EnvVarForwarding.cmake"><code>cmake/EnvVarForwarding.cmake</code></a>.</p>
+<h5>Intel GPU Support</h5>
+<p>If you want to compile with Intel GPU support, follow these</p>
+<ul>
+<li><a href="https://www.intel.com/content/www/us/en/developer/articles/tool/pytorch-prerequisites-for-intel-gpu.html">PyTorch Prerequisites for Intel GPUs</a> instructions.</li>
+<li>Intel GPU is supported for Linux and Windows.</li>
+</ul>
+<p>If you want to disable Intel GPU support, export the environment variable <code>USE_XPU=0</code>.
+Other potentially useful environment variables are documented in <a href="./cmake/EnvVarForwarding.cmake"><code>cmake/EnvVarForwarding.cmake</code></a>.</p>
+<h4>Get the PyTorch Source</h4>
+<pre><code class="language-bash">git clone https://github.com/pytorch/pytorch
+cd pytorch
+# if you are updating an existing checkout
+git submodule sync
+git submodule update --init --recursive
+</code></pre>
+<h4>Install Dependencies</h4>
+<p><strong>Common</strong></p>
+<pre><code class="language-bash"># Run this command from the PyTorch directory after cloning the source code using the “Get the PyTorch Source“ section above
+pip install --group dev
+</code></pre>
+<p><strong>On Linux</strong></p>
+<pre><code class="language-bash">pip install mkl-static mkl-include
+# CUDA only: Add LAPACK support for the GPU if needed
+# magma installation: run with active conda environment. specify CUDA version to install
+.ci/docker/common/install_magma_conda.sh 12.4
+
+# (optional) If using torch.compile with inductor/triton, install the matching version of triton
+# Run from the pytorch directory after cloning
+# For Intel GPU support, please explicitly `export USE_XPU=1` before running command.
+make triton
+</code></pre>
+<p><strong>On Windows</strong></p>
+<pre><code class="language-bash">pip install mkl-static mkl-include
+# Add these packages if torch.distributed is needed.
+# Distributed package support on Windows is a prototype feature and is subject to changes.
+conda install -c conda-forge libuv=1.51
+</code></pre>
+<h4>Install PyTorch</h4>
+<p><strong>On Linux</strong></p>
+<p>If you're compiling for AMD ROCm then first run this command:</p>
+<pre><code class="language-bash"># Only run this if you're compiling for ROCm
+python tools/amd_build/build_amd.py
+</code></pre>
+<p>Install PyTorch</p>
+<pre><code class="language-bash"># the CMake prefix for conda environment
+export CMAKE_PREFIX_PATH=&quot;${CONDA_PREFIX:-'$(dirname $(which conda))/../'}:${CMAKE_PREFIX_PATH}&quot;
+python -m pip install --no-build-isolation -v -e .
+
+# the CMake prefix for non-conda environment, e.g. Python venv
+# call following after activating the venv
+export CMAKE_PREFIX_PATH=&quot;${VIRTUAL_ENV}:${CMAKE_PREFIX_PATH}&quot;
+</code></pre>
+<p><strong>On macOS</strong></p>
+<pre><code class="language-bash">python -m pip install --no-build-isolation -v -e .
+</code></pre>
+<p><strong>On Windows</strong></p>
+<p>If you want to build legacy python code, please refer to <a href="https://github.com/pytorch/pytorch/blob/main/CONTRIBUTING.md#building-on-legacy-code-and-cuda">Building on legacy code and CUDA</a></p>
+<p><strong>CPU-only builds</strong></p>
+<p>In this mode PyTorch computations will run on your CPU, not your GPU.</p>
+<pre><code class="language-cmd">python -m pip install --no-build-isolation -v -e .
+</code></pre>
+<p>Note on OpenMP: The desired OpenMP implementation is Intel OpenMP (iomp). In order to link against iomp, you'll need to manually download the library and set up the building environment by tweaking <code>CMAKE_INCLUDE_PATH</code> and <code>LIB</code>. The instruction <a href="https://docs.pytorch.org/docs/main/notes/windows.html#building-from-source">here</a> is an example for setting up both MKL and Intel OpenMP. Without these configurations for CMake, Microsoft Visual C OpenMP runtime (vcomp) will be used.</p>
+<p><strong>CUDA based build</strong></p>
+<p>In this mode PyTorch computations will leverage your GPU via CUDA for faster number crunching</p>
+<p><a href="https://docs.nvidia.com/gameworks/content/gameworkslibrary/nvtx/nvidia_tools_extension_library_nvtx.htm">NVTX</a> is needed to build PyTorch with CUDA.
+NVTX is a part of CUDA distributive, where it is called &quot;Nsight Compute&quot;. To install it onto an already installed CUDA run CUDA installation once again and check the corresponding checkbox.
+Make sure that CUDA with Nsight Compute is installed after Visual Studio.</p>
+<p>Currently, VS 2017 / 2019, and Ninja are supported as the generator of CMake. If <code>ninja.exe</code> is detected in <code>PATH</code>, then Ninja will be used as the default generator, otherwise, it will use VS 2017 / 2019.
+<br/> If Ninja is selected as the generator, the latest MSVC will get selected as the underlying toolchain.</p>
+<p>Additional libraries such as
+<a href="https://developer.nvidia.com/magma">Magma</a>, <a href="https://github.com/oneapi-src/oneDNN">oneDNN, a.k.a. MKLDNN or DNNL</a>, and <a href="https://github.com/mozilla/sccache">Sccache</a> are often needed. Please refer to the <a href="https://github.com/pytorch/pytorch/tree/main/.ci/pytorch/win-test-helpers/installation-helpers">installation-helper</a> to install them.</p>
+<p>You can refer to the <a href="https://github.com/pytorch/pytorch/blob/main/.ci/pytorch/win-test-helpers/build_pytorch.bat">build_pytorch.bat</a> script for some other environment variables configurations</p>
+<pre><code class="language-cmd">cmd
+
+:: Set the environment variables after you have downloaded and unzipped the mkl package,
+:: else CMake would throw an error as `Could NOT find OpenMP`.
+set CMAKE_INCLUDE_PATH={Your directory}\mkl\include
+set LIB={Your directory}\mkl\lib;%LIB%
+
+:: Read the content in the previous section carefully before you proceed.
+:: [Optional] If you want to override the underlying toolset used by Ninja and Visual Studio with CUDA, please run the following script block.
+:: &quot;Visual Studio 2019 Developer Command Prompt&quot; will be run automatically.
+:: Make sure you have CMake &gt;= 3.12 before you do this when you use the Visual Studio generator.
+set CMAKE_GENERATOR_TOOLSET_VERSION=14.27
+set DISTUTILS_USE_SDK=1
+for /f &quot;usebackq tokens=*&quot; %i in (`&quot;%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe&quot; -version [15^,17^) -products * -latest -property installationPath`) do call &quot;%i\VC\Auxiliary\Build\vcvarsall.bat&quot; x64 -vcvars_ver=%CMAKE_GENERATOR_TOOLSET_VERSION%
+
+:: [Optional] If you want to override the CUDA host compiler
+set CUDAHOSTCXX=C:\Program Files (x86)\Microsoft Visual Studio\2019\Community\VC\Tools\MSVC\14.27.29110\bin\HostX64\x64\cl.exe
+
+python -m pip install --no-build-isolation -v -e .
+</code></pre>
+<p><strong>Intel GPU builds</strong></p>
+<p>In this mode PyTorch with Intel GPU support will be built.</p>
+<p>Please make sure <a href="#prerequisites">the common prerequisites</a> as well as <a href="#intel-gpu-support">the prerequisites for Intel GPU</a> are properly installed and the environment variables are configured prior to starting the build. For build tool support, <code>Visual Studio 2022</code> is required.</p>
+<p>Then PyTorch can be built with the command:</p>
+<pre><code class="language-cmd">:: CMD Commands:
+:: Set the CMAKE_PREFIX_PATH to help find corresponding packages
+:: %CONDA_PREFIX% only works after `conda activate custom_env`
+
+if defined CMAKE_PREFIX_PATH (
+    set &quot;CMAKE_PREFIX_PATH=%CONDA_PREFIX%\Library;%CMAKE_PREFIX_PATH%&quot;
+) else (
+    set &quot;CMAKE_PREFIX_PATH=%CONDA_PREFIX%\Library&quot;
+)
+
+python -m pip install --no-build-isolation -v -e .
+</code></pre>
+<h5>Adjust Build Options (Optional)</h5>
+<p>You can adjust the configuration of CMake variables through environment variables, which the
+build forwards to CMake (see <a href="./cmake/EnvVarForwarding.cmake"><code>cmake/EnvVarForwarding.cmake</code></a> for
+the full list). For example, pointing the build at a specific Conda prefix, CuDNN, or BLAS:</p>
+<p>On Linux</p>
+<pre><code class="language-bash">export CMAKE_PREFIX_PATH=&quot;${CONDA_PREFIX:-'$(dirname $(which conda))/../'}:${CMAKE_PREFIX_PATH}&quot;
+spin develop
+</code></pre>
+<p>On macOS</p>
+<pre><code class="language-bash">export CMAKE_PREFIX_PATH=&quot;${CONDA_PREFIX:-'$(dirname $(which conda))/../'}:${CMAKE_PREFIX_PATH}&quot;
+MACOSX_DEPLOYMENT_TARGET=11.0 spin develop
+</code></pre>
+<p>After a first <code>spin develop</code>, you can inspect or adjust the CMake cache interactively with
+<code>ccmake build</code> (or <code>cmake-gui build</code>) and rebuild with <code>spin develop</code>; your edits persist, because
+reconfiguration does not use <code>--fresh</code> and environment variables only seed cache entries that are
+not already set. The corollary: once a variable is in the cache, changing its environment variable
+no longer affects it -- edit the cache directly (or delete <code>build/CMakeCache.txt</code>) to change it.
+The build type and compiler are the exception; the build always re-applies them.</p>
+<h3>Docker Image</h3>
+<h4>Using pre-built images</h4>
+<p>You can also pull a pre-built docker image from Docker Hub and run with docker v23.0+</p>
+<pre><code class="language-bash">docker run --gpus all --rm -ti --ipc=host pytorch/pytorch:latest
+</code></pre>
+<p>Please note that PyTorch uses shared memory to share data between processes, so if torch multiprocessing is used (e.g.
+for multithreaded data loaders) the default shared memory segment size that container runs with is not enough, and you
+should increase shared memory size either with <code>--ipc=host</code> or <code>--shm-size</code> command line options to <code>nvidia-docker run</code>.</p>
+<h4>Building the image yourself</h4>
+<p><strong>NOTE:</strong> Must be built with a Docker version &gt;= 23.0</p>
+<p>The Dockerfile is supplied to build images with CUDA 12.6 support and cuDNN v9.
+You can pass <code>PYTHON_VERSION=x.y</code> make variable to specify which Python version is to be used by Miniconda, or leave it
+unset to use the default, as the Dockerfile uses system Python.</p>
+<pre><code class="language-bash">make -f docker.Makefile
+# images are tagged as docker.io/${your_docker_username}/pytorch
+</code></pre>
+<p>You can also pass the <code>CMAKE_VARS=&quot;...&quot;</code> environment variable to specify additional CMake variables to be passed to CMake during the build.
+See <a href="./cmake/EnvVarForwarding.cmake"><code>cmake/EnvVarForwarding.cmake</code></a> for the list of available variables.</p>
+<pre><code class="language-bash">make -f docker.Makefile
+</code></pre>
+<h3>Previous Versions</h3>
+<p>Installation instructions and binaries for previous PyTorch versions may be found
+on <a href="https://pytorch.org/get-started/previous-versions">our website</a>.</p>
+<h2>Getting Started</h2>
+<p>Pointers to get you started:</p>
+<ul>
+<li><a href="https://pytorch.org/tutorials/">Tutorials: get you started with understanding and using PyTorch</a></li>
+<li><a href="https://github.com/pytorch/examples">Examples: easy to understand PyTorch code across all domains</a></li>
+<li><a href="https://pytorch.org/docs/">The API Reference</a></li>
+<li><a href="https://github.com/pytorch/pytorch/blob/main/GLOSSARY.md">Glossary</a></li>
+</ul>
+<h2>Resources</h2>
+<ul>
+<li><a href="https://pytorch.org/">PyTorch.org</a></li>
+<li><a href="https://pytorch.org/tutorials/">PyTorch Tutorials</a></li>
+<li><a href="https://github.com/pytorch/examples">PyTorch Examples</a></li>
+<li><a href="https://pytorch.org/hub/">PyTorch Models</a></li>
+<li><a href="https://www.udacity.com/course/deep-learning-pytorch--ud188">Intro to Deep Learning with PyTorch from Udacity</a></li>
+<li><a href="https://www.udacity.com/course/intro-to-machine-learning-nanodegree--nd229">Intro to Machine Learning with PyTorch from Udacity</a></li>
+<li><a href="https://www.coursera.org/learn/deep-neural-networks-with-pytorch">Deep Neural Networks with PyTorch from Coursera</a></li>
+<li><a href="https://twitter.com/PyTorch">PyTorch Twitter</a></li>
+<li><a href="https://pytorch.org/blog/">PyTorch Blog</a></li>
+<li><a href="https://www.youtube.com/channel/UCWXI5YeOsh03QvJ59PMaXFw">PyTorch YouTube</a></li>
+</ul>
+<h2>Communication</h2>
+<ul>
+<li>Forums: Discuss implementations, research, etc. <a href="https://discuss.pytorch.org">https://discuss.pytorch.org</a></li>
+<li>GitHub Issues: Bug reports, feature requests, install issues, RFCs, thoughts, etc. See the <a href="CONTRIBUTING.md#issue-lifecycle">issue lifecycle</a> for how they are handled.</li>
+<li>Slack: The <a href="https://pytorch.slack.com/">PyTorch Slack</a> hosts a primary audience of moderate to experienced PyTorch users and developers for general chat, online discussions, collaboration, etc.</li>
+<li>Facebook Page: Important announcements about PyTorch. <a href="https://www.facebook.com/pytorch">https://www.facebook.com/pytorch</a></li>
+<li>For brand guidelines, please visit our website at <a href="https://pytorch.org/">pytorch.org</a></li>
+</ul>
+<h2>Releases and Contributing</h2>
+<p>To report issues or contribute changes to PyTorch, see <a href="CONTRIBUTING.md">CONTRIBUTING.md</a>.
+For information about PyTorch releases, see <a href="RELEASE.md">RELEASE.md</a>.</p>
+<h2>The Team</h2>
+<p>PyTorch is a community-driven project with several skillful <a href="https://docs.pytorch.org/docs/stable/community/persons_of_interest.html">engineers and researchers</a> contributing to it.</p>
+<p>Note: This project is unrelated to <a href="https://github.com/hughperkins/pytorch">hughperkins/pytorch</a> with the same name. Hugh is a valuable contributor to the Torch community and has helped with many things Torch and PyTorch.</p>
+<h2>License</h2>
+<p>PyTorch has a BSD-style license, as found in the <a href="LICENSE">LICENSE</a> file.</p>
