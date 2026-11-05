@@ -1866,17 +1866,19 @@ final class HtmlPainter {
       true => (top + run.baseline).roundToDouble() - run.baseline,
       false => top,
     };
-    if (_selection.rangeIn(run) case (final start, final end)) {
-      final paragraph = _engine.inline.paragraphFor(run);
-      _selectionPaint.color = ui.Color(
-        ControlPainter.selectionColorOf(_engine),
-      );
-      for (final box in paragraph.getBoxesForRange(start, end)) {
-        canvas.drawRect(
-          box.toRect().shift(ui.Offset(left, textTop)),
-          _selectionPaint,
-        );
-      }
+    final selected = switch (_selection.rangeIn(run)) {
+      (final start, final end) => _selectedRects(
+        run,
+        start,
+        end,
+        left,
+        textTop,
+      ),
+      null => const <ui.Rect>[],
+    };
+    if (selected.isNotEmpty) canvas.save();
+    for (final rect in selected) {
+      canvas.clipRect(rect, clipOp: ui.ClipOp.difference);
     }
     switch (_boxesNeedParagraph(run)) {
       case true:
@@ -1884,12 +1886,84 @@ final class HtmlPainter {
       case false:
         _paintRecordedText(canvas, run, left, top);
     }
+    if (selected.isNotEmpty) {
+      canvas.restore();
+      _paintSelected(canvas, run, selected, left, textTop);
+    }
     if (_selection.caretIn(run) case final offset?) {
       _paintCaret(canvas, run, offset, left, textTop);
     }
     for (var index = 0; index < run.brokenImages.length; index++) {
       _paintBrokenInLine(canvas, run, index, left, top);
     }
+  }
+
+  /// Where the text of [run] from [start] up to [end] is selected: each
+  /// stretch as tall as its line, as Chrome highlights it.
+  List<ui.Rect> _selectedRects(
+    InlineRun run,
+    int start,
+    int end,
+    double left,
+    double textTop,
+  ) {
+    final paragraph = _engine.inline.paragraphFor(run);
+    final lines = switch (paragraph) {
+      final LaidParagraph laid when laid.lines.count > 0 => laid.lines,
+      _ => null,
+    };
+    return [
+      for (final box in paragraph.getBoxesForRange(start, end))
+        if (box.right > box.left)
+          switch (lines) {
+            final laid? => () {
+              final line = laid.lineAt((box.top + box.bottom) / 2);
+              return ui.Rect.fromLTWH(
+                left + box.left,
+                textTop + laid.topOf(line),
+                box.right - box.left,
+                laid.heightOf(line),
+              );
+            }(),
+            null => box.toRect().shift(ui.Offset(left, textTop)),
+          },
+    ];
+  }
+
+  /// Draws the highlight of the [selected] stretches of [run] and its text
+  /// over it in the highlight's own text color.
+  void _paintSelected(
+    ui.Canvas canvas,
+    InlineRun run,
+    List<ui.Rect> selected,
+    double left,
+    double textTop,
+  ) {
+    _selectionPaint.color = ui.Color(
+      ControlPainter.pageSelectionColorOf(_engine),
+    );
+    var bounds = selected.first;
+    final area = ui.Path();
+    for (final rect in selected) {
+      canvas.drawRect(rect, _selectionPaint);
+      area.addRect(rect);
+      bounds = bounds.expandToInclude(rect);
+    }
+    canvas
+      ..save()
+      ..clipPath(area)
+      ..saveLayer(
+        bounds,
+        ui.Paint()
+          ..colorFilter = const ui.ColorFilter.mode(
+            ui.Color(ControlPainter.selectedTextColor),
+            ui.BlendMode.srcIn,
+          ),
+      );
+    paintParagraph(canvas, _engine.inline.paragraphFor(run), left, textTop);
+    canvas
+      ..restore()
+      ..restore();
   }
 
   /// The picture of [run] at [index] that did not load, shown in the line

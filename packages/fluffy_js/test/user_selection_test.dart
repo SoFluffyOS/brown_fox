@@ -45,4 +45,13 @@ document.addEventListener('selectionchange', () => changes++);
     dom.run('getSelection().removeAllRanges();');
     expect(heard.last, 'null:null-null:null');
   });
+
+  test('a host that listens late hears what script selected before', () {
+    final dom = DomHarness('<p id="p">one two</p>');
+    dom.run("getSelection().selectAllChildren(document.getElementById('p'));");
+    final heard = <String>[];
+    dom.runtime.onScriptSelection = (anchor, focus) =>
+        heard.add('${anchor?.offset}-${focus?.offset}');
+    expect(heard, ['0-1']);
+  });
 }

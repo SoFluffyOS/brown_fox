@@ -25,6 +25,19 @@ final class ControlPainter {
   /// dark, deep enough for light text to read on it.
   static const int darkSelectionColor = 0xFF3A5A8C;
 
+  /// The highlight behind text selected on the page, and the color its
+  /// text takes, as Chrome draws a selection the page does not style.
+  static const int pageSelectionColor = 0xFF3367D1;
+  static const int selectedTextColor = 0xFFFFFFFF;
+
+  /// The page's selection highlight for the colours [engine]'s page is
+  /// shown in.
+  static int pageSelectionColorOf(LayoutEngine engine) =>
+      switch (engine.styles.isDark) {
+        true => darkSelectionColor,
+        false => pageSelectionColor,
+      };
+
   /// The selection highlight for the colours [engine]'s page is shown in.
   static int selectionColorOf(LayoutEngine engine) =>
       switch (engine.styles.isDark) {

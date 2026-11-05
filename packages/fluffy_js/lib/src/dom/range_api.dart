@@ -1192,8 +1192,18 @@ final class RangeApi {
     }
   }
 
-  /// Called after script changed the selection, with its anchor and focus.
-  void Function(BoundaryPoint? anchor, BoundaryPoint? focus)? onScriptChange;
+  /// Called after script changed the selection, with its anchor and focus;
+  /// set, it is told the selection script made before it was there.
+  void Function(BoundaryPoint? anchor, BoundaryPoint? focus)?
+  get onScriptChange => _onScriptChange;
+  set onScriptChange(
+    void Function(BoundaryPoint? anchor, BoundaryPoint? focus)? listener,
+  ) {
+    _onScriptChange = listener;
+    if (selection.range != null) _tellHost();
+  }
+
+  void Function(BoundaryPoint? anchor, BoundaryPoint? focus)? _onScriptChange;
 
   var _fromUser = false;
 

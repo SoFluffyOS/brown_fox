@@ -82,9 +82,10 @@ final class InteractionController {
     if (arena.tagAtom[node] == Atoms.text) {
       return TextPoint(node, selection.shownOffset(node, point.offset));
     }
+    // Text that is not drawn, such as a style sheet's, holds no point.
     final texts = [
       for (final inside in arena.descendants(node))
-        if (arena.tagAtom[inside] == Atoms.text) inside,
+        if (arena.tagAtom[inside] == Atoms.text && _drawn(inside)) inside,
     ];
     if (texts.isEmpty) return null;
     final children = <int>[];
@@ -110,6 +111,18 @@ final class InteractionController {
       }
     }
     return TextPoint(texts.first, 0);
+  }
+
+  /// Whether the text node [text] is drawn: no box around it is hidden
+  /// with `display: none`.
+  bool _drawn(int text) {
+    final arena = _arena;
+    var parent = arena.parentIdx[text];
+    while (parent != DocumentArena.noNode && arena.isElement(parent)) {
+      if (document.layout.style(parent).isDisplayNone) return false;
+      parent = arena.parentIdx[parent];
+    }
+    return true;
   }
 
   /// Tells the script engine what the user selected, for `getSelection()`.

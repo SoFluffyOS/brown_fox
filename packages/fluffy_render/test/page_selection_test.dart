@@ -148,10 +148,36 @@ void main() {
     final controller = InteractionController(doc);
     controller.pointerDown(51, 5, 0, clickCount: 2);
     final pixels = await renderPixels(doc, width: 120, height: 20);
-    expect(pixels.at(55, 5), ControlPainter.selectionColor);
-    expect(pixels.at(85, 5), ControlPainter.selectionColor);
+    expect(pixels.at(55, 5), ControlPainter.pageSelectionColor);
+    expect(pixels.at(85, 5), ControlPainter.pageSelectionColor);
     expect(pixels.at(45, 5), 0xFFFFFFFF);
     expect(pixels.at(5, 5), 0xFFFFFFFF);
+  });
+
+  test('the selection is as tall as its line, and its text turns white, as '
+      'Chrome draws it', () async {
+    final doc = layoutHtml(
+      '<p style="margin:0;font:10px/20px Ahem;color:black">aaaa bbbb</p>',
+    );
+    final controller = InteractionController(doc);
+    controller.pointerDown(51, 10, 0, clickCount: 2);
+    final pixels = await renderPixels(doc, width: 120, height: 20);
+    // The line is 20px tall, the glyphs 10px in its middle.
+    expect(pixels.at(55, 1), ControlPainter.pageSelectionColor);
+    expect(pixels.at(55, 10), ControlPainter.selectedTextColor);
+    expect(pixels.at(5, 10), 0xFF000000);
+  });
+
+  test('a script selection of an element skips text that is not drawn', () {
+    final doc = layoutHtml(
+      '<div id="d"><style>p{}</style><p>seen text</p></div>',
+    );
+    final source = _Source();
+    doc.scripts = source;
+    final controller = InteractionController(doc)..connectScripts();
+    final d = doc.byId('d');
+    source.listener?.call((node: d, offset: 0), (node: d, offset: 2));
+    expect(controller.selection.text, 'seen text');
   });
 
   test('a page in dark colours gets a deeper selection', () async {
@@ -181,7 +207,7 @@ void main() {
       final controller = InteractionController(doc);
       controller.pointerDown(51, 5, 0, clickCount: 2);
       final pixels = await renderPixels(doc, width: 120, height: 20);
-      expect(pixels.at(55, 5), ControlPainter.selectionColor);
+      expect(pixels.at(55, 5), ControlPainter.pageSelectionColor);
     },
   );
 

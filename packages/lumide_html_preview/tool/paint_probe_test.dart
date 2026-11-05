@@ -53,6 +53,8 @@ void main() {
           wallCapMs: 3000,
         );
         final document = session.document;
+        // The selections script made are drawn, as the view draws them.
+        InteractionController(document).connectScripts();
         // Pictures load when first painted.
         final warm = ui.PictureRecorder();
         HtmlPainter(
