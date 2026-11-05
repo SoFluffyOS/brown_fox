@@ -594,6 +594,14 @@ final class DeclarationParser {
       case Grammar.opacity:
         return _opacity(text);
       case Grammar.color:
+        // A colour property may take keywords of its own, as accent-color
+        // takes `auto`.
+        if (info.keywords case final allowed?) {
+          if (Kw.byName[lower] case final keyword?
+              when allowed.contains(keyword)) {
+            return CssValue.keyword(keyword);
+          }
+        }
         return ValueParser.color(text);
       case Grammar.fontSize:
         return _fontSize(lower);
