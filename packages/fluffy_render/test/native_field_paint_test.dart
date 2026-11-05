@@ -65,4 +65,19 @@ void main() {
     expect([pixels.at(0, 10), pixels.at(5, 10)], [0xFFD0D0D0, 0xFFEEEEEE]);
     expect([pixels.at(0, 40), pixels.at(5, 40)], [0xFF363636, 0xFF363636]);
   });
+
+  test("a text field's corner is a step of whole pixels, drawn without "
+      'antialiasing as by the theme', () async {
+    final document = layoutHtml(
+      '<!DOCTYPE html><input style="position:absolute;left:0;top:0;'
+      'margin:0;width:40px">',
+      width: 60,
+      height: 30,
+    );
+    final pixels = await renderPixels(document, width: 60, height: 30);
+    expect(
+      [pixels.at(0, 0), pixels.at(1, 0), pixels.at(0, 1), pixels.at(1, 1)],
+      [0xFFFFFFFF, 0xFF767676, 0xFF767676, 0xFFFFFFFF],
+    );
+  });
 }

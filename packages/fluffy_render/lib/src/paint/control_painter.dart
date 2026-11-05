@@ -242,14 +242,20 @@ final class ControlPainter {
       (false, true) => palette.background,
       (false, false) => style.backgroundColor,
     });
+    // Chrome's theme draws the field and its line without antialiasing,
+    // a corner a step of whole pixels.
+    _paint.isAntiAlias = false;
     canvas.drawRRect(shape, _paint);
+    _paint.isAntiAlias = true;
     _stroke
       ..color = ui.Color(switch (select) {
         true => style.numberOf(Prop.borderTopColor).toInt(),
         false => palette.border,
       })
-      ..strokeWidth = 1;
+      ..strokeWidth = 1
+      ..isAntiAlias = false;
     canvas.drawRRect(shape.deflate(0.5), _stroke);
+    _stroke.isAntiAlias = true;
   }
 
   /// Draws the resizer Chrome puts in the corner whose inner edges meet
