@@ -907,7 +907,12 @@ final class GridLayouter {
           };
           track.growth = math.max(track.growth, wanted);
         }
-        if (def.max.kind == _Size.fr && def.min.kind != _Size.length) {
+        // A flexible track of a grid with no definite size is as big as
+        // its items want, whatever its least size.
+        final flexes =
+            def.max.kind == _Size.fr &&
+            (def.min.kind != _Size.length || available == null);
+        if (flexes) {
           track.growth = math.max(track.growth, item.maxContribution);
         }
         if (def.fitContent) {

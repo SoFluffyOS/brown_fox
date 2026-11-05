@@ -326,4 +326,20 @@ void main() {
     expect(doc.boxOf('c').y, 36);
     expect(doc.boxOf('g').height, 100);
   });
+
+  // Numbers from headless Chrome.
+  const rows =
+      '.g { display: grid; grid-template-columns: 2fr 1.2fr; '
+      'grid-template-rows: minmax(0, 1fr) auto; gap: 16px; width: 400px }';
+
+  test('a flexible row of a grid of no set height is as tall as its items, '
+      'whatever its least size', () {
+    final doc = page(
+      '<!DOCTYPE html><body style="margin:0"><div id="g" class="g">'
+      '<div id="a">a</div><div style="height:50px"></div></div>',
+      css: rows,
+    );
+    expect(box(doc, 'a').height, 50);
+    expect(box(doc, 'g').height, 66);
+  });
 }
