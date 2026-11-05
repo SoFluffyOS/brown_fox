@@ -892,9 +892,10 @@ final class BlockLayouter {
       };
     }
     final below = runTop + run.height;
-    // Floats to the left that fit on a run of one line push it right, as
-    // the line then starts past them.
-    var pushed = 0.0;
+    // Floats that fit on a run of one line narrow it from their side, and
+    // the line stands in the room left as its alignment puts it.
+    var pushedLeft = 0.0;
+    var pushedRight = 0.0;
     for (final child in trailing) {
       final style = engine.style(child);
       final box = BoxMetrics(style, run.width, engine.units);
@@ -914,20 +915,30 @@ final class BlockLayouter {
           false => below,
         },
       );
-      if (fits) room -= outer;
-      if (fits && style.floatSide == Kw.left) pushed += outer;
+      if (!fits) continue;
+      room -= outer;
+      switch (style.floatSide == Kw.left) {
+        case true:
+          pushedLeft += outer;
+        case false:
+          pushedRight += outer;
+      }
     }
+    if (lines.length != 1 || pushedLeft + pushedRight == 0) return;
     final blockStyle = engine.style(run.block);
-    final startsLeft =
-        blockStyle.keywordOf(Prop.direction) != Kw.rtl &&
-        switch (blockStyle.keywordOf(Prop.textAlign)) {
-          Kw.left || Kw.start || Kw.justify => true,
-          _ => false,
-        };
-    if (pushed > 0 && lines.length == 1 && startsLeft) {
-      run.x += pushed;
-      engine.inline.placeRun(run);
-    }
+    final readsRight = blockStyle.keywordOf(Prop.direction) == Kw.rtl;
+    final shift = switch (blockStyle.keywordOf(Prop.textAlign)) {
+      Kw.center => (pushedLeft - pushedRight) / 2,
+      Kw.right => -pushedRight,
+      Kw.left => pushedLeft,
+      Kw.end when readsRight => pushedLeft,
+      Kw.end => -pushedRight,
+      _ when readsRight => -pushedRight,
+      _ => pushedLeft,
+    };
+    if (shift == 0) return;
+    run.x += shift;
+    engine.inline.placeRun(run);
   }
 
   /// Lays out the root [node] of an orthogonal flow: its height, as set or
