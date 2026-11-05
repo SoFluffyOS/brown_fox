@@ -448,8 +448,10 @@ final class BlockLayouter {
       engine.floatX = savedFloatX;
       engine.floatY = savedFloatY;
     }
-    if (ownFloats != null && !ownFloats.isEmpty && definiteHeight == null) {
-      // A block that forms its own context contains its floats.
+    // A block that forms its own context contains its floats; with a height
+    // of its own they still count as its content, which a table cell
+    // aligns within that height.
+    if (ownFloats != null && !ownFloats.isEmpty) {
       contentHeight = math.max(
         contentHeight,
         ownFloats.bottom - metrics.contentTop,
