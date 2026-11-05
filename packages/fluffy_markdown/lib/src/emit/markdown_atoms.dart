@@ -3,6 +3,13 @@ import 'package:fluffy_core/fluffy_core.dart';
 /// The tag and attribute names the Markdown tree uses that the atom table
 /// does not predefine, interned once per table.
 final class MarkdownAtoms {
+  /// The atoms of [atoms], made once per table: documents that share a
+  /// table, as a chat's messages do, share them.
+  factory MarkdownAtoms.of(AtomTable atoms) =>
+      _byTable[atoms] ??= MarkdownAtoms(atoms);
+
+  static final Expando<MarkdownAtoms> _byTable = Expando();
+
   MarkdownAtoms(AtomTable atoms)
     : del = atoms.intern('del'),
       start = atoms.intern('start'),

@@ -17,7 +17,7 @@ final class MarkdownBuilder {
     this.gfm = true,
     this.rawHtml = true,
     this.marker,
-  }) : atoms = MarkdownAtoms(arena.atoms) {
+  }) : atoms = MarkdownAtoms.of(arena.atoms) {
     _blockParser
       ..gfm = gfm
       ..htmlBlocks = rawHtml;
