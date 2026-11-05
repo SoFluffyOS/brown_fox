@@ -792,7 +792,11 @@ final class SvgFilterEffect {
     _FilterSpace space,
     ui.Rect region,
   ) {
-    final href = (_attribute(primitive, _href) ?? '').trim();
+    final href =
+        (_attribute(primitive, _href) ??
+                _attribute(primitive, _xlinkHref) ??
+                '')
+            .trim();
     if (href.isEmpty) return;
     if (href.startsWith('#')) {
       final element = host.elementById(href.substring(1));

@@ -123,6 +123,18 @@ void main() {
       expect(px.near(50, 50, 0xFF808080, tolerance: 2), isTrue);
     });
 
+    test('reads xlink:href', () async {
+      final px = await renderSvg(
+        '<svg xmlns="http://www.w3.org/2000/svg" '
+        'xmlns:xlink="http://www.w3.org/1999/xlink" width="100" '
+        'height="100"><defs><rect id="g" width="100" height="100" '
+        'fill="#00ff00"/><filter id="f" x="0" y="0" width="1" height="1">'
+        '<feImage xlink:href="#g"/></filter></defs>'
+        '<rect width="100" height="100" filter="url(#f)"/></svg>',
+      );
+      expect(px.at(50, 50), 0xFF00FF00);
+    });
+
     test('draws an element moved to the corner of its subregion', () async {
       final px = await renderSvg(
         svg(
