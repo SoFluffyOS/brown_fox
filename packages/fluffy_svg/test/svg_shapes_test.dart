@@ -89,4 +89,19 @@ void main() {
     expect(px.at(20, 20), white);
     expect(px.at(80, 80), green);
   });
+
+  test('paint-order paints the stroke under the fill when it comes first, '
+      'and a part named twice is an error', () async {
+    final px = await renderSvg(
+      svg(
+        '<rect x="20" y="10" width="60" height="30" fill="#00ff00" '
+        'stroke="red" stroke-width="10" paint-order="stroke"/>'
+        '<rect x="20" y="60" width="60" height="30" fill="#00ff00" '
+        'stroke="red" stroke-width="10" paint-order="stroke stroke"/>',
+      ),
+    );
+    // Inside the edge, the fill covers the inner half of the stroke.
+    expect(px.at(22, 25), green);
+    expect(px.at(22, 75), 0xFFFF0000);
+  });
 }

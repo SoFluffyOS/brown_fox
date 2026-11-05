@@ -1290,23 +1290,31 @@ final class SvgRenderer
         _use(canvas, node, copy);
         _paintContext = outerContext;
       case 'path':
-        if (visible) _drawShape(canvas, node, style, _pathOf(node));
-        _drawMarkers(canvas, node, style);
+        _paintShape(canvas, node, style, _pathOf(node), markers: true);
       case 'rect':
-        if (visible) _drawShape(canvas, node, style, _rect(node));
+        _paintShape(canvas, node, style, _rect(node));
       case 'circle':
-        if (visible) _drawShape(canvas, node, style, _circle(node));
+        _paintShape(canvas, node, style, _circle(node));
       case 'ellipse':
-        if (visible) _drawShape(canvas, node, style, _ellipse(node));
+        _paintShape(canvas, node, style, _ellipse(node));
       case 'line':
-        if (visible) _drawShape(canvas, node, style, _line(node));
-        _drawMarkers(canvas, node, style);
+        _paintShape(canvas, node, style, _line(node), markers: true);
       case 'polyline':
-        if (visible) _drawShape(canvas, node, style, _poly(node, close: false));
-        _drawMarkers(canvas, node, style);
+        _paintShape(
+          canvas,
+          node,
+          style,
+          _poly(node, close: false),
+          markers: true,
+        );
       case 'polygon':
-        if (visible) _drawShape(canvas, node, style, _poly(node, close: true));
-        _drawMarkers(canvas, node, style);
+        _paintShape(
+          canvas,
+          node,
+          style,
+          _poly(node, close: true),
+          markers: true,
+        );
       case 'text':
         if (visible) _drawText(canvas, node, style);
       case 'image':
@@ -1809,14 +1817,94 @@ final class SvgRenderer
     return path;
   }
 
+  /// Paints [path], the shape of [node], and its markers when it has
+  /// them, in the order `paint-order` gives: fill, stroke and markers
+  /// unless it names others first.
+  void _paintShape(
+    ui.Canvas canvas,
+    int node,
+    ComputedStyle style,
+    ui.Path path, {
+    bool markers = false,
+  }) {
+    final visible = style.isVisible;
+    for (final part in _paintOrder(style)) {
+      switch (part) {
+        case _PaintPart.fill when visible:
+          _drawShape(canvas, node, style, path, stroke: false);
+        case _PaintPart.stroke when visible:
+          _drawShape(canvas, node, style, path, fill: false);
+        case _PaintPart.markers when markers:
+          _drawMarkers(canvas, node, style);
+        default:
+          break;
+      }
+    }
+  }
+
+  static const List<_PaintPart> _normalOrder = [
+    _PaintPart.fill,
+    _PaintPart.stroke,
+    _PaintPart.markers,
+  ];
+
+  /// The parts of a shape in the order its `paint-order` paints them: those
+  /// it names, then the rest in their normal order; the normal order for a
+  /// value that is an error.
+  List<_PaintPart> _paintOrder(ComputedStyle style) {
+    final atom = style.rawAtom(Prop.paintOrder);
+    if (atom < 0) return _normalOrder;
+    final named = <_PaintPart>[];
+    for (final word
+        in _atoms
+            .resolve(atom)
+            .trim()
+            .toLowerCase()
+            .split(
+              RegExp(r'\s+'),
+            )) {
+      final part = switch (word) {
+        'fill' => _PaintPart.fill,
+        'stroke' => _PaintPart.stroke,
+        'markers' => _PaintPart.markers,
+        _ => null,
+      };
+      if (part == null) {
+        if (word == 'normal' || word.isEmpty) continue;
+        return _normalOrder;
+      }
+      // A part named twice makes the value an error.
+      if (named.contains(part)) return _normalOrder;
+      named.add(part);
+    }
+    return [
+      ...named,
+      for (final part in _normalOrder)
+        if (!named.contains(part)) part,
+    ];
+  }
+
   void _drawShape(
     ui.Canvas canvas,
     int node,
     ComputedStyle style,
-    ui.Path path,
-  ) {
+    ui.Path path, {
+    bool fill = true,
+    bool stroke = true,
+  }) {
     _activeCanvas = canvas;
     final bounds = path.getBounds();
+    if (fill) _fillShape(canvas, node, style, path, bounds);
+    if (stroke) _strokeShape(canvas, style, path, bounds);
+  }
+
+  void _fillShape(
+    ui.Canvas canvas,
+    int node,
+    ComputedStyle style,
+    ui.Path path,
+    ui.Rect bounds,
+  ) {
     final fill = _paintFor(
       style,
       Prop.fill,
@@ -1836,6 +1924,14 @@ final class SvgRenderer
       };
       canvas.drawPath(path, fill);
     }
+  }
+
+  void _strokeShape(
+    ui.Canvas canvas,
+    ComputedStyle style,
+    ui.Path path,
+    ui.Rect bounds,
+  ) {
     final width = _strokeWidthOf(style);
     if (width <= 0) return;
     final stroke = _paintFor(
@@ -2421,6 +2517,9 @@ final class SvgRenderer
     _textLayout.draw(canvas, node, style);
   }
 }
+
+/// The parts of a shape `paint-order` orders.
+enum _PaintPart { fill, stroke, markers }
 
 /// What the `filter` of an element asks for.
 sealed class _Filter {
