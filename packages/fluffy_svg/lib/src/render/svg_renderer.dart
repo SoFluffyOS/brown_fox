@@ -1199,42 +1199,51 @@ final class SvgRenderer
   /// before it drew. In a list, a URL that names no filter is left out, as
   /// Chrome leaves it.
   _Filter _filterOfText(String text) {
-    final match = RegExp(
-      r'''^url\(\s*["']?#([^"')\s]+)["']?\s*\)$''',
+    final single = RegExp(
+      r'^url\(((?:[^()]|\([^()]*\))*)\)$',
+      caseSensitive: false,
     ).firstMatch(text);
-    if (match == null) {
-      final calls = [
-        for (final call in RegExp(
-          r'([a-zA-Z-]+)\(((?:[^()]|\([^()]*\))*)\)',
-        ).allMatches(text))
-          ((call.group(1) ?? '').toLowerCase(), call.group(2) ?? ''),
-      ];
-      if (calls.isEmpty) return const _NoFilter();
-      final steps = <_Filter>[];
-      var functions = <(String, String)>[];
-      for (final (name, arguments) in calls) {
-        if (name != 'url') {
-          functions.add((name, arguments.toLowerCase()));
-          continue;
-        }
-        if (functions.isNotEmpty) steps.add(_FilterFunctions(functions));
-        functions = [];
-        switch (_filterOfText('url($arguments)')) {
-          case _NoFilter():
-            break;
-          case _BrokenFilter():
-            return const _BrokenFilter();
-          case final named:
-            steps.add(named);
-        }
+    if (single != null) return _filterOfUrl(single.group(1) ?? '');
+    final calls = [
+      for (final call in RegExp(
+        r'([a-zA-Z-]+)\(((?:[^()]|\([^()]*\))*)\)',
+      ).allMatches(text))
+        ((call.group(1) ?? '').toLowerCase(), call.group(2) ?? ''),
+    ];
+    if (calls.isEmpty) return const _NoFilter();
+    final steps = <_Filter>[];
+    var functions = <(String, String)>[];
+    for (final (name, arguments) in calls) {
+      if (name != 'url') {
+        functions.add((name, arguments.toLowerCase()));
+        continue;
       }
       if (functions.isNotEmpty) steps.add(_FilterFunctions(functions));
-      return switch (steps.length) {
-        0 => const _NoFilter(),
-        1 => steps.first,
-        _ => _FilterChain(steps),
-      };
+      functions = [];
+      switch (_filterOfUrl(arguments)) {
+        case _NoFilter():
+          break;
+        case _BrokenFilter():
+          return const _BrokenFilter();
+        case final named:
+          steps.add(named);
+      }
     }
+    if (functions.isNotEmpty) steps.add(_FilterFunctions(functions));
+    return switch (steps.length) {
+      0 => const _NoFilter(),
+      1 => steps.first,
+      _ => _FilterChain(steps),
+    };
+  }
+
+  /// The `<filter>` the argument [url] of a `url()` names. One in another
+  /// document names nothing, as Chrome loads no filter from one.
+  _Filter _filterOfUrl(String url) {
+    final match = RegExp(
+      r'''^\s*["']?#([^"')\s]+)["']?\s*$''',
+    ).firstMatch(url);
+    if (match == null) return const _NoFilter();
     final target = arena.elementById(_atoms.intern(match.group(1) ?? ''));
     final isFilter =
         target != DocumentArena.noNode &&

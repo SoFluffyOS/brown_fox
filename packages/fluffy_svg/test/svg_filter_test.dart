@@ -21,6 +21,27 @@ void main() {
       expect(px.at(5, 5), 0xFFFFFFFF);
     });
 
+    test('a filter URL that names no element of the document leaves what '
+        'it filters unfiltered, alone or in a list', () async {
+      final px = await renderSvg(
+        svg(
+          '<rect x="0" y="0" width="40" height="40" fill="#ff0000" '
+          'style="filter: url(https://example.com/%23b)"/>'
+          '<rect x="50" y="0" width="40" height="40" fill="#00ff00" '
+          'style="filter: url(other.svg#b) grayscale(1)"/>'
+          '<rect x="0" y="50" width="40" height="40" fill="#0000ff" '
+          'filter="url(other.svg#b)"/>'
+          '<rect x="50" y="50" width="40" height="40" fill="#0000ff" '
+          'style="filter: url(url(#b))"/>',
+        ),
+      );
+      expect(px.at(20, 20), 0xFFFF0000);
+      final grey = px.at(70, 20);
+      expect((grey >> 16) & 0xFF, (grey >> 8) & 0xFF);
+      expect(px.at(20, 70), 0xFF0000FF);
+      expect(px.at(70, 70), 0xFF0000FF);
+    });
+
     test('feOffset moves and feFlood fills the region', () async {
       final px = await renderSvg(
         svg(
