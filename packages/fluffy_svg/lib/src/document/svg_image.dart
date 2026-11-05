@@ -23,11 +23,18 @@ final class SvgImage {
     required bool fixedFonts,
     required bool mayShowPictures,
     required bool mayHaveText,
+    required this.blurs,
   }) : _sized = sized,
        _record = record,
        _fixedFonts = fixedFonts,
        _mayShowPictures = mayShowPictures,
        _mayHaveText = mayHaveText;
+
+  /// Whether filters blur what the document draws, as badges shadow their
+  /// text: the blur is worked out each time the vectors are rasterized,
+  /// so a widget draws such a picture from a bitmap even when asked for
+  /// vectors.
+  final bool blurs;
 
   final bool _mayShowPictures;
   final bool _mayHaveText;
@@ -180,6 +187,7 @@ final class SvgImage {
     rasterizes =
         rasterizes ||
         filters.any((filter) => !renderer.filterDrawsAsLayer(filter));
+    final blurs = filters.isNotEmpty && !rasterizes;
     final image = SvgImage._(
       renderer,
       root,
@@ -191,6 +199,7 @@ final class SvgImage {
       fixedFonts: fonts is PlatformSvgFonts,
       mayShowPictures: mayShowPictures,
       mayHaveText: mayHaveText,
+      blurs: blurs,
     );
     // Recorded right after the parse returns, before anything awaited
     // after it, as a picture loaded is drawn in a later frame; a draw that

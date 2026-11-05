@@ -277,7 +277,9 @@ class FluffySvg extends StatefulWidget {
 
   /// Whether the picture is drawn as a bitmap rasterized once per size and
   /// pixel ratio, as text glyphs are (see [SvgRasterCache]), instead of as
-  /// vectors each frame.
+  /// vectors each frame. A picture a filter blurs, as a badge's text
+  /// shadow, is drawn from a bitmap either way, so its blur is worked out
+  /// once.
   final bool rasterize;
 
   /// Whether `<image>` elements that name a picture by a URL other than

@@ -14,7 +14,8 @@ import 'package:flutter/rendering.dart';
 /// at the device pixels it covers (see [SvgRasterCache]) and placed on
 /// whole device pixels, as text glyphs are; colors are applied as it is
 /// drawn. Pictures too large to keep, or drawn rotated or skewed, are
-/// drawn as vectors.
+/// drawn as vectors. A picture a filter blurs is drawn from a bitmap with
+/// [rasterize] off too, as its blur would be worked out every frame.
 final class RenderSvgPicture extends RenderBox {
   RenderSvgPicture({
     SvgImage? image,
@@ -268,7 +269,10 @@ final class RenderSvgPicture extends RenderBox {
         target.bottom > box.bottom;
     canvas.save();
     if (clipped) canvas.clipRect(box);
-    if (_rasterize && _drawRaster(canvas, picture, target, flipped)) {
+    // A blur is worked out again each time vectors are rasterized; a
+    // bitmap keeps it.
+    final fromBitmap = _rasterize || picture.blurs;
+    if (fromBitmap && _drawRaster(canvas, picture, target, flipped)) {
       canvas.restore();
       return;
     }

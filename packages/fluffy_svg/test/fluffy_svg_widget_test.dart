@@ -383,6 +383,26 @@ void main() {
       );
       expect(SvgRasterCache.shared.length, 0);
     });
+
+    testWidgets('a small picture a filter blurs is drawn from a bitmap even '
+        'with rasterize off: its blur is worked out once, not for every '
+        'frame', (tester) async {
+      const shadowed =
+          '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20">'
+          '<filter id="f"><feGaussianBlur stdDeviation="1"/></filter>'
+          '<rect x="4" y="4" width="30" height="10" fill="red" '
+          'filter="url(#f)"/></svg>';
+      await tester.pumpWidget(
+        host(
+          RepaintBoundary(
+            key: const ValueKey('shot'),
+            child: FluffySvg.string(shadowed, rasterize: false),
+          ),
+        ),
+      );
+      expect(SvgRasterCache.shared.length, 1);
+      expect(await pixelAt(tester, 20, 10) >>> 24, 0xFF);
+    });
   });
 
   group('FluffySvg embedded pictures', () {

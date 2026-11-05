@@ -217,6 +217,12 @@ Future<Map<String, Object>> measureCosts(
         cached.warmRecord.add(bitmapMicros);
         cached.warmRaster.add(await rasterMicros(bitmapPicture, size));
         bitmapPicture.dispose();
+        // The widget draws a picture a filter blurs from its bitmap with
+        // rasterize off too, so its blur is not worked out every frame.
+        if (image.blurs) {
+          vector.warmRecord.last = cached.warmRecord.last;
+          vector.warmRaster.last = cached.warmRaster.last;
+        }
       }
       rasters.clear();
 
