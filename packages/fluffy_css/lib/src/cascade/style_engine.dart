@@ -331,6 +331,21 @@ final class StyleEngine implements StyleInvalidation {
   var _placeholderIndex = RuleSet.borrowing(_noRules, _sameEntry);
   final Map<int, int> _placeholders = {};
   var _selectionIndex = RuleSet.borrowing(_noRules, _sameEntry);
+
+  // Whether the pseudo-element sets hold rules, read for every element
+  // styled, kept apart from the sets' lengths, which add up their halves.
+  var _hasBeforeAfter = false;
+  var _hasMarkers = false;
+  var _hasPlaceholders = false;
+  var _hasSelections = false;
+
+  void _notePseudoSets() {
+    _hasBeforeAfter = _beforeIndex.length + _afterIndex.length > 0;
+    _hasMarkers = _markerIndex.length > 0;
+    _hasPlaceholders = _placeholderIndex.length > 0;
+    _hasSelections = _selectionIndex.length > 0;
+  }
+
   final Map<int, int> _selections = {};
   late final int _selectionAtom = arena.atoms.intern('::selection');
   late final int _placeholderAtom = arena.atoms.intern('::placeholder');
@@ -791,7 +806,7 @@ final class StyleEngine implements StyleInvalidation {
       _everStyled.add(node);
       onStyleChanged?.call(node, oldId, styleId, true);
     }
-    if (_beforeIndex.length + _afterIndex.length > 0) {
+    if (_hasBeforeAfter) {
       // Under layout a box made ahead is filled in place; one that was not
       // waits for [flushHeldBoxes].
       _syncPseudo(
@@ -802,10 +817,10 @@ final class StyleEngine implements StyleInvalidation {
         mayCreate: !holdNewBoxes && !_visiting,
       );
     }
-    if (_markerIndex.length > 0) _syncMarker(node, styleId, 0, chain);
+    if (_hasMarkers) _syncMarker(node, styleId, 0, chain);
     if (_hasBackdrops) _syncBackdrop(node, styleId, 0, chain);
-    if (_placeholderIndex.length > 0) _syncPlaceholder(node, styleId, 0, chain);
-    if (_selectionIndex.length > 0) _syncSelection(node, styleId, 0, chain);
+    if (_hasPlaceholders) _syncPlaceholder(node, styleId, 0, chain);
+    if (_hasSelections) _syncSelection(node, styleId, 0, chain);
     if (_usesCounters && !_countsOnDemand) {
       _countsOnDemand = _counts(pool[styleId]) || _countedPseudo(node);
     }
@@ -1383,6 +1398,7 @@ final class StyleEngine implements StyleInvalidation {
     // sheet, and a rule of the new sheet that switched off forgot what
     // every chain of ancestors matched, which the restyle after then
     // worked out again for each.
+    _notePseudoSets();
     _stateMask = states;
     arena.controls.restylesAncestors = states & 8 != 0;
     _invalidationStale = true;
@@ -1978,6 +1994,7 @@ final class StyleEngine implements StyleInvalidation {
     _backdropIndex = backdropIndex;
     _placeholderIndex = placeholderIndex;
     _selectionIndex = selectionIndex;
+    _notePseudoSets();
     _hasSiblingCombinators = siblings;
     _contexts.reset(contexts);
     _hasCandidates.reset(hasBases);
@@ -2117,15 +2134,15 @@ final class StyleEngine implements StyleInvalidation {
         _everStyled.add(node);
         onStyleChanged?.call(node, oldId, styleId, isFirst);
       }
-      if (_beforeIndex.length + _afterIndex.length > 0) {
+      if (_hasBeforeAfter) {
         _syncPseudo(node, styleId, bloom, chain);
       }
-      if (_markerIndex.length > 0) _syncMarker(node, styleId, bloom, chain);
+      if (_hasMarkers) _syncMarker(node, styleId, bloom, chain);
       if (_hasBackdrops) _syncBackdrop(node, styleId, bloom, chain);
-      if (_placeholderIndex.length > 0) {
+      if (_hasPlaceholders) {
         _syncPlaceholder(node, styleId, bloom, chain);
       }
-      if (_selectionIndex.length > 0) {
+      if (_hasSelections) {
         _syncSelection(node, styleId, bloom, chain);
       }
       final contextChanged =
@@ -2853,7 +2870,7 @@ final class StyleEngine implements StyleInvalidation {
       _gather(element, bloom, chain, pseudoKind: PseudoElement.placeholder);
     }
     if (!isField || _matchBlocks.isEmpty) {
-      if (_placeholders.remove(element) != null) {
+      if (_placeholders.isNotEmpty && _placeholders.remove(element) != null) {
         arena.markDirty(element, DirtyFlags.paint);
       }
       return;
