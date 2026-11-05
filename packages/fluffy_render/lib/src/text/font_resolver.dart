@@ -6,7 +6,12 @@ import 'package:fluffy_render/src/text/system_fonts/system_fonts.dart';
 /// A resolved CSS `font-family` list for Flutter: a primary family and the
 /// rest as fallbacks.
 final class ResolvedFont {
-  const ResolvedFont(this.family, this.fallbacks, {this.blocked = false});
+  const ResolvedFont(
+    this.family,
+    this.fallbacks, {
+    this.blocked = false,
+    this.isWebFont = false,
+  });
 
   final String? family;
   final List<String> fallbacks;
@@ -15,6 +20,11 @@ final class ResolvedFont {
   /// in its block period: the text takes the fallback's room but is not
   /// drawn.
   final bool blocked;
+
+  /// Whether the first family of the list that is in use is one the page
+  /// defines with `@font-face`: Chrome applies `font-variation-settings` to
+  /// such a font alone, not to a font of the system.
+  final bool isWebFont;
 }
 
 /// Maps CSS font-family lists to Flutter font families. The host decides what
@@ -52,11 +62,15 @@ final class FontResolver {
   /// defines with `@font-face`.
   void alias(String name, String family) {
     aliases[name.toLowerCase()] = family;
+    _webFonts.add(name.toLowerCase());
     version++;
     _cache.clear();
   }
 
   final Set<String> _blocked = {};
+
+  /// The lower-case names of the families pages define, of [aliases].
+  final Set<String> _webFonts = {};
 
   /// Marks the web font family [name] as in its block period, or out of it
   /// with [blocked] off: text set in it is not drawn meanwhile.
@@ -149,6 +163,7 @@ final class FontResolver {
     final names = <String>[];
     var blocked = false;
     var decided = false;
+    var isWebFont = false;
     for (final raw in cssList.split(',')) {
       final name = raw.trim().replaceAll('"', '').replaceAll("'", '');
       if (name.isEmpty) continue;
@@ -160,6 +175,7 @@ final class FontResolver {
             _blocked.contains(lower) && !aliases.containsKey(lower);
         blocked = isWaiting;
         decided = isWaiting || mapped.isNotEmpty;
+        isWebFont = decided && _webFonts.contains(lower);
       }
       if (_extras[lower] case final extras?) names.addAll(extras);
     }
@@ -174,11 +190,12 @@ final class FontResolver {
         ...platformFallbacks,
       ], blocked: blocked);
     }
-    return ResolvedFont(real.first, [
-      ...real.skip(1),
-      ...fallbacks,
-      ...platformFallbacks,
-    ], blocked: blocked);
+    return ResolvedFont(
+      real.first,
+      [...real.skip(1), ...fallbacks, ...platformFallbacks],
+      blocked: blocked,
+      isWebFont: isWebFont,
+    );
   }
 
   /// The family of a list none of whose names the system has: the

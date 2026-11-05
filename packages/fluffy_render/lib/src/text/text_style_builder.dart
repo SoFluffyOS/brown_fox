@@ -506,7 +506,7 @@ final class TextStyleBuilder {
       }),
       fontSize: fontSize,
       fontWeight: weight(style.fontWeight),
-      fontVariations: _variationsOf(style, fontSize),
+      fontVariations: _variationsOf(style, fontSize, webFont: font.isWebFont),
       fontStyle: switch (style.isItalic) {
         true => ui.FontStyle.italic,
         false => ui.FontStyle.normal,
@@ -762,14 +762,20 @@ final class TextStyleBuilder {
     r'''^(["'])(.{4})\1\s+(\S+)$''',
   );
 
-  /// The axes [style] draws with: weight and optical size from the font
-  /// size, as Chrome sets them, and what `font-variation-settings` names
-  /// over them.
-  List<ui.FontVariation> _variationsOf(ComputedStyle style, double fontSize) {
-    final defaults = _variations(style.fontWeight, fontSize);
+  /// The axes [style] draws with: weight, and optical size from the font
+  /// size unless `font-optical-sizing` is `none`, as Chrome sets them, and
+  /// over them what `font-variation-settings` names, which Chrome applies
+  /// to a [webFont] alone.
+  List<ui.FontVariation> _variationsOf(
+    ComputedStyle style,
+    double fontSize, {
+    required bool webFont,
+  }) {
+    final optical = style.keywordOf(Prop.fontOpticalSizing) != Kw.none;
+    final defaults = _variations(style.fontWeight, fontSize, optical: optical);
     final settings = style.rawAtom(Prop.fontVariationSettings);
-    if (settings < 0) return defaults;
-    final key = (settings, _axisKey(style.fontWeight, fontSize));
+    if (settings < 0 || !webFont) return defaults;
+    final key = (settings, _axisKey(style.fontWeight, fontSize, optical));
     if (_setAxes.length > 256) _setAxes.clear();
     return _setAxes[key] ??= _withSettings(defaults, atoms.resolve(settings));
   }
@@ -792,18 +798,27 @@ final class TextStyleBuilder {
     ];
   }
 
-  static int _axisKey(double weight, double fontSize) =>
-      weight.round().clamp(1, 1000) * 10000 + (fontSize * 4).round();
+  static int _axisKey(double weight, double fontSize, bool optical) =>
+      (weight.round().clamp(1, 1000) * 10000 + (fontSize * 4).round()) * 2 +
+      switch (optical) {
+        true => 1,
+        false => 0,
+      };
 
-  /// The `wght` and `opsz` axes for variable fonts, as a browser sets them
-  /// (optical size follows the font size); fixed fonts ignore them.
-  static List<ui.FontVariation> _variations(double weight, double fontSize) {
-    final key = _axisKey(weight, fontSize);
+  /// The `wght` and, when [optical], `opsz` axes for variable fonts, as a
+  /// browser sets them (optical size follows the font size); fixed fonts
+  /// ignore them.
+  static List<ui.FontVariation> _variations(
+    double weight,
+    double fontSize, {
+    required bool optical,
+  }) {
+    final key = _axisKey(weight, fontSize, optical);
     return _axes.putIfAbsent(
       key,
       () => [
         ui.FontVariation('wght', weight.round().clamp(1, 1000).toDouble()),
-        ui.FontVariation('opsz', fontSize),
+        if (optical) ui.FontVariation('opsz', fontSize),
       ],
     );
   }

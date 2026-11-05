@@ -1247,7 +1247,27 @@ final class ParagraphScript {
     _lineHeight(style),
     _middle(style),
     _linesSeparators(style),
+    _glyphsHash(style),
   );
+
+  /// What else picks a style's glyphs and their advances: its OpenType
+  /// features, variation settings and optical sizing.
+  static int _glyphsHash(ComputedStyle style) => Object.hash(
+    style.rawAtom(Prop.fontFeatureSettings),
+    style.rawAtom(Prop.fontVariantAlternates),
+    style.rawAtom(Prop.fontVariationSettings),
+    style.keywordOf(Prop.fontOpticalSizing),
+  );
+
+  static bool _sameGlyphs(ComputedStyle a, ComputedStyle b) =>
+      a.rawAtom(Prop.fontFeatureSettings) ==
+          b.rawAtom(Prop.fontFeatureSettings) &&
+      a.rawAtom(Prop.fontVariantAlternates) ==
+          b.rawAtom(Prop.fontVariantAlternates) &&
+      a.rawAtom(Prop.fontVariationSettings) ==
+          b.rawAtom(Prop.fontVariationSettings) &&
+      a.keywordOf(Prop.fontOpticalSizing) ==
+          b.keywordOf(Prop.fontOpticalSizing);
 
   /// Whether the separators of [style] draw a line and take their word
   /// spacing as letter spacing, which the text engine shapes otherwise than
@@ -1290,7 +1310,8 @@ final class ParagraphScript {
           a.kindOf(Prop.lineHeight) == b.kindOf(Prop.lineHeight) &&
           _lineHeight(a) == _lineHeight(b) &&
           _middle(a) == _middle(b) &&
-          _linesSeparators(a) == _linesSeparators(b));
+          _linesSeparators(a) == _linesSeparators(b) &&
+          _sameGlyphs(a, b));
 
   /// Whether [other] breaks into the same lines with the same metrics, even
   /// if it is drawn in other colours or decorations, so the numbers one
@@ -1471,7 +1492,8 @@ final class ParagraphScript {
           a.letterSpacing == b.letterSpacing &&
           a.wordSpacing == b.wordSpacing &&
           a.kindOf(Prop.lineHeight) == b.kindOf(Prop.lineHeight) &&
-          _lineHeight(a) == _lineHeight(b));
+          _lineHeight(a) == _lineHeight(b) &&
+          _sameGlyphs(a, b));
 
   /// A hash of what in [style] measures words, equal for styles that
   /// [measureAlike].
@@ -1484,6 +1506,7 @@ final class ParagraphScript {
     style.wordSpacing,
     style.kindOf(Prop.lineHeight),
     _lineHeight(style),
+    _glyphsHash(style),
   );
 
   /// Whether [a] and [b] shape text alike, as [shapesLike] compares styles.

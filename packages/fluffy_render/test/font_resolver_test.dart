@@ -58,4 +58,14 @@ void main() {
     expect(font.fallbacks.first, 'p_Inter~cyr');
     expect(font.fallbacks.where((name) => name == 'p_Inter~cyr').length, 1);
   });
+
+  test('a family a page defines with @font-face is told from the system', () {
+    final resolver = FontResolver(
+      sansSerif: 'Sans',
+      aliases: const {'arial': 'Liberation Sans'},
+    )..alias('Inter', 'p_Inter');
+    expect(resolver.resolve('Inter, sans-serif').isWebFont, isTrue);
+    expect(resolver.resolve('Arial, Inter').isWebFont, isFalse);
+    expect(resolver.resolve('sans-serif').isWebFont, isFalse);
+  });
 }

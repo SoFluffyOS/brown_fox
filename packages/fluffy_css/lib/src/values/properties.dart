@@ -441,7 +441,11 @@ abstract final class Prop {
   /// Whether a table's caption stands above it (`top`) or below (`bottom`).
   static const int captionSide = 228;
 
-  static const int count = 229;
+  /// Whether text sets a variable font's optical size axis to its font
+  /// size (`auto`) or leaves it to the font (`none`).
+  static const int fontOpticalSizing = 229;
+
+  static const int count = 230;
 }
 
 abstract final class PropertyTable {
@@ -2550,6 +2554,14 @@ abstract final class PropertyTable {
       affectsLayout: true,
       initial: CssValue.keyword(Kw.top),
       keywords: {Kw.top, Kw.bottom},
+    ),
+    PropertyInfo(
+      'font-optical-sizing',
+      Grammar.keyword,
+      inherited: true,
+      affectsLayout: true,
+      initial: CssValue.keyword(Kw.auto),
+      keywords: {Kw.auto, Kw.none},
     ),
   ];
 
