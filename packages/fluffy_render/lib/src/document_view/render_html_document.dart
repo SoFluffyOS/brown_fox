@@ -396,7 +396,7 @@ class RenderHtmlDocument extends RenderBox
       }
       if (shown) {
         final style = document.styles.styleOf(data.node);
-        final metrics = BoxMetrics(style, _width);
+        final metrics = BoxMetrics(style, _width, engine.units);
         final box = engine.borderBoxInDocument(data.node);
         data.offset = Offset(
           box.left + metrics.contentLeft,

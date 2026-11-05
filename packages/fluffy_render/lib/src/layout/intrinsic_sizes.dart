@@ -191,7 +191,7 @@ final class IntrinsicSizer {
 
   /// The content width a replaced box with a ratio takes from a definite
   /// `height` of its own, or `null` without one.
-  static double? _widthFromOwnHeight(
+  double? _widthFromOwnHeight(
     ComputedStyle style,
     ReplacedBox replaced,
     bool borderBox,
@@ -201,7 +201,9 @@ final class IntrinsicSizer {
         style.percentOf(Prop.height) == 0;
     if (!definite || !replaced.ratio || replaced.height <= 0) return null;
     final height = switch (borderBox) {
-      true => style.pxOf(Prop.height) - BoxMetrics(style, 0).extraHeight,
+      true =>
+        style.pxOf(Prop.height) -
+            BoxMetrics(style, 0, engine.units).extraHeight,
       false => style.pxOf(Prop.height),
     };
     return math.max(0.0, height) * replaced.width / replaced.height;
@@ -214,7 +216,7 @@ final class IntrinsicSizer {
       return minContent(node);
     }
     final replaced = engine.measureReplaced(node, style);
-    final extra = BoxMetrics(style, 0).extraWidth;
+    final extra = BoxMetrics(style, 0, engine.units).extraWidth;
     if (replaced != null) {
       final follows =
           (_isCompressible(style) && !_showsAlt(node)) ||
@@ -228,7 +230,12 @@ final class IntrinsicSizer {
         style.percentOf(Prop.width) == 0;
     final transferred = switch (hasDefiniteWidth) {
       true => null,
-      false => _widthFromHeight(style, BoxMetrics(style, 0), extra, borderBox),
+      false => _widthFromHeight(
+        style,
+        BoxMetrics(style, 0, engine.units),
+        extra,
+        borderBox,
+      ),
     };
     if (transferred != null) return transferred;
     return _content(node, style).$1 + extra;
@@ -262,7 +269,7 @@ final class IntrinsicSizer {
       store.maxContent[node] = most;
       return;
     }
-    final metrics = BoxMetrics(style, 0);
+    final metrics = BoxMetrics(style, 0, engine.units);
     final extra = metrics.extraWidth;
     final borderBox = style.sizesBorderBox;
     // The root of an orthogonal flow is as wide as its turned lines stack,
@@ -485,7 +492,7 @@ final class IntrinsicSizer {
       }
       if (kind == FlowKind.block || kind == FlowKind.floated) {
         if (kind == FlowKind.block) firstRun = false;
-        final metrics = BoxMetrics(engine.style(child), 0);
+        final metrics = BoxMetrics(engine.style(child), 0, engine.units);
         minimum = math.max(minimum, minContent(child) + metrics.marginWidth);
         final width = maxContent(child) + metrics.marginWidth;
         // Floats sit side by side, so their widths add up.

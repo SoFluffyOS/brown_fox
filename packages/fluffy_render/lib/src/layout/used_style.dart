@@ -5,7 +5,6 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/transform_style.dart';
-import 'package:fluffy_render/src/text/inline_metrics.dart';
 
 /// The used values of the lengths `getComputedStyle` resolves against
 /// layout, where the computed value is `auto` or a percentage: margins and
@@ -140,7 +139,7 @@ final class UsedStyle {
     ComputedStyle style,
   ) {
     final box = engine.borderBoxInDocument(node);
-    final metrics = BoxMetrics(style, box.width);
+    final metrics = BoxMetrics(style, box.width, engine.units);
     return (
       left: box.left + metrics.borderLeft,
       top: box.top + metrics.borderTop,
@@ -165,7 +164,7 @@ final class UsedStyle {
 
   ({double width, double height}) _contentBox(int node) {
     final width = engine.width(node);
-    final metrics = BoxMetrics(engine.style(node), width);
+    final metrics = BoxMetrics(engine.style(node), width, engine.units);
     return (
       width: math.max(0.0, width - metrics.extraWidth),
       height: math.max(0.0, engine.height(node) - metrics.extraHeight),
@@ -173,7 +172,7 @@ final class UsedStyle {
   }
 
   double _padding(int node, ComputedStyle style, int prop) {
-    final metrics = BoxMetrics(style, _percentBasis(node, style));
+    final metrics = BoxMetrics(style, _percentBasis(node, style), engine.units);
     return switch (prop) {
       Prop.paddingTop => metrics.paddingTop,
       Prop.paddingRight => metrics.paddingRight,
@@ -183,7 +182,7 @@ final class UsedStyle {
   }
 
   double _margin(int node, ComputedStyle style, int prop) {
-    final metrics = BoxMetrics(style, _percentBasis(node, style));
+    final metrics = BoxMetrics(style, _percentBasis(node, style), engine.units);
     final isAuto = style.isAuto(prop);
     if (!isAuto) {
       return switch (prop) {
@@ -205,7 +204,7 @@ final class UsedStyle {
       case Kw.flex || Kw.inlineFlex:
         final used = engine.store.autoMargins[node];
         if (used == null) return 0;
-        return LayoutUnit.truncate(switch (prop) {
+        return engine.units.truncate(switch (prop) {
           Prop.marginTop => used[0],
           Prop.marginRight => used[1],
           Prop.marginBottom => used[2],
@@ -256,8 +255,8 @@ final class UsedStyle {
     );
     final bothAuto = metrics.autoMarginTop && metrics.autoMarginBottom;
     return switch (bothAuto) {
-      true => LayoutUnit.truncate(spare / 2),
-      false => LayoutUnit.truncate(spare),
+      true => engine.units.truncate(spare / 2),
+      false => engine.units.truncate(spare),
     };
   }
 
@@ -273,7 +272,7 @@ final class UsedStyle {
   }
 
   double _resolve(ComputedStyle style, int prop, double basis) =>
-      LayoutUnit.truncate(style.lengthOf(prop, basis));
+      engine.units.truncate(style.lengthOf(prop, basis));
 
   double _relativeInset(
     int node,
@@ -359,6 +358,6 @@ final class UsedStyle {
       Prop.right => block.width - (left + outerWidth),
       _ => block.height - (top + outerHeight),
     };
-    return LayoutUnit.truncate(value);
+    return engine.units.truncate(value);
   }
 }

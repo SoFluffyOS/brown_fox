@@ -287,7 +287,7 @@ final class ScrollTimelines {
       if (!arena.isConnected(source)) return null;
       final style = layout.style(source);
       if (style.isDisplayNone) return null;
-      final metrics = BoxMetrics(style, layout.width(source));
+      final metrics = BoxMetrics(style, layout.width(source), layout.units);
       final box = layout.borderBoxInDocument(source);
       final scroll = layout.scrollOf(source);
       final range = layout.maxScroll(source);

@@ -4,6 +4,7 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/client_rects.dart';
+import 'package:fluffy_render/src/text/device_units.dart';
 
 /// The client rects of an inline box Chrome culls: one that makes no box of
 /// its own on a line, as nothing of a box would show or matter. Chrome
@@ -78,10 +79,11 @@ abstract final class CulledInline {
     final style = engine.style(node);
     if (style.display != Kw.inline) return false;
     if (engine.measureReplaced(node, style) != null) return false;
-    if (!_plain(style) || style.position != Kw.staticPosition) return false;
+    final shows = !_plain(style, engine.units);
+    if (shows || style.position != Kw.staticPosition) return false;
     // Text combined upright is one box on its line.
     if (style.keywordOf(Prop.textCombineUpright) != Kw.none) return false;
-    final metrics = BoxMetrics(style, 0);
+    final metrics = BoxMetrics(style, 0, engine.units);
     if (_hasMargin(metrics)) return false;
     final box = engine.text.freshBoxes.box(style);
     var holds = false;
@@ -101,7 +103,7 @@ abstract final class CulledInline {
       }
       if (inner.display != Kw.inline) return false;
       if (engine.measureReplaced(child, inner) != null) return false;
-      if (_hasMargin(BoxMetrics(inner, 0))) return false;
+      if (_hasMargin(BoxMetrics(inner, 0, engine.units))) return false;
       if (inner.keywordOf(Prop.verticalAlign) != Kw.baseline) return false;
       final innerBox = engine.text.freshBoxes.box(inner);
       final sameMetrics =
@@ -114,8 +116,8 @@ abstract final class CulledInline {
 
   /// Whether nothing of a box of [style] would show: no padding, border,
   /// background, shadow or outline.
-  static bool _plain(ComputedStyle style) {
-    final metrics = BoxMetrics(style, 0);
+  static bool _plain(ComputedStyle style, DeviceUnits units) {
+    final metrics = BoxMetrics(style, 0, units);
     final edges =
         metrics.paddingTop +
         metrics.paddingRight +

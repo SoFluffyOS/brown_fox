@@ -821,7 +821,7 @@ final class _Scope implements AnchorScope {
     final root = _engine.rootElement();
     if (container == root) return ui.Offset(frame.x, frame.y);
     final box = _engine.borderBoxInDocument(container);
-    final metrics = BoxMetrics(_engine.style(container), 0);
+    final metrics = BoxMetrics(_engine.style(container), 0, _engine.units);
     return box.topLeft.translate(metrics.borderLeft, metrics.borderTop);
   }
 

@@ -60,11 +60,23 @@ class HtmlDocumentView extends StatefulWidget {
   static final StylePool sharedStyles = StylePool();
 
   /// The text styles of views over [sharedAtoms] and [sharedStyles], for
-  /// each font resolver.
-  static final Expando<TextStyleBuilder> _sharedTextStyles = Expando();
+  /// each font resolver and device scale: what they keep is measured in the
+  /// pixels of one screen, so views on screens of different pixel ratios
+  /// keep their own.
+  static final Expando<Map<double, TextStyleBuilder>> _sharedTextStyles =
+      Expando();
 
-  static TextStyleBuilder textStylesFor(FontResolver fonts) =>
-      _sharedTextStyles[fonts] ??= TextStyleBuilder(sharedAtoms, fonts);
+  static TextStyleBuilder textStylesFor(
+    FontResolver fonts, {
+    double scale = 1,
+  }) {
+    final byScale = _sharedTextStyles[fonts] ??= {};
+    return byScale[scale] ??= TextStyleBuilder(
+      sharedAtoms,
+      fonts,
+      deviceScale: scale,
+    );
+  }
 
   @override
   State<HtmlDocumentView> createState() => _HtmlDocumentViewState();

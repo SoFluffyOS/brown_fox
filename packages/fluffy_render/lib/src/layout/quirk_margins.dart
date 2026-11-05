@@ -83,7 +83,7 @@ abstract final class QuirkMargins {
     if (!isFlow || style.clipsContent || style.isFloat || style.isOutOfFlow) {
       return false;
     }
-    final box = BoxMetrics(style, engine.viewportWidth);
+    final box = BoxMetrics(style, engine.viewportWidth, engine.units);
     if (top) return box.borderTop + box.paddingTop == 0;
     final minHeightSet =
         style.kindOf(Prop.minHeight) == ValueKind.length &&

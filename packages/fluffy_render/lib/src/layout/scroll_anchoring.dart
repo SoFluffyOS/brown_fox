@@ -54,7 +54,7 @@ final class ScrollAnchoring {
   /// The padding box of [scroller], where its content is in view.
   ui.Rect _view(int scroller) {
     final box = engine.borderBoxInDocument(scroller);
-    final metrics = BoxMetrics(engine.style(scroller), box.width);
+    final metrics = BoxMetrics(engine.style(scroller), box.width, engine.units);
     return ui.Rect.fromLTRB(
       box.left + metrics.borderLeft,
       box.top + metrics.borderTop,

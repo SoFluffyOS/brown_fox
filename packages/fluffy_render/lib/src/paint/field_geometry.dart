@@ -104,7 +104,7 @@ final class FieldGeometry {
   ui.Rect contentBox(int node) {
     final width = engine.width(node);
     final height = engine.height(node);
-    final metrics = BoxMetrics(engine.style(node), width);
+    final metrics = BoxMetrics(engine.style(node), width, engine.units);
     return ui.Rect.fromLTWH(
       metrics.contentLeft,
       metrics.contentTop,

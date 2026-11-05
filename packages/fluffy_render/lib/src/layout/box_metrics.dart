@@ -2,18 +2,18 @@ import 'dart:math' as math;
 
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/scrollbar_gutter.dart';
-import 'package:fluffy_render/src/text/inline_metrics.dart';
+import 'package:fluffy_render/src/text/device_units.dart';
 
 /// Resolved margins, borders and paddings of one box. Percentages resolve
 /// against the containing block's width, as CSS says for all four sides.
 /// Margins and paddings are cut to sixty-fourths of a pixel toward zero, as
 /// Chrome keeps lengths in layout.
 final class BoxMetrics {
-  BoxMetrics(ComputedStyle style, double basis)
-    : marginTop = _unit(style.lengthOf(Prop.marginTop, basis)),
-      marginRight = _unit(style.lengthOf(Prop.marginRight, basis)),
-      marginBottom = _unit(style.lengthOf(Prop.marginBottom, basis)),
-      marginLeft = _unit(style.lengthOf(Prop.marginLeft, basis)),
+  BoxMetrics(ComputedStyle style, double basis, DeviceUnits units)
+    : marginTop = units.truncate(style.lengthOf(Prop.marginTop, basis)),
+      marginRight = units.truncate(style.lengthOf(Prop.marginRight, basis)),
+      marginBottom = units.truncate(style.lengthOf(Prop.marginBottom, basis)),
+      marginLeft = units.truncate(style.lengthOf(Prop.marginLeft, basis)),
       autoMarginLeft = style.isAuto(Prop.marginLeft),
       autoMarginRight = style.isAuto(Prop.marginRight),
       autoMarginTop = style.isAuto(Prop.marginTop),
@@ -22,15 +22,15 @@ final class BoxMetrics {
       borderRight = style.pxOf(Prop.borderRightWidth),
       borderBottom = style.pxOf(Prop.borderBottomWidth),
       borderLeft = style.pxOf(Prop.borderLeftWidth),
-      paddingTop = _padding(style, Prop.paddingTop, basis),
+      paddingTop = _padding(style, Prop.paddingTop, basis, units),
       gutterRight = ScrollbarGutter.end(style),
       gutterLeft = ScrollbarGutter.start(style),
       paddingRight =
-          _padding(style, Prop.paddingRight, basis) +
+          _padding(style, Prop.paddingRight, basis, units) +
           ScrollbarGutter.end(style),
-      paddingBottom = _padding(style, Prop.paddingBottom, basis),
+      paddingBottom = _padding(style, Prop.paddingBottom, basis, units),
       paddingLeft =
-          _padding(style, Prop.paddingLeft, basis) +
+          _padding(style, Prop.paddingLeft, basis, units) +
           ScrollbarGutter.start(style);
 
   /// No margin, border or padding: the box of a table row laid out as the
@@ -55,15 +55,18 @@ final class BoxMetrics {
       paddingBottom = 0,
       paddingLeft = 0;
 
-  static double _unit(double px) => LayoutUnit.truncate(px);
-
   /// The padding on one side; a table whose borders collapse has none.
-  static double _padding(ComputedStyle style, int prop, double basis) {
+  static double _padding(
+    ComputedStyle style,
+    int prop,
+    double basis,
+    DeviceUnits units,
+  ) {
     final collapsedTable =
         (style.display == Kw.table || style.display == Kw.inlineTable) &&
         style.keywordOf(Prop.borderCollapse) == Kw.collapse;
     if (collapsedTable) return 0;
-    return math.max(0, LayoutUnit.truncate(style.lengthOf(prop, basis)));
+    return math.max(0, units.truncate(style.lengthOf(prop, basis)));
   }
 
   double marginTop;
@@ -120,8 +123,9 @@ final class BoxMetrics {
     ComputedStyle style,
     double height,
     double? containing,
+    DeviceUnits units,
   ) {
-    final extra = BoxMetrics(style, 0).extraHeight;
+    final extra = BoxMetrics(style, 0, units).extraHeight;
     double? limit(int prop) {
       if (style.kindOf(prop) != ValueKind.length) return null;
       if (style.percentOf(prop) != 0 && containing == null) return null;

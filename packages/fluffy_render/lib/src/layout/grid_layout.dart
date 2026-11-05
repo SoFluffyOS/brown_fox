@@ -1189,8 +1189,12 @@ final class GridLayouter {
           continue;
         }
         if (engine.isBlankText(child)) continue;
-        final item = _GridItem(child, _blank, BoxMetrics(_blank, width), 0)
-          ..textItems = [child];
+        final item = _GridItem(
+          child,
+          _blank,
+          BoxMetrics(_blank, width, engine.units),
+          0,
+        )..textItems = [child];
         open = item;
         items.add(item);
         continue;
@@ -1201,7 +1205,7 @@ final class GridLayouter {
         _GridItem(
           child,
           style,
-          BoxMetrics(style, width),
+          BoxMetrics(style, width, engine.units),
           style.numberOf(Prop.order).toInt(),
         ),
       );
@@ -1691,6 +1695,7 @@ final class GridLayouter {
         item.style,
         math.max(0.0, height - metrics.marginTop - metrics.marginBottom),
         containerHeight,
+        engine.units,
       ),
     );
     if (!resized) return false;
@@ -1734,6 +1739,7 @@ final class GridLayouter {
         item.style,
         math.max(0.0, value - metrics.marginTop - metrics.marginBottom),
         containerHeight,
+        engine.units,
       ),
       _ => null,
     };

@@ -150,7 +150,7 @@ final class AbsoluteLayouter {
       true => engine.writing.innerStyle(container),
       false => engine.style(container),
     };
-    final containerMetrics = BoxMetrics(containerStyle, 0);
+    final containerMetrics = BoxMetrics(containerStyle, 0, engine.units);
     final containerWidth = switch (turnedRoot) {
       true => engine.height(container),
       false => engine.width(container),
@@ -206,7 +206,7 @@ final class AbsoluteLayouter {
       return style.lengthOf(prop, basis);
     }
 
-    final metrics = BoxMetrics(style, blockWidth);
+    final metrics = BoxMetrics(style, blockWidth, engine.units);
     _position(
       node,
       style,
@@ -262,7 +262,11 @@ final class AbsoluteLayouter {
         if (fits) {
           engine.anchors.lastFitting[node] = (styleId, plan.optionIndex);
         }
-        _finish(node, style, BoxMetrics(plan.style, plan.frame.width));
+        _finish(
+          node,
+          style,
+          BoxMetrics(plan.style, plan.frame.width, engine.units),
+        );
         _follow(node, container, style, plan, plans, overflows: !fits);
         return;
       }
@@ -270,7 +274,7 @@ final class AbsoluteLayouter {
     engine.anchors.lastFitting.remove(node);
     final own = plans.first;
     _place(node, own);
-    _finish(node, style, BoxMetrics(own.style, own.frame.width));
+    _finish(node, style, BoxMetrics(own.style, own.frame.width, engine.units));
     _follow(node, container, style, own, plans, overflows: true);
   }
 
@@ -350,7 +354,7 @@ final class AbsoluteLayouter {
     engine.anchoredStyles[node] = (engine.arena.styleId[node], style);
     // The box's own style is the same; what it is laid out with is not.
     engine.store.cacheFlags[node] = 0;
-    final metrics = BoxMetrics(style, plan.frame.width);
+    final metrics = BoxMetrics(style, plan.frame.width, engine.units);
     final (x, y) = _position(
       node,
       style,
@@ -530,8 +534,8 @@ final class AbsoluteLayouter {
       (true, final style?) =>
         parentX +
             engine.width(parent) -
-            BoxMetrics(style, engine.width(parent)).paddingRight -
-            BoxMetrics(style, engine.width(parent)).borderRight -
+            BoxMetrics(style, engine.width(parent), engine.units).paddingRight -
+            BoxMetrics(style, engine.width(parent), engine.units).borderRight -
             boxWidth -
             metrics.marginRight -
             marginLeft,
@@ -710,7 +714,7 @@ final class AbsoluteLayouter {
       _ => 0.0,
     };
     final width = engine.width(parent);
-    final box = BoxMetrics(parentStyle, width);
+    final box = BoxMetrics(parentStyle, width, engine.units);
     final contentWidth = width - box.extraWidth;
     final contentHeight = engine.height(parent) - box.extraHeight;
     final left = box.borderLeft + box.paddingLeft;

@@ -513,7 +513,7 @@ final class ViewportDeferral {
     double containingWidth,
     double? forcedWidth,
   ) {
-    final metrics = BoxMetrics(style, containingWidth);
+    final metrics = BoxMetrics(style, containingWidth, engine.units);
     final top = flowY + math.min(0.0, metrics.marginTop);
     if (!mayEstimateAt(top)) return false;
     return estimate(node, style, containingWidth, forcedWidth);
@@ -547,7 +547,7 @@ final class ViewportDeferral {
     // replace what places the boxes inside it, the box a targeted pass
     // held for among them, and leave them inexact.
     if (_layoutPass[node] == engine.pass) return false;
-    final metrics = BoxMetrics(style, containingWidth);
+    final metrics = BoxMetrics(style, containingWidth, engine.units);
     _scan(node);
     if (_widthKeeps(node)) return false;
     if (_scanRises[node] != 0) _mayRise = true;

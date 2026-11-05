@@ -48,7 +48,7 @@ final class ControlMetrics {
   /// the widest one beyond one average; the sum goes up to a whole pixel.
   /// The pixels are the screen's, where Chrome measures the font.
   double fieldWidth(ComputedStyle style, int size) {
-    final scale = LayoutUnit.deviceScale;
+    final scale = _metrics().units.scale;
     final (:average, :widest) = _chars(style);
     final each = _each(average * scale, widest);
     final room = switch (widest > 0) {
@@ -66,7 +66,7 @@ final class ControlMetrics {
     int cols,
     int rows,
   ) {
-    final scale = LayoutUnit.deviceScale;
+    final scale = _metrics().units.scale;
     final (:average, :widest) = _chars(style);
     final scrolls = style.overflowY != Kw.hidden;
     final width =
@@ -123,13 +123,13 @@ final class ControlMetrics {
     // room for an arrow, on the line height the page gives it.
     if (style.keywordOf(Prop.appearance) == Kw.none) {
       return (
-        width: LayoutUnit.ceilWhole(widestOption),
+        width: metrics.units.ceilWhole(widestOption),
         height: metrics.lineHeight(style),
         ratio: false,
       );
     }
     return (
-      width: LayoutUnit.ceilWhole(widestOption) + selectArrowRoom,
+      width: metrics.units.ceilWhole(widestOption) + selectArrowRoom,
       height: font.ascent + font.descent + _selectTextInset,
       ratio: false,
     );
@@ -196,7 +196,7 @@ final class ControlMetrics {
     if (native) {
       return (
         height: _normal(font),
-        baseline: font.ascent + InlineMetrics.splitAbove(font.lineGap),
+        baseline: font.ascent + metrics.units.splitAbove(font.lineGap),
       );
     }
     final box = metrics.box(style);

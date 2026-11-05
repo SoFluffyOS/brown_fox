@@ -215,7 +215,7 @@ final class BlockLayouter {
     final rowCell = style.display == Kw.tableRow && replaced == null;
     final metrics = switch (rowCell) {
       true => BoxMetrics.none(),
-      false => BoxMetrics(style, containingWidth),
+      false => BoxMetrics(style, containingWidth, engine.units),
     };
     if (!rowCell) QuirkMargins.apply(engine, node, style, metrics);
     final isTableBox =
@@ -780,7 +780,11 @@ final class BlockLayouter {
         _same(store.cacheForcedWidth[node], forcedWidth) &&
         _same(store.cacheContainingHeight[node], containingHeight);
     if (!sameInputs) return false;
-    final extra = BoxMetrics(engine.style(node), containingWidth).extraHeight;
+    final extra = BoxMetrics(
+      engine.style(node),
+      containingWidth,
+      engine.units,
+    ).extraHeight;
     engine.setSize(
       node,
       engine.width(node),
@@ -874,7 +878,7 @@ final class BlockLayouter {
     var pushed = 0.0;
     for (final child in trailing) {
       final style = engine.style(child);
-      final box = BoxMetrics(style, run.width);
+      final box = BoxMetrics(style, run.width, engine.units);
       final specified = style.kindOf(Prop.width) == ValueKind.length;
       final borderBox = style.sizesBorderBox;
       final width = switch ((specified, borderBox)) {
@@ -925,8 +929,8 @@ final class BlockLayouter {
     final store = engine.store;
     final writing = engine.writing;
     final turned = writing.innerStyle(node);
-    final metrics = BoxMetrics(style, containingWidth);
-    final turnedMetrics = BoxMetrics(turned, containingWidth);
+    final metrics = BoxMetrics(style, containingWidth, engine.units);
+    final turnedMetrics = BoxMetrics(turned, containingWidth, engine.units);
     final borderBox = style.sizesBorderBox;
     double? content(int prop, double? forced, double extra, double? basis) {
       if (forced != null) return math.max(0.0, forced - extra);
@@ -1118,7 +1122,7 @@ final class BlockLayouter {
     final clips = style.clipsContent;
     // Content is measured against the padding box, so a border alone never
     // makes a box scrollable.
-    final edges = BoxMetrics(style, engine.width(node));
+    final edges = BoxMetrics(style, engine.width(node), engine.units);
     var right = engine.width(node) - edges.borderRight;
     var bottom = engine.height(node) - edges.borderBottom;
     var flowRight = right;
@@ -1637,6 +1641,7 @@ final class BlockLayouter {
     final root = BoxMetrics(
       engine.style(engine.rootElement()),
       engine.viewportWidth,
+      engine.units,
     );
     return engine.viewportHeight -
         root.marginHeight -
@@ -1705,7 +1710,7 @@ final class BlockLayouter {
       final grown = switch (_hasPercentPadding(style)) {
         true => math.max(
           0.0,
-          metrics.extraWidth - BoxMetrics(style, 0).extraWidth,
+          metrics.extraWidth - BoxMetrics(style, 0, engine.units).extraWidth,
         ),
         false => 0.0,
       };
@@ -2528,7 +2533,7 @@ final class BlockLayouter {
       var shiftX = 0.0;
       var clearTo = double.negativeInfinity;
       if (floats != null) {
-        final childBox = BoxMetrics(style, contentWidth);
+        final childBox = BoxMetrics(style, contentWidth, engine.units);
         final estimate = bandTop(
           collapsedTopMargin(engine, child, childBox.marginTop, contentWidth),
         );

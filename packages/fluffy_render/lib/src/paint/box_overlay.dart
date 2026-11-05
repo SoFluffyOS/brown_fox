@@ -39,7 +39,7 @@ final class BoxModelOverlay {
       true => engine.width(node),
       false => engine.width(parent),
     };
-    final metrics = BoxMetrics(style, basis);
+    final metrics = BoxMetrics(style, basis, engine.units);
     final margin = ui.Rect.fromLTRB(
       border.left - metrics.marginLeft,
       border.top - metrics.marginTop,

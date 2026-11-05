@@ -388,7 +388,7 @@ final class LayoutEngine {
   /// How far [node] can scroll: its content's reach past its padding box.
   ui.Offset maxScroll(int node) {
     final style = this.style(node);
-    final metrics = BoxMetrics(style, width(node));
+    final metrics = BoxMetrics(style, width(node), units);
     final clientWidth = width(node) - metrics.borderLeft - metrics.borderRight;
     final clientHeight =
         height(node) - metrics.borderTop - metrics.borderBottom;
@@ -793,7 +793,7 @@ final class LayoutEngine {
   /// what it holds is mirrored across when it writes the other way along
   /// the page than the box it stands in.
   (double, double) contentSpan(int node) {
-    final metrics = BoxMetrics(style(node), width(node));
+    final metrics = BoxMetrics(style(node), width(node), units);
     return (
       metrics.borderTop + metrics.paddingTop,
       height(node) - metrics.borderBottom - metrics.paddingBottom,
@@ -814,7 +814,7 @@ final class LayoutEngine {
     final blocks = writing.mirrorsContent(node);
     final along = writing.reversesLines(node);
     if (!blocks && !along) return (block: null, lines: null);
-    final metrics = BoxMetrics(style(node), width(node));
+    final metrics = BoxMetrics(style(node), width(node), units);
     final inner = switch (padding) {
       true => 0.0,
       false => 1.0,
@@ -1020,8 +1020,6 @@ final class LayoutEngine {
     }
     this.viewportWidth = viewportWidth;
     this.viewportHeight = viewportHeight;
-    // Another document may have laid out for another screen since.
-    LayoutUnit.deviceScale = text.deviceScale;
     store.ensure(arena.length);
     pass++;
     _beginBudget();
@@ -1327,6 +1325,10 @@ final class LayoutEngine {
     return !keepsSpace;
   }
 
+  /// The pixels of the screen this document is laid out for, in which
+  /// lengths are kept and fonts rounded.
+  DeviceUnits get units => text.units;
+
   /// How many pixels of the screen stand for one CSS pixel. Chrome lays
   /// out in the screen's pixels, rounding fonts and lengths there, so the
   /// page is laid out again when it changes; what was measured and
@@ -1335,7 +1337,6 @@ final class LayoutEngine {
   set deviceScale(double value) {
     if (value <= 0 || value == text.deviceScale) return;
     text.deviceScale = value;
-    LayoutUnit.deviceScale = value;
     // Text measured at another scale is as stale as text measured in other
     // fonts.
     text.fonts.version++;

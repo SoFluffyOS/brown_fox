@@ -117,7 +117,7 @@ final class FlexLayouter {
   }
 
   (double, double) _elementIntrinsic(int child) {
-    final metrics = BoxMetrics(engine.style(child), 0);
+    final metrics = BoxMetrics(engine.style(child), 0, engine.units);
     return (
       engine.intrinsic.minContent(child) + metrics.marginWidth,
       engine.intrinsic.maxContent(child) + metrics.marginWidth,
@@ -336,8 +336,8 @@ final class FlexLayouter {
         false => engine.style(child),
       };
       final metrics = switch (isText) {
-        true => BoxMetrics(_blank, contentWidth),
-        false => BoxMetrics(style, contentWidth),
+        true => BoxMetrics(_blank, contentWidth, engine.units),
+        false => BoxMetrics(style, contentWidth, engine.units),
       };
       final item = _Item(child, style, metrics);
       open = switch (isText) {
@@ -908,6 +908,7 @@ final class FlexLayouter {
           style,
           math.max(0.0, cross - item.crossMarginStart - item.crossMarginEnd),
           cross,
+          engine.units,
         ),
         _ => null,
       };
@@ -1166,6 +1167,7 @@ final class FlexLayouter {
           item.style,
           math.max(0.0, available),
           line.cross,
+          engine.units,
         );
         final resized = engine.block.resizeHeight(
           item.node,

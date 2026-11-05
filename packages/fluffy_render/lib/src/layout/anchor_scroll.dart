@@ -167,7 +167,11 @@ final class AnchorScrolls {
     final anchor = _engine.borderBoxInDocument(link.anchor);
     for (final scroller in link.scrollers) {
       final box = _engine.borderBoxInDocument(scroller);
-      final metrics = BoxMetrics(_engine.style(scroller), box.width);
+      final metrics = BoxMetrics(
+        _engine.style(scroller),
+        box.width,
+        _engine.units,
+      );
       final view = ui.Rect.fromLTRB(
         box.left + metrics.borderLeft,
         box.top + metrics.borderTop,

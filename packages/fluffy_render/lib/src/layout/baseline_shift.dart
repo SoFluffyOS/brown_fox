@@ -1,7 +1,6 @@
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
-import 'package:fluffy_render/src/text/inline_metrics.dart';
 
 /// How far `vertical-align` raises an inline box off its parent's
 /// baseline, as Chrome works it out.
@@ -13,7 +12,7 @@ abstract final class BaselineShift {
     if (kind == ValueKind.length) {
       // A percentage is of the box's own line height.
       final lineHeight = engine.text.freshBoxes.lineHeight(style);
-      final shift = LayoutUnit.truncate(
+      final shift = engine.units.truncate(
         style.lengthOf(Prop.verticalAlign, lineHeight),
       );
       return switch (shift == 0) {
@@ -29,10 +28,10 @@ abstract final class BaselineShift {
       false => engine.style(parent).fontSize,
     };
     // The pixel Chrome adds is one of the screen's.
-    final pixel = 1 / LayoutUnit.deviceScale;
+    final pixel = 1 / engine.deviceScale;
     return switch (keyword) {
-      Kw.superscript => LayoutUnit.truncate(parentSize / 3 + pixel),
-      _ => -LayoutUnit.truncate(parentSize / 5 + pixel),
+      Kw.superscript => engine.units.truncate(parentSize / 3 + pixel),
+      _ => -engine.units.truncate(parentSize / 5 + pixel),
     };
   }
 }

@@ -23,7 +23,13 @@ abstract final class BrokenAlt {
   // Keyed by the style's values, which pages and documents share, not by
   // its id, which is only one document's.
   static final Map<(String, ComputedStyle, int), (double, double)> _widths = {};
-  static final Map<(String, ComputedStyle, double, int), (double, double)>
+  // Keyed by the device scale too: lines stand a line height apart in the
+  // pixels of the screen, and documents on screens of different pixel
+  // ratios share this.
+  static final Map<
+    (String, ComputedStyle, double, int, double),
+    (double, double)
+  >
   _lines = {};
 
   /// Whether the picture [node] is given both a width and a height, by
@@ -149,7 +155,13 @@ abstract final class BrokenAlt {
     // Nothing but the icon: a line of text adds no height to it, and it
     // stands on the baseline as an empty inline block does.
     if (text.isEmpty) return (iconSize, iconSize);
-    final key = (text, style, width, engine.text.fonts.version);
+    final key = (
+      text,
+      style,
+      width,
+      engine.text.fonts.version,
+      engine.deviceScale,
+    );
     if (_lines[key] case final known?) return known;
     final built = paragraph(engine, text, style)
       ..layout(const ui.ParagraphConstraints(width: double.infinity));

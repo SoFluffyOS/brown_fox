@@ -5,7 +5,6 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/collapsed_borders.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
-import 'package:fluffy_render/src/text/inline_metrics.dart';
 
 final class _Cell {
   _Cell(this.node, this.span, this.rowSpan) : run = const [];
@@ -594,9 +593,13 @@ final class TableLayouter {
     var captionMin = 0.0;
     var captionMax = 0.0;
     // A caption stands outside the table's border and padding.
-    final outside = BoxMetrics(engine.style(node), 0).extraWidth;
+    final outside = BoxMetrics(engine.style(node), 0, engine.units).extraWidth;
     for (final caption in captions) {
-      final margins = BoxMetrics(engine.style(caption), 0).marginWidth;
+      final margins = BoxMetrics(
+        engine.style(caption),
+        0,
+        engine.units,
+      ).marginWidth;
       captionMin = math.max(
         captionMin,
         engine.intrinsic.minContent(caption) + margins - outside,
@@ -721,7 +724,7 @@ final class TableLayouter {
       final percent = style.percentOf(Prop.width);
       if (percent > 0) {
         final extra = switch (cell.span == 1 && !style.sizesBorderBox) {
-          true => BoxMetrics(style, 0).extraWidth,
+          true => BoxMetrics(style, 0, engine.units).extraWidth,
           false => 0.0,
         };
         for (final index in spanned) {
@@ -731,7 +734,7 @@ final class TableLayouter {
         }
         continue;
       }
-      final extra = BoxMetrics(style, 0).extraWidth;
+      final extra = BoxMetrics(style, 0, engine.units).extraWidth;
       final outer = switch (style.sizesBorderBox) {
         true => math.max(style.pxOf(Prop.width), extra),
         false => style.pxOf(Prop.width) + extra,
@@ -752,7 +755,7 @@ final class TableLayouter {
   /// the way a table shares its width, so columns that ask for a percentage
   /// take their part by it. The spacing between the columns it spans is
   /// already inside it, so only the rest is shared out.
-  static void _spread(List<_Column> spanned, _Cell cell, double spacing) {
+  void _spread(List<_Column> spanned, _Cell cell, double spacing) {
     final inner = spacing * (spanned.length - 1);
     final needMin = math.max(0.0, cell.minimum - inner);
     final needMax = math.max(0.0, cell.maximum - inner);
@@ -800,7 +803,7 @@ final class TableLayouter {
 
       return false;
     }
-    final metrics = BoxMetrics(style, 0);
+    final metrics = BoxMetrics(style, 0, engine.units);
     final extra = metrics.extraWidth;
     final outer = switch (style.sizesBorderBox) {
       true => style.pxOf(Prop.width),
@@ -983,7 +986,7 @@ final class TableLayouter {
   /// maximum, each step in proportion to what its columns still ask for;
   /// what is left over goes to the auto columns, or failing those to the
   /// fixed ones, or to the percentage ones.
-  static List<double> _distribute(List<_Column> columns, double available) {
+  List<double> _distribute(List<_Column> columns, double available) {
     if (columns.isEmpty) return const [];
 
     var minGuess = 0.0;
@@ -995,7 +998,7 @@ final class TableLayouter {
         math.max(
           column.minimum,
           // Chrome resolves the percentage to sixty-fourths, down.
-          LayoutUnit.truncate(available * column.percent / 100) +
+          engine.units.truncate(available * column.percent / 100) +
               column.percentExtra,
         ),
     ];
@@ -1189,7 +1192,11 @@ final class TableLayouter {
         row.baseline = math.max(row.baseline, at);
         // What the content reaches below its baseline, whatever height the
         // cell is set to.
-        final metrics = BoxMetrics(engine.style(cell.node), cell.width);
+        final metrics = BoxMetrics(
+          engine.style(cell.node),
+          cell.width,
+          engine.units,
+        );
         final reach = switch (cell.run.isEmpty) {
           true => metrics.extraHeight + engine.store.flowHeight[cell.node],
           false => cell.natural,
@@ -1320,7 +1327,11 @@ final class TableLayouter {
     // A cell with no line stands on the bottom of its content, as in
     // Chrome, and one with nothing in flow takes no part.
     if (!_holdsFlow(cell.node)) return null;
-    final metrics = BoxMetrics(engine.style(cell.node), cell.width);
+    final metrics = BoxMetrics(
+      engine.style(cell.node),
+      cell.width,
+      engine.units,
+    );
     return metrics.contentTop + engine.store.flowHeight[cell.node];
   }
 

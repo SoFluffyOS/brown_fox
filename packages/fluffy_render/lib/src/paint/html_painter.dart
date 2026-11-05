@@ -898,7 +898,7 @@ final class HtmlPainter {
       false => null,
     };
     if (inner != null && clips && !stackingContext) {
-      final metrics = BoxMetrics(style, width);
+      final metrics = BoxMetrics(style, width, engine.units);
       inner.clip = ui.Rect.fromLTRB(
         x + metrics.borderLeft,
         y + metrics.borderTop,
@@ -952,7 +952,7 @@ final class HtmlPainter {
           themed: _buttonTheme(node, style),
         );
         if (_backgrounds.hasImages(style)) {
-          final box = BoxMetrics(style, width);
+          final box = BoxMetrics(style, width, engine.units);
           _backgrounds.paintImages(
             canvas,
             style,
@@ -989,7 +989,7 @@ final class HtmlPainter {
     }
     if (clips) {
       canvas.save();
-      final metrics = BoxMetrics(style, width);
+      final metrics = BoxMetrics(style, width, engine.units);
       final padding = ui.Rect.fromLTRB(
         x + metrics.borderLeft,
         y + metrics.borderTop,
@@ -1344,7 +1344,7 @@ final class HtmlPainter {
     final showY = overflowY == Kw.auto || overflowY == Kw.scroll;
     if (!showX && !showY) return;
     final range = _engine.maxScroll(node);
-    final metrics = BoxMetrics(style, width);
+    final metrics = BoxMetrics(style, width, _engine.units);
     final left = x + metrics.borderLeft;
     final top = y + metrics.borderTop;
     final clientWidth = width - metrics.borderLeft - metrics.borderRight;
@@ -2071,7 +2071,7 @@ final class HtmlPainter {
         laid,
         laid.getBoxesForRange(box.start, box.end),
       );
-      final metrics = BoxMetrics(style, 0);
+      final metrics = BoxMetrics(style, 0, _engine.units);
       final last = pieces.length - 1;
       final rings = <ui.RRect>[];
       for (var index = 0; index <= last; index++) {
@@ -2263,7 +2263,7 @@ final class HtmlPainter {
   ) {
     final image = run.brokenImages[index];
     final style = _engine.style(image);
-    final metrics = BoxMetrics(style, 0);
+    final metrics = BoxMetrics(style, 0, _engine.units);
     final offsets = run.brokenOffsets;
     final content = ui.Rect.fromLTWH(
       left + offsets[index * 4],
@@ -2522,7 +2522,7 @@ final class HtmlPainter {
     }
     final textClip = _clipsToText(style);
     final taken = <ui.Rect>[];
-    final metrics = BoxMetrics(style, 0);
+    final metrics = BoxMetrics(style, 0, _engine.units);
     // The first line of a box that reads from the right has its start on
     // the right, the last its end on the left.
     final reads = style.keywordOf(Prop.direction) == Kw.rtl;
@@ -2919,7 +2919,7 @@ final class HtmlPainter {
       _controls.paint(canvas, node, x, y, width, height);
       return;
     }
-    final metrics = BoxMetrics(style, width);
+    final metrics = BoxMetrics(style, width, _engine.units);
     final content = ui.Rect.fromLTWH(
       x + metrics.contentLeft,
       y + metrics.contentTop,

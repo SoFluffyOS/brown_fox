@@ -61,7 +61,7 @@ final class ControlPainter {
   ) {
     final arena = engine.arena;
     final style = engine.style(node);
-    final metrics = BoxMetrics(style, w);
+    final metrics = BoxMetrics(style, w, engine.units);
     final left = x + metrics.contentLeft;
     final top = y + metrics.contentTop;
     final width = w - metrics.extraWidth;
@@ -933,7 +933,7 @@ final class ControlPainter {
     final fromRight = style.keywordOf(Prop.direction) == Kw.rtl;
     if (content == null && ListMarker.isSymbol(type)) {
       final inside = ListMarker.isInside(style);
-      final box = BoxMetrics(style, width);
+      final box = BoxMetrics(style, width, engine.units);
       final origin = switch ((inside, fromRight)) {
         (true, false) => x + box.borderLeft + box.paddingLeft,
         (true, true) => x + width - box.borderRight - box.paddingRight,

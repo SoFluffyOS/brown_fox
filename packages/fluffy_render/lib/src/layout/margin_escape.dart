@@ -21,11 +21,15 @@ double collapsedTopMargin(
   while (true) {
     final style = engine.style(current);
     if (!_joinsFirstChild(style)) break;
-    final box = BoxMetrics(style, width);
+    final box = BoxMetrics(style, width, engine.units);
     if (box.borderTop + box.paddingTop > 0) break;
     final first = _firstBlockChild(engine, current);
     if (first == DocumentArena.noNode) break;
-    final margin = BoxMetrics(engine.style(first), width).marginTop;
+    final margin = BoxMetrics(
+      engine.style(first),
+      width,
+      engine.units,
+    ).marginTop;
     positive = math.max(positive, margin);
     negative = math.min(negative, margin);
     current = first;
@@ -81,7 +85,7 @@ int lastBlockChild(
 bool _isEmptyBlock(LayoutEngine engine, int node) {
   final style = engine.style(node);
   if (style.kindOf(Prop.height) == ValueKind.length) return false;
-  final box = BoxMetrics(style, 0);
+  final box = BoxMetrics(style, 0, engine.units);
   if (box.hasVerticalSeparation) return false;
   var child = engine.arena.flatFirstChild(node);
   while (child != DocumentArena.noNode) {

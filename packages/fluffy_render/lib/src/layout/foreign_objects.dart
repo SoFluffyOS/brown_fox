@@ -76,7 +76,7 @@ final class ForeignObjects {
   /// The content box of the laid out [svg], in document coordinates.
   ui.Rect contentOf(int svg) {
     final box = engine.borderBoxInDocument(svg);
-    final metrics = BoxMetrics(engine.style(svg), box.width);
+    final metrics = BoxMetrics(engine.style(svg), box.width, engine.units);
     return ui.Rect.fromLTRB(
       box.left + metrics.contentLeft,
       box.top + metrics.contentTop,

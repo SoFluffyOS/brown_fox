@@ -950,7 +950,7 @@ final class InlineLayouter {
     final broken = run.brokenOffsets;
     for (var index = 0; index < run.brokenImages.length; index++) {
       final node = run.brokenImages[index];
-      final metrics = BoxMetrics(engine.style(node), run.width);
+      final metrics = BoxMetrics(engine.style(node), run.width, engine.units);
       final before = metrics.borderLeft + metrics.paddingLeft;
       engine.setPosition(
         node,

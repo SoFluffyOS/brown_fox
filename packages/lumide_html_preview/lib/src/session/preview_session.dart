@@ -2505,7 +2505,11 @@ final class _SessionEnvironment implements DomEnvironment {
     session._flushSheetChanges();
     if (!_document.layoutWidthFor(node)) return null;
     final offset = _document.layout.width(node);
-    final metrics = BoxMetrics(_document.layout.style(node), offset);
+    final metrics = BoxMetrics(
+      _document.layout.style(node),
+      offset,
+      _document.layout.units,
+    );
     final client = offset - metrics.borderLeft - metrics.borderRight;
     return (offset: offset, client: math.max(0.0, client));
   }
@@ -2900,7 +2904,7 @@ final class _SessionEnvironment implements DomEnvironment {
     if (!engine.style(node).clipsContent && !isBody) return null;
     _document.layoutFor(node);
     final box = engine.borderBoxInDocument(node);
-    final metrics = BoxMetrics(engine.style(node), box.width);
+    final metrics = BoxMetrics(engine.style(node), box.width, engine.units);
     final clientWidth = box.width - metrics.borderLeft - metrics.borderRight;
     final clientHeight = box.height - metrics.borderTop - metrics.borderBottom;
     final range = switch (isBody) {

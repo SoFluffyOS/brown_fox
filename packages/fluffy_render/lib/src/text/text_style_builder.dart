@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/text/combined_text.dart';
+import 'package:fluffy_render/src/text/device_units.dart';
 import 'package:fluffy_render/src/text/font_char_widths.dart';
 import 'package:fluffy_render/src/text/font_resolver.dart';
 import 'package:fluffy_render/src/text/font_x_height.dart';
@@ -16,7 +17,8 @@ import 'package:fluffy_render/src/text/upright_text.dart';
 
 /// Turns computed styles into the `dart:ui` text styles paragraphs need.
 final class TextStyleBuilder {
-  TextStyleBuilder(this.atoms, this.fonts);
+  TextStyleBuilder(this.atoms, this.fonts, {double deviceScale = 1})
+    : units = DeviceUnits(deviceScale);
 
   final AtomTable atoms;
   final FontResolver fonts;
@@ -48,6 +50,7 @@ final class TextStyleBuilder {
 
   /// The inline boxes of lines, measured as Chrome measures them.
   late final InlineMetrics boxes = InlineMetrics(
+    units,
     (style) => _spacing.emsOf(fonts.resolve(_familyList(style)).family),
     (style, group, sample, face) {
       final font = switch (face) {
@@ -600,8 +603,8 @@ final class TextStyleBuilder {
   double middleShift(ComputedStyle style, ComputedStyle parent) {
     if (style.keywordOf(Prop.verticalAlign) != Kw.middle) return 0;
     final box = freshBoxes.box(style);
-    return LayoutUnit.half(box.ascent - box.descent) -
-        LayoutUnit.round(xHeight(parent) / 2);
+    return units.half(box.ascent - box.descent) -
+        units.round(xHeight(parent) / 2);
   }
 
   /// How far below the baseline of [parent] text in [style] stands in
@@ -615,7 +618,7 @@ final class TextStyleBuilder {
     if (style.keywordOf(Prop.verticalAlign) == Kw.middle) return 0;
     double middle(ComputedStyle of) {
       final box = freshBoxes.box(of);
-      return LayoutUnit.half(box.ascent - box.descent);
+      return units.half(box.ascent - box.descent);
     }
 
     return middle(style) - middle(parent);
@@ -676,10 +679,23 @@ final class TextStyleBuilder {
     return ems * style.fontSize;
   }
 
-  /// How many pixels of the screen text is drawn on stand for one CSS
-  /// pixel: text decorations are worked out in those pixels, as Chrome
-  /// works them out.
-  double deviceScale = 1;
+  /// The pixels of the screen the text is laid out and drawn for: Chrome
+  /// rounds fonts, keeps lengths and works out text decorations in them.
+  final DeviceUnits units;
+
+  /// How many pixels of the screen stand for one CSS pixel. The styles and
+  /// measures kept depend on it, so they are let go when it changes; a
+  /// builder documents share is shared by documents at one scale.
+  double get deviceScale => units.scale;
+  set deviceScale(double value) {
+    if (value <= 0 || value == units.scale) return;
+    units.scale = value;
+    _fontVersion = _remeasure;
+    boxes.clear();
+  }
+
+  /// A font version no resolver has, so what was kept is dropped.
+  static const int _remeasure = -1;
 
   /// The underline thickness the font of [style] gives, in ems, or `null`
   /// when it gives none.

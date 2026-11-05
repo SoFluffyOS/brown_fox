@@ -385,7 +385,7 @@ final class InlineBuilder {
     final styleId = BrokenAlt.shownStyleId(engine, node);
     // Spacing around the text is not underlined, as in a browser.
     script.pushPlainStyle(shown);
-    final metrics = BoxMetrics(style, width);
+    final metrics = BoxMetrics(style, width, engine.units);
     final leading =
         metrics.marginLeft + metrics.borderLeft + metrics.paddingLeft;
     final trailing =
@@ -514,7 +514,7 @@ final class InlineBuilder {
   }
 
   void _addInline(int node, ComputedStyle style) {
-    final metrics = BoxMetrics(style, width);
+    final metrics = BoxMetrics(style, width, engine.units);
     final left = metrics.marginLeft + metrics.borderLeft + metrics.paddingLeft;
     final right =
         metrics.marginRight + metrics.borderRight + metrics.paddingRight;
@@ -840,7 +840,7 @@ final class InlineBuilder {
     if (style.display != Kw.inline) return false;
     // Its background and border would be drawn around the whole line
     // height rather than its text.
-    final metrics = BoxMetrics(style, width);
+    final metrics = BoxMetrics(style, width, engine.units);
     final paintsBox =
         style.backgroundColor >> 24 != 0 ||
         style.rawAtom(Prop.backgroundImage) >= 0 ||
@@ -994,7 +994,7 @@ final class InlineBuilder {
           true => narrowest,
           false => widest,
         };
-        final metrics = BoxMetrics(style, width);
+        final metrics = BoxMetrics(style, width, engine.units);
         script.pushUndecorated();
         script.addPlaceholder(
           intrinsic + metrics.marginWidth,
@@ -1164,7 +1164,7 @@ final class InlineBuilder {
   /// does.
   double _middle(int node, double height) =>
       height / 2 +
-      LayoutUnit.round(engine.text.xHeight(_parentStyle(node)) / 2);
+      engine.units.round(engine.text.xHeight(_parentStyle(node)) / 2);
 
   /// A placeholder that stands for whole lines [height] tall: against the
   /// top of its line, which it makes as tall as itself.

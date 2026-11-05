@@ -268,7 +268,7 @@ final class ClientRects {
     if (engine.store.runs[block] != null) return null;
     final style = engine.style(block);
     final box = engine.borderBoxInDocument(block);
-    final metrics = BoxMetrics(style, box.width);
+    final metrics = BoxMetrics(style, box.width, engine.units);
     final left = box.left + metrics.contentLeft;
     final right = box.right - metrics.borderRight - metrics.paddingRight;
     final room = math.max(0.0, box.height - metrics.extraHeight);
@@ -434,7 +434,7 @@ final class ClientRects {
   List<(double, double)>? _svgCorners(int node, int svg) {
     if (!_rendered(svg) || engine.style(node).isDisplayNone) return null;
     final box = engine.borderBoxInDocument(svg);
-    final metrics = BoxMetrics(engine.style(svg), box.width);
+    final metrics = BoxMetrics(engine.style(svg), box.width, engine.units);
     final content = ui.Rect.fromLTRB(
       box.left + metrics.contentLeft,
       box.top + metrics.contentTop,
@@ -454,7 +454,7 @@ final class ClientRects {
     if (baseline.isNaN) return null;
     final box = engine.borderBoxInDocument(node);
     final area = _contentArea(node);
-    final metrics = BoxMetrics(engine.style(node), box.width);
+    final metrics = BoxMetrics(engine.style(node), box.width, engine.units);
     if (engine.writing.inUse && engine.writing.laysOutTurned(node)) {
       // The box's content area, with the padding and border across the
       // lines, centred on the line's middle, as along the line it is the
@@ -535,7 +535,7 @@ final class ClientRects {
             engine.style(parent).position == Kw.staticPosition);
     if (!fromDocument) {
       final box = engine.borderBoxInDocument(parent);
-      final metrics = BoxMetrics(engine.style(parent), box.width);
+      final metrics = BoxMetrics(engine.style(parent), box.width, engine.units);
       origin = box.topLeft.translate(metrics.borderLeft, metrics.borderTop);
     }
     final scrolled = _scrolledWithin(node, parent);
@@ -580,7 +580,7 @@ final class ClientRects {
         style.display == Kw.inline && _inlineFragments(node) != null;
     if (isInline || style.display == Kw.contents) return ui.Rect.zero;
     final box = engine.borderBoxInDocument(node);
-    final metrics = BoxMetrics(style, box.width);
+    final metrics = BoxMetrics(style, box.width, engine.units);
     return ui.Rect.fromLTWH(
       metrics.borderLeft,
       metrics.borderTop,
@@ -1387,7 +1387,7 @@ final class ClientRects {
     if (writing.inUse && writing.laysOutTurned(block)) {
       return _withVerticalEdges(node, block, fragments);
     }
-    final metrics = BoxMetrics(engine.style(node), 0);
+    final metrics = BoxMetrics(engine.style(node), 0, engine.units);
     final top = metrics.paddingTop + metrics.borderTop;
     final bottom = metrics.paddingBottom + metrics.borderBottom;
     final left = metrics.paddingLeft + metrics.borderLeft;
@@ -1431,7 +1431,7 @@ final class ClientRects {
     int block,
     List<ui.Rect> fragments,
   ) {
-    final metrics = BoxMetrics(engine.styles.styleOf(node), 0);
+    final metrics = BoxMetrics(engine.styles.styleOf(node), 0, engine.units);
     final rtl =
         engine.styles.styleOf(block).keywordOf(Prop.direction) == Kw.rtl;
     final upwards = switch (engine.writing.modeOf(block)) {
