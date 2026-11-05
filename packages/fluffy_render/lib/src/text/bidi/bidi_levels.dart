@@ -49,6 +49,60 @@ final class BidiLevels {
     return BidiLevels._(paragraphLevel, classes, levels);
   }
 
+  /// The levels of [text], in which the box at each offset of [boxTexts]
+  /// stands for the text it holds: its directions are read with the text
+  /// around it, as Chrome reads an inline element the text engine sets as
+  /// a box, and the box takes the lowest level of its text.
+  factory BidiLevels.withBoxes(
+    String text,
+    int paragraphLevel,
+    Map<int, String> boxTexts,
+  ) {
+    if (boxTexts.isEmpty) return BidiLevels.resolve(text, paragraphLevel);
+    final count = text.length;
+    final starts = Int32List(count + 1);
+    final whole = StringBuffer();
+    var from = 0;
+    final offsets = boxTexts.keys.toList()..sort();
+    for (final at in offsets) {
+      if (at < from || at >= count) continue;
+      for (var index = from; index < at; index++) {
+        starts[index] = whole.length + index - from;
+      }
+      whole.write(text.substring(from, at));
+      starts[at] = whole.length;
+      final inner = boxTexts[at] ?? '';
+      whole.write(switch (inner.isEmpty) {
+        true => text[at],
+        false => inner,
+      });
+      from = at + 1;
+    }
+    for (var index = from; index < count; index++) {
+      starts[index] = whole.length + index - from;
+    }
+    whole.write(text.substring(from));
+    starts[count] = whole.length;
+    final resolved = BidiLevels.resolve(whole.toString(), paragraphLevel);
+    final classes = Uint8List(count);
+    final levels = Uint8List(count);
+    for (var index = 0; index < count; index++) {
+      final start = starts[index];
+      final end = starts[index + 1];
+      final isBox = boxTexts.containsKey(index);
+      classes[index] = switch (isBox) {
+        true => BidiClass.on,
+        false => resolved.classes[start],
+      };
+      var level = resolved.levels[start];
+      for (var unit = start + 1; unit < end; unit++) {
+        if (resolved.levels[unit] < level) level = resolved.levels[unit];
+      }
+      levels[index] = level;
+    }
+    return BidiLevels._(paragraphLevel, classes, levels);
+  }
+
   final int paragraphLevel;
 
   /// The class of each code unit as the text gives it.

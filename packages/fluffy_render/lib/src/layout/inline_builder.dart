@@ -342,14 +342,12 @@ final class InlineBuilder {
     // a paragraph has no way to shift a run.
     if (_baselineShift(node, style) case final shift?) {
       _addAtomic(node, style, shift: shift, glued: true);
-      script.inlineBoxes.add(script.lastBoxAt);
-      _glueAfter(node);
+      _setApart(node, style);
       return;
     }
     if (_alignsAsBox(node, style)) {
       _addAtomic(node, style, inlineBox: true, glued: true);
-      script.inlineBoxes.add(script.lastBoxAt);
-      _glueAfter(node);
+      _setApart(node, style);
       return;
     }
     _laidOut(node);
@@ -358,6 +356,26 @@ final class InlineBuilder {
       return;
     }
     _addInline(node, style);
+  }
+
+  /// Records the box just added as the inline element [node] set apart,
+  /// with the text it holds inside the controls its `unicode-bidi` stands
+  /// for, and glues what follows to it.
+  void _setApart(int node, ComputedStyle style) {
+    final at = script.lastBoxAt;
+    script.inlineBoxes.add(at);
+    final lays = switch (mode) {
+      AtomicMode.layout || AtomicMode.reuse => true,
+      AtomicMode.measure || AtomicMode.measureLeast => false,
+    };
+    if (lays) {
+      final text = _arena.textContent(node);
+      script.boxTexts[at] = switch (BidiControls.around(style)) {
+        null => text,
+        (:final open, :final close) => '$open$text$close',
+      };
+    }
+    _glueAfter(node);
   }
 
   /// Clears the layout flag of an inline node laid out as part of its

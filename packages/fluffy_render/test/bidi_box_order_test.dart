@@ -52,6 +52,28 @@ void main() {
     expect(doc.boxOf('a').x, closeTo(60, 0.01));
   });
 
+  test('the text of a raised inline element is read with the text around '
+      'it: a reference after a word that reads from the left goes with it', () {
+    // "ab[1]": the number follows "ab", so it and its brackets read from
+    // the left with it, as Chrome reads them; a box standing for the
+    // element read as a neutral would go to the left of "ab".
+    final doc = layoutHtml(
+      '<div id="d" dir="rtl" style="width:300px;$font">'
+      'אב ab<span id="s" style="vertical-align:4px">[1]</span> גד</div>',
+    );
+    expect(doc.rect('s')[0], closeTo(240, 0.01));
+  });
+
+  test('an isolated raised element reads as a neutral in the text around '
+      'it', () {
+    final doc = layoutHtml(
+      '<div id="d" dir="rtl" style="width:300px;$font">'
+      'אב ab<span id="s" style="vertical-align:4px;unicode-bidi:isolate">'
+      '[1]</span> גד</div>',
+    );
+    expect(doc.rect('s')[0], closeTo(220, 0.01));
+  });
+
   test('a box overridden to read from the right is reversed with the text '
       'of the override', () {
     final doc = layoutHtml(

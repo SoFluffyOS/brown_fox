@@ -1079,6 +1079,10 @@ final class ParagraphScript {
   /// apart to be raised or aligned, which Chrome lays out as text.
   final Set<int> inlineBoxes = {};
 
+  /// The text of the inline elements set apart in boxes, by the offsets of
+  /// their boxes, which their directions are read from.
+  final Map<int, String> boxTexts = {};
+
   /// Where in the text the last box added stands.
   int get lastBoxAt => _end - 1;
 
@@ -1186,6 +1190,9 @@ final class ParagraphScript {
   bool get mayMisorderBoxes {
     if (!hasPlaceholders) return false;
     if (readsRight) return true;
+    for (final inner in boxTexts.values) {
+      if (BidiClass.mayReadRight(inner)) return true;
+    }
     for (var index = 0; index < _ops.length; index++) {
       final arg = _args[index];
       if (_ops[index] != _text || arg is! String) continue;

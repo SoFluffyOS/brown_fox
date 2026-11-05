@@ -37,7 +37,7 @@ final class BidiLineOrder {
       true => 1,
       false => 0,
     };
-    final levels = BidiLevels.resolve(text, paragraphLevel);
+    final levels = BidiLevels.withBoxes(text, paragraphLevel, script.boxTexts);
     if (paragraphLevel == 0 && !levels.anyOdd) return null;
     final moves = <int, Float64List>{};
     var index = 0;
