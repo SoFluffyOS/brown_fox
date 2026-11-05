@@ -26,6 +26,11 @@ final class InlineParser {
   /// Whether tags and comments are raw HTML; without, they are text.
   bool rawHtml = true;
 
+  /// The code units that open and close a host's mark
+  /// (`MarkdownMarker`), or `-1` when there is none.
+  int markerOpen = -1;
+  int markerClose = -1;
+
   late Subject _subject;
   var _text = '';
   var _start = 0;
@@ -102,9 +107,27 @@ final class InlineParser {
           _pos++;
         }
       default:
+        if (unit == markerOpen && _marker()) return;
         if (gfm && _autolink(unit)) return;
         _plainText();
     }
+  }
+
+  /// Whether a host's mark starts at the cursor, appended: [markerOpen],
+  /// then a value of no line end and no other [markerOpen], then
+  /// [markerClose].
+  bool _marker() {
+    var cursor = _pos + 1;
+    while (cursor < _end) {
+      final unit = _text.codeUnitAt(cursor);
+      if (unit == markerClose) break;
+      if (unit == markerOpen || Chars.isLineEnd(unit)) return false;
+      cursor++;
+    }
+    if (cursor >= _end) return false;
+    _append(tree.make(InlineKind.marker, _pos, cursor + 1));
+    _pos = cursor + 1;
+    return true;
   }
 
   static final Uint8List _special = () {
@@ -122,6 +145,7 @@ final class InlineParser {
     var cursor = _pos + 1;
     while (cursor < _end) {
       final unit = _text.codeUnitAt(cursor);
+      if (unit == markerOpen) break;
       if (unit < 128) {
         final kind = _special[unit];
         if (kind == 1) break;
@@ -402,8 +426,14 @@ final class InlineParser {
     if (unit != Chars.colon && unit != 0x77) return false;
     if (_stack.lastBracket != DelimiterStack.none) return false;
     final match = switch (unit) {
-      Chars.colon => Autolinks.matchUrl(_text, _start, _pos, _end),
-      _ => Autolinks.matchWww(_text, _start, _pos, _end),
+      Chars.colon => Autolinks.matchUrl(
+        _text,
+        _start,
+        _pos,
+        _end,
+        stop: markerOpen,
+      ),
+      _ => Autolinks.matchWww(_text, _start, _pos, _end, stop: markerOpen),
     };
     if (match == null) return false;
     final (from, to, written) = match;

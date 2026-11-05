@@ -4,12 +4,18 @@ import 'package:fluffy_markdown/fluffy_markdown.dart';
 
 /// The body of [markdown] built as a Markdown document, written as
 /// normalized HTML ([normalizedHtml]).
-String markdownBody(String markdown, {bool gfm = true, bool rawHtml = true}) {
+String markdownBody(
+  String markdown, {
+  bool gfm = true,
+  bool rawHtml = true,
+  MarkdownMarker? marker,
+}) {
   final arena = DocumentArena(AtomTable(), capacity: 64);
   final result = MarkdownBuilder(
     arena,
     gfm: gfm,
     rawHtml: rawHtml,
+    marker: marker,
   ).build(markdown);
   return _withoutEmptyBody(normalizedHtml(arena, result.root));
 }

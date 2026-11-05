@@ -12,14 +12,25 @@ import 'package:fluffy_markdown/src/text/text.dart';
 /// parser in place. Text and attribute values are spans of the Markdown
 /// source wherever the source reads as they do.
 final class MarkdownBuilder {
-  MarkdownBuilder(this.arena, {this.gfm = true, this.rawHtml = true})
-    : atoms = MarkdownAtoms(arena.atoms) {
+  MarkdownBuilder(
+    this.arena, {
+    this.gfm = true,
+    this.rawHtml = true,
+    this.marker,
+  }) : atoms = MarkdownAtoms(arena.atoms) {
     _blockParser
       ..gfm = gfm
       ..htmlBlocks = rawHtml;
     _inlines
       ..gfm = gfm
       ..rawHtml = rawHtml;
+    if (marker case final mark?) {
+      _inlines
+        ..markerOpen = mark.openUnit
+        ..markerClose = mark.closeUnit;
+      _markerTag = arena.atoms.intern(mark.tag);
+      _markerAttribute = arena.atoms.intern(mark.attribute);
+    }
   }
 
   final DocumentArena arena;
@@ -31,6 +42,11 @@ final class MarkdownBuilder {
   /// Whether raw HTML in the Markdown makes elements; without, it shows as
   /// the text it is, as a chat that shows what was written does.
   final bool rawHtml;
+
+  /// The host's mark, built as its element, or `null`.
+  final MarkdownMarker? marker;
+  var _markerTag = -1;
+  var _markerAttribute = -1;
 
   final BlockTable blocks = BlockTable();
   final LinkDefinitions definitions = LinkDefinitions();
@@ -623,7 +639,31 @@ final class MarkdownBuilder {
         _writeImage(node, sourceStart, sourceEnd);
       case InlineKind.footnoteReference:
         _writeFootnoteReference(start, end);
+      case InlineKind.marker:
+        _writeMarker(start, end, sourceStart, sourceEnd);
     }
+  }
+
+  /// A host's mark over `[start, end)` of the subject as its empty element,
+  /// the value between the mark's characters as its attribute.
+  void _writeMarker(int start, int end, int sourceStart, int sourceEnd) {
+    final element = _html.openElement(
+      _markerTag,
+      start: sourceStart,
+      end: sourceStart,
+    );
+    final (valueStart, valueEnd) = switch (_subject.isSource) {
+      true => (start + 1, end - 1),
+      false => (_subject.toSource(start + 1), _subject.toSource(end - 1)),
+    };
+    _targetAttribute(
+      element,
+      _markerAttribute,
+      _subject.text.substring(start + 1, end - 1),
+      valueStart,
+      valueEnd,
+    );
+    _html.closeElement(_markerTag, end: sourceEnd);
   }
 
   void _addRaw(int start, int end) {

@@ -14,6 +14,9 @@ abstract final class InlineKind {
   static const int link = 9;
   static const int image = 10;
   static const int footnoteReference = 11;
+
+  /// A host's mark, `MarkdownMarker`.
+  static const int marker = 12;
 }
 
 /// Where a link or image points, kept beside the inline tree.

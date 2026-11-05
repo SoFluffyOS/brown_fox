@@ -3,4 +3,5 @@
 library;
 
 export 'package:fluffy_markdown/src/document/document.dart';
-export 'package:fluffy_markdown/src/emit/emit.dart' show MarkdownBuilder;
+export 'package:fluffy_markdown/src/emit/emit.dart'
+    show MarkdownBuilder, MarkdownMarker;

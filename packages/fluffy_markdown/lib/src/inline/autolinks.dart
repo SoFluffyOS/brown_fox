@@ -181,13 +181,25 @@ abstract final class Autolinks {
     return length;
   }
 
-  /// A `www.` link at [at]: its range and URL, or `null`.
+  /// [end], or where [stop] is first met from [at] on before it.
+  static int _endBefore(String text, int at, int end, int stop) {
+    if (stop < 0) return end;
+    for (var index = at; index < end; index++) {
+      if (text.codeUnitAt(index) == stop) return index;
+    }
+    return end;
+  }
+
+  /// A `www.` link at [at]: its range and URL, or `null`. The link ends
+  /// before [stop], a host's mark.
   static (int, int, String)? matchWww(
     String text,
     int start,
     int at,
-    int end,
-  ) {
+    int end, {
+    int stop = -1,
+  }) {
+    end = _endBefore(text, at, end, stop);
     if (at > start) {
       final before = text.codeUnitAt(at - 1);
       final allowed =
@@ -212,12 +224,15 @@ abstract final class Autolinks {
   }
 
   /// A `scheme://` link whose `:` is at [at]: its range and URL, or `null`.
+  /// The link ends before [stop], a host's mark.
   static (int, int, String)? matchUrl(
     String text,
     int start,
     int at,
-    int end,
-  ) {
+    int end, {
+    int stop = -1,
+  }) {
+    end = _endBefore(text, at, end, stop);
     if (end - at < 4) return null;
     if (text.codeUnitAt(at + 1) != Chars.slash ||
         text.codeUnitAt(at + 2) != Chars.slash) {

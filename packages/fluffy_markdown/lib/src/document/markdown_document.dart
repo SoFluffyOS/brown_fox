@@ -16,7 +16,7 @@ import 'package:fluffy_markdown/src/text/text.dart';
 /// the link reference definitions or the footnote labels the text defines
 /// change, which reach blocks anywhere.
 final class MarkdownDocument implements DocumentBuilder {
-  MarkdownDocument({this.gfm = true, this.rawHtml = true});
+  MarkdownDocument({this.gfm = true, this.rawHtml = true, this.marker});
 
   /// Whether GitHub's extensions are read: tables, task lists,
   /// strikethrough, extended autolinks, the tag filter and footnotes.
@@ -24,6 +24,9 @@ final class MarkdownDocument implements DocumentBuilder {
 
   /// Whether raw HTML makes elements; without, it shows as text.
   final bool rawHtml;
+
+  /// The host's mark, built as its element, or `null`.
+  final MarkdownMarker? marker;
 
   MarkdownBuilder? _builder;
   HtmlParseResult? _result;
@@ -57,7 +60,12 @@ final class MarkdownDocument implements DocumentBuilder {
   HtmlParseResult build(DocumentArena arena, String text) {
     final builder = switch (_builder) {
       final kept? when identical(kept.arena, arena) => kept,
-      _ => MarkdownBuilder(arena, gfm: gfm, rawHtml: rawHtml),
+      _ => MarkdownBuilder(
+        arena,
+        gfm: gfm,
+        rawHtml: rawHtml,
+        marker: marker,
+      ),
     };
     _builder = builder;
     _pendingBlock = -1;

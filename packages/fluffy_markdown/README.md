@@ -33,6 +33,31 @@ map.sourceOffset(text, i);  // the offset of a character of a text node
   selection and streaming as for HTML.
 - `MarkdownBuilder` is the one-shot builder underneath.
 
+## Marks
+
+A host can mark what Markdown cannot say, such as a mention drawn as a chip,
+with two characters of its own around a value, and get an empty element for
+it, also when raw HTML shows as text:
+
+```dart
+const mentions = MarkdownMarker(
+  open: '\uE000',          // one character outside ASCII, not a surrogate
+  close: '\uE001',
+  tag: 'x-mention',
+  attribute: 'data-index', // default data-value
+);
+HtmlDocumentView(
+  html: 'see \uE0000\uE001',
+  format: const MarkdownFormat(rawHtml: false, marker: mentions),
+);
+// <p>see <x-mention data-index="0"></x-mention></p>
+```
+
+A mark is read on one line, outside code; one with no close on its line is
+text as written. An extended autolink ends before it. The element's source
+range is the mark, so `markdownOf` gives the mark back for the host to
+replace.
+
 ## The tree
 
 The tree is the one a browser makes of cmark-gfm's HTML (`-e footnotes -e
