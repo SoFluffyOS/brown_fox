@@ -63,4 +63,34 @@ void main() {
       doc.byId('k'),
     );
   });
+
+  test('the view of a box that scrolls is its scrollport less its padding, '
+      'across and down', () {
+    final across = layoutHtml(
+      scroller('left:0', padding: '15px'),
+      width: 400,
+      height: 100,
+    );
+    final box = across.byId('s');
+    across.layout.setScroll(box, 300, 0);
+    final rects = ClientRects(across.layout);
+    expect(
+      rects.of(across.byId('k')).first.left,
+      rects.of(box).first.left + 2 + 15,
+    );
+    final down = layoutHtml(
+      '<div id="s" style="overflow-y:auto;height:100px;width:200px;'
+      'padding:15px 0;border:2px solid"><div id="k" style="position:sticky;'
+      'top:0;height:20px"></div><div style="height:400px"></div></div>',
+      width: 400,
+      height: 300,
+    );
+    final downBox = down.byId('s');
+    down.layout.setScroll(downBox, 0, 100);
+    final downRects = ClientRects(down.layout);
+    expect(
+      downRects.of(down.byId('k')).first.top,
+      downRects.of(downBox).first.top + 2 + 15,
+    );
+  });
 }

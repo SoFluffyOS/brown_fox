@@ -574,14 +574,18 @@ final class LayoutEngine {
       final style = this.style(cursor);
       if (_scrollsContent(style.overflowX) ||
           _scrollsContent(style.overflowY)) {
-        final borderTop = style.pxOf(Prop.borderTopWidth);
-        final borderBottom = style.pxOf(Prop.borderBottomWidth);
-        final borderLeft = style.pxOf(Prop.borderLeftWidth);
-        final borderRight = style.pxOf(Prop.borderRightWidth);
-        final before = borderTop;
-        final after = borderBottom;
-        final start = borderLeft;
-        final end = borderRight;
+        // The view is the box's scrollport less its padding, as Chrome
+        // keeps a sticky box inside it.
+        final outer = arena.flatParent(cursor);
+        final basis = switch (outer) {
+          DocumentArena.noNode => viewWidth,
+          _ => width(outer),
+        };
+        final metrics = BoxMetrics(style, basis, units);
+        final before = metrics.borderTop + metrics.paddingTop;
+        final after = metrics.borderBottom + metrics.paddingBottom;
+        final start = metrics.borderLeft + metrics.paddingLeft;
+        final end = metrics.borderRight + metrics.paddingRight;
         final (originLeft, originTop) = layoutOrigin(cursor);
         final scroll = scrollOf(cursor);
         return (
