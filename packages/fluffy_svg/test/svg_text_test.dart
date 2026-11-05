@@ -99,6 +99,19 @@ void main() {
       expect(px.at(55, 3), white);
     });
 
+    test('vertical text runs down the line, Latin turned on its side on '
+        'its central baseline', () async {
+      final px = await renderSvg(
+        svg('<text x="20" y="0" writing-mode="tb" font-size="10">ab</text>'),
+        height: 40,
+      );
+      expect(px.at(20, 5), black);
+      expect(px.at(20, 15), black);
+      expect(px.at(12, 5), white);
+      expect(px.at(28, 5), white);
+      expect(px.at(20, 25), white);
+    });
+
     test('textLength spreads the characters to the length', () async {
       final px = await renderSvg(
         svg('<text y="20" font-size="10" textLength="100">ab</text>'),

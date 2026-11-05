@@ -74,6 +74,12 @@ final class _Glyph {
   /// the end of that path, where it is not drawn.
   int path = DocumentArena.noNode;
   bool hidden = false;
+
+  /// In vertical text, whether it stands upright, as CJK characters do,
+  /// rather than turned on its side, and its width across the line.
+  bool vertical = false;
+  bool upright = false;
+  double width = 0;
 }
 
 /// A run of glyphs drawn as one paragraph.
@@ -170,17 +176,69 @@ final class SvgTextLayout {
       styler.prepareText(run.text, runStyle);
       _measure(run, runStyle, styler);
     }
-    final runs = _runs(glyphs);
     final shifts = <int, double>{};
     for (final glyph in glyphs) {
       glyph.shift = shifts[glyph.element] ??= _shiftUnder(glyph.element, node);
     }
+    // Vertical text runs down its line: laid out as across one, with x and
+    // y, dx and dy swapped, and turned back.
+    final vertical = switch (host.styleOf(node).keywordOf(Prop.writingMode)) {
+      Kw.verticalRl || Kw.verticalLr || Kw.sidewaysRl || Kw.sidewaysLr => true,
+      _ => false,
+    };
+    if (vertical) _toVertical(glyphs);
+    final runs = _runs(glyphs);
     _place(glyphs);
     _applyTextLengths(node, glyphs, owners);
     _anchor(glyphs);
+    if (vertical) {
+      for (final glyph in glyphs) {
+        final inline = glyph.left;
+        glyph
+          ..left = glyph.top
+          ..top = inline;
+      }
+    }
     _alongPaths(glyphs);
     return (glyphs, runs);
   }
+
+  /// Readies [glyphs] to be laid out down a line: each advances by its
+  /// width turned on its side, or by its height, an em, standing upright,
+  /// and its positions swap axes.
+  void _toVertical(List<_Glyph> glyphs) {
+    for (final glyph in glyphs) {
+      final (x, y, dx, dy) = (glyph.x, glyph.y, glyph.dx, glyph.dy);
+      glyph
+        ..vertical = true
+        ..width = glyph.advance
+        ..upright = _standsUpright(glyph.text.runes.first)
+        ..x = y
+        ..y = x
+        ..dx = dy
+        ..dy = dx;
+      if (glyph.upright) {
+        final style = host.styleOf(glyph.element);
+        glyph.advance = style.fontSize + style.letterSpacing;
+      }
+    }
+  }
+
+  /// Whether [rune] stands upright in vertical text with
+  /// `text-orientation: mixed`: the scripts of East Asia and their full-width
+  /// forms do, as their Unicode vertical orientation says.
+  static bool _standsUpright(int rune) =>
+      (rune >= 0x1100 && rune <= 0x11FF) ||
+      (rune >= 0x2E80 && rune <= 0xA4CF) ||
+      (rune >= 0xA960 && rune <= 0xA97F) ||
+      (rune >= 0xAC00 && rune <= 0xD7FF) ||
+      (rune >= 0xF900 && rune <= 0xFAFF) ||
+      (rune >= 0xFE10 && rune <= 0xFE1F) ||
+      (rune >= 0xFE30 && rune <= 0xFE4F) ||
+      (rune >= 0xFF01 && rune <= 0xFF60) ||
+      (rune >= 0xFFE0 && rune <= 0xFFE6) ||
+      (rune >= 0x1F000 && rune <= 0x1FAFF) ||
+      (rune >= 0x20000 && rune <= 0x3FFFD);
 
   /// How far the `baseline-shift` of [element] and of the elements around
   /// it up to the `<text>` [root] raise its characters: each shift adds to
@@ -252,6 +310,13 @@ final class SvgTextLayout {
     for (final glyph in glyphs) {
       if (glyph.hidden) continue;
       final size = host.styleOf(glyph.element).fontSize;
+      if (glyph.vertical) {
+        left = math.min(left, glyph.left - size / 2);
+        right = math.max(right, glyph.left + size / 2);
+        top = math.min(top, glyph.top);
+        bottom = math.max(bottom, glyph.top + glyph.advance);
+        continue;
+      }
       left = math.min(left, glyph.left);
       right = math.max(right, glyph.left + glyph.advance);
       top = math.min(top, glyph.top - glyph.shift - size * 0.9);
@@ -403,10 +468,14 @@ final class SvgTextLayout {
     var element = DocumentArena.noNode;
     for (final glyph in glyphs) {
       final shifted = glyph.dx != 0 || glyph.dy != 0 || glyph.rotate != 0;
+      // Characters turned on their side down a vertical line are drawn
+      // together, joined as across one; upright ones each on their own.
+      final alone =
+          glyph.path != DocumentArena.noNode ||
+          glyph.upright ||
+          (current != null && current.last.upright);
       final placed =
-          glyph.x != null ||
-          glyph.y != null ||
-          (shifts && (shifted || glyph.path != DocumentArena.noNode));
+          glyph.x != null || glyph.y != null || (shifts && (shifted || alone));
       final breaks = current == null || placed || glyph.element != element;
       if (breaks) {
         current = [glyph];
@@ -799,10 +868,14 @@ final class SvgTextLayout {
       final lead = (style.letterSpacing + spacing) / 2;
       final rotated = run.glyphs.length == 1 && first.rotate != 0;
       canvas.save();
-      canvas.translate(first.left, first.top - first.shift);
-      if (rotated) canvas.rotate(first.rotate * math.pi / 180);
-      if (first.scale != 1) canvas.scale(first.scale, 1);
-      canvas.drawParagraph(paragraph, ui.Offset(-lead, -drop));
+      if (first.vertical) {
+        _placeVertical(canvas, first, paragraph, style, lead, drop);
+      } else {
+        canvas.translate(first.left, first.top - first.shift);
+        if (rotated) canvas.rotate(first.rotate * math.pi / 180);
+        if (first.scale != 1) canvas.scale(first.scale, 1);
+        canvas.drawParagraph(paragraph, ui.Offset(-lead, -drop));
+      }
       canvas.restore();
       paragraph.dispose();
       if (shader == null) continue;
@@ -815,6 +888,45 @@ final class SvgTextLayout {
         )
         ..restore();
     }
+  }
+
+  /// Draws the character [glyph] of vertical text: turned on its side
+  /// with its central baseline on the line, or upright, centred on it,
+  /// the top of its em at its place.
+  void _placeVertical(
+    ui.Canvas canvas,
+    _Glyph glyph,
+    ui.Paragraph paragraph,
+    ComputedStyle style,
+    double lead,
+    double drop,
+  ) {
+    canvas.translate(glyph.left, glyph.top);
+    if (glyph.rotate != 0) canvas.rotate(glyph.rotate * math.pi / 180);
+    final metrics = paragraph.computeLineMetrics();
+    final ascent = switch (metrics.isEmpty) {
+      true => style.fontSize * 0.8,
+      false => metrics.first.ascent,
+    };
+    final descent = switch (metrics.isEmpty) {
+      true => style.fontSize * 0.2,
+      false => metrics.first.descent,
+    };
+    if (glyph.upright) {
+      final top = (ascent + descent - style.fontSize) / 2;
+      canvas.drawParagraph(
+        paragraph,
+        ui.Offset(-lead - glyph.width / 2, -top - glyph.shift),
+      );
+      return;
+    }
+    canvas.rotate(math.pi / 2);
+    if (glyph.scale != 1) canvas.scale(glyph.scale, 1);
+    final central = (ascent - descent) / 2;
+    canvas.drawParagraph(
+      paragraph,
+      ui.Offset(-lead, -drop + central - glyph.shift),
+    );
   }
 
   bool _strokeFirst(ComputedStyle style) {
