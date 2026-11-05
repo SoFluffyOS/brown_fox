@@ -93,21 +93,56 @@ final class PreviewImages extends ReplacedSizes {
     if (current == null) return false;
     final arena = current.arena;
     final alt = arena.attribute(node, arena.atoms.intern('alt')) ?? '';
-    return alt.trim().isNotEmpty && ReplacedSizes.namesNoImage(arena, node);
+    if (alt.trim().isEmpty) return false;
+    // A picture whose sources' media all fail shows no image either.
+    return source == null || ReplacedSizes.namesNoImage(arena, node);
   }
 
   /// Where a script's `<canvas>` drawings come from; set by the session.
   CanvasLayer? Function(int node)? canvasLayerOf;
   var _disposed = false;
 
-  String? _sourceOf(int node) {
+  /// The address of the image the `<img>` [node] shows, from its `src`,
+  /// its `srcset` or a `<source>` of the `<picture>` around it, as Chrome
+  /// picks it for the view.
+  String? _sourceOf(int node) => _pickOf(node)?.url;
+
+  /// The image [node] shows and the density it is drawn at, picked once
+  /// for the attributes and view it was last picked in.
+  ({String url, double density})? _pickOf(int node) {
     final current = document;
     if (current == null) return null;
-    return current.arena.attribute(node, Atoms.srcAttr);
+    final arena = current.arena;
+    final environment = current.styles.environment;
+    final scale = current.layout.deviceScale;
+    final key = (arena.attributeVersion, environment.width, scale);
+    if (_picks[node] case (final known, final pick) when known == key) {
+      return pick;
+    }
+    final pick = PictureSource.imageOf(
+      arena,
+      node,
+      environment,
+      deviceScale: scale,
+    );
+    _picks[node] = (key, pick);
+    return pick;
   }
 
+  final Map<int, ((int, double, double), ({String url, double density})?)>
+  _picks = {};
+
+  /// The size the image of [node] is laid out at: its own pixels over the
+  /// density its `srcset` gives it.
   @override
   ui.Size? imageSize(int node) {
+    final size = _pixelSize(node);
+    final density = _pickOf(node)?.density ?? 1;
+    if (size == null || density == 1 || density <= 0) return size;
+    return ui.Size(size.width / density, size.height / density);
+  }
+
+  ui.Size? _pixelSize(int node) {
     final source = _sourceOf(node);
     if (source == null) return null;
     if (_isSvg(source)) {
@@ -429,12 +464,13 @@ final class PreviewImages extends ReplacedSizes {
     final arena = document.arena;
     if (arena.tagAtom[node] != Atoms.img) return false;
     final style = document.layout.style(node);
+    final sized = document.layout.sizedBy(node);
     bool set(int prop, int attribute) {
       if (style.kindOf(prop) == ValueKind.length) {
         return style.percentOf(prop) == 0;
       }
       if (!style.isAuto(prop)) return false;
-      final value = arena.attribute(node, attribute)?.trim() ?? '';
+      final value = arena.attribute(sized, attribute)?.trim() ?? '';
       return double.tryParse(value) != null;
     }
 
@@ -513,7 +549,7 @@ final class PreviewImages extends ReplacedSizes {
           loading >= 0 &&
           arena.attribute(node, loading)?.trim().toLowerCase() == 'lazy';
       if (lazy) continue;
-      final source = arena.attribute(node, Atoms.srcAttr)?.trim() ?? '';
+      final source = _sourceOf(node)?.trim() ?? '';
       if (source.isEmpty) continue;
       waits.add(_ensureLoaded(source));
     }

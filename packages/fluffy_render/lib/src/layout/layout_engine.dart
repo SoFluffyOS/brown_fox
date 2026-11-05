@@ -172,9 +172,10 @@ final class LayoutEngine {
     final keepsOwn =
         box.ratio && arena.atoms.resolve(atom).toLowerCase().contains('auto');
     if (keepsOwn) return box;
+    final sized = sizedBy(node);
     final heightAlone =
-        arena.attribute(node, Atoms.height) != null &&
-        arena.attribute(node, Atoms.width) == null;
+        arena.attribute(sized, Atoms.height) != null &&
+        arena.attribute(sized, Atoms.width) == null;
     if (heightAlone) {
       return (width: box.height * ratio, height: box.height, ratio: true);
     }
@@ -241,12 +242,29 @@ final class LayoutEngine {
     return false;
   }
 
+  /// The element whose `width` and `height` attributes size the picture
+  /// [node]: the `<source>` it shows the image of when that has them, as
+  /// Chrome maps a source's dimensions onto its image, else [node].
+  int sizedBy(int node) {
+    if (arena.tagAtom[node] != Atoms.img) return node;
+    return PictureSource.sizedBy(arena, node, styles.environment);
+  }
+
   ReplacedBox? _measureReplaced(int node, ComputedStyle style) {
-    final box = replaced.measure(arena, node, style);
+    // A picture that did not load and whose `alt` is empty stands for
+    // nothing, in a line as Chrome lays it out, whatever its sizes.
+    if (showsNothing(node, style)) {
+      return (width: 0, height: 0, ratio: false);
+    }
+    final sized = sizedBy(node);
+    final box = switch (sized == node) {
+      true => replaced.measure(arena, node, style),
+      false => replaced.sourceSizedImage(arena, node, sized),
+    };
     if (box == null) return box;
     final unsized =
-        !BrokenAlt.givesSize(arena, node, Atoms.width) &&
-        !BrokenAlt.givesSize(arena, node, Atoms.height);
+        !BrokenAlt.givesSize(arena, sized, Atoms.width) &&
+        !BrokenAlt.givesSize(arena, sized, Atoms.height);
     if (unsized) {
       if (_brokenAltBox(node, style) case final alt?) return alt;
     }
@@ -327,6 +345,17 @@ final class LayoutEngine {
         style.display == Kw.inline || style.display == Kw.inlineBlock;
     if (inLine) return false;
     return !BrokenAlt.isSized(this, node, style);
+  }
+
+  /// Whether [node] is a picture in a line that did not load, has an empty
+  /// `alt` and is not given both its sizes: it stands for nothing, and
+  /// Chrome lays it out as an empty inline box, whatever width it is given.
+  bool showsNothing(int node, ComputedStyle style) {
+    if (arena.tagAtom[node] != Atoms.img) return false;
+    if (style.numberOf(Prop.replacedInline) != 1) return false;
+    final alt = arena.attribute(node, arena.atoms.intern('alt'));
+    if (alt == null || alt.trim().isNotEmpty) return false;
+    return replaced.isBroken(node) && !BrokenAlt.isSized(this, node, style);
   }
 
   /// A picture that did not load and has `alt` text, out of a line: as big

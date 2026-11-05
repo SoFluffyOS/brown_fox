@@ -3192,7 +3192,7 @@ final class StyleEngine implements StyleInvalidation {
       );
     }
     if (_sawAnchorFunction) _useAnchorFallbacks(parent, fontSize, rootFont);
-    _finalize(parent);
+    _finalize(parent, image: arena.tagAtom[node] == Atoms.img);
     final readsParent = _tookFromParent;
     if (!plain && pseudoKind == PseudoElement.none) {
       _noteReadsParent(node, readsParent);
@@ -3278,7 +3278,13 @@ final class StyleEngine implements StyleInvalidation {
     return true;
   }
 
-  void _finalize(ComputedStyle parent) {
+  void _finalize(ComputedStyle parent, {bool image = false}) {
+    // A picture is laid out as an inline block whatever its display says;
+    // that it said `inline` is kept for its fallback.
+    if (image && _first[Prop.display].toInt() == Kw.inline) {
+      _first[Prop.display] = Kw.inlineBlock * 1.0;
+      _first[Prop.replacedInline] = 1;
+    }
     if (_kinds[Prop.color] == ValueKind.currentColor) {
       _kinds[Prop.color] = parent.kindOf(Prop.color);
       _first[Prop.color] = parent.numberOf(Prop.color);

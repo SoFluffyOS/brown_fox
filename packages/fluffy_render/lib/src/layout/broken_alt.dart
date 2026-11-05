@@ -46,10 +46,11 @@ abstract final class BrokenAlt {
   /// attributes or by [style].
   static bool isSized(LayoutEngine engine, int node, ComputedStyle style) {
     final arena = engine.arena;
+    final sized = engine.sizedBy(node);
     return (style.kindOf(Prop.width) == ValueKind.length ||
-            givesSize(arena, node, Atoms.width)) &&
+            givesSize(arena, sized, Atoms.width)) &&
         (style.kindOf(Prop.height) == ValueKind.length ||
-            givesSize(arena, node, Atoms.height));
+            givesSize(arena, sized, Atoms.height));
   }
 
   /// Whether the `width` or `height` [attribute] of [node] is a size: an

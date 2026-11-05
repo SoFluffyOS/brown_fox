@@ -363,7 +363,11 @@ final class BlockLayouter {
         baseline = (contentHeight - lineHeight) / 2 + lineBaseline;
       }
       if (engine.isBrokenBlockPicture(node, style) &&
-          !BrokenAlt.givesSize(engine.arena, node, Atoms.height)) {
+          !BrokenAlt.givesSize(
+            engine.arena,
+            engine.sizedBy(node),
+            Atoms.height,
+          )) {
         // An `aspect-ratio` gives it the height its width asks, whatever it
         // shows, as in Chrome.
         contentHeight = switch (aspectRatio(style)) {
@@ -519,8 +523,20 @@ final class BlockLayouter {
     }
     if (replaced != null && _isBrokenSizedPicture(node, style)) {
       // The fallback of a sized picture stands on the bottom of its content:
-      // the padding and border are below the baseline.
-      baseline = finalContentHeight;
+      // the padding and border are below the baseline. One that shows its
+      // `alt` text in a page of standards mode stands on that text's
+      // baseline, as an inline block on its lines.
+      final alt = BrokenAlt.textOf(engine, node);
+      baseline = switch (alt.isEmpty || engine.styles.quirksMode) {
+        true => finalContentHeight,
+        false => BrokenAlt.linesAt(
+          engine,
+          alt,
+          style,
+          arena.styleId[node],
+          contentWidth,
+        ).$2,
+      };
     }
     // A button with no line in it stands on the bottom of its content box,
     // so its padding and border are below the baseline, not on it.
@@ -1691,7 +1707,11 @@ final class BlockLayouter {
     if (replaced != null) {
       if (!shrinkToFit && engine.isBrokenBlockPicture(node, style)) {
         // Without a width of its own it takes the room there is.
-        if (!BrokenAlt.givesSize(engine.arena, node, Atoms.width)) {
+        if (!BrokenAlt.givesSize(
+          engine.arena,
+          engine.sizedBy(node),
+          Atoms.width,
+        )) {
           return math.max(0.0, containingWidth - metrics.marginWidth);
         }
       }

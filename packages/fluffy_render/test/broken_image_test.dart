@@ -609,6 +609,57 @@ void main() {
     final plain = document.layout.borderBoxInDocument(document.byId('q'));
     expect(plain.height, 48);
   });
+  test('a picture in a line shows its alt text whatever its sizes, one '
+      'the page makes an inline block keeps them, standing on its text', () {
+    final document = _page(
+      '<!doctype html><p style="margin:0;font:10px/10px Ahem">'
+      '<img id="a" src="x" alt="ab" width="100" height="80"></p>'
+      '<p id="p" style="margin:0;font:10px/10px Ahem"><span id="s">x</span>'
+      '<img id="b" src="x" alt="ab" width="100" height="80" '
+      'style="display:inline-block"></p>',
+    );
+    final inline = document.layout.borderBoxInDocument(document.byId('a'));
+    expect(inline.width, isNot(100));
+    final kept = document.layout.borderBoxInDocument(document.byId('b'));
+    expect([kept.width, kept.height], [100, 80]);
+    // The text beside it stands on the baseline of the alt text at its top,
+    // so nothing hangs below the box.
+    final line = document.layout.borderBoxInDocument(document.byId('p'));
+    expect(line.height, 80);
+    final text = document.layout.borderBoxInDocument(document.byId('s'));
+    expect(text.top - kept.top, lessThan(20));
+  });
+
+  test('a picture in a line with an empty alt and one size stands for '
+      'nothing; both sizes keep its box', () {
+    final document = _page(
+      '<!doctype html><div><img id="a" src="x" alt="" width="50"></div>'
+      '<div><img id="b" src="x" alt="" width="50" height="40"></div>',
+    );
+    List<double> size(String id) {
+      final box = document.layout.borderBoxInDocument(document.byId(id));
+      return [box.width, box.height];
+    }
+
+    expect(size('a'), [0, 0]);
+    expect(size('b'), [50, 40]);
+  });
+
+  test('a picture takes the width and height of the source it shows, when '
+      'the media of that source matches', () {
+    final document = _page(
+      '<!doctype html><picture><source srcset="a.webp" width="100" '
+      'height="80"><img id="a" alt="ab" style="display:inline-block">'
+      '</picture><picture><source srcset="a.webp" width="100" height="80" '
+      'media="(max-width: 10px)"><img id="b" alt="ab" '
+      'style="display:inline-block"></picture>',
+    );
+    final shown = document.layout.borderBoxInDocument(document.byId('a'));
+    expect([shown.width, shown.height], [100, 80]);
+    final other = document.layout.borderBoxInDocument(document.byId('b'));
+    expect(other.width, isNot(100));
+  });
+
   group('with a web font that arrives late', () {
     const path =
         '/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf';

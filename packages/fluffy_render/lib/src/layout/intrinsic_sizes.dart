@@ -355,7 +355,13 @@ final class IntrinsicSizer {
     final arena = engine.arena;
     if (arena.tagAtom[node] != Atoms.img) return false;
     if (!engine.replaced.isBroken(node)) return false;
-    return BrokenAlt.textOf(engine, node).isNotEmpty;
+    if (BrokenAlt.textOf(engine, node).isEmpty) return false;
+    // One the page made an inline block keeps the box its sizes give.
+    final style = engine.style(node);
+    final keepsBox =
+        style.numberOf(Prop.replacedInline) != 1 &&
+        BrokenAlt.isSized(engine, node, style);
+    return !keepsBox;
   }
 
   bool _isCompressible(ComputedStyle style) {

@@ -386,6 +386,9 @@ final class InlineBuilder {
     if (!inLine) return false;
     final sized = BrokenAlt.isSized(engine, node, style);
     if (textless) return !sized;
+    // One made an inline block by the page keeps the box its sizes give.
+    final madeInlineBlock = style.numberOf(Prop.replacedInline) != 1;
+    if (sized && madeInlineBlock) return false;
     return !(engine.styles.quirksMode && sized);
   }
 

@@ -187,18 +187,22 @@ class ReplacedSizes {
     return ui.Size(image.width.toDouble(), image.height.toDouble());
   }
 
+  /// The content size of the `<img>` [node] sized by the `width` and
+  /// `height` of the `<source>` [source] whose image it shows, as Chrome
+  /// maps a source's dimensions onto its image.
+  ReplacedBox sourceSizedImage(DocumentArena arena, int node, int source) =>
+      _image(
+        node,
+        _pixels(arena, source, Atoms.width),
+        _pixels(arena, source, Atoms.height),
+        sourceless: namesNoImage(arena, node),
+      );
+
   /// Whether the picture [node] names no image at all: no `src`, no
-  /// `srcset` and no `<picture>` around it, so none will ever load.
-  static bool namesNoImage(DocumentArena arena, int node) {
-    final source = arena.attribute(node, Atoms.srcAttr) ?? '';
-    if (source.trim().isNotEmpty) return false;
-    if (arena.attribute(node, arena.atoms.intern('srcset')) != null) {
-      return false;
-    }
-    final parent = arena.parentIdx[node];
-    return parent == DocumentArena.noNode ||
-        arena.tagAtom[parent] != arena.atoms.intern('picture');
-  }
+  /// `srcset` and no `<source>` with one in a `<picture>` around it, so
+  /// none will ever load.
+  static bool namesNoImage(DocumentArena arena, int node) =>
+      !PictureSource.namesImage(arena, node);
 
   /// A picture with one size given and no image to give the other: while
   /// one may still load, the other follows a square; when none ever will,

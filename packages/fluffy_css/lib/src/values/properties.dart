@@ -458,7 +458,13 @@ abstract final class Prop {
   /// `border-spacing`.
   static const int borderSpacingY = 232;
 
-  static const int count = 233;
+  /// 1 on an `<img>` whose `display` is `inline`, which is laid out as an
+  /// inline block: a broken one in a line shows its `alt` text whatever
+  /// size it is given, as Chrome shows it, where one made an inline block
+  /// keeps its box. A longhand of its own that pages cannot name.
+  static const int replacedInline = 233;
+
+  static const int count = 234;
 }
 
 abstract final class PropertyTable {
@@ -2606,6 +2612,14 @@ abstract final class PropertyTable {
       inherited: true,
       affectsLayout: true,
       initial: CssValue.auto,
+    ),
+    PropertyInfo(
+      '-internal-replaced-inline',
+      Grammar.keyword,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.flags(0),
+      keywords: null,
     ),
   ];
 
