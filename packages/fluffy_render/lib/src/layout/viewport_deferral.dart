@@ -108,10 +108,11 @@ final class ViewportDeferral {
     _capacity = next;
   }
 
-  /// Forgets the boxes from [first] on, whose nodes the document dropped
-  /// ([DocumentArena.truncate]).
-  void forgetFrom(int first) {
-    if (first < _capacity) {
+  /// Forgets the boxes from [first] up to [end], whose nodes the document
+  /// drops ([DocumentArena.truncate]).
+  void forgetFrom(int first, int end) {
+    end = math.min(end, _capacity);
+    if (first < end) {
       for (final lane in [
         _deferred,
         _partial,
@@ -121,7 +122,7 @@ final class ViewportDeferral {
         _scanFloats,
         _scanHolds,
       ]) {
-        lane.fillRange(first, _capacity, 0);
+        lane.fillRange(first, end, 0);
       }
       for (final lane in [
         _exactPass,
@@ -132,11 +133,11 @@ final class ViewportDeferral {
         _staticPass,
         _inner,
       ]) {
-        lane.fillRange(first, _capacity, 0);
+        lane.fillRange(first, end, 0);
       }
-      _lastHeight.fillRange(first, _capacity, double.nan);
-      _ownView.fillRange(first, _capacity, double.nan);
-      _ownViewScroll.fillRange(first, _capacity, 0);
+      _lastHeight.fillRange(first, end, double.nan);
+      _ownView.fillRange(first, end, double.nan);
+      _ownViewScroll.fillRange(first, end, 0);
     }
     _hold.removeWhere((node) => node >= first);
     _chain.removeWhere((node) => node >= first);

@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:fluffy_core/fluffy_core.dart';
@@ -1581,29 +1582,31 @@ final class StyleEngine implements StyleInvalidation {
   }
 
   /// Forgets what was worked out for the nodes from [first] on, which the
-  /// document dropped to parse its markup again from there
+  /// document is about to drop to parse its markup again from there
   /// ([DocumentArena.truncate]): the nodes the parse puts in their place
-  /// are styled as new ones.
+  /// are styled as new ones. It goes over the dropped nodes alone.
   void forgetFrom(int first) {
-    bool dropped(int node) => node >= first;
-    _everStyled.removeWhere(dropped);
-    _markers.removeWhere((node, _) => dropped(node));
-    _markerContents.removeWhere((node, _) => dropped(node));
-    _backdrops.removeWhere((node, _) => dropped(node));
-    _placeholders.removeWhere((node, _) => dropped(node));
-    _selections.removeWhere((node, _) => dropped(node));
-    _frontiers.removeWhere((node, _) => dropped(node));
-    _heldBoxes.removeWhere(dropped);
-    animationOverrides.removeWhere((node, _) => dropped(node));
-    baseStyleId.removeWhere((node, _) => dropped(node));
+    final end = arena.length;
+    for (var node = first; node < end; node++) {
+      _everStyled.remove(node);
+      _markers.remove(node);
+      _markerContents.remove(node);
+      _backdrops.remove(node);
+      _placeholders.remove(node);
+      _selections.remove(node);
+      _frontiers.remove(node);
+      animationOverrides.remove(node);
+      baseStyleId.remove(node);
+    }
+    _heldBoxes.removeWhere((node) => node >= first);
     if (_scopes.length > first) _scopes.length = first;
     if (_parentReaders.length > first) {
-      _parentReaders.fillRange(first, _parentReaders.length, 0);
+      _parentReaders.fillRange(first, math.min(end, _parentReaders.length), 0);
     }
     if (_restyledIn.length > first) {
-      _restyledIn.fillRange(first, _restyledIn.length, 0);
+      _restyledIn.fillRange(first, math.min(end, _restyledIn.length), 0);
     }
-    for (var node = first; node < _unstyled.length; node++) {
+    for (var node = first; node < math.min(end, _unstyled.length); node++) {
       if (_unstyled[node] == 0) continue;
       _unstyled[node] = 0;
       _unstyledCount--;

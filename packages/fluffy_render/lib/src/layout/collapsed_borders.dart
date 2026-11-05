@@ -77,13 +77,34 @@ final class CollapsedBorders {
   /// w3.org's specifications took a tenth of each idle slice of their load.
   final Map<int, int> _passes = {};
 
-  /// Forgets the tables and boxes from [first] on, whose nodes the
-  /// document dropped ([DocumentArena.truncate]).
-  void forgetFrom(int first) {
-    _styles.removeWhere((node, _) => node >= first);
+  /// Forgets the tables and boxes from [first] up to [end], whose nodes
+  /// the document drops ([DocumentArena.truncate]).
+  void forgetFrom(int first, int end) {
+    for (var node = first; node < end; node++) {
+      _styles.remove(node);
+    }
     _members.removeWhere((table, _) => table >= first);
     _passes.removeWhere((table, _) => table >= first);
+    // The tables before the cut are as they were, so their borders hold
+    // past the epoch the cut moves on, unless the table restyles: a long
+    // reply streamed into a page worked every table out again at each
+    // update.
+    final arena = engine.arena;
+    final settled =
+        arena.pipelineDirtyMask & (DirtyFlags.style | DirtyFlags.layout) == 0;
+    if (!settled) return;
+    final epoch = engine.deferral.scanEpoch;
+    for (final MapEntry(key: table, value: pass) in _passes.entries) {
+      if (pass == epoch) _kept[table] = arena.styleId[table];
+    }
   }
+
+  /// Tables that a cut after them left as they were, with the style each
+  /// had, until the layout pass that follows asks about them.
+  final Map<int, int> _kept = {};
+
+  /// Ends a layout pass: what a cut kept holds only up to it.
+  void endPass() => _kept.clear();
 
   /// Whether some box has a style of its own.
   bool get inUse => _styles.isNotEmpty;
@@ -100,7 +121,14 @@ final class CollapsedBorders {
   }
 
   /// Whether [table] was worked out since anything changed.
-  bool isCurrent(int table) => _passes[table] == engine.deferral.scanEpoch;
+  bool isCurrent(int table) {
+    final epoch = engine.deferral.scanEpoch;
+    if (_passes[table] == epoch) return true;
+    final style = _kept.remove(table);
+    if (style == null || style != engine.arena.styleId[table]) return false;
+    _passes[table] = epoch;
+    return true;
+  }
 
   /// Gives the boxes of [table] the borders they draw, or takes the styles
   /// it gave away when its borders no longer collapse. [rows] holds the node

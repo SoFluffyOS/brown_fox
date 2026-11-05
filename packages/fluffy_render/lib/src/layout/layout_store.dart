@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:fluffy_css/fluffy_css.dart';
@@ -482,22 +483,24 @@ final class LayoutStore {
     lastBaseline.fillRange(old, next, double.nan);
   }
 
-  /// Forgets every box from [first] on, whose nodes the document dropped
-  /// ([DocumentArena.truncate]): their lanes read as freshly grown ones,
-  /// so the nodes that take their indices are laid out anew.
-  void forgetFrom(int first) {
-    bool dropped(int node) => node >= first;
-    runs.removeWhere((node, _) => dropped(node));
-    heldFloats.removeWhere((node, _) => dropped(node));
-    reachedFloats.removeWhere((node, _) => dropped(node));
-    lastRuns.removeWhere((node, _) => dropped(node));
-    paintItems.removeWhere((node, _) => dropped(node));
-    outOfFlow.removeWhere((node, _) => dropped(node));
-    autoMargins.removeWhere((node, _) => dropped(node));
-    gridTracks.removeWhere((node, _) => dropped(node));
-    captionRoom.removeWhere((node, _) => dropped(node));
-    if (first >= _capacity) return;
-    final end = _capacity;
+  /// Forgets every box from [first] up to [end], whose nodes the document
+  /// drops ([DocumentArena.truncate]): their lanes read as freshly grown
+  /// ones, so the nodes that take their indices are laid out anew. Lanes
+  /// past [end] were never written since they were grown or last forgotten.
+  void forgetFrom(int first, int end) {
+    for (var node = first; node < end; node++) {
+      runs.remove(node);
+      heldFloats.remove(node);
+      reachedFloats.remove(node);
+      lastRuns.remove(node);
+      paintItems.remove(node);
+      outOfFlow.remove(node);
+      autoMargins.remove(node);
+      gridTracks.remove(node);
+      captionRoom.remove(node);
+    }
+    end = math.min(end, _capacity);
+    if (first >= end) return;
     for (final lane in [
       marginTop,
       marginBottom,
