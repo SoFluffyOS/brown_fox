@@ -1438,7 +1438,9 @@ final class GridLayouter {
             item.columnSpan,
             columnGap,
           );
-          _layoutItem(item, width, null, definiteHeight);
+          // A percentage height counts as auto while the rows are sized,
+          // as in Chrome: it is of the item's grid area.
+          _layoutItem(item, width, null, null);
         }
     }
     _sizeAxis(
@@ -1491,8 +1493,14 @@ final class GridLayouter {
           item.textItems.isEmpty &&
           !item.estimated &&
           (areaHeight - natural).abs() > 0.01;
-      if (restretch && !_resize(item, areaWidth, areaHeight, definiteHeight)) {
-        _layoutItem(item, areaWidth, areaHeight, definiteHeight);
+      final percentHeight =
+          item.textItems.isEmpty &&
+          item.style.kindOf(Prop.height) == ValueKind.length &&
+          item.style.percentOf(Prop.height) != 0;
+      if (restretch && !_resize(item, areaWidth, areaHeight, areaHeight)) {
+        _layoutItem(item, areaWidth, areaHeight, areaHeight);
+      } else if (percentHeight && !item.estimated) {
+        _layoutItem(item, areaWidth, null, areaHeight);
       }
       final columnPosition = switch (rightToLeft) {
         true => contentWidth - columnTracks[column].position - areaWidth,

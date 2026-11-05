@@ -332,6 +332,18 @@ void main() {
       '.g { display: grid; grid-template-columns: 2fr 1.2fr; '
       'grid-template-rows: minmax(0, 1fr) auto; gap: 16px; width: 400px }';
 
+  test('a percentage height is of the item\'s grid area, and counts as auto '
+      'while the rows are sized', () {
+    final doc = page(
+      '<!DOCTYPE html><body style="margin:0"><div class="g" '
+      'style="height:200px"><div id="a">a</div><div id="b" '
+      'style="height:100%"></div></div>',
+      css: rows,
+    );
+    expect(box(doc, 'a').height, 184);
+    expect(box(doc, 'b').height, 184);
+  });
+
   test('a flexible row of a grid of no set height is as tall as its items, '
       'whatever its least size', () {
     final doc = page(
