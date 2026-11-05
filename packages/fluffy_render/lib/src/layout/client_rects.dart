@@ -981,7 +981,10 @@ final class ClientRects {
     bool marked = false,
     bool indented = false,
   }) {
-    final raw = _arena.textOf(node);
+    // The first letter a `::first-letter` box shows is none of the line's.
+    final cut = _arena.textOf(node).length - engine.laidText(node).length;
+    if (cut > 0) offset = math.max(0, offset - cut);
+    final raw = engine.laidText(node);
     final length = span.end - span.start - span.rooms.length - spaces.before;
     final preserves = switch (engine.style(node).whiteSpace) {
       Kw.pre || Kw.preWrap || Kw.breakSpaces => true,

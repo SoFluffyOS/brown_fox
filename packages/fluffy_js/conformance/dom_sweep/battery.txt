@@ -572,6 +572,8 @@ input.autocomplete | return [$('#i1').autocomplete, typeof $('#i1').autofocus]
 input.readOnly | var i=$('#i1'); i.readOnly=true; return [i.getAttribute('readonly'), i.matches(':read-only')]
 input.width.height | var m=$('#img'); m.alt=''; return [m.width, m.height, $('#i1').width]
 layout.img.alt.width | S.insertAdjacentHTML('beforeend','<img id=q alt="i" width=10 height=20><span id=w>i</span><img id=q2 width=10>'); var q=$('#q'), w=$('#w').getBoundingClientRect(); return [q.width - Math.round(16 + w.width), q.getBoundingClientRect().width > 16, $('#q2').width, $('#q2').height]
+layout.firstletter.float | S.insertAdjacentHTML('beforeend','<style>#fl::first-letter{float:left;font-size:40px;line-height:40px}</style><p id=fl style="width:200px;margin:0;font:10px/10px monospace">Abc def ghi</p>'); var t=$('#fl').firstChild, r=document.createRange(); r.setStart(t,1); r.setEnd(t,2); var b=r.getBoundingClientRect(), p=$('#fl').getBoundingClientRect(); return [b.left - p.left > 20, b.top - p.top < 5, p.height >= 40]
+layout.firstletter.inline | S.insertAdjacentHTML('beforeend','<style>#fl2::first-letter{font-size:30px}</style><p id=fl2 style="width:400px;margin:0;font:10px monospace">Abc</p><p id=fl3 style="width:400px;margin:0;font:10px monospace">Abc</p>'); return [$('#fl2').getBoundingClientRect().height > $('#fl3').getBoundingClientRect().height + 10, $('#fl2').textContent]
 input.showPicker | return typeof $('#dt').showPicker
 input.dirty.reset | var i=$('#i1'); i.value='x'; $('#f').reset(); i.setAttribute('value','y'); return i.value
 textarea.props | var t=$('#ta'); return [t.value, t.defaultValue, t.textLength, t.type, t.rows, t.cols, t.wrap, t.form.id]

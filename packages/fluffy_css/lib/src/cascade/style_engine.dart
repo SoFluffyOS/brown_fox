@@ -10,6 +10,7 @@ import 'package:fluffy_css/src/cascade/counter_pass.dart';
 import 'package:fluffy_css/src/cascade/counters.dart';
 import 'package:fluffy_css/src/cascade/element_signals.dart';
 import 'package:fluffy_css/src/cascade/estimate_risk.dart';
+import 'package:fluffy_css/src/cascade/first_letter.dart';
 import 'package:fluffy_css/src/cascade/font_sizes.dart';
 import 'package:fluffy_css/src/cascade/invalidation_sets.dart';
 import 'package:fluffy_css/src/cascade/logical_sides.dart';
@@ -230,6 +231,7 @@ final class StyleEngine implements StyleInvalidation {
     RuleSet(optgroupTag: _optgroupAtom),
     RuleSet(optgroupTag: _optgroupAtom),
     RuleSet(optgroupTag: _optgroupAtom),
+    RuleSet(optgroupTag: _optgroupAtom),
   );
   _IndexBuild _borrowingBuild(_IndexBuild from) => _IndexBuild(
     _sheetsVersion,
@@ -243,6 +245,7 @@ final class StyleEngine implements StyleInvalidation {
     RuleSet.borrowing(from.backdropIndex, _ownEntry),
     RuleSet.borrowing(from.placeholderIndex, _ownEntry),
     RuleSet.borrowing(from.selectionIndex, _ownEntry),
+    RuleSet.borrowing(from.firstLetterIndex, _ownEntry),
   );
   late final ContainerQueries _containers = ContainerQueries(
     arena,
@@ -332,6 +335,7 @@ final class StyleEngine implements StyleInvalidation {
   var _placeholderIndex = RuleSet.borrowing(_noRules, _sameEntry);
   final Map<int, int> _placeholders = {};
   var _selectionIndex = RuleSet.borrowing(_noRules, _sameEntry);
+  var _firstLetterIndex = RuleSet.borrowing(_noRules, _sameEntry);
 
   // Whether the pseudo-element sets hold rules, read for every element
   // styled, kept apart from the sets' lengths, which add up their halves.
@@ -339,12 +343,14 @@ final class StyleEngine implements StyleInvalidation {
   var _hasMarkers = false;
   var _hasPlaceholders = false;
   var _hasSelections = false;
+  var _hasFirstLetters = false;
 
   void _notePseudoSets() {
     _hasBeforeAfter = _beforeIndex.length + _afterIndex.length > 0;
     _hasMarkers = _markerIndex.length > 0;
     _hasPlaceholders = _placeholderIndex.length > 0;
     _hasSelections = _selectionIndex.length > 0;
+    _hasFirstLetters = _firstLetterIndex.length > 0;
   }
 
   final Map<int, int> _selections = {};
@@ -849,6 +855,9 @@ final class StyleEngine implements StyleInvalidation {
     if (_hasBackdrops) _syncBackdrop(node, styleId, 0, chain);
     if (_hasPlaceholders) _syncPlaceholder(node, styleId, 0, chain);
     if (_hasSelections) _syncSelection(node, styleId, 0, chain);
+    if (_hasFirstLetters || _firstLetters.isNotEmpty) {
+      _syncFirstLetter(node, styleId, 0, chain);
+    }
     if (_usesCounters && !_countsOnDemand) {
       _countsOnDemand = _counts(pool[styleId]) || _countedPseudo(node);
     }
@@ -1405,6 +1414,7 @@ final class StyleEngine implements StyleInvalidation {
           PseudoElement.backdrop => (_backdropIndex, null, null),
           PseudoElement.placeholder => (_placeholderIndex, null, null),
           PseudoElement.selection => (_selectionIndex, null, null),
+          PseudoElement.firstLetter => (_firstLetterIndex, null, null),
           _ => (_index, null, null),
         };
         set.addVolatile(rule, origin, scoped.scope, scoped.base, _environment);
@@ -2002,6 +2012,7 @@ final class StyleEngine implements StyleInvalidation {
     final backdropIndex = build.backdropIndex;
     final placeholderIndex = build.placeholderIndex;
     final selectionIndex = build.selectionIndex;
+    final firstLetterIndex = build.firstLetterIndex;
     final contexts = build.contexts;
     final hasBases = build.hasBases;
     final siblingBases = build.siblingBases;
@@ -2023,6 +2034,7 @@ final class StyleEngine implements StyleInvalidation {
     backdropIndex.applyEnvironment(_environment);
     placeholderIndex.applyEnvironment(_environment);
     selectionIndex.applyEnvironment(_environment);
+    firstLetterIndex.applyEnvironment(_environment);
     _registered.clear();
     _nonInheriting.clear();
     _syntaxes.clear();
@@ -2044,6 +2056,7 @@ final class StyleEngine implements StyleInvalidation {
       backdropIndex,
       placeholderIndex,
       selectionIndex,
+      firstLetterIndex,
     ], sheets);
     _signals.reset(footprint.predicates);
     _ownAtomMask = footprint.ownAtoms;
@@ -2058,6 +2071,7 @@ final class StyleEngine implements StyleInvalidation {
     _backdropIndex = backdropIndex;
     _placeholderIndex = placeholderIndex;
     _selectionIndex = selectionIndex;
+    _firstLetterIndex = firstLetterIndex;
     _notePseudoSets();
     _hasSiblingCombinators = siblings;
     _contexts.reset(contexts);
@@ -2094,6 +2108,7 @@ final class StyleEngine implements StyleInvalidation {
       _backdropIndex,
       _placeholderIndex,
       _selectionIndex,
+      _firstLetterIndex,
     ]) {
       set.forgetChains();
     }
@@ -2210,6 +2225,9 @@ final class StyleEngine implements StyleInvalidation {
       }
       if (_hasSelections) {
         _syncSelection(node, styleId, bloom, chain);
+      }
+      if (_hasFirstLetters || _firstLetters.isNotEmpty) {
+        _syncFirstLetter(node, styleId, bloom, chain);
       }
       final contextChanged =
           !_contexts.isEmpty && _contexts.update(node, _bloomWords, bloom);
@@ -2680,8 +2698,12 @@ final class StyleEngine implements StyleInvalidation {
       // Nothing can give the element a box and it has none to drop.
       if (arena.pseudoNodes.isEmpty && contentRules.knownEmpty(chain)) continue;
       var box = arena.pseudoOf(element, before: before);
+      // A `::first-letter` box in the slot is kept up apart.
+      final holdsLetter = before && _firstLetters[element] == box;
       if (index.length == 0 || !hasBox) {
-        if (box != DocumentArena.noNode) _dropPseudo(element, before);
+        if (box != DocumentArena.noNode && !holdsLetter) {
+          _dropPseudo(element, before);
+        }
         continue;
       }
       // Rules that only size or colour a box leave it without `content`.
@@ -2691,8 +2713,18 @@ final class StyleEngine implements StyleInvalidation {
         hasContent = _matchBlocks.isNotEmpty;
       }
       if (!hasContent) {
-        if (box != DocumentArena.noNode) _dropPseudo(element, before);
+        if (box != DocumentArena.noNode && !holdsLetter) {
+          _dropPseudo(element, before);
+        }
         continue;
+      }
+      // A `::before` with content takes the slot, and the first letter is
+      // left in its text.
+      if (holdsLetter) {
+        _firstLetters.remove(element);
+        if (_firstLetterTexts.remove(element) case final text?) {
+          arena.textCuts.remove(text);
+        }
       }
       final fresh = box == DocumentArena.noNode;
       if (fresh && !mayCreate) {
@@ -2917,6 +2949,120 @@ final class StyleEngine implements StyleInvalidation {
     if (oldId != newId || known == null) {
       arena.markDirty(element, DirtyFlags.paint);
     }
+  }
+
+  /// The `::first-letter` boxes, by their element: generated boxes in the
+  /// element's `::before` slot that hold its first letter, which the text
+  /// node they come from no longer shows (see [DocumentArena.textCuts]).
+  final Map<int, int> _firstLetters = {};
+
+  /// The text node whose first letter the `::first-letter` box of
+  /// [element] holds, by element.
+  final Map<int, int> _firstLetterTexts = {};
+
+  /// Whether [box] is the `::first-letter` box of its element.
+  bool isFirstLetterBox(int box) {
+    if (_firstLetters.isEmpty || box == DocumentArena.noNode) return false;
+    return _firstLetters[arena.parentIdx[box]] == box;
+  }
+
+  /// Keeps the `::first-letter` box of [element] in step with the rules
+  /// that match it and the text it starts with. Only a block container
+  /// whose first content is text of its own, with no `::before` box, has
+  /// one: its letter, the punctuation around it and the white space before
+  /// them are taken from that text into the box.
+  void _syncFirstLetter(int element, int styleId, int bloom, int chain) {
+    final known = _firstLetters[element];
+    final before = arena.pseudoOf(element, before: true);
+    final occupied = before != DocumentArena.noNode && before != known;
+    final found = switch (occupied || !_holdsFirstLetter(pool[styleId])) {
+      true => null,
+      false => _firstLetterText(element),
+    };
+    if (found != null) {
+      _gather(element, bloom, chain, pseudoKind: PseudoElement.firstLetter);
+    }
+    if (found == null || _matchBlocks.isEmpty) {
+      if (known == null) return;
+      _firstLetters.remove(element);
+      if (_firstLetterTexts.remove(element) case final text?) {
+        arena.textCuts.remove(text);
+      }
+      if (before == known) _dropPseudo(element, true);
+      arena.markDirty(element, DirtyFlags.layout | DirtyFlags.paint);
+      return;
+    }
+    final (:text, :letters, :cut) = found;
+    final fresh = known == null;
+    final box =
+        known ?? arena.createPseudo(element, before: true, text: letters);
+    _firstLetters[element] = box;
+    final oldId = switch (fresh) {
+      true => pool.initialId,
+      false => arena.styleId[box],
+    };
+    final newId = _compute(
+      box,
+      styleId,
+      bloom,
+      chain,
+      pseudoKind: PseudoElement.firstLetter,
+      gathered: true,
+    );
+    _settleBox(box);
+    arena.styleId[box] = newId;
+    final content = arena.firstChildIdx[box];
+    arena.styleId[content] = newId;
+    final previousText = _firstLetterTexts[element];
+    final changed =
+        arena.textOverrides[content] != letters ||
+        previousText != text ||
+        arena.textCuts[text] != cut;
+    if (changed) {
+      if (previousText != null) arena.textCuts.remove(previousText);
+      arena.textOverrides[content] = letters;
+      arena.textCuts[text] = cut;
+      _firstLetterTexts[element] = text;
+      arena.markDirty(element, DirtyFlags.layout | DirtyFlags.paint);
+    }
+    arena.dirtyFlags[box] &= ~_styleBits;
+    _flagChange(box, oldId, newId);
+    if (fresh) arena.markDirty(element, DirtyFlags.layout | DirtyFlags.paint);
+  }
+
+  /// Whether a box of [style] is a block container, which alone has a first
+  /// letter.
+  static bool _holdsFirstLetter(ComputedStyle style) => switch (style.display) {
+    Kw.block ||
+    Kw.listItem ||
+    Kw.inlineBlock ||
+    Kw.flowRoot ||
+    Kw.tableCell => true,
+    _ => false,
+  };
+
+  /// The text node [element] starts with, the text of its first letter
+  /// with the punctuation around it, and how many code units of the node
+  /// that takes, white space before it included; `null` when it starts with
+  /// an element or holds no letter.
+  ({int text, String letters, int cut})? _firstLetterText(int element) {
+    var child = arena.firstChildIdx[element];
+    while (child != DocumentArena.noNode) {
+      final tag = arena.tagAtom[child];
+      if (tag == Atoms.comment) {
+        child = arena.nextSiblingIdx[child];
+        continue;
+      }
+      if (tag != Atoms.text) return null;
+      final raw = arena.textOf(child);
+      final found = FirstLetter.of(raw);
+      if (found != null) {
+        return (text: child, letters: found.letters, cut: found.end);
+      }
+      if (raw.trim().isNotEmpty) return null;
+      child = arena.nextSiblingIdx[child];
+    }
+    return null;
   }
 
   /// The box [element]'s placeholder style lives on, or `-1` when it has
@@ -4094,6 +4240,7 @@ final class StyleEngine implements StyleInvalidation {
       (PseudoElement.backdrop, _) => _backdropIndex,
       (PseudoElement.placeholder, _) => _placeholderIndex,
       (PseudoElement.selection, _) => _selectionIndex,
+      (PseudoElement.firstLetter, _) => _firstLetterIndex,
       _ => _index,
     };
     final scope = switch (arena.shadow.isEmpty) {
@@ -4426,6 +4573,7 @@ final class _IndexBuild {
     this.backdropIndex,
     this.placeholderIndex,
     this.selectionIndex,
+    this.firstLetterIndex,
   );
 
   final int version;
@@ -4439,6 +4587,7 @@ final class _IndexBuild {
   final RuleSet backdropIndex;
   final RuleSet placeholderIndex;
   final RuleSet selectionIndex;
+  final RuleSet firstLetterIndex;
 
   /// Where each sheet's rules start in source order, given to the sheets
   /// once the index is done.
@@ -4476,6 +4625,8 @@ final class _IndexBuild {
         placeholderIndex.add(rule, origin, scope, base);
       case PseudoElement.selection:
         selectionIndex.add(rule, origin, scope, base);
+      case PseudoElement.firstLetter:
+        firstLetterIndex.add(rule, origin, scope, base);
       default:
         index.add(rule, origin, scope, base);
     }

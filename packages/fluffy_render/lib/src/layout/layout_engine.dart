@@ -1410,6 +1410,16 @@ final class LayoutEngine {
   }
 
   /// Whether [node] is a text node holding only collapsible whitespace.
+  /// The text of the text node [node] its lines show: all of it but the
+  /// first letter a `::first-letter` box shows in its place.
+  String laidText(int node) {
+    final text = arena.textOf(node);
+    if (arena.textCuts.isEmpty) return text;
+    final cut = arena.textCuts[node];
+    if (cut == null) return text;
+    return text.substring(math.min(cut, text.length));
+  }
+
   bool isCollapsibleBlank(int node) {
     if (arena.tagAtom[node] != Atoms.text) return false;
     if (!arena.isBlankText(node)) return false;

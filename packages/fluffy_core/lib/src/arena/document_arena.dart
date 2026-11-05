@@ -174,6 +174,10 @@ final class DocumentArena {
   final Map<int, int> _firstById = {};
   var _firstByIdKey = (-1, -1, -1);
   final Map<int, String> textOverrides = {};
+
+  /// How many code units at the start of a text node its element's
+  /// `::first-letter` box shows in its place, by text node.
+  final Map<int, int> textCuts = {};
   final Map<int, String> attrOverrides = {};
   final Map<int, List<int>> eventListeners = {};
 
@@ -256,6 +260,7 @@ final class DocumentArena {
     idIndex.clear();
     _sharedIds = {};
     textOverrides.clear();
+    textCuts.clear();
     attrOverrides.clear();
     eventListeners.clear();
     pseudoNodes.clear();

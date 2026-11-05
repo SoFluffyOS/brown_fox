@@ -1535,7 +1535,7 @@ final class InlineBuilder {
 
   void _addText(int node) {
     final style = engine.style(node);
-    final raw = _arena.textOf(node);
+    final raw = engine.laidText(node);
     if (raw.isEmpty) return;
     _textNode = node;
     // The room after a forced break stands before the text, outside it.

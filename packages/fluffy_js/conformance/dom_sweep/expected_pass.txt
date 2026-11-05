@@ -557,6 +557,8 @@ input.autocomplete
 input.readOnly
 input.width.height
 layout.img.alt.width
+layout.firstletter.float
+layout.firstletter.inline
 input.showPicker
 input.dirty.reset
 textarea.props

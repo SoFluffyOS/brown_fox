@@ -544,4 +544,8 @@ abstract final class PseudoElement {
 
   /// `::selection`: the text of an element the user or script selected.
   static const int selection = 8;
+
+  /// `::first-letter`: the first letter of a block and the punctuation
+  /// around it.
+  static const int firstLetter = 9;
 }
