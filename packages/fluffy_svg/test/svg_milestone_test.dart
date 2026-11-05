@@ -2,6 +2,8 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:fluffy_svg/fluffy_svg.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// The best of [runs] timings of [work], each run doing it [times] times,
@@ -108,5 +110,69 @@ void main() {
     ).readAsStringSync();
     final millis = best(() => drawOnce(flag), runs: 3, times: 2);
     expect(millis, lessThan(40), reason: 'Ecuador $millis ms');
+  });
+
+  testWidgets('a grid of 200 cached icons, each in a layer between device '
+      'pixels, rasterizes in under 0.8 of the time of the same icons as '
+      'vectors', (tester) async {
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    Future<double> rasterMillis({required bool rasterize}) async {
+      FluffySvg.clearCaches();
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: RepaintBoundary(
+              key: const ValueKey('grid'),
+              child: Wrap(
+                children: [
+                  for (var index = 0; index < 200; index++)
+                    Padding(
+                      padding: const EdgeInsets.all(3.3),
+                      child: RepaintBoundary(
+                        child: FluffySvg.string(
+                          icon,
+                          width: 24,
+                          height: 24,
+                          rasterize: rasterize,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.runAsync(() => SvgRasterCache.shared.settled);
+      await tester.pump();
+      final grid = tester.renderObject<RenderRepaintBoundary>(
+        find.byKey(const ValueKey('grid')),
+      );
+      var fastest = double.infinity;
+      for (var run = 0; run < 12; run++) {
+        final clock = Stopwatch()..start();
+        final image = await tester.runAsync(
+          () => grid.toImage(pixelRatio: 2),
+        );
+        clock.stop();
+        image?.dispose();
+        final millis = clock.elapsedMicroseconds / 1000;
+        if (run > 1 && millis < fastest) fastest = millis;
+      }
+      return fastest;
+    }
+
+    await rasterMillis(rasterize: false);
+    final vectors = await rasterMillis(rasterize: false);
+    final cached = await rasterMillis(rasterize: true);
+    expect(
+      cached,
+      lessThan(vectors * 0.8),
+      reason: 'cached $cached ms, vectors $vectors ms',
+    );
+    FluffySvg.clearCaches();
   });
 }
