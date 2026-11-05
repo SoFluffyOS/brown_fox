@@ -194,6 +194,9 @@ final class LaidParagraph implements ui.Paragraph {
       outer: outerDecorations,
       outerDrops: outerDrops,
       snap: snapBaseline,
+      startsLine: (offset) =>
+          native.getLineBoundary(ui.TextPosition(offset: offset)).start ==
+          offset,
       shadowPass: switch (script.shadowPass) {
         final pass? => (text) => script.styles.shadows.colorIn(text, pass),
         null => null,

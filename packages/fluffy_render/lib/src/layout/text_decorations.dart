@@ -36,7 +36,9 @@ final class TextDecorations {
   /// [boxesOf], drawn with the paragraph at [left], [top]; [outer] are the
   /// decorating boxes around the block, outermost first, each drawing its
   /// lines from a baseline as far below the paragraph's as [outerDrops]
-  /// says. `null` when no text is decorated.
+  /// says. With [startsLine], which says whether a line starts at an
+  /// offset, spaces that hang at the end of a line are left undecorated,
+  /// as Chrome leaves them. `null` when no text is decorated.
   static TextDecorations? of(
     ParagraphScript script,
     LineGeometry lines,
@@ -47,6 +49,7 @@ final class TextDecorations {
     List<double> outerDrops = const [],
     double Function(double baseline)? snap,
     TextShadowPassColor? shadowPass,
+    bool Function(int offset)? startsLine,
   }) {
     final stretches = script.decoratedStretches;
     final anyBox =
@@ -69,7 +72,16 @@ final class TextDecorations {
       };
       if (boxes.isEmpty || !stretch.text.isVisible) continue;
       final ink = _mayCrossInk(text, stretch.start, stretch.end);
-      for (final box in boxesOf(stretch.start, stretch.end)) {
+      final drawn = [
+        for (final (start, end) in _unhung(
+          text,
+          stretch.start,
+          stretch.end,
+          startsLine,
+        ))
+          ...boxesOf(start, end),
+      ];
+      for (final box in drawn) {
         if (box.right <= box.left) continue;
         final line = lines.lineAt((box.top + box.bottom) / 2);
         final own = top + lines.baselineOf(line);
@@ -121,6 +133,38 @@ final class TextDecorations {
     }
     if (segments.isEmpty) return null;
     return TextDecorations._(script.styles, segments, shadowPass);
+  }
+
+  /// The stretches of [start] up to [end] in [text] left when the spaces
+  /// that end a line, where [startsLine] says the next one starts, are
+  /// taken out.
+  static List<(int, int)> _unhung(
+    String text,
+    int start,
+    int end,
+    bool Function(int offset)? startsLine,
+  ) {
+    if (startsLine == null) return [(start, end)];
+    final kept = <(int, int)>[];
+    var from = start;
+    var index = start;
+    final last = math.min(end, text.length);
+    while (index < last) {
+      if (text.codeUnitAt(index) != 0x20) {
+        index++;
+        continue;
+      }
+      final spaces = index;
+      while (index < last && text.codeUnitAt(index) == 0x20) {
+        index++;
+      }
+      final hangs = index < text.length && startsLine(index);
+      if (!hangs) continue;
+      if (spaces > from) kept.add((from, spaces));
+      from = index;
+    }
+    if (end > from) kept.add((from, end));
+    return kept;
   }
 
   /// Whether glyphs of the text from [start] up to [end] may reach below

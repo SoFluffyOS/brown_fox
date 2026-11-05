@@ -154,4 +154,16 @@ void main() {
       expect(_rows(pixels, 10, 0, 60, _red), [29, 30]);
     },
   );
+
+  test('the spaces that end a wrapped line hang undecorated, as Chrome '
+      'leaves them', () async {
+    final doc = layoutHtml(
+      '<p style="$block;width:50px;text-decoration:underline">x x</p>',
+    );
+    final pixels = await renderPixels(doc, width: 80, height: 50);
+    // x on the first line, the space hanging past it, x on the second.
+    expect(_rows(pixels, 10, 0, 20, _red), contains(17));
+    expect(_rows(pixels, 30, 0, 20, _red), isEmpty);
+    expect(_rows(pixels, 10, 20, 40, _red), contains(37));
+  });
 }
