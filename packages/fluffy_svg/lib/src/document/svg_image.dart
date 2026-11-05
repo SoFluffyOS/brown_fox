@@ -103,7 +103,10 @@ final class SvgImage {
     // past the first 800 a page's would be left for when something reads
     // them, one at a time, which costs more each.
     final engine = StyleEngine(arena, pool: pool, sharedAtoms: true)
-      ..styleOnDemand = false;
+      ..styleOnDemand = false
+      // Pictures without sheets of their own share the styles their
+      // elements are given, as most icons are styled alike.
+      ..sharesStylesAcrossDocuments = true;
     if (currentColor case final color?) {
       final hex = (((color & 0xFFFFFF) << 8) | (color >>> 24))
           .toRadixString(16)
