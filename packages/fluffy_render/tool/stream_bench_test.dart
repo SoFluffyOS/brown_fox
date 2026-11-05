@@ -8,10 +8,12 @@
 // STREAM_TOKENS sets the reply's length (default 6000 tokens of 4
 // characters), STREAM_OUT a file the samples are written to as JSON lines;
 // STREAM_SELECTABLE=0 leaves out the selection region a chat puts around
-// each reply.
+// each reply; STREAM_FORMAT=markdown gives the view the Markdown itself,
+// built by fluffy_markdown, in place of the HTML package:markdown makes.
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:fluffy_markdown/fluffy_markdown.dart';
 import 'package:fluffy_render/fluffy_render.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,6 +23,7 @@ void main() {
   final tokens = int.tryParse(Platform.environment['STREAM_TOKENS'] ?? '');
   final reply = streamedReply(tokens ?? 6000);
   final selectable = Platform.environment['STREAM_SELECTABLE'] != '0';
+  final native = Platform.environment['STREAM_FORMAT'] == 'markdown';
 
   testWidgets(
     'streams a reply',
@@ -31,13 +34,17 @@ void main() {
       final samples = <({int length, int htmlLength, double micros})>[];
       final convertClock = Stopwatch();
       markup.value = '';
-      await tester.pumpWidget(_page(selectable: selectable));
+      await tester.pumpWidget(_page(selectable: selectable, native: native));
       for (var count = 1; count <= reply.length; count++) {
         convertClock.start();
-        final html = md.markdownToHtml(
-          reply.take(count).join(),
-          extensionSet: md.ExtensionSet.gitHubFlavored,
-        );
+        final markdown = reply.take(count).join();
+        final html = switch (native) {
+          true => markdown,
+          false => md.markdownToHtml(
+            markdown,
+            extensionSet: md.ExtensionSet.gitHubFlavored,
+          ),
+        };
         convertClock.stop();
         final clock = Stopwatch()..start();
         markup.value = html;
@@ -73,10 +80,14 @@ final ValueNotifier<String> markup = ValueNotifier('');
 /// A chat's page: the reply in a scroll view, in a selection region unless
 /// [selectable] is false. The overlay is made once; the view follows
 /// [markup].
-Widget _page({required bool selectable}) {
+Widget _page({required bool selectable, required bool native}) {
   Widget view(BuildContext context, String html, Widget? child) =>
       HtmlDocumentView(
         html: html,
+        format: switch (native) {
+          true => const MarkdownFormat(),
+          false => null,
+        },
         styleSheet:
             'pre { padding: 8px } table { border-collapse: collapse } '
             'td, th { border: 1px solid #ccc; padding: 2px 6px }',
