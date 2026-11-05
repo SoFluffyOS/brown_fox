@@ -148,6 +148,76 @@ final class ControlPainter {
     }
   }
 
+  /// Whether [node] is a text field or text area whose border and field
+  /// the user agent gave it, which Chrome's theme draws itself.
+  bool drawsNativeField(int node, ComputedStyle style) {
+    if (style.keywordOf(Prop.appearance) == Kw.none) return false;
+    final tag = engine.arena.tagAtom[node];
+    final field = switch (tag) {
+      Atoms.textarea => true,
+      Atoms.input => _fields.isTextField(node),
+      _ => false,
+    };
+    if (!field) return false;
+    if (!_nativeBackgrounds.contains(style.backgroundColor)) return false;
+    final width = style.pxOf(Prop.borderTopWidth);
+    final color = style.numberOf(Prop.borderTopColor).toInt();
+    final lineStyle = style.keywordOf(Prop.borderTopStyle);
+    final native =
+        (width == 1 || width == 2) &&
+        _nativeBorders.contains(color) &&
+        (lineStyle == Kw.inset || lineStyle == Kw.solid);
+    if (!native) return false;
+    for (final (widthProp, colorProp, styleProp) in const [
+      (Prop.borderRightWidth, Prop.borderRightColor, Prop.borderRightStyle),
+      (Prop.borderBottomWidth, Prop.borderBottomColor, Prop.borderBottomStyle),
+      (Prop.borderLeftWidth, Prop.borderLeftColor, Prop.borderLeftStyle),
+    ]) {
+      final same =
+          style.pxOf(widthProp) == width &&
+          style.numberOf(colorProp).toInt() == color &&
+          style.keywordOf(styleProp) == lineStyle;
+      if (!same) return false;
+    }
+    return true;
+  }
+
+  /// The borders and fields of the user-agent sheet's text fields, light,
+  /// dark and disabled.
+  static const Set<int> _nativeBorders = {0xFF767676, 0xFF858585, 0x4D767676};
+  static const Set<int> _nativeBackgrounds = {
+    0xFFFFFFFF,
+    0xFF3B3B3B,
+    0x4DEFEFEF,
+    0x4D3B3B3B,
+  };
+
+  /// Draws the field and border of a text field or text area as Chrome's
+  /// theme does over its border box [box]: a 1px border with 2px corners,
+  /// in the scheme's colours, and a disabled field in the theme's own.
+  void paintNativeField(
+    ui.Canvas canvas,
+    int node,
+    ComputedStyle style,
+    ui.Rect box,
+  ) {
+    final palette = _palette(node, style);
+    final disabled = engine.arena.hasAttribute(node, Atoms.disabled);
+    final shape = ui.RRect.fromRectAndRadius(
+      _snapped(box),
+      const ui.Radius.circular(2),
+    );
+    _paint.color = ui.Color(switch (disabled) {
+      true => palette.background,
+      false => style.backgroundColor,
+    });
+    canvas.drawRRect(shape, _paint);
+    _stroke
+      ..color = ui.Color(palette.border)
+      ..strokeWidth = 1;
+    canvas.drawRRect(shape.deflate(0.5), _stroke);
+  }
+
   /// The palette [node] in [style] is drawn in.
   ControlPalette _palette(int node, ComputedStyle style) => ControlPalette.of(
     style,

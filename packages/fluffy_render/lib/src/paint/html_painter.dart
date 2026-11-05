@@ -897,7 +897,12 @@ final class HtmlPainter {
         ui.Paint(),
       );
     }
-    if (visibleBox) {
+    final nativeField = visibleBox && _controls.drawsNativeField(node, style);
+    if (nativeField) {
+      _shadows.paintOuter(canvas, style, rounded);
+      _controls.paintNativeField(canvas, node, style, rounded.outerRect);
+    }
+    if (visibleBox && !nativeField) {
       if (!propagated) {
         _shadows.paintOuter(canvas, style, rounded);
         // The layers blend with each other and the colour, not with what is

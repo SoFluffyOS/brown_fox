@@ -1,0 +1,37 @@
+import 'package:fluffy_render/testing/testing.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+/// Text fields with the user agent's border drawn as Chrome's theme draws
+/// them: a 1px border round the field, whatever width the border takes.
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('a text field is a 1px border in the scheme colour round its field, '
+      "and a disabled one takes the theme's colours", () async {
+    final document = layoutHtml(
+      '<!DOCTYPE html><style>input{position:absolute;left:0;margin:0;'
+      'width:40px}</style><div style="color-scheme:dark">'
+      '<input style="top:0"><input disabled style="top:30px"></div>'
+      '<input disabled style="top:60px">',
+      width: 80,
+      height: 90,
+    );
+    final pixels = await renderPixels(document, width: 80, height: 90);
+    // Halfway down the left edge: the border, then the field where the
+    // second pixel of the user agent's 2px inset border was.
+    expect([pixels.at(0, 8), pixels.at(1, 8)], [0xFF858585, 0xFF3B3B3B]);
+    expect([pixels.at(0, 38), pixels.at(1, 38)], [0xFF626262, 0xFF3B3B3B]);
+    expect([pixels.at(0, 68), pixels.at(1, 68)], [0xFFD1D1D1, 0xFFF8F8F8]);
+  });
+
+  test('a text field the page gives a border of its own keeps it', () async {
+    final document = layoutHtml(
+      '<!DOCTYPE html><input style="position:absolute;left:0;top:0;'
+      'margin:0;width:40px;border:3px solid #f00">',
+      width: 80,
+      height: 40,
+    );
+    final pixels = await renderPixels(document, width: 80, height: 40);
+    expect([pixels.at(0, 8), pixels.at(2, 8)], [0xFFFF0000, 0xFFFF0000]);
+  });
+}
