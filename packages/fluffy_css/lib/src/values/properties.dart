@@ -445,7 +445,11 @@ abstract final class Prop {
   /// size (`auto`) or leaves it to the font (`none`).
   static const int fontOpticalSizing = 229;
 
-  static const int count = 230;
+  /// The colour the user agent draws the checked parts of checkboxes,
+  /// radio buttons, ranges and progress bars in, or `auto` for its own.
+  static const int accentColor = 230;
+
+  static const int count = 231;
 }
 
 abstract final class PropertyTable {
@@ -2562,6 +2566,14 @@ abstract final class PropertyTable {
       affectsLayout: true,
       initial: CssValue.keyword(Kw.auto),
       keywords: {Kw.auto, Kw.none},
+    ),
+    PropertyInfo(
+      'accent-color',
+      Grammar.color,
+      inherited: true,
+      affectsLayout: false,
+      initial: CssValue.keyword(Kw.auto),
+      keywords: {Kw.auto},
     ),
   ];
 
