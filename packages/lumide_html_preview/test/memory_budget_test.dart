@@ -1,4 +1,6 @@
+import 'dart:developer';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -64,15 +66,39 @@ Future<Uint8List> _png(int seed) async {
   return data?.buffer.asUint8List() ?? Uint8List(0);
 }
 
+/// Runs full collections until [cycles] have finished, so what the process
+/// holds afterwards is what is still reachable, not garbage the collector has
+/// not reached yet. The garbage that brings them on is arrays large enough to
+/// be allocated where the full collections run, dropped as it goes.
+Future<void> _collect(WidgetTester tester, {int cycles = 4}) =>
+    tester.runAsync(() async {
+      final target = reachabilityBarrier + cycles;
+      final garbage = <List<int>>[];
+      for (
+        var round = 0;
+        round < 20000 && reachabilityBarrier < target;
+        round++
+      ) {
+        garbage.add(List<int>.filled(32768, round));
+        if (garbage.length > 64) garbage.removeAt(0);
+        await Future<void>.delayed(Duration.zero);
+      }
+    });
+
 /// One page loaded in a view of its own, settled, scrolled to the end and
-/// back, with what its caches held at the end.
-Future<(int, SessionMemory)> _load(WidgetTester tester, String path) async {
+/// back, with what its caches held at the end; [loaded] is told the session.
+Future<(int, SessionMemory)> _load(
+  WidgetTester tester,
+  String path, {
+  void Function(PreviewSession session)? loaded,
+}) async {
   final session = PreviewSession(
     sources: FileSystemSources(),
     host: RecordingPreviewHost(),
     entryPath: path,
     fonts: FontResolver(sansSerif: 'Ahem', monospace: 'Ahem', serif: 'Ahem'),
   );
+  loaded?.call(session);
   await tester.pumpWidget(
     Directionality(
       textDirection: TextDirection.ltr,
@@ -190,11 +216,30 @@ void main() {
       final path = write('again.html', '${_domPage()}${_gridPage()}');
       await _load(tester, path);
       await _load(tester, path);
-      final settled = ProcessInfo.currentRss;
-      for (var load = 0; load < 4; load++) {
-        await _load(tester, path);
+      // The process is measured after full collections, and by the least it
+      // holds over four loads, as one sample swings by tens of megabytes with
+      // what the allocators keep (one run kept 61 MB over four loads that held
+      // nothing): loads that each keep something hold more after the next
+      // four, however the samples swing.
+      final sessions = <WeakReference<PreviewSession>>[];
+      Future<int> leastOverFourLoads() async {
+        var least = 1 << 62;
+        for (var load = 0; load < 4; load++) {
+          await _load(
+            tester,
+            path,
+            loaded: (session) => sessions.add(WeakReference(session)),
+          );
+          await _collect(tester);
+          least = min(least, ProcessInfo.currentRss);
+        }
+        return least;
       }
-      final kept = ProcessInfo.currentRss - settled;
+
+      final settled = await leastOverFourLoads();
+      final kept = await leastOverFourLoads() - settled;
+      final sessionsKept = sessions.where((session) => session.target != null);
+      expect(sessionsKept, isEmpty, reason: 'a closed session is still held');
       expect(kept, lessThan(40 * _mb), reason: 'four loads kept $kept');
     },
     timeout: const Timeout(Duration(minutes: 3)),
