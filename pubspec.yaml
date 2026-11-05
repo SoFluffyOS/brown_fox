@@ -7,6 +7,7 @@ environment:
 workspace:
   - packages/fluffy_core
   - packages/fluffy_html
+  - packages/fluffy_markdown
   - packages/fluffy_css
   - packages/fluffy_js
   - packages/fluffy_net

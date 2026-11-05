@@ -1,0 +1,1097 @@
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_html/fluffy_html.dart';
+import 'package:fluffy_markdown/src/block/block.dart';
+import 'package:fluffy_markdown/src/emit/emit.dart';
+import 'package:fluffy_markdown/src/inline/inline.dart';
+import 'package:fluffy_markdown/src/refs/refs.dart';
+import 'package:fluffy_markdown/src/text/text.dart';
+
+/// Writes a Markdown document into a [DocumentArena] as the elements
+/// GitHub's cmark-gfm would write as HTML: blocks from the [BlockTable],
+/// inlines from the [InlineTree] of each leaf, raw HTML through the HTML
+/// parser in place. Text and attribute values are spans of the Markdown
+/// source wherever the source reads as they do.
+final class MarkdownBuilder {
+  MarkdownBuilder(this.arena, {this.gfm = true})
+    : atoms = MarkdownAtoms(arena.atoms) {
+    _blockParser.gfm = gfm;
+    _inlines.gfm = gfm;
+  }
+
+  final DocumentArena arena;
+  final MarkdownAtoms atoms;
+
+  /// Whether GitHub's extensions are read.
+  final bool gfm;
+
+  final BlockTable blocks = BlockTable();
+  final LinkDefinitions definitions = LinkDefinitions();
+  late final BlockParser _blockParser = BlockParser(blocks, definitions);
+  final InlineTree _tree = InlineTree();
+  late final InlineParser _inlines = InlineParser(_tree, definitions);
+  final Subject _subject = Subject();
+  final Footnotes footnotes = Footnotes();
+
+  /// The top-level blocks as they were written, for updates.
+  final TopLevelBlocks topLevel = TopLevelBlocks();
+
+  late HtmlParser _html;
+  var _text = '';
+  var _buffer = DocumentArena.noBuffer;
+  var _constants = DocumentArena.noBuffer;
+
+  /// The source buffer the document's spans point into.
+  int get buffer => _buffer;
+
+  /// The Markdown last built.
+  String get text => _text;
+
+  /// Builds [text] into the arena, which must be empty or reset.
+  HtmlParseResult build(String text) {
+    _text = text;
+    _html = HtmlParser(arena)..beginHosted(StringSourceText(text));
+    _buffer = _html.buffer;
+    _constants = arena.registerSource(
+      const StringSourceText(MarkdownConstants.text),
+    );
+    _prepareHtml();
+    definitions.clear();
+    footnotes.clear();
+    _blockParser
+      ..begin(text)
+      ..parseLines(0)
+      ..finish();
+    footnotes.collect(text, blocks);
+    topLevel.clear();
+    _writeTopLevel(blocks.firstChild[0]);
+    _writeFootnotes();
+    return _html.finishHosted(end: text.length);
+  }
+
+  /// Builds the blocks of [text] from the top-level block [first] on, into
+  /// an arena truncated at that block's first node, whose open elements
+  /// there are [open]. The blocks before it and what they defined stay.
+  HtmlParseResult buildTail(String text, int first, List<int> open) {
+    final block = topLevel.block[first];
+    _text = text;
+    final source = StringSourceText(text);
+    arena.replaceSource(_buffer, source);
+    _html = HtmlParser(arena)
+      ..resumeHosted(
+        source,
+        buffer: _buffer,
+        offset: blocks.lineStart[block],
+        open: open,
+      );
+    _prepareHtml();
+    footnotes.forgetFrom(topLevel.footnoteMark[first]);
+    _blockParser
+      ..resume(text, block)
+      ..parseLines(blocks.lineStart[block]);
+    _blockParser.finish();
+    footnotes.collect(text, blocks);
+    topLevel.truncate(first);
+    var resumed = blocks.firstChild[0];
+    while (resumed != BlockTable.none && resumed < block) {
+      resumed = blocks.next[resumed];
+    }
+    _writeTopLevel(resumed);
+    _writeFootnotes();
+    return _html.finishHosted(end: text.length);
+  }
+
+  void _prepareHtml() {
+    if (gfm) _html.refusedTags = atoms.refusedTags;
+  }
+
+  void _writeTopLevel(int first) {
+    var block = first;
+    while (block != BlockTable.none) {
+      topLevel.add(
+        block: block,
+        firstNode: arena.length,
+        parent: _html.insertionParent,
+        footnoteMark: footnotes.mark,
+      );
+      _writeBlock(block);
+      block = blocks.next[block];
+    }
+  }
+
+  void _writeChildren(int parent) {
+    var child = blocks.firstChild[parent];
+    while (child != BlockTable.none) {
+      _writeBlock(child);
+      child = blocks.next[child];
+    }
+  }
+
+  int _open(int tag, int block) => _html.openElement(
+    tag,
+    start: blocks.start[block],
+    end: blocks.start[block],
+  );
+
+  void _close(int tag, int block) {
+    final end = blocks.end[block];
+    _html.closeElement(
+      tag,
+      end: switch (end < blocks.start[block]) {
+        true => blocks.start[block],
+        false => end,
+      },
+    );
+  }
+
+  void _writeBlock(int block) {
+    switch (blocks.kind[block]) {
+      case BlockKind.paragraph:
+        _writeParagraph(block);
+      case BlockKind.heading:
+        final tag = Atoms.h1 + blocks.data0[block] - 1;
+        _open(tag, block);
+        _writeLines(block);
+        _close(tag, block);
+      case BlockKind.blockQuote:
+        _open(Atoms.blockquote, block);
+        _writeChildren(block);
+        _close(Atoms.blockquote, block);
+      case BlockKind.list:
+        _writeList(block);
+      case BlockKind.item:
+        _writeItem(block);
+      case BlockKind.thematicBreak:
+        _open(Atoms.hr, block);
+      case BlockKind.codeBlock:
+        _writeCode(block);
+      case BlockKind.htmlBlock:
+        _writeHtmlBlock(block);
+      case BlockKind.table:
+        _writeTable(block);
+      case BlockKind.footnoteDefinition:
+        break;
+    }
+  }
+
+  bool _isTight(int paragraph) {
+    final parent = blocks.parent[paragraph];
+    if (parent == BlockTable.none) return false;
+    final grandparent = blocks.parent[parent];
+    if (grandparent == BlockTable.none) return false;
+    return blocks.kind[grandparent] == BlockKind.list &&
+        blocks.hasFlag(grandparent, BlockTable.tight);
+  }
+
+  void _writeParagraph(int block) {
+    final backrefs = footnotes.backrefsInParagraph(blocks, block);
+    if (_isTight(block)) {
+      _writeLines(block);
+      if (backrefs >= 0) _writeBackrefs(backrefs);
+      return;
+    }
+    _open(Atoms.p, block);
+    _writeLines(block);
+    if (backrefs >= 0) _writeBackrefs(backrefs);
+    _close(Atoms.p, block);
+  }
+
+  void _writeList(int block) {
+    final ordered = blocks.data0[block] > 0xFF;
+    final tag = switch (ordered) {
+      true => Atoms.ol,
+      false => Atoms.ul,
+    };
+    final node = _open(tag, block);
+    final start = blocks.data1[block];
+    if (ordered && start != 1) {
+      final written = start.toString();
+      final at = blocks.start[block];
+      final readsSame = _sourceReads(at, at + written.length, written);
+      switch (readsSame) {
+        case true:
+          arena.addAttribute(
+            node,
+            name: atoms.start,
+            buffer: _buffer,
+            start: at,
+            length: written.length,
+          );
+        case false:
+          arena.addAttributeValue(node, name: atoms.start, value: written);
+      }
+    }
+    _writeChildren(block);
+    _close(tag, block);
+  }
+
+  void _writeItem(int block) {
+    _open(Atoms.li, block);
+    final task = blocks.data4[block];
+    if (task != 0) {
+      final input = _html.openElement(
+        Atoms.input,
+        start: blocks.start[block],
+        end: blocks.start[block],
+      );
+      _constantAttribute(
+        input,
+        Atoms.typeAttr,
+        MarkdownConstants.checkbox,
+        8,
+      );
+      if (task == 2) {
+        _constantAttribute(input, Atoms.checked, MarkdownConstants.empty, 0);
+      }
+      _constantAttribute(input, Atoms.disabled, MarkdownConstants.empty, 0);
+      _html.addText(MarkdownConstants.spaces, 1, buffer: _constants);
+    }
+    _writeChildren(block);
+    _close(Atoms.li, block);
+  }
+
+  void _constantAttribute(int node, int name, int start, int length) {
+    arena.addAttribute(
+      node,
+      name: name,
+      buffer: _constants,
+      start: start,
+      length: length,
+    );
+  }
+
+  void _writeCode(int block) {
+    _open(Atoms.pre, block);
+    final code = _html.openElement(
+      Atoms.code,
+      start: blocks.start[block],
+      end: blocks.start[block],
+    );
+    final fenced = blocks.data0[block] != 0;
+    if (fenced && blocks.data4[block] > blocks.data3[block]) {
+      final infoStart = blocks.data3[block];
+      var wordEnd = infoStart;
+      while (wordEnd < blocks.data4[block] &&
+          !Chars.isAsciiSpace(_text.codeUnitAt(wordEnd))) {
+        wordEnd++;
+      }
+      final language = Entities.unescape(_text, infoStart, wordEnd);
+      arena.addAttributeValue(
+        code,
+        name: Atoms.classAttr,
+        value: 'language-$language',
+      );
+    }
+    _writeCodeText(block);
+    _html.closeElement(Atoms.code, end: blocks.end[block]);
+    _close(Atoms.pre, block);
+  }
+
+  /// The lines of a code block, each with its line ending: a span of the
+  /// source when they follow each other there, a text of its own else.
+  void _writeCodeText(int block) {
+    final first = blocks.firstLine[block];
+    final count = blocks.lineCount[block];
+    if (count == 0) return;
+    final last = first + count - 1;
+    var adjacent = true;
+    for (var line = first; line <= last; line++) {
+      final end = blocks.lineContentEnd[line];
+      final endsWithLineFeed =
+          end < _text.length && _text.codeUnitAt(end) == Chars.lineFeed;
+      final endsText = end >= _text.length && line == last;
+      final followed =
+          line == last || blocks.lineContentStart[line + 1] == end + 1;
+      if (blocks.lineSpaces[line] > 0 ||
+          !(endsWithLineFeed || endsText) ||
+          !followed) {
+        adjacent = false;
+        break;
+      }
+    }
+    final start = blocks.lineContentStart[first];
+    final lastEnd = blocks.lineContentEnd[last];
+    if (adjacent) {
+      final lastHasLineFeed = lastEnd < _text.length;
+      final spanEnd = switch (lastHasLineFeed) {
+        true => lastEnd + 1,
+        false => lastEnd,
+      };
+      _codeSpan(start, spanEnd);
+      if (!lastHasLineFeed) {
+        _html.addText(MarkdownConstants.newline, 1, buffer: _constants);
+      }
+      return;
+    }
+    final buffer = StringBuffer();
+    for (var line = first; line <= last; line++) {
+      for (var space = 0; space < blocks.lineSpaces[line]; space++) {
+        buffer.writeCharCode(Chars.space);
+      }
+      buffer
+        ..write(
+          _text.substring(
+            blocks.lineContentStart[line],
+            blocks.lineContentEnd[line],
+          ),
+        )
+        ..writeCharCode(Chars.lineFeed);
+    }
+    final node = _html.addText(start, lastEnd - start);
+    arena.textOverrides[node] = buffer.toString().replaceAll(
+      '\u0000',
+      '\uFFFD',
+    );
+  }
+
+  void _codeSpan(int start, int end) {
+    if (end <= start) return;
+    _span(start, end);
+  }
+
+  void _writeHtmlBlock(int block) {
+    final first = blocks.firstLine[block];
+    final count = blocks.lineCount[block];
+    if (count == 0) return;
+    final subject = _subject..readLines(_text, blocks, first, count);
+    final end = blocks.lineContentEnd[first + count - 1];
+    if (subject.isSource) {
+      // The block's text ends with its line ending, as cmark-gfm writes it.
+      final endsWithLineFeed =
+          end < _text.length && _text.codeUnitAt(end) == Chars.lineFeed;
+      _html.parseMarkup(
+        blocks.lineContentStart[first],
+        switch (endsWithLineFeed) {
+          true => end + 1,
+          false => end,
+        },
+      );
+      if (!endsWithLineFeed) _parseConstantNewline();
+      return;
+    }
+    final joined = StringBuffer();
+    for (var line = first; line < first + count; line++) {
+      for (var space = 0; space < blocks.lineSpaces[line]; space++) {
+        joined.writeCharCode(Chars.space);
+      }
+      joined.write(
+        _text.substring(
+          blocks.lineContentStart[line],
+          blocks.lineContentEnd[line],
+        ),
+      );
+      joined.writeCharCode(Chars.lineFeed);
+    }
+    _parseCopy(joined.toString());
+  }
+
+  void _parseConstantNewline() {
+    _html.parseMarkup(
+      MarkdownConstants.newline,
+      MarkdownConstants.newline + 1,
+      source: const StringSourceText(MarkdownConstants.text),
+      buffer: _constants,
+    );
+  }
+
+  void _parseCopy(String markup) {
+    final source = StringSourceText(markup);
+    final buffer = arena.registerSource(source);
+    _html.parseMarkup(0, markup.length, source: source, buffer: buffer);
+  }
+
+  void _writeTable(int block) {
+    final first = blocks.firstLine[block];
+    final count = blocks.lineCount[block];
+    final columns = blocks.data0[block];
+    final alignments = <int>[];
+    BlockScanners.tableRow(
+      _text,
+      blocks.lineContentStart[first + 1],
+      blocks.lineContentEnd[first + 1],
+      (start, end) {
+        final left = end > start && _text.codeUnitAt(start) == Chars.colon;
+        final right = end > start && _text.codeUnitAt(end - 1) == Chars.colon;
+        alignments.add(switch ((left, right)) {
+          (true, true) => 0x63,
+          (true, false) => 0x6C,
+          (false, true) => 0x72,
+          _ => 0,
+        });
+      },
+    );
+    _open(Atoms.table, block);
+    final headStart = blocks.lineContentStart[first];
+    _html.openElement(Atoms.thead, start: headStart, end: headStart);
+    _writeRow(first, Atoms.th, columns, alignments);
+    _html.closeElement(Atoms.thead, end: blocks.lineContentEnd[first]);
+    if (count > 2) {
+      final bodyStart = blocks.lineContentStart[first + 2];
+      _html.openElement(Atoms.tbody, start: bodyStart, end: bodyStart);
+      for (var line = first + 2; line < first + count; line++) {
+        _writeRow(line, Atoms.td, columns, alignments);
+      }
+      _html.closeElement(
+        Atoms.tbody,
+        end: blocks.lineContentEnd[first + count - 1],
+      );
+    }
+    _close(Atoms.table, block);
+  }
+
+  void _writeRow(int line, int cellTag, int columns, List<int> alignments) {
+    final start = blocks.lineContentStart[line];
+    final end = blocks.lineContentEnd[line];
+    _html.openElement(Atoms.tr, start: start, end: start);
+    var written = 0;
+    BlockScanners.tableRow(_text, start, end, (cellStart, cellEnd) {
+      if (written >= columns) return;
+      _writeCell(cellTag, cellStart, cellEnd, alignments, written);
+      written++;
+    });
+    while (written < columns) {
+      _writeCell(cellTag, end, end, alignments, written);
+      written++;
+    }
+    _html.closeElement(Atoms.tr, end: end);
+  }
+
+  void _writeCell(
+    int tag,
+    int start,
+    int end,
+    List<int> alignments,
+    int column,
+  ) {
+    final cell = _html.openElement(tag, start: start, end: start);
+    final alignment = switch (column < alignments.length) {
+      true => alignments[column],
+      false => 0,
+    };
+    if (alignment != 0) {
+      final (at, length) = MarkdownConstants.alignment(alignment);
+      _constantAttribute(cell, atoms.align, at, length);
+    }
+    if (end > start) {
+      _subject.readRange(_text, start, end);
+      _inlines.inTableCell = true;
+      final root = _inlines.parse(_subject);
+      _inlines.inTableCell = false;
+      _writeInlines(root, insideLink: false);
+    }
+    _html.closeElement(tag, end: end);
+  }
+
+  /// Parses and writes the inlines of a leaf block's lines.
+  void _writeLines(int block) {
+    final count = blocks.lineCount[block];
+    if (count == 0) return;
+    _subject.readLines(_text, blocks, blocks.firstLine[block], count);
+    if (_subject.end <= _subject.start) return;
+    final root = _inlines.parse(_subject);
+    _writeInlines(root, insideLink: false);
+  }
+
+  // The text run being gathered: pieces of the source read as written,
+  // references the arena decodes as Markdown does, or text of its own.
+  final List<int> _runStarts = [];
+  final List<int> _runEnds = [];
+  final List<int> _runKinds = [];
+  final List<String?> _runLiterals = [];
+
+  static const int _verbatim = 0;
+  static const int _reference = 1;
+  static const int _literal = 2;
+
+  void _addPiece(int start, int end, int kind, String? literal) {
+    _runStarts.add(start);
+    _runEnds.add(end);
+    _runKinds.add(kind);
+    _runLiterals.add(literal);
+  }
+
+  void _writeInlines(int parent, {required bool insideLink}) {
+    var node = _tree.firstChild[parent];
+    while (node != InlineTree.none) {
+      _writeInline(node, insideLink: insideLink);
+      node = _tree.next[node];
+    }
+    _flushRun(insideLink: insideLink);
+  }
+
+  void _writeInline(int node, {required bool insideLink}) {
+    final kind = _tree.kind[node];
+    final start = _tree.start[node];
+    final end = _tree.end[node];
+    switch (kind) {
+      case InlineKind.text:
+        final literal = _tree.literalOf(node);
+        if (literal != null) {
+          _addLiteral(literal, start, end);
+          return;
+        }
+        _addRaw(start, end);
+        return;
+      case InlineKind.softBreak:
+        final lineEnd = switch (_subject.text.codeUnitAt(start) ==
+                Chars.carriageReturn &&
+            start + 1 < _subject.end &&
+            _subject.text.codeUnitAt(start + 1) == Chars.lineFeed) {
+          true => start + 2,
+          false => start + 1,
+        };
+        _addRaw(start, lineEnd);
+        return;
+      case InlineKind.footnoteReference:
+        final label = LinkSyntax.normalizeLabel(_subject.text, start, end);
+        if (footnotes.definition(label) == null) {
+          _addRawOrLiteral(start - 2, end + 1);
+          return;
+        }
+    }
+    _flushRun(insideLink: insideLink);
+    final sourceStart = _subject.toSource(start);
+    final sourceEnd = _subject.toSource(end);
+    switch (kind) {
+      case InlineKind.hardBreak:
+        _html.openElement(Atoms.br, start: sourceStart, end: sourceEnd);
+      case InlineKind.code:
+        _html.openElement(Atoms.code, start: sourceStart, end: sourceStart);
+        _writeCodeSpanText(node, start, end);
+        _html.closeElement(Atoms.code, end: sourceEnd);
+      case InlineKind.html:
+        _writeInlineHtml(start, end);
+      case InlineKind.emphasis || InlineKind.strong || InlineKind.strikethrough:
+        final tag = switch (kind) {
+          InlineKind.emphasis => Atoms.em,
+          InlineKind.strong => Atoms.strong,
+          _ => atoms.del,
+        };
+        _html.openElement(tag, start: sourceStart, end: sourceStart);
+        _writeInlines(node, insideLink: insideLink);
+        _html.closeElement(tag, end: sourceEnd);
+      case InlineKind.link:
+        final link = _html.openElement(
+          Atoms.a,
+          start: sourceStart,
+          end: sourceStart,
+        );
+        final target = _tree.targets[_tree.extra[node]];
+        _targetAttribute(
+          link,
+          Atoms.hrefAttr,
+          target.url,
+          target.urlStart,
+          target.urlEnd,
+        );
+        final title = target.title;
+        if (title != null) {
+          _targetAttribute(
+            link,
+            atoms.title,
+            title,
+            target.titleStart,
+            target.titleEnd,
+          );
+        }
+        _writeInlines(node, insideLink: true);
+        _html.closeElement(Atoms.a, end: sourceEnd);
+      case InlineKind.image:
+        _writeImage(node, sourceStart, sourceEnd);
+      case InlineKind.footnoteReference:
+        _writeFootnoteReference(start, end);
+    }
+  }
+
+  void _addRaw(int start, int end) {
+    if (end <= start) return;
+    final subject = _subject;
+    if (subject.isSource) {
+      _addPiece(start, end, _verbatim, null);
+      return;
+    }
+    subject.sourcePieces(start, end, (from, to) {
+      _addPiece(from, to, _verbatim, null);
+    });
+  }
+
+  void _addLiteral(String literal, int start, int end) {
+    final sourceStart = _subject.toSource(start);
+    final sourceEnd = _subject.toSource(end);
+    // A reference the arena reads the same way stays a span of the source.
+    final readsSame =
+        sourceEnd > sourceStart &&
+        decodeHtmlEntities(_text.substring(sourceStart, sourceEnd)) == literal;
+    final kind = switch (readsSame && _subject.isSource) {
+      true => _reference,
+      false => _literal,
+    };
+    _addPiece(sourceStart, sourceEnd, kind, literal);
+  }
+
+  void _flushRun({required bool insideLink}) {
+    final count = _runStarts.length;
+    if (count == 0) return;
+    final hasLiteral = _runKinds.contains(_literal);
+    if (gfm && !insideLink && _mayHoldEmail()) {
+      final written = _writeEmails(hasLiteral);
+      if (written) {
+        _clearRun();
+        return;
+      }
+    }
+    if (hasLiteral) {
+      final start = _runStarts.first;
+      final node = _html.addText(start, _maxEnd() - start);
+      arena.textOverrides[node] = _runText();
+      _clearRun();
+      return;
+    }
+    var first = 0;
+    for (var index = 1; index < count; index++) {
+      if (_blankBetween(_runEnds[index - 1], _runStarts[index])) continue;
+      _spanPieces(first, index);
+      first = index;
+    }
+    _spanPieces(first, count);
+    _clearRun();
+  }
+
+  /// One text node over the pieces `[first, end)` of the run and the
+  /// blanks between them, given its own text when the arena would read the
+  /// span otherwise.
+  void _spanPieces(int first, int end) {
+    final start = _runStarts[first];
+    final stop = _runEnds[end - 1];
+    final node = _html.addText(start, stop - start);
+    if (!_needsCheck(start, stop)) return;
+    final own = StringBuffer();
+    for (var index = first; index < end; index++) {
+      if (index > first) {
+        own.write(_text.substring(_runEnds[index - 1], _runStarts[index]));
+      }
+      own.write(
+        _runLiterals[index] ??
+            _text.substring(_runStarts[index], _runEnds[index]),
+      );
+    }
+    final ownText = own.toString().replaceAll('\u0000', '\uFFFD');
+    final read = decodeHtmlEntities(_text.substring(start, stop));
+    if (read != ownText) arena.textOverrides[node] = ownText;
+  }
+
+  bool _needsCheck(int start, int end) {
+    for (var index = start; index < end; index++) {
+      final unit = _text.codeUnitAt(index);
+      if (unit == Chars.ampersand || unit == 0) return true;
+    }
+    return false;
+  }
+
+  int _maxEnd() {
+    var end = _runStarts.first;
+    for (final pieceEnd in _runEnds) {
+      if (pieceEnd > end) end = pieceEnd;
+    }
+    return end;
+  }
+
+  String _runText() {
+    final buffer = StringBuffer();
+    for (var index = 0; index < _runStarts.length; index++) {
+      final literal = _runLiterals[index];
+      if (literal != null) {
+        buffer.write(literal);
+        continue;
+      }
+      buffer.write(_text.substring(_runStarts[index], _runEnds[index]));
+    }
+    return buffer.toString().replaceAll('\u0000', '�');
+  }
+
+  void _clearRun() {
+    _runStarts.clear();
+    _runEnds.clear();
+    _runKinds.clear();
+    _runLiterals.clear();
+  }
+
+  bool _blankBetween(int from, int to) {
+    if (to < from) return false;
+    for (var index = from; index < to; index++) {
+      if (!Chars.isAsciiSpace(_text.codeUnitAt(index))) return false;
+    }
+    return true;
+  }
+
+  /// A text node over `[start, end)` of the source, read as written, given
+  /// its own text when the arena would read the span otherwise.
+  void _span(int start, int end) {
+    final node = _html.addText(start, end - start);
+    if (!_needsCheck(start, end)) return;
+    final raw = _text.substring(start, end);
+    final own = raw.replaceAll('\u0000', '\uFFFD');
+    if (decodeHtmlEntities(raw) != own) arena.textOverrides[node] = own;
+  }
+
+  /// Whether the source reads [value] in `[start, end)`, as an attribute.
+  bool _sourceReads(int start, int end, String value) {
+    if (start < 0 || end > _text.length || end < start) return false;
+    var hasAmpersand = false;
+    if (end - start == value.length) {
+      var same = true;
+      for (var index = 0; index < value.length; index++) {
+        final unit = _text.codeUnitAt(start + index);
+        if (unit == Chars.ampersand) hasAmpersand = true;
+        if (unit != value.codeUnitAt(index)) {
+          same = false;
+          break;
+        }
+      }
+      if (same && !hasAmpersand) return true;
+    }
+    for (var index = start; index < end; index++) {
+      if (_text.codeUnitAt(index) == Chars.ampersand) {
+        return decodeHtmlEntities(_text.substring(start, end)) == value;
+      }
+    }
+    return false;
+  }
+
+  void _targetAttribute(int node, int name, String value, int start, int end) {
+    if (start >= 0 && _sourceReads(start, end, value)) {
+      arena.addAttribute(
+        node,
+        name: name,
+        buffer: _buffer,
+        start: start,
+        length: end - start,
+      );
+      return;
+    }
+    arena.addAttributeValue(node, name: name, value: value);
+  }
+
+  void _writeCodeSpanText(int node, int start, int end) {
+    if (end <= start) return;
+    final literal = _tree.literalOf(node) ?? _codeLiteral(node);
+    final sourceStart = _subject.toSource(start);
+    final sourceEnd = _subject.toSource(end);
+    if (literal == null && sourceEnd - sourceStart == end - start) {
+      _span(sourceStart, sourceEnd);
+      return;
+    }
+    final text = literal ?? _subject.text.substring(start, end);
+    final textNode = _html.addText(sourceStart, sourceEnd - sourceStart);
+    arena.textOverrides[textNode] = text.replaceAll('\u0000', '�');
+  }
+
+  String? _codeLiteral(int node) {
+    final index = _tree.extra[node];
+    if (index < 0) return null;
+    return _tree.literals[index];
+  }
+
+  void _writeInlineHtml(int start, int end) {
+    if (_subject.isSource) {
+      _html.parseMarkup(start, end);
+      return;
+    }
+    final sourceStart = _subject.toSource(start);
+    final sourceEnd = _subject.toSource(end);
+    final markup = _subject.text.substring(start, end);
+    final same =
+        sourceEnd - sourceStart == end - start &&
+        _text.substring(sourceStart, sourceEnd) == markup;
+    if (same) {
+      _html.parseMarkup(sourceStart, sourceEnd);
+      return;
+    }
+    _parseCopy(markup);
+  }
+
+  void _writeImage(int node, int sourceStart, int sourceEnd) {
+    final image = _html.openElement(
+      Atoms.img,
+      start: sourceStart,
+      end: sourceEnd,
+    );
+    final target = _tree.targets[_tree.extra[node]];
+    _targetAttribute(
+      image,
+      Atoms.srcAttr,
+      target.url,
+      target.urlStart,
+      target.urlEnd,
+    );
+    final alt = StringBuffer();
+    _plainText(node, alt);
+    final altText = alt.toString();
+    final only = _tree.firstChild[node];
+    final single =
+        only != InlineTree.none &&
+        _tree.next[only] == InlineTree.none &&
+        _tree.kind[only] == InlineKind.text &&
+        _tree.literalOf(only) == null;
+    var written = false;
+    if (single) {
+      final from = _subject.toSource(_tree.start[only]);
+      final to = _subject.toSource(_tree.end[only]);
+      if (_sourceReads(from, to, altText)) {
+        arena.addAttribute(
+          image,
+          name: atoms.alt,
+          buffer: _buffer,
+          start: from,
+          length: to - from,
+        );
+        written = true;
+      }
+    }
+    if (!written) {
+      final emptyAlt = altText.isEmpty;
+      switch (emptyAlt) {
+        case true:
+          _constantAttribute(image, atoms.alt, MarkdownConstants.empty, 0);
+        case false:
+          arena.addAttributeValue(image, name: atoms.alt, value: altText);
+      }
+    }
+    final title = target.title;
+    if (title != null) {
+      _targetAttribute(
+        image,
+        atoms.title,
+        title,
+        target.titleStart,
+        target.titleEnd,
+      );
+    }
+  }
+
+  /// The text of [node]'s inlines as an image's `alt` reads it.
+  void _plainText(int node, StringBuffer out) {
+    var child = _tree.firstChild[node];
+    while (child != InlineTree.none) {
+      final start = _tree.start[child];
+      final end = _tree.end[child];
+      switch (_tree.kind[child]) {
+        case InlineKind.text || InlineKind.html:
+          out.write(
+            _tree.literalOf(child) ?? _subject.text.substring(start, end),
+          );
+        case InlineKind.code:
+          out.write(_codeLiteral(child) ?? _subject.text.substring(start, end));
+        case InlineKind.softBreak || InlineKind.hardBreak:
+          out.writeCharCode(Chars.space);
+        case InlineKind.footnoteReference:
+          break;
+        default:
+          _plainText(child, out);
+      }
+      child = _tree.next[child];
+    }
+  }
+
+  bool _mayHoldEmail() {
+    for (var index = 0; index < _runStarts.length; index++) {
+      final literal = _runLiterals[index];
+      if (literal != null) {
+        if (literal.contains('@')) return true;
+        continue;
+      }
+      for (var at = _runStarts[index]; at < _runEnds[index]; at++) {
+        if (_text.codeUnitAt(at) == Chars.at) return true;
+      }
+    }
+    return false;
+  }
+
+  /// Writes the run with the e-mail addresses in it linked, as cmark-gfm's
+  /// autolinker does; returns false when it holds none.
+  bool _writeEmails(bool hasLiteral) {
+    final text = _runText();
+    final emails = Autolinks.findEmails(text);
+    if (emails.isEmpty) return false;
+    final start = _runStarts.first;
+    final end = _maxEnd();
+    final singleSpan =
+        !hasLiteral &&
+        _runStarts.length == 1 &&
+        _runKinds.first == _verbatim &&
+        end - start == text.length;
+    var cursor = 0;
+    void plain(int from, int to) {
+      if (to <= from) return;
+      switch (singleSpan) {
+        case true:
+          _span(start + from, start + to);
+        case false:
+          final node = _html.addText(start, end - start);
+          arena.textOverrides[node] = text.substring(from, to);
+      }
+    }
+
+    for (final (from, to, url) in emails) {
+      plain(cursor, from);
+      final link = _html.openElement(
+        Atoms.a,
+        start: start + from,
+        end: start + from,
+      );
+      arena.addAttributeValue(
+        link,
+        name: Atoms.hrefAttr,
+        value: LinkSyntax.normalizeUrl(url),
+      );
+      plain(from, to);
+      _html.closeElement(Atoms.a, end: start + to);
+      cursor = to;
+    }
+    plain(cursor, text.length);
+    return true;
+  }
+
+  void _writeFootnoteReference(int start, int end) {
+    final label = LinkSyntax.normalizeLabel(_subject.text, start, end);
+    final definition = footnotes.definition(label);
+    if (definition == null) return;
+    final sourceStart = _subject.toSource(start - 2);
+    final sourceEnd = _subject.toSource(end + 1);
+    final (index, refIndex) = footnotes.reference(definition);
+    final labelText = footnotes.labelOf(_text, blocks, definition);
+    final sup = _html.openElement(
+      Atoms.sup,
+      start: sourceStart,
+      end: sourceStart,
+    );
+    arena.addAttributeValue(sup, name: Atoms.classAttr, value: 'footnote-ref');
+    final link = _html.openElement(
+      Atoms.a,
+      start: sourceStart,
+      end: sourceStart,
+    );
+    final escaped = LinkSyntax.normalizeUrl(labelText);
+    arena
+      ..addAttributeValue(link, name: Atoms.hrefAttr, value: '#fn-$escaped')
+      ..addAttributeValue(
+        link,
+        name: Atoms.idAttr,
+        value: switch (refIndex > 1) {
+          true => 'fnref-$escaped-$refIndex',
+          false => 'fnref-$escaped',
+        },
+      );
+    _constantAttribute(link, atoms.dataFootnoteRef, MarkdownConstants.empty, 0);
+    final number = _html.addText(sourceStart, sourceEnd - sourceStart);
+    arena.textOverrides[number] = '$index';
+    _html
+      ..closeElement(Atoms.a, end: sourceEnd)
+      ..closeElement(Atoms.sup, end: sourceEnd);
+  }
+
+  void _addRawOrLiteral(int start, int end) {
+    final sourceStart = _subject.toSource(start);
+    final sourceEnd = _subject.toSource(end);
+    if (sourceEnd - sourceStart == end - start) {
+      _addPiece(sourceStart, sourceEnd, _verbatim, null);
+      return;
+    }
+    _addPiece(
+      sourceStart,
+      sourceEnd,
+      _literal,
+      _subject.text.substring(start, end),
+    );
+  }
+
+  void _writeFootnotes() {
+    final order = footnotes.ordered;
+    if (order.isEmpty) return;
+    final at = _text.length;
+    final section = _html.openElement(Atoms.section, start: at, end: at);
+    arena.addAttributeValue(section, name: Atoms.classAttr, value: 'footnotes');
+    _constantAttribute(
+      section,
+      atoms.dataFootnotes,
+      MarkdownConstants.empty,
+      0,
+    );
+    _html.openElement(Atoms.ol, start: at, end: at);
+    for (var ordinal = 0; ordinal < order.length; ordinal++) {
+      final definition = order[ordinal];
+      final label = LinkSyntax.normalizeUrl(
+        footnotes.labelOf(_text, blocks, definition),
+      );
+      final item = _open(Atoms.li, definition);
+      arena.addAttributeValue(item, name: Atoms.idAttr, value: 'fn-$label');
+      footnotes.startWriting(ordinal + 1);
+      _writeChildren(definition);
+      if (!footnotes.backrefsWritten) _writeBackrefs(definition);
+      _close(Atoms.li, definition);
+    }
+    footnotes.writing = 0;
+    _html
+      ..closeElement(Atoms.ol, end: at)
+      ..closeElement(Atoms.section, end: at);
+  }
+
+  /// The links back to the references of the footnote [definition].
+  void _writeBackrefs(int definition) {
+    footnotes.backrefsWritten = true;
+    final ordinal = footnotes.writing;
+    final label = LinkSyntax.normalizeUrl(
+      footnotes.labelOf(_text, blocks, definition),
+    );
+    final count = footnotes.referenceCount(definition);
+    final at = blocks.end[definition];
+    for (var reference = 1; reference <= count; reference++) {
+      final suffix = switch (reference > 1) {
+        true => '-$reference',
+        false => '',
+      };
+      _html.addText(MarkdownConstants.spaces, 1, buffer: _constants);
+      final link = _html.openElement(Atoms.a, start: at, end: at);
+      arena
+        ..addAttributeValue(
+          link,
+          name: Atoms.hrefAttr,
+          value: '#fnref-$label$suffix',
+        )
+        ..addAttributeValue(
+          link,
+          name: Atoms.classAttr,
+          value: 'footnote-backref',
+        );
+      _constantAttribute(
+        link,
+        atoms.dataFootnoteBackref,
+        MarkdownConstants.empty,
+        0,
+      );
+      arena
+        ..addAttributeValue(
+          link,
+          name: atoms.dataFootnoteBackrefIdx,
+          value: '$ordinal$suffix',
+        )
+        ..addAttributeValue(
+          link,
+          name: atoms.ariaLabel,
+          value: 'Back to reference $ordinal$suffix',
+        );
+      _html.addText(MarkdownConstants.backref, 1, buffer: _constants);
+      if (reference > 1) {
+        final sup = _html.openElement(Atoms.sup, start: at, end: at);
+        arena.addAttributeValue(
+          sup,
+          name: Atoms.classAttr,
+          value: 'footnote-ref',
+        );
+        final number = _html.addText(at, 0);
+        arena.textOverrides[number] = '$reference';
+        _html.closeElement(Atoms.sup, end: at);
+      }
+      _html.closeElement(Atoms.a, end: at);
+    }
+  }
+}

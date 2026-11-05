@@ -4,7 +4,7 @@ Guidance for working in this repository.
 
 ## Project Overview
 
-brown_fox is a pure-Dart, data-oriented HTML + CSS + JS engine with no WebView. Its first product is a live preview inside Lumide (`lumide_html_preview`). It is a Dart workspace monorepo; `fluffy_core`, `fluffy_html`, `fluffy_css`, `fluffy_js` and the optional API packages (`fluffy_net`, `fluffy_storage`, `fluffy_workers`, `fluffy_page_extras`) are pure Dart, `fluffy_svg`, `fluffy_render`, `lumide_html_preview` and `lumide_html_preview_turbo` use Flutter. The preview loads pages on the main isolate by default (`PageLoader`); the heavier loading machinery lives in `lumide_html_preview_turbo` and is plugged in by the host.
+brown_fox is a pure-Dart, data-oriented HTML + CSS + JS engine with no WebView. Its first product is a live preview inside Lumide (`lumide_html_preview`). It is a Dart workspace monorepo; `fluffy_core`, `fluffy_html`, `fluffy_markdown`, `fluffy_css`, `fluffy_js` and the optional API packages (`fluffy_net`, `fluffy_storage`, `fluffy_workers`, `fluffy_page_extras`) are pure Dart, `fluffy_svg`, `fluffy_render`, `lumide_html_preview` and `lumide_html_preview_turbo` use Flutter. The preview loads pages on the main isolate by default (`PageLoader`); the heavier loading machinery lives in `lumide_html_preview_turbo` and is plugged in by the host.
 
 Planning docs live in `_internal_docs/` (plan, roadmap, blueprint). That folder is git-ignored and never committed.
 
@@ -19,6 +19,7 @@ tool/mem_cap.sh flutter test tool/x_test.dart    # any other run over page conte
 cd packages/fluffy_core && dart test           # one pure-Dart package
 cd packages/fluffy_render && flutter test      # Flutter packages
 cd packages/fluffy_html && dart test test/parse_benchmark_test.dart   # milestone benchmarks
+cd packages/fluffy_markdown && ../../tool/mem_cap.sh dart run tool/spec_report.dart [fixture] [example ...]   # CommonMark (default) or gfm-extensions.json examples, each failure shown
 cd packages/fluffy_js && tool/dom_sweep.sh [--failures] [--update] [--no-extensions]  # DOM conformance sweep against Chrome's answers (every optional API package installed unless --no-extensions)
 cd packages/fluffy_js && tool/dom_sweep_chrome.sh   # re-record Chrome's answers (holds the bench lock shared, as a suite)
 packages/lumide_html_preview/tool/compare.sh SITE_DIR [W] [H]   # one page against Chrome's screenshot (holds the bench lock)
@@ -40,6 +41,7 @@ Lines are stacked as Chrome stacks them (`LineGeometry`, `InlineMetrics`): the t
 |---|---|---|
 | `fluffy_core` | nothing | `DocumentArena` (structure of arrays), `AtomTable`, `FenwickTree`, dirty flags, entity decoding, `SourceText` |
 | `fluffy_html` | core | single-pass tokenizer and tree builder writing spans into the arena |
+| `fluffy_markdown` | core, html | optional: CommonMark 0.31.2 and GitHub Flavored Markdown built straight into the arena as the elements cmark-gfm's HTML makes, text as spans of the Markdown, raw HTML through the tree builder in place |
 | `fluffy_css` | core, html | tokenizer, selectors, ancestor Bloom filter cascade, flyweight `StylePool`, user-agent sheet |
 | `fluffy_js` | core, html | Pratt parser, bytecode compiler, fuel-budgeted VM, DOM handle bridge |
 | `fluffy_net` | js | optional `NetExtension`: `WebSocket`, `EventSource`, the cookies behind `document.cookie` |
