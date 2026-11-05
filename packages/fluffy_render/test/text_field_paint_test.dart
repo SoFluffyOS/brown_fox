@@ -18,8 +18,9 @@ void main() {
     ).caretRect(doc.byId('f'), 2).left.round();
     expect(caretX, 20);
     expect(pixels.at(caretX, 10), 0xFF000000);
-    // Ahem glyphs are solid, so past the text only the caret could be ink.
-    expect(pixels.inkIn(45, 0, 100, 20), 0);
+    // Ahem glyphs are solid, so past the text only the caret could be ink,
+    // inside the focus ring a text field shows however it took focus.
+    expect(pixels.inkIn(45, 2, 97, 18), 0);
   });
 
   test('a selection is highlighted and hides the caret', () async {

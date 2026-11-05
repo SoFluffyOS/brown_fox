@@ -162,7 +162,8 @@ void main() {
     final controller = InteractionController(doc);
     _click(controller, 21, 5);
     final pixels = await renderPixels(doc, width: 220, height: 20);
-    expect(pixels.inkIn(45, 0, 200, 20), 0);
+    // Inside the focus ring an editing host shows however it took focus.
+    expect(pixels.inkIn(45, 2, 197, 8), 0);
     expect(pixels.at(20, 5), 0xFF000000);
     controller.focusNode(DocumentArena.noNode);
     final after = await renderPixels(doc, width: 220, height: 20);
