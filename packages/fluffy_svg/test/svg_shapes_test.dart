@@ -62,4 +62,19 @@ void main() {
     expect(px.at(25, 25), green);
     expect(px.at(75, 25), green);
   });
+
+  test('the width and height of a rect may come from CSS, which outranks '
+      'the attributes', () async {
+    final px = await renderSvg(
+      svg(
+        '<style>#b { width: 30px }</style>'
+        '<rect id="a" width="20" style="height: 40px" fill="#00ff00"/>'
+        '<rect id="b" x="50" width="10" height="10%" fill="#00ff00"/>',
+      ),
+    );
+    expect(px.at(10, 30), green);
+    expect(px.at(10, 45), white);
+    expect(px.at(75, 5), green);
+    expect(px.at(75, 15), white);
+  });
 }

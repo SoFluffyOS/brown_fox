@@ -1681,8 +1681,9 @@ final class SvgRenderer
   ui.Path _rect(int node) {
     final x = _length(node, _x, _viewportWidth);
     final y = _length(node, _y, _viewportHeight);
-    final width = _length(node, _width, _viewportWidth);
-    final height = _length(node, _height, _viewportHeight);
+    final style = styles.styleOf(node);
+    final width = _sized(node, style, Prop.width, _width, _viewportWidth);
+    final height = _sized(node, style, Prop.height, _height, _viewportHeight);
     var rx = _length(node, _rx, _viewportWidth, -1);
     var ry = _length(node, _ry, _viewportHeight, -1);
     if (rx < 0 && ry < 0) {
@@ -1707,6 +1708,19 @@ final class SvgRenderer
       ui.RRect.fromRectAndRadius(rect, ui.Radius.elliptical(rx, ry)),
     );
   }
+
+  /// The `width` or `height` of a shape: the CSS property when a sheet or
+  /// the `style` attribute sets it, as SVG 2 has them, else the attribute.
+  double _sized(
+    int node,
+    ComputedStyle style,
+    int prop,
+    int attribute,
+    double basis,
+  ) => switch (style.kindOf(prop) == ValueKind.length) {
+    true => style.lengthOf(prop, basis),
+    false => _length(node, attribute, basis),
+  };
 
   ui.Path _circle(int node) {
     final radius = _length(
