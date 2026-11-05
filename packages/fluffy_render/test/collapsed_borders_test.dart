@@ -201,4 +201,21 @@ void main() {
       expect(width(doc, 'b'), 20);
     });
   });
+
+  test('a 1px border two cells share is drawn whole in one pixel', () async {
+    final doc = layoutHtml(
+      '<table style="border-collapse:collapse;font:10px/10px Ahem;'
+      'color:white;margin:0"><tr>'
+      '<td style="padding:0;border:1px solid black">aa</td>'
+      '<td style="padding:0;border:1px solid black">bb</td></tr></table>',
+      width: 100,
+      height: 40,
+    );
+    final pixels = await renderPixels(doc, width: 100, height: 40);
+    // The table starts at 0; the outer border, then 20px of text, then
+    // the border between the cells.
+    expect(pixels.at(0, 5), 0xFF000000);
+    expect(pixels.at(21, 5), 0xFF000000);
+    expect(pixels.at(5, 0), 0xFF000000);
+  });
 }

@@ -144,7 +144,35 @@ final class BoxDecorationPainter {
       canvas.drawDRRect(box, box.deflate(1), _fill);
       return;
     }
-    BorderRing.paint(canvas, box, widths, styles, colors, scale: scale);
+    if (!box.isRect) {
+      BorderRing.paint(canvas, box, widths, styles, colors, scale: scale);
+      return;
+    }
+    // A square border is drawn on whole device pixels, as Chrome snaps it:
+    // its outer and inner edges each to the nearest, so the halves of a
+    // collapsed table border that meet inside one pixel fill it.
+    double snap(double value) => (value * scale).roundToDouble() / scale;
+    final outer = box.outerRect;
+    final snapped = ui.Rect.fromLTRB(
+      snap(outer.left),
+      snap(outer.top),
+      snap(outer.right),
+      snap(outer.bottom),
+    );
+    final edges = [
+      snap(outer.top + top) - snapped.top,
+      snapped.right - snap(outer.right - right),
+      snapped.bottom - snap(outer.bottom - bottom),
+      snap(outer.left + left) - snapped.left,
+    ];
+    BorderRing.paint(
+      canvas,
+      ui.RRect.fromRectAndCorners(snapped),
+      [for (final edge in edges) math.max(0.0, edge)],
+      styles,
+      colors,
+      scale: scale,
+    );
   }
 
   double _width(ComputedStyle style, int prop) => style.pxOf(prop);
