@@ -52,7 +52,7 @@ final class LaidParagraph implements ui.Paragraph {
   double _readSharedShift() {
     final count = lines.count;
     if (count == 0) return 0;
-    final first = native.getLineMetricsAt(0)?.baseline ?? 0;
+    final first = _drawnBaseline(0);
     final shift = lines.baselineOf(0) - first;
     if (count == 1) return shift;
     if (!lines.uniform) {
@@ -63,7 +63,7 @@ final class LaidParagraph implements ui.Paragraph {
       }
       return shift;
     }
-    final last = native.getLineMetricsAt(count - 1)?.baseline ?? 0;
+    final last = _drawnBaseline(count - 1);
     final lastShift = lines.baselineOf(count - 1) - last;
     return switch ((lastShift - shift).abs() <= 0.001) {
       true => shift,
@@ -78,10 +78,27 @@ final class LaidParagraph implements ui.Paragraph {
     final count = lines.count;
     final baselines = Float64List(count);
     for (var line = 0; line < count; line++) {
-      baselines[line] = native.getLineMetricsAt(line)?.baseline ?? 0;
+      baselines[line] = _drawnBaseline(line);
     }
     return baselines;
   }
+
+  /// Where the text engine draws the glyphs of line [line]. It draws them
+  /// on the whole pixel nearest the first line's alphabetic baseline,
+  /// which the baseline its line metrics report misses on lines with boxes
+  /// raised and lowered (by up to a pixel), and the lines below as far
+  /// from it as their metrics say.
+  double _drawnBaseline(int line) {
+    final reported = native.getLineMetricsAt(line)?.baseline ?? 0;
+    final first = _firstReported ??=
+        native.getLineMetricsAt(0)?.baseline ?? 0;
+    final drawn = _firstDrawn ??=
+        (native.alphabeticBaseline + 0.5).floorToDouble();
+    return drawn + reported - first;
+  }
+
+  double? _firstReported;
+  double? _firstDrawn;
 
   /// How far line [line] moves from where the text engine put it.
   double shiftOf(int line) {
