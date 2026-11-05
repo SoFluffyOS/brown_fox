@@ -1,3 +1,7 @@
+import 'dart:ui' as ui;
+
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_svg/fluffy_svg.dart';
 import 'package:fluffy_svg/testing/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +14,37 @@ String svg(String body) =>
 
 const int black = 0xFF000000;
 const int white = 0xFFFFFFFF;
+
+/// Fonts set as a page sets them, with a line height, which give the
+/// font's ascent and descent: the box of text spans the font alone.
+final class _LineHeightFonts implements SvgFonts {
+  const _LineHeightFonts();
+
+  @override
+  SvgTextStyler stylerFor(AtomTable atoms) =>
+      _LineHeightStyler(SvgFonts.platform.stylerFor(atoms));
+}
+
+final class _LineHeightStyler implements SvgTextStyler {
+  _LineHeightStyler(this.inner);
+
+  final SvgTextStyler inner;
+
+  @override
+  ui.TextStyle textStyle(ComputedStyle style, {required int color}) =>
+      ui.TextStyle(color: ui.Color(color), fontSize: style.fontSize, height: 3);
+
+  @override
+  void prepareText(String text, ComputedStyle style) {}
+
+  @override
+  double xHeight(ComputedStyle style) => inner.xHeight(style);
+
+  // The test font rises 7.5 above its baseline and falls 2.5 below it.
+  @override
+  ({double ascent, double descent})? fontExtent(ComputedStyle style) =>
+      (ascent: style.fontSize * 0.75, descent: style.fontSize * 0.25);
+}
 
 void main() {
   group('svg text', () {
@@ -165,22 +200,31 @@ void main() {
       expect(px.at(25, 17), black);
     });
 
-    test('the box of text spans the ascent and descent of its font, as a '
-        'filter region of the bounding box shows', () async {
-      final px = await renderSvg(
-        svg(
-          '<filter id="f" x="0" y="0" width="1" height="1">'
-          '<feFlood flood-color="black"/></filter>'
-          '<text x="10" y="20" font-size="10" filter="url(#f)">a</text>',
-        ),
-        height: 40,
+    for (final (name, fonts) in [
+      ('the platform\'s', SvgFonts.platform),
+      ('a page\'s, with a line height,', const _LineHeightFonts()),
+    ]) {
+      test(
+        'the box of text set in $name fonts spans the ascent and descent '
+        'of its font, as a filter region of the bounding box shows',
+        () async {
+          final px = await renderSvg(
+            svg(
+              '<filter id="f" x="0" y="0" width="1" height="1">'
+              '<feFlood flood-color="black"/></filter>'
+              '<text x="10" y="20" font-size="10" filter="url(#f)">a</text>',
+            ),
+            height: 40,
+            fonts: fonts,
+          );
+          // The test font rises 8 above the baseline and falls 2 below it.
+          expect(px.at(15, 11), white);
+          expect(px.at(15, 13), black);
+          expect(px.at(15, 21), black);
+          expect(px.at(15, 23), white);
+        },
       );
-      // The test font rises 8 above the baseline and falls 2 below it.
-      expect(px.at(15, 11), white);
-      expect(px.at(15, 13), black);
-      expect(px.at(15, 21), black);
-      expect(px.at(15, 23), white);
-    });
+    }
 
     test('a <text> inside another shows nothing', () async {
       final px = await renderSvg(

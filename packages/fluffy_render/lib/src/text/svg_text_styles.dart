@@ -23,6 +23,12 @@ final class SvgTextStyles implements SvgTextStyler {
 
   @override
   double xHeight(ComputedStyle style) => builder.xHeight(style);
+
+  /// The font's own ascent and descent, as Chrome's box of text spans
+  /// them: the text styles carry the page's line height.
+  @override
+  ({double ascent, double descent})? fontExtent(ComputedStyle style) =>
+      builder.boxes.contentArea(style);
 }
 
 /// The fonts of a [FontResolver] for standalone SVG pictures, one per

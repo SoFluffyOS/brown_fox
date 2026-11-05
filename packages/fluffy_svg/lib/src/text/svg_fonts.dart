@@ -15,6 +15,11 @@ abstract interface class SvgTextStyler {
 
   /// The x-height of the font of [style], in pixels.
   double xHeight(ComputedStyle style);
+
+  /// The ascent and descent of the font of [style], in pixels, which the
+  /// box of text spans; `null` when the text engine's line, set with no
+  /// line height, gives them.
+  ({double ascent, double descent})? fontExtent(ComputedStyle style);
 }
 
 /// Where SVG text gets its fonts: picks the font of each family list. A
@@ -58,6 +63,9 @@ final class _PlatformStyler implements SvgTextStyler {
 
   @override
   double xHeight(ComputedStyle style) => style.fontSize * 0.53;
+
+  @override
+  ({double ascent, double descent})? fontExtent(ComputedStyle style) => null;
 
   @override
   ui.TextStyle textStyle(ComputedStyle style, {required int color}) {

@@ -294,6 +294,9 @@ final class SvgTextLayout {
   double _fontHeight(ComputedStyle style) {
     final styler = host.text;
     if (styler == null) return style.fontSize;
+    if (styler.fontExtent(style) case final font?) {
+      return font.ascent + font.descent;
+    }
     final builder = ui.ParagraphBuilder(
       ui.ParagraphStyle(textDirection: ui.TextDirection.ltr, maxLines: 1),
     )..pushStyle(styler.textStyle(style, color: 0xFF000000));
@@ -568,9 +571,10 @@ final class SvgTextLayout {
     shaped++;
     final paragraph = _paragraph(run, style, styler);
     final metrics = paragraph.computeLineMetrics();
-    final (ascent, descent) = switch (metrics.isEmpty) {
-      true => (style.fontSize * 0.9, style.fontSize * 0.25),
-      false => (metrics.first.ascent, metrics.first.descent),
+    final (ascent, descent) = switch ((styler.fontExtent(style), metrics)) {
+      (final font?, _) => (font.ascent, font.descent),
+      (null, []) => (style.fontSize * 0.9, style.fontSize * 0.25),
+      (null, [final line, ...]) => (line.ascent, line.descent),
     };
     var offset = 0;
     var left = 0.0;
