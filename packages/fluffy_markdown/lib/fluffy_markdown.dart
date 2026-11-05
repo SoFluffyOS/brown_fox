@@ -2,4 +2,5 @@
 /// `DocumentArena`, as the elements GitHub's HTML would make. Pure Dart.
 library;
 
+export 'package:fluffy_markdown/src/document/document.dart';
 export 'package:fluffy_markdown/src/emit/emit.dart' show MarkdownBuilder;

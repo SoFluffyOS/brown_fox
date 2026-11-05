@@ -68,13 +68,34 @@ final class MarkdownBuilder {
     return _html.finishHosted(end: text.length);
   }
 
-  /// Builds the blocks of [text] from the top-level block [first] on, into
-  /// an arena truncated at that block's first node, whose open elements
-  /// there are [open]. The blocks before it and what they defined stay.
-  HtmlParseResult buildTail(String text, int first, List<int> open) {
+  /// Parses the blocks of [text] from the [first]th top-level block on,
+  /// keeping those before it and what they defined: [text] reads as the
+  /// Markdown built last up to where that block's first line starts.
+  /// Returns whether what the blocks before it read stays as it was: false
+  /// when the link reference definitions or the footnote labels changed,
+  /// and the document must be built whole.
+  bool parseTail(String text, int first) {
     final block = topLevel.block[first];
+    final restart = blocks.lineStart[block];
+    final definitionsBefore = definitions.snapshot();
+    final labelsBefore = footnotes.labels;
+    definitions.forgetFrom(restart);
     _text = text;
-    final source = StringSourceText(text);
+    _blockParser
+      ..resume(text, block)
+      ..parseLines(restart)
+      ..finish();
+    if (!definitions.sameAs(definitionsBefore)) return false;
+    footnotes.collect(text, blocks);
+    return footnotes.sameLabels(labelsBefore);
+  }
+
+  /// Writes the blocks [parseTail] parsed into the arena, truncated at the
+  /// first node of the [first]th top-level block, whose open elements there
+  /// are [open], outermost first.
+  HtmlParseResult writeTail(int first, List<int> open) {
+    final block = topLevel.block[first];
+    final source = StringSourceText(_text);
     arena.replaceSource(_buffer, source);
     _html = HtmlParser(arena)
       ..resumeHosted(
@@ -85,11 +106,6 @@ final class MarkdownBuilder {
       );
     _prepareHtml();
     footnotes.forgetFrom(topLevel.footnoteMark[first]);
-    _blockParser
-      ..resume(text, block)
-      ..parseLines(blocks.lineStart[block]);
-    _blockParser.finish();
-    footnotes.collect(text, blocks);
     topLevel.truncate(first);
     var resumed = blocks.firstChild[0];
     while (resumed != BlockTable.none && resumed < block) {
@@ -97,7 +113,7 @@ final class MarkdownBuilder {
     }
     _writeTopLevel(resumed);
     _writeFootnotes();
-    return _html.finishHosted(end: text.length);
+    return _html.finishHosted(end: _text.length);
   }
 
   void _prepareHtml() {
@@ -957,7 +973,7 @@ final class MarkdownBuilder {
     if (definition == null) return;
     final sourceStart = _subject.toSource(start - 2);
     final sourceEnd = _subject.toSource(end + 1);
-    final (index, refIndex) = footnotes.reference(definition);
+    final (index, refIndex) = footnotes.reference(label);
     final labelText = footnotes.labelOf(_text, blocks, definition);
     final sup = _html.openElement(
       Atoms.sup,
@@ -1017,8 +1033,11 @@ final class MarkdownBuilder {
       0,
     );
     _html.openElement(Atoms.ol, start: at, end: at);
+    // Writing a definition may reference footnotes not numbered yet, which
+    // join the end of the list.
     for (var ordinal = 0; ordinal < order.length; ordinal++) {
-      final definition = order[ordinal];
+      final definition = footnotes.definition(order[ordinal]);
+      if (definition == null) continue;
       final label = LinkSyntax.normalizeUrl(
         footnotes.labelOf(_text, blocks, definition),
       );
@@ -1042,7 +1061,13 @@ final class MarkdownBuilder {
     final label = LinkSyntax.normalizeUrl(
       footnotes.labelOf(_text, blocks, definition),
     );
-    final count = footnotes.referenceCount(definition);
+    final count = footnotes.referenceCount(
+      LinkSyntax.normalizeLabel(
+        _text,
+        blocks.data0[definition],
+        blocks.data1[definition],
+      ),
+    );
     final at = blocks.end[definition];
     for (var reference = 1; reference <= count; reference++) {
       final suffix = switch (reference > 1) {

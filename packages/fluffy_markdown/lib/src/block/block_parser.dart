@@ -504,12 +504,16 @@ final class BlockParser {
       blocks.data4[paragraph] = 1;
       return BlockTable.none;
     }
-    if (count > 1) _splitParagraphBeforeTable(paragraph);
-    final table = paragraph;
+    final table = switch (count > 1) {
+      true => _tableAfterParagraph(paragraph),
+      false => paragraph,
+    };
     final headerLine = blocks.firstLine[table] + blocks.lineCount[table] - 1;
     blocks.kind[table] = BlockKind.table;
     blocks.data0[table] = headerCells;
+    blocks.data4[table] = 0;
     blocks.start[table] = blocks.lineContentStart[headerLine];
+    blocks.lineStart[table] = _startOfLine(blocks.lineContentStart[headerLine]);
     blocks.firstLine[table] = headerLine;
     blocks.lineCount[table] = 1;
     blocks.addLine(table, _firstNonspace, _lineEnd, 0);
@@ -517,44 +521,35 @@ final class BlockParser {
     return table;
   }
 
-  /// Keeps the lines of [paragraph] before its last as a paragraph of their
-  /// own, before it, as cmark-gfm does when the last line becomes the
-  /// header of a table.
-  void _splitParagraphBeforeTable(int paragraph) {
-    final count = blocks.lineCount[paragraph];
-    final firstLine = blocks.firstLine[paragraph];
-    final parent = blocks.parent[paragraph];
-    final before = blocks.add(
-      BlockKind.paragraph,
-      parent,
-      at: blocks.start[paragraph],
-      lineAt: blocks.lineStart[paragraph],
-      line: blocks.startLine[paragraph],
-    );
-    blocks.unlink(before);
-    _linkBefore(before, paragraph);
-    blocks.firstLine[before] = firstLine;
-    blocks.lineCount[before] = count - 1;
-    blocks.setFlag(before, BlockTable.open, on: false);
-    blocks.end[before] = blocks.lineContentEnd[firstLine + count - 2];
-    blocks.firstLine[paragraph] = firstLine + count - 1;
-    blocks.lineCount[paragraph] = 1;
-    blocks.startLine[paragraph] = blocks.startLine[paragraph] + count - 1;
+  int _startOfLine(int at) {
+    var cursor = at;
+    while (cursor > 0 && !Chars.isLineEnd(_text.codeUnitAt(cursor - 1))) {
+      cursor--;
+    }
+    return cursor;
   }
 
-  void _linkBefore(int block, int reference) {
-    final parent = blocks.parent[reference];
-    final previous = blocks.previous[reference];
-    blocks.parent[block] = parent;
-    blocks.previous[block] = previous;
-    blocks.next[block] = reference;
-    blocks.previous[reference] = block;
-    switch (previous == BlockTable.none) {
-      case true:
-        blocks.firstChild[parent] = block;
-      case false:
-        blocks.next[previous] = block;
-    }
+  /// Closes [paragraph] without its last line, which becomes the header of
+  /// a table after it, as cmark-gfm keeps the lines before a table's header
+  /// as a paragraph. Returns the table, a block after the paragraph so the
+  /// blocks stay in the order of the text.
+  int _tableAfterParagraph(int paragraph) {
+    final count = blocks.lineCount[paragraph];
+    final firstLine = blocks.firstLine[paragraph];
+    final headerLine = firstLine + count - 1;
+    final table = blocks.add(
+      BlockKind.table,
+      blocks.parent[paragraph],
+      at: blocks.lineContentStart[headerLine],
+      lineAt: _startOfLine(blocks.lineContentStart[headerLine]),
+      line: blocks.startLine[paragraph] + count - 1,
+    );
+    blocks.firstLine[table] = headerLine;
+    blocks.lineCount[table] = 1;
+    blocks.lineCount[paragraph] = count - 1;
+    blocks.setFlag(paragraph, BlockTable.open, on: false);
+    blocks.end[paragraph] = blocks.lineContentEnd[headerLine - 1];
+    return table;
   }
 
   int _tryTableRow(int table) {

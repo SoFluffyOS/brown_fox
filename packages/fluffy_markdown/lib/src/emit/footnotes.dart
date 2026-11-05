@@ -7,14 +7,16 @@ import 'package:fluffy_markdown/src/inline/inline.dart';
 final class Footnotes {
   final Map<String, int> _byLabel = {};
 
-  /// The referenced definitions, in the order of their numbers.
-  final List<int> ordered = [];
-  final Map<int, int> _numbers = {};
-  final Map<int, int> _references = {};
+  /// The labels of the referenced definitions, in the order of their
+  /// numbers. Labels, not blocks, name them, as an update parses the blocks
+  /// of a definition again.
+  final List<String> ordered = [];
+  final Map<String, int> _numbers = {};
+  final Map<String, int> _references = {};
 
-  /// The definitions referenced, in order, once per reference, so an
-  /// update can forget the references past a point.
-  final List<int> _log = [];
+  /// The labels referenced, in order, once per reference, so an update can
+  /// forget the references past a point.
+  final List<String> _log = [];
 
   /// How many references were made so far.
   int get mark => _log.length;
@@ -59,22 +61,29 @@ final class Footnotes {
 
   int? definition(String label) => _byLabel[label];
 
-  /// Notes a reference to [definition] and returns its number and which
-  /// reference to it this is, from 1.
-  (int, int) reference(int definition) {
-    var number = _numbers[definition];
+  /// The labels defined, to tell later whether they changed.
+  Set<String> get labels => _byLabel.keys.toSet();
+
+  /// Whether the labels defined are [other].
+  bool sameLabels(Set<String> other) =>
+      other.length == _byLabel.length && other.every(_byLabel.containsKey);
+
+  /// Notes a reference to the definition of [label] and returns its number
+  /// and which reference to it this is, from 1.
+  (int, int) reference(String label) {
+    var number = _numbers[label];
     if (number == null) {
-      ordered.add(definition);
+      ordered.add(label);
       number = ordered.length;
-      _numbers[definition] = number;
+      _numbers[label] = number;
     }
-    final count = (_references[definition] ?? 0) + 1;
-    _references[definition] = count;
-    _log.add(definition);
+    final count = (_references[label] ?? 0) + 1;
+    _references[label] = count;
+    _log.add(label);
     return (number, count);
   }
 
-  int referenceCount(int definition) => _references[definition] ?? 0;
+  int referenceCount(String label) => _references[label] ?? 0;
 
   /// The label of [definition] as written.
   String labelOf(String text, BlockTable blocks, int definition) =>
@@ -101,9 +110,8 @@ final class Footnotes {
   /// they gave.
   void forgetFrom(int mark) {
     while (_log.length > mark) {
-      final definition = _log.removeLast();
-      final count = (_references[definition] ?? 1) - 1;
-      _references[definition] = count;
+      final label = _log.removeLast();
+      _references[label] = (_references[label] ?? 1) - 1;
     }
     while (ordered.isNotEmpty && (_references[ordered.last] ?? 0) == 0) {
       _numbers.remove(ordered.removeLast());
