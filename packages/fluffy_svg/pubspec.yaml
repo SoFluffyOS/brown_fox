@@ -29,4 +29,5 @@ flutter:
     - shaders/displacement.frag
     - shaders/lighting.frag
     - shaders/morphology.frag
+    - shaders/transfer.frag
     - shaders/turbulence.frag

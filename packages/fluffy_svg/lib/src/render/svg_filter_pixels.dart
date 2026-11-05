@@ -545,3 +545,101 @@ extension _PixelPrimitives on SvgFilterEffect {
     return _shaded(space, region, linear, shader);
   }
 }
+
+/// The `feComponentTransfer` tables, as Chrome makes them for Skia.
+extension _TransferTables on SvgFilterEffect {
+  /// The 256 values channel [tag] (`fefuncr` and so on) of [primitive]
+  /// maps each value to; identity for a channel without a function.
+  Uint8List _table(int primitive, String tag) {
+    final values = Uint8List.fromList(List.generate(256, (index) => index));
+    var function = DocumentArena.noNode;
+    var node = _arena.firstChildIdx[primitive];
+    while (node != DocumentArena.noNode) {
+      final named =
+          _arena.isElement(node) && _atoms.resolve(_arena.tagAtom[node]) == tag;
+      if (named) function = node;
+      node = _arena.nextSiblingIdx[node];
+    }
+    if (function == DocumentArena.noNode) return values;
+    int clamped(double value) => value.clamp(0.0, 255.0).truncate();
+    switch ((_attribute(function, _type) ?? '').trim()) {
+      case 'table' || 'discrete':
+        final discrete =
+            (_attribute(function, _type) ?? '').trim() == 'discrete';
+        final table = _numbers(function, _tableValues) ?? const [];
+        final count = table.length;
+        if (count < 1) return values;
+        for (var index = 0; index < 256; index++) {
+          final c = index / 255;
+          if (discrete) {
+            final k = math.min((c * count).truncate(), count - 1);
+            values[index] = clamped(255 * table[k]);
+            continue;
+          }
+          final k = (c * (count - 1)).truncate();
+          final v1 = table[k];
+          final v2 = table[math.min(k + 1, count - 1)];
+          values[index] = clamped(
+            255 * (v1 + (c * (count - 1) - k) * (v2 - v1)),
+          );
+        }
+      case 'linear':
+        final slope = _number(function, _slope, 1);
+        final intercept = _number(function, _intercept, 0);
+        for (var index = 0; index < 256; index++) {
+          values[index] = clamped(slope * index + 255 * intercept);
+        }
+      case 'gamma':
+        final amplitude = _number(function, _amplitude, 1);
+        final exponent = _number(function, _exponent, 1);
+        final offset = _number(function, _offsetAttr, 0);
+        for (var index = 0; index < 256; index++) {
+          final c = index / 255;
+          values[index] = clamped(
+            255 * (amplitude * math.pow(c, exponent) + offset),
+          );
+        }
+    }
+    return values;
+  }
+
+  /// The tables of [primitive] applied by the transfer shader, `null`
+  /// while it loads.
+  _Result? _transfer(
+    int primitive,
+    _FilterSpace space,
+    ui.Rect region,
+    bool linear,
+    ui.Image source,
+  ) {
+    final shader = SvgFilterShaders.shader('transfer');
+    if (shader == null) {
+      host.shadersMissing();
+      return null;
+    }
+    final red = _table(primitive, 'fefuncr');
+    final green = _table(primitive, 'fefuncg');
+    final blue = _table(primitive, 'fefuncb');
+    final alpha = _table(primitive, 'fefunca');
+    final colors = SvgTurbulenceTables.opaque(
+      256,
+      1,
+      (x, _) => (red[x], green[x], blue[x]),
+    );
+    final alphas = SvgTurbulenceTables.opaque(
+      256,
+      1,
+      (x, _) => (alpha[x], 0, 0),
+    );
+    shader
+      ..setFloat(0, space.width.toDouble())
+      ..setFloat(1, space.height.toDouble())
+      ..setImageSampler(0, source)
+      ..setImageSampler(1, colors)
+      ..setImageSampler(2, alphas);
+    final result = _shaded(space, region, linear, shader);
+    colors.dispose();
+    alphas.dispose();
+    return result;
+  }
+}

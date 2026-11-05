@@ -698,6 +698,10 @@ final class SvgFilterEffect {
         });
       case 'fecomponenttransfer':
         final source = _inSpace(input(_in), linear: linear, space: space);
+        if (_transfer(primitive, space, region, linear, source)
+            case final tabled?) {
+          return tabled;
+        }
         final matrix = _transferMatrix(primitive);
         return _make(space, region, linear, (canvas) {
           canvas.drawImage(

@@ -110,7 +110,14 @@ final class SvgTurbulenceTables {
     return SvgTurbulenceTables._(lattice, noiseA, noiseB);
   }
 
-  /// An opaque [width] by [height] image whose pixels [color] gives.
+  /// An opaque [width] by [height] image whose pixels [color] gives, as
+  /// the tables a shader samples are.
+  static ui.Image opaque(
+    int width,
+    int height,
+    (int, int, int) Function(int x, int y) color,
+  ) => _image(width, height, color);
+
   static ui.Image _image(
     int width,
     int height,

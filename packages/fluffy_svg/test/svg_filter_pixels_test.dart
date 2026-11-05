@@ -149,4 +149,20 @@ void main() {
     );
     expect(divided.at(50, 50), 0xFF000000);
   });
+
+  test('feComponentTransfer maps channels by table, discrete steps and '
+      'gamma', () async {
+    final mapped = await renderSvg(
+      filtered(
+        '<feComponentTransfer>'
+        '<feFuncR type="table" tableValues="1 0"/>'
+        '<feFuncG type="discrete" tableValues="0.5 1"/>'
+        '<feFuncB type="gamma" amplitude="0" offset="1"/>'
+        '</feComponentTransfer>',
+        attributes: 'color-interpolation-filters="sRGB"',
+      ),
+    );
+    // Black in: red 1, green the first step, blue the offset.
+    expect(mapped.near(50, 50, 0xFFFF7FFF, tolerance: 2), isTrue);
+  });
 }
