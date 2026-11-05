@@ -151,6 +151,21 @@ final class HtmlPainter {
     foreignContent: _paintForeign,
   );
 
+  /// Paints the page again once the shaders of an SVG filter primitive
+  /// drawn before they arrived are there (see [SvgFilterShaders]).
+  void _repaintForShaders() {
+    if (!_svg.waitsForShaders) return;
+    _svg.waitsForShaders = false;
+    if (_awaitsShaders) return;
+    _awaitsShaders = true;
+    SvgFilterShaders.whenLoaded(() {
+      _awaitsShaders = false;
+      document.notifyRepaint();
+    });
+  }
+
+  var _awaitsShaders = false;
+
   /// Paints the HTML content of the `<foreignObject>` [node] as a stacking
   /// context of its own, its corner at the origin of [canvas].
   void _paintForeign(ui.Canvas canvas, int node) {
@@ -1053,6 +1068,7 @@ final class HtmlPainter {
           ..drawPicture(content)
           ..restore(),
       );
+      _repaintForShaders();
       content.dispose();
     } else if (filterRecorder != null && filter != null) {
       canvas = filterCanvas;
@@ -2750,6 +2766,7 @@ final class HtmlPainter {
         case 'svg':
           _svgEmbeds.svg = node;
           _svg.paint(canvas, node, target, opacity: false);
+          _repaintForShaders();
         default:
           _paintCanvas(canvas, node, target);
       }
