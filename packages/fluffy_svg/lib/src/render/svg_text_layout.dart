@@ -320,6 +320,29 @@ final class SvgTextLayout {
     final builder = ui.ParagraphBuilder(
       ui.ParagraphStyle(textDirection: ui.TextDirection.ltr, maxLines: 1),
     )..pushStyle(styler.textStyle(style, color: 0xFF000000));
+    // The lines `text-decoration` draws, which the text engine draws along
+    // the glyphs here, whatever the styler gives: a page's draws them apart.
+    final lines = style.decorationLine;
+    if (lines != 0) {
+      builder.pushStyle(
+        ui.TextStyle(
+          decoration: ui.TextDecoration.combine([
+            if (lines & DecorationLine.underline != 0)
+              ui.TextDecoration.underline,
+            if (lines & DecorationLine.lineThrough != 0)
+              ui.TextDecoration.lineThrough,
+            if (lines & DecorationLine.overline != 0)
+              ui.TextDecoration.overline,
+          ]),
+          decorationColor: ui.Color(switch (style.kindOf(
+            Prop.textDecorationColor,
+          )) {
+            ValueKind.color => style.numberOf(Prop.textDecorationColor).toInt(),
+            _ => style.color,
+          }),
+        ),
+      );
+    }
     if (extraSpacing != 0 || foreground != null) {
       builder.pushStyle(
         ui.TextStyle(

@@ -12,6 +12,33 @@ const int white = 0xFFFFFFFF;
 
 void main() {
   group('svg text', () {
+    test('text-decoration draws its lines along the glyphs, whatever fonts '
+        'set the text', () async {
+      int below(SvgPixels px) {
+        var dark = 0;
+        // Under the space between the two boxes.
+        for (var y = 18; y < 26; y++) {
+          for (var x = 11; x < 19; x++) {
+            if (px.at(x, y) != white) dark++;
+          }
+        }
+        return dark;
+      }
+
+      final plain = await renderSvg(
+        svg('<text y="20" font-size="10">a b</text>'),
+        height: 40,
+      );
+      final underlined = await renderSvg(
+        svg(
+          '<text y="20" font-size="10" text-decoration="underline">ab</text>',
+        ),
+        height: 40,
+      );
+      expect(below(plain), 0);
+      expect(below(underlined), greaterThan(4));
+    });
+
     test('textLength spreads the characters to the length', () async {
       final px = await renderSvg(
         svg('<text y="20" font-size="10" textLength="100">ab</text>'),
