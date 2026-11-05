@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Compares shadows between Chrome and the engine, pixel by pixel, on the
-# probe pages in tool/shadow_probe/shadows (box-shadow, text-shadow, filter
-# drop-shadow, SVG feDropShadow), at device scale 1 and 2.
-#   tool/shadow_probe.sh [--chrome] [case ...]
-# --chrome records Chrome's screenshots into tool/shadow_probe/chrome (kept
+# Compares painting between Chrome and the engine, pixel by pixel, on the
+# probe pages in the folders of tool/paint_probe (shadows, decorations,
+# borders, radii, ...), at device scale 1 and 2.
+#   tool/paint_probe.sh [--chrome] [folder | folder/case ...]
+# With no argument every page of every folder is drawn.
+# --chrome records Chrome's screenshots into tool/paint_probe/chrome (kept
 # out of git: they follow this machine's fonts), headless, holding the
 # machine-wide bench lock shared as a test suite does; cases without one are
-# recorded too. The engine side runs tool/shadow_probe_test.dart in a
+# recorded too. The engine side runs tool/paint_probe_test.dart in a
 # memory-capped scope (tool/mem_cap.sh, BENCH_MEMORY_MAX, default 6G) and
 # exits 137 when killed. Per case and scale it prints how many pixels differ
 # by more than 32 and more than 96 in a channel, and the mean difference.
@@ -14,7 +15,7 @@
 # case (Chrome, engine, differences) there.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
-probe="$here/tool/shadow_probe"
+probe="$here/tool/paint_probe"
 width=400
 height=300
 record=0
@@ -26,23 +27,35 @@ for arg in "$@"; do
   esac
 done
 if [ ${#cases[@]} -eq 0 ]; then
-  for file in "$probe"/shadows/*.html; do cases+=("$(basename "$file" .html)"); done
+  for folder in "$probe"/*/; do
+    folder=$(basename "$folder")
+    [ "$folder" = chrome ] || cases+=("$folder")
+  done
 fi
-mkdir -p "$probe/chrome"
+expanded=()
+for name in "${cases[@]}"; do
+  if [ -d "$probe/$name" ]; then
+    for file in "$probe/$name"/*.html; do expanded+=("$name/$(basename "$file" .html)"); done
+  else
+    expanded+=("$name")
+  fi
+done
+cases=("${expanded[@]}")
+for name in "${cases[@]}"; do mkdir -p "$probe/chrome/$(dirname "$name")"; done
 missing=()
 for name in "${cases[@]}"; do
   if [ "$record" = 1 ] || [ ! -f "$probe/chrome/$name@2x.png" ]; then missing+=("$name"); fi
 done
 if [ ${#missing[@]} -gt 0 ]; then
   source "$here/../../tool/bench_lock.sh"
-  profile=$(mktemp -d "${TMPDIR:-/tmp}/shadow_probe.XXXXXX")
+  profile=$(mktemp -d "${TMPDIR:-/tmp}/paint_probe.XXXXXX")
   shoot() {
     env -u DISPLAY timeout 40 google-chrome --headless=new --no-sandbox --disable-gpu \
       --hide-scrollbars --force-device-scale-factor="$2" \
       --run-all-compositor-stages-before-draw --virtual-time-budget=2000 \
       --user-data-dir="$profile" --window-size="$width,$height" \
       --screenshot="$probe/chrome/$1@$2x.png" \
-      "file://$probe/shadows/$1.html" >/dev/null 2>&1 || true
+      "file://$probe/$1.html" >/dev/null 2>&1 || true
   }
   for name in "${missing[@]}"; do
     bench_lock_shared_run shoot "$name" 1
@@ -54,16 +67,16 @@ fi
 out=${PROBE_OUT:-}
 keep=1
 if [ -z "$out" ]; then
-  out=$(mktemp -d "${TMPDIR:-/tmp}/shadow_probe.XXXXXX")
+  out=$(mktemp -d "${TMPDIR:-/tmp}/paint_probe.XXXXXX")
   keep=0
 fi
-log=$(mktemp "${TMPDIR:-/tmp}/shadow_probe.XXXXXX")
+log=$(mktemp "${TMPDIR:-/tmp}/paint_probe.XXXXXX")
 trap '[ "$keep" = 1 ] || rm -rf "$out"; rm -f "$log"' EXIT
 cd "$here"
 probe_status=0
 PROBE_DIR="$probe" PROBE_OUT="$out" PROBE_W="$width" PROBE_H="$height" \
   PROBE_CASES="$(IFS=,; echo "${cases[*]}")" \
-  "$here/../../tool/mem_cap.sh" flutter test tool/shadow_probe_test.dart >"$log" 2>&1 || probe_status=$?
+  "$here/../../tool/mem_cap.sh" flutter test tool/paint_probe_test.dart >"$log" 2>&1 || probe_status=$?
 grep -E "^!! killed|Error|Exception" "$log" || true
 [ "$probe_status" -ne 137 ] || exit 137
 python3 -I - "$probe/chrome" "$out" "$keep" "${cases[@]}" <<'PY'
@@ -77,7 +90,7 @@ for name in cases:
     for scale in (1, 2):
         try:
             a = Image.open(f'{chrome_dir}/{name}@{scale}x.png').convert('RGB')
-            b = Image.open(f'{out}/{name}@{scale}x.png').convert('RGB')
+            b = Image.open(f'{out}/{name.replace("/", "__")}@{scale}x.png').convert('RGB')
         except OSError as error:
             row.append(f'{scale}x missing ({error.strerror or error})')
             continue
@@ -99,9 +112,9 @@ for name in cases:
             sheet.paste(a, (0, 0))
             sheet.paste(b, (size[0] + 10, 0))
             sheet.paste(Image.merge('RGB', (heat, heat.point(lambda v: 0), heat.point(lambda v: 0))), (size[0] * 2 + 20, 0))
-            sheet.save(f'{out}/{name}@{scale}x.side.png')
-    print(f'SHADOW {name:18s} ' + ' | '.join(row))
+            sheet.save(f'{out}/{name.replace("/", "__")}@{scale}x.side.png')
+    print(f'PAINT {name:28s} ' + ' | '.join(row))
 for scale, (off, far, total) in totals.items():
     if total:
-        print(f'SHADOW total {scale}x: {off} pixels off by more than 32, {far} by more than 96, of {total}')
+        print(f'PAINT total {scale}x: {off} pixels off by more than 32, {far} by more than 96, of {total}')
 PY

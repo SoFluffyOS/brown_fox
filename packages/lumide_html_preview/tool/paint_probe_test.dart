@@ -1,7 +1,8 @@
-// The engine's side of tool/shadow_probe.sh: draws each shadow probe page at
-// device scale 1 and 2, in the viewport Chrome's screenshots are taken at,
-// and writes `<case>@1x.png` and `<case>@2x.png` for the script to compare.
-//   PROBE_DIR    tool/shadow_probe     PROBE_CASES  cases, comma-separated
+// The engine's side of tool/paint_probe.sh: draws each probe page at device
+// scale 1 and 2, in the viewport Chrome's screenshots are taken at, and
+// writes `<folder>__<case>@1x.png` and `@2x.png` for the script to compare.
+//   PROBE_DIR    tool/paint_probe
+//   PROBE_CASES  cases as folder/case, comma-separated
 //   PROBE_OUT    folder to write the pictures into
 //   PROBE_W, PROBE_H  viewport (default 400x300)
 import 'dart:io';
@@ -21,7 +22,7 @@ void main() {
   final env = Platform.environment;
   final dir = env['PROBE_DIR'];
   final out = env['PROBE_OUT'];
-  testWidgets('shadows against Chrome', (tester) async {
+  testWidgets('paint against Chrome', (tester) async {
     if (dir == null || out == null) {
       markTestSkipped('PROBE_DIR and PROBE_OUT are not set');
       return;
@@ -32,7 +33,8 @@ void main() {
     await tester.runAsync(() async {
       for (final name in (env['PROBE_CASES'] ?? '').split(',')) {
         if (name.isEmpty) continue;
-        final page = '$dir/shadows/$name.html';
+        final page = '$dir/$name.html';
+        final file = name.replaceAll('/', '__');
         final session = PreviewSession(
           sources: FileSystemSources(),
           host: RecordingPreviewHost(),
@@ -60,6 +62,7 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 300));
         document.pump(width, height);
         for (final scale in const [1, 2]) {
+          document.layout.deviceScale = scale.toDouble();
           final recorder = ui.PictureRecorder();
           final canvas = ui.Canvas(recorder)..scale(scale.toDouble());
           canvas.drawRect(
@@ -78,7 +81,7 @@ void main() {
           image.dispose();
           if (data == null) continue;
           File(
-            '$out/$name@${scale}x.png',
+            '$out/$file@${scale}x.png',
           ).writeAsBytesSync(Uint8List.sublistView(data));
         }
         stdout.writeln('PROBE drew $name');

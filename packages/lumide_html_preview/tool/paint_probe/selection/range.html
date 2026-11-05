@@ -1,0 +1,2 @@
+<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#fff;font:16px/1.25 "DejaVu Sans"}p{position:absolute;margin:0;left:20px}</style>
+<p id=a style="top:10px;font-size:24px">Selected by a range</p><p id=b style="top:60px;font-size:16px;width:300px">A range that starts here and runs over two lines of text to here.</p><p style="top:160px">not selected</p><script>var r=document.createRange();r.setStart(document.getElementById("b").firstChild,8);r.setEnd(document.getElementById("b").firstChild,50);var s=getSelection();s.removeAllRanges();s.addRange(r)</script>

@@ -9,4 +9,4 @@ coverage/
 
 # Private planning docs, never committed
 _internal_docs/
-packages/lumide_html_preview/tool/shadow_probe/chrome/
+packages/lumide_html_preview/tool/paint_probe/chrome/
