@@ -6,8 +6,10 @@
 //    parse returns (fluffy_svg records the picture then, and makes the
 //    pictures it shows), the first draw
 //    of a freshly parsed picture (recording, then rasterizing), a warm draw (what each
-//    frame does once the picture is kept) and, for the raster cache, the
-//    one-time rasterize;
+//    frame does once the picture is kept), for the raster cache, the
+//    one-time rasterize, and what the main thread spends before the first
+//    frame shows the picture (parse, what runs after it, and recording
+//    the first draw);
 //  * frames: a scrolled grid of 200 icons and a scrolled page of mixed
 //    pictures as widgets, each frame's UI work (build, layout, paint
 //    recording) and raster work (the frame's layers rasterized);
@@ -108,6 +110,21 @@ final class Costs {
   final List<double> warmRaster = [];
   final List<double> rasterize = [];
 
+  /// What the main thread spends before the first frame shows the
+  /// picture: parse, what runs after it and recording the first draw.
+  final List<double> mainThread = [];
+
+  /// [mainThread] for each run of one file.
+  List<double> get runTotals => [
+    for (var run = 0; run < parse.length && run < firstRecord.length; run++)
+      parse[run] +
+          switch (run < afterParse.length) {
+            true => afterParse[run],
+            false => 0,
+          } +
+          firstRecord[run],
+  ];
+
   Map<String, double> summary() => {
     'parse_us': median(parse),
     if (afterParse.isNotEmpty) 'after_parse_us': median(afterParse),
@@ -116,6 +133,7 @@ final class Costs {
     'warm_record_us': median(warmRecord),
     'warm_raster_us': median(warmRaster),
     if (rasterize.isNotEmpty) 'rasterize_once_us': median(rasterize),
+    'main_thread_us': median(mainThread),
   };
 }
 
@@ -308,6 +326,7 @@ Future<Map<String, Object>> measureCosts(
             ('parse_us', value.parse),
             ('after_parse_us', value.afterParse),
             ('first_record_us', value.firstRecord),
+            ('main_thread_us', value.runTotals),
           ])
             if (values.length > 1) cost: median(values.sublist(1)),
         },
@@ -326,6 +345,7 @@ Future<Map<String, Object>> measureCosts(
       fold(value.warmRecord, into.warmRecord);
       fold(value.warmRaster, into.warmRaster);
       fold(value.rasterize, into.rasterize);
+      fold(value.runTotals, into.mainThread);
     }
   }
   return {
