@@ -260,6 +260,10 @@ abstract final class Kw {
   static const int slice = 219;
   static const int clone = 220;
 
+  /// `resize: horizontal` and `vertical`.
+  static const int horizontal = 221;
+  static const int vertical = 222;
+
   /// Keyword id by CSS spelling.
   static const Map<String, int> byName = {
     'flat': flat,
@@ -482,6 +486,8 @@ abstract final class Kw {
     'under': under,
     'slice': slice,
     'clone': clone,
+    'horizontal': horizontal,
+    'vertical': vertical,
   };
 
   static String nameOf(int keyword) {

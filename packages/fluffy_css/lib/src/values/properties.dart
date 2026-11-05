@@ -449,7 +449,11 @@ abstract final class Prop {
   /// radio buttons, ranges and progress bars in, or `auto` for its own.
   static const int accentColor = 230;
 
-  static const int count = 231;
+  /// Which ways the user may resize the box, which shows a resizer in its
+  /// corner when it is not `none`.
+  static const int resize = 231;
+
+  static const int count = 232;
 }
 
 abstract final class PropertyTable {
@@ -2574,6 +2578,22 @@ abstract final class PropertyTable {
       affectsLayout: false,
       initial: CssValue.keyword(Kw.auto),
       keywords: {Kw.auto},
+    ),
+    PropertyInfo(
+      'resize',
+      Grammar.keyword,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.keyword(Kw.none),
+      keywords: {
+        Kw.none,
+        Kw.both,
+        Kw.horizontal,
+        Kw.vertical,
+        Kw.block,
+        Kw.inline,
+        Kw.auto,
+      },
     ),
   ];
 

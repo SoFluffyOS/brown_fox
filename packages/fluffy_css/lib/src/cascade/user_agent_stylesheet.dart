@@ -107,7 +107,7 @@ select { padding: 0; background-color: buttonface; }
 button, input, select, textarea, meter, progress { appearance: auto; }
 progress, meter { display: inline-block; box-sizing: border-box; vertical-align: -0.2em; }
 button, select, input[type="submit"], input[type="button"], input[type="reset"], input[type="search"], input[type="color"], input[type="checkbox"], input[type="radio"] { box-sizing: border-box; }
-textarea { white-space: pre-wrap; font-family: Monaspace, monospace; padding: 2px; }
+textarea { white-space: pre-wrap; font-family: Monaspace, monospace; padding: 2px; resize: auto; }
 label { cursor: default; }
 details > summary:first-of-type { display: list-item; list-style: disclosure-closed inside; cursor: default; }
 details[open] > summary:first-of-type { list-style-type: disclosure-open; }
