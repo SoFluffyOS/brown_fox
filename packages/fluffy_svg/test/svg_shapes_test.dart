@@ -77,4 +77,16 @@ void main() {
     expect(px.at(75, 5), green);
     expect(px.at(75, 15), white);
   });
+
+  test('a points list with something other than numbers in it draws '
+      'nothing', () async {
+    final px = await renderSvg(
+      svg(
+        '<polygon points="0 0 100 0 0 100 text" fill="red"/>'
+        '<polygon points="0,100 100-100 100 100" fill="#00ff00"/>',
+      ),
+    );
+    expect(px.at(20, 20), white);
+    expect(px.at(80, 80), green);
+  });
 }

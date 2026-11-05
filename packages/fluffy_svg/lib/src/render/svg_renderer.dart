@@ -1777,11 +1777,22 @@ final class SvgRenderer
       _length(node, _y2, _viewportHeight),
     );
 
-  List<double> _pointsOf(int node) =>
-      RegExp(r'[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?')
-          .allMatches(arena.attribute(node, _points) ?? '')
-          .map((m) => double.tryParse(m.group(0) ?? '') ?? 0)
-          .toList();
+  /// The numbers of [node]'s `points`; none when something else is among
+  /// them, as Chrome takes the whole list for an error then.
+  List<double> _pointsOf(int node) {
+    final raw = arena.attribute(node, _points) ?? '';
+    final rest = raw.replaceAll(_pointNumber, '').replaceAll(_separators, '');
+    if (rest.isNotEmpty) return const [];
+    return [
+      for (final match in _pointNumber.allMatches(raw))
+        double.tryParse(match.group(0) ?? '') ?? 0,
+    ];
+  }
+
+  static final RegExp _pointNumber = RegExp(
+    r'[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?',
+  );
+  static final RegExp _separators = RegExp(r'[\s,]');
 
   ui.Path _poly(int node, {required bool close}) {
     final path = ui.Path();
