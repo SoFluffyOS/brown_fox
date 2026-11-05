@@ -469,6 +469,23 @@ final class InlineBuilder {
     return engine.measureReplaced(node, style) != null;
   }
 
+  /// Whether the inline [node] holds nothing but white space that
+  /// collapses, and no generated boxes.
+  bool _holdsNoContent(int node) {
+    var child = _arena.flatFirstChild(node);
+    while (child != DocumentArena.noNode) {
+      if (!engine.isCollapsibleBlank(child)) return false;
+      child = _arena.flatNextSibling(child);
+    }
+    if (_arena.pseudoNodes.isEmpty) return true;
+    return _arena.pseudoOf(node, before: true) == DocumentArena.noNode &&
+        _arena.pseudoOf(node, before: false) == DocumentArena.noNode;
+  }
+
+  /// The [boxes] of empty inline boxes met while a space waited, which
+  /// stand after the space once it is written.
+  final List<int> _boxesBeforeSpace = [];
+
   void _addChildren(int node) {
     final hasPseudo = _arena.pseudoNodes.isNotEmpty;
     if (hasPseudo) {
@@ -519,7 +536,18 @@ final class InlineBuilder {
     };
     // A collapsed space belongs to the text that produced it, not to the
     // inline box that follows, so it is neither underlined nor tinted by it.
-    if (_pendingSpace && _pendingBreaks == 0) _flushPending();
+    // Before a box with nothing in it and no edges it waits for what comes
+    // next, so at the end of the paragraph it is trimmed with the line's
+    // other trailing spaces, as Chrome trims it; the box stands after it if
+    // it is written.
+    final holdsNothing =
+        left <= 0 &&
+        right <= 0 &&
+        !isolated &&
+        BidiControls.around(style) == null &&
+        _holdsNoContent(node);
+    final waits = _pendingSpace && _pendingBreaks == 0 && holdsNothing;
+    if (_pendingSpace && _pendingBreaks == 0 && !waits) _flushPending();
     script.pushStyle(style);
     final outer = _boxStyle;
     _boxStyle = style;
@@ -559,6 +587,7 @@ final class InlineBuilder {
       start = math.min(start + _breaksLength, end);
     }
     // An empty box keeps its place too, for script reading its rects.
+    if (waits) _boxesBeforeSpace.add(boxes.length);
     boxes.add(InlineBoxRange(node, start, end));
     final endsLeft = switch ((glued, isolated)) {
       (true, true) => reads,
@@ -1183,6 +1212,7 @@ final class InlineBuilder {
 
   void _flushPending() {
     if (_pendingBreaks > 0) {
+      _boxesBeforeSpace.clear();
       _breaksAt = _length;
       _breaksLength = _pendingBreaks * 2 - 1;
       _emitBreaks(_lineBreaks(_pendingBreaks));
@@ -1194,14 +1224,33 @@ final class InlineBuilder {
       if (breakIndent != 0) _indentBy(breakIndent);
       return;
     }
-    if (!_pendingSpace) return;
+    if (!_pendingSpace) {
+      _boxesBeforeSpace.clear();
+      return;
+    }
     _pendingSpace = false;
-    if (_atLineStart) return;
+    if (_atLineStart) {
+      _boxesBeforeSpace.clear();
+      return;
+    }
     _afterSpace = true;
+    final at = _length;
     _emitSpace(switch (_needsNbsp(_blockStyle.whiteSpace)) {
       true => '\u00A0',
       false => ' ',
     }, _boxStyle);
+    _placeAfterSpace(at);
+  }
+
+  /// Moves the empty boxes met while the space now written at [at] waited
+  /// to after it, where Chrome has them.
+  void _placeAfterSpace(int at) {
+    for (final index in _boxesBeforeSpace) {
+      final box = boxes[index];
+      if (box.start != at || box.end != at) continue;
+      boxes[index] = InlineBoxRange(box.node, _length, _length);
+    }
+    _boxesBeforeSpace.clear();
   }
 
   /// Writes the pending space [char] in the font of the text that owns it,
@@ -1955,7 +2004,9 @@ final class InlineBuilder {
       return;
     }
     _afterSpace = true;
+    final at = _length;
     _emitSpace(spaceChar, engine.style(_textNode));
+    _placeAfterSpace(at);
   }
 
   String _transform(String text, int transform) {
