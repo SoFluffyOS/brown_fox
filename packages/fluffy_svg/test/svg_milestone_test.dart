@@ -24,9 +24,7 @@ double best(void Function() work, {int runs = 7, int times = 20}) {
   return fastest;
 }
 
-/// First draws timed inside a [best] run.
-final List<double> firstDraws = [];
-
+/// Parses [source] and draws it once, which records it.
 void drawOnce(String source) {
   final image = SvgImage.parse(source);
   final recorder = ui.PictureRecorder();
@@ -82,40 +80,53 @@ void main() {
     cache.clear();
   });
 
-  test('an illustration is drawn by replaying what was recorded when it '
-      'was parsed: the flag of Mexico, under 0.5 ms', () {
+  test('an illustration is drawn by replaying what was recorded right after '
+      'it was parsed: the flag of Mexico, under 0.5 ms', () async {
     final flag = File(
       'tool/corpus/illustrations/flag_mexico.svg',
     ).readAsStringSync();
-    final millis = best(() {
+    var fastest = double.infinity;
+    for (var run = 0; run < 8; run++) {
       final image = SvgImage.parse(flag);
-      if (image == null) return;
+      if (image == null) fail('no picture');
+      await Future<void>.microtask(() {});
       final clock = Stopwatch()..start();
       final recorder = ui.PictureRecorder();
       image.paint(ui.Canvas(recorder), const ui.Rect.fromLTWH(0, 0, 400, 400));
       recorder.endRecording().dispose();
       clock.stop();
-      firstDraws.add(clock.elapsedMicroseconds / 1000);
-    }, times: 5);
-    expect(millis, greaterThan(0));
-    firstDraws.sort();
-    final fastest = firstDraws.first;
-    firstDraws.clear();
+      final millis = clock.elapsedMicroseconds / 1000;
+      if (run > 1 && millis < fastest) fastest = millis;
+    }
     expect(fastest, lessThan(0.5), reason: 'first draw $fastest ms');
   });
 
-  test('recording the flag of Brazil, whose stars are 54 copies drawn by '
-      '<use>, costs well under three times parsing it', () {
+  test('the flag of Brazil, whose stars are 54 copies drawn by <use>, is '
+      'parsed and recorded in under 4 ms', () {
     final flag = File(
       'tool/corpus/illustrations/flag_brazil.svg',
     ).readAsStringSync();
-    final parsed = best(() => SvgImage.parse(flag, record: false), times: 10);
-    final recorded = best(() => SvgImage.parse(flag), times: 10);
-    expect(
-      recorded,
-      lessThan(parsed * 2.3),
-      reason: 'parsed $parsed ms, parsed and recorded $recorded ms',
-    );
+    final millis = best(() => drawOnce(flag), times: 10);
+    expect(millis, lessThan(4), reason: 'Brazil $millis ms');
+  });
+
+  test('a badge whose text shadow a filter blurs is drawn by replaying what '
+      'was recorded right after it was parsed, under 0.2 ms', () async {
+    var fastest = double.infinity;
+    for (var run = 0; run < 8; run++) {
+      final image = SvgImage.parse(badge);
+      if (image == null) fail('no picture');
+      await Future<void>.microtask(() {});
+      expect(image.isRecorded, isTrue);
+      final clock = Stopwatch()..start();
+      final recorder = ui.PictureRecorder();
+      image.paint(ui.Canvas(recorder), const ui.Rect.fromLTWH(0, 0, 90, 20));
+      recorder.endRecording().dispose();
+      clock.stop();
+      final millis = clock.elapsedMicroseconds / 1000;
+      if (run > 1 && millis < fastest) fastest = millis;
+    }
+    expect(fastest, lessThan(0.2), reason: 'first draw $fastest ms');
   });
 
   test('the 280 KB flag of Ecuador is parsed and recorded under 40 ms', () {

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
@@ -20,9 +21,16 @@ final class SvgImage {
     required bool sized,
     required bool record,
     required bool fixedFonts,
+    required bool mayShowPictures,
+    required bool mayHaveText,
   }) : _sized = sized,
        _record = record,
-       _fixedFonts = fixedFonts;
+       _fixedFonts = fixedFonts,
+       _mayShowPictures = mayShowPictures,
+       _mayHaveText = mayHaveText;
+
+  final bool _mayShowPictures;
+  final bool _mayHaveText;
 
   /// Whether the root gives a width or a height of its own.
   final bool _sized;
@@ -103,6 +111,13 @@ final class SvgImage {
     // at.
     var rasterizes = false;
     final filters = <int>[];
+    // Whether any element may show a picture or set text, so documents
+    // with none, as most icons, are not walked again to find out.
+    final imageTag = arena.atoms.intern('image');
+    final feImage = arena.atoms.intern('feimage');
+    final text = arena.atoms.intern('text');
+    var mayShowPictures = false;
+    var mayHaveText = false;
     // `mix-blend-mode` is no presentation attribute: only a sheet or a
     // `style` attribute can set it.
     var mayBlend = false;
@@ -111,6 +126,8 @@ final class SvgImage {
       if (root == DocumentArena.noNode && tag == svg) root = node;
       if (tag == pattern) rasterizes = true;
       if (tag == filter) filters.add(node);
+      if (tag == imageTag || tag == feImage) mayShowPictures = true;
+      if (tag == text) mayHaveText = true;
       if (tag == Atoms.style) {
         final sheet = arena.textContent(node);
         mayBlend = mayBlend || sheet.contains('blend');
@@ -172,9 +189,18 @@ final class SvgImage {
       sized: declaredWidth != null || declaredHeight != null,
       record: record && !rasterizes,
       fixedFonts: fonts is PlatformSvgFonts,
+      mayShowPictures: mayShowPictures,
+      mayHaveText: mayHaveText,
     );
-    image._recordIfFixed();
+    // Recorded right after the parse returns, before anything awaited
+    // after it, as a picture loaded is drawn in a later frame; a draw that
+    // comes first records it then.
+    scheduleMicrotask(image._recordSoon);
     return image;
+  }
+
+  void _recordSoon() {
+    if (_recording == null) _recordIfFixed();
   }
 
   /// What the root holds, recorded once in its own user space, so drawing
@@ -190,8 +216,9 @@ final class SvgImage {
   var _scaleBound = false;
 
   /// Whether the document is drawn by replaying what was recorded of it
-  /// when parsed (as flutter_svg compiles a picture), rather than from its
-  /// tree each time. It is unless it lays out in the box it is shown in (no
+  /// (as flutter_svg compiles a picture) rather than from its tree each
+  /// time. It is recorded in a microtask [parse] schedules, or by its first
+  /// draw when that comes before. It is unless it lays out in the box it is shown in (no
   /// `viewBox` and no size of its own), sets text in fonts a page may still
   /// be loading, or draws patterns or filters other than a blur, which are
   /// rasterized at the resolution drawn at. One that shows pictures is
@@ -341,13 +368,16 @@ final class SvgImage {
   bool get hasViewBox => _hasViewBox;
 
   /// The `href`s of the pictures the document shows.
-  late final List<String> _imageHrefs = _renderer.imageHrefs(_root);
+  late final List<String> _imageHrefs = switch (_mayShowPictures) {
+    true => _renderer.imageHrefs(_root),
+    false => const [],
+  };
 
   /// Whether the document shows pictures that [loadImages] makes.
   bool get hasImages => _imageHrefs.isNotEmpty;
 
   /// Whether the document has text, whose look changes when fonts arrive.
-  late final bool hasText = _renderer.hasText(_root);
+  late final bool hasText = _mayHaveText && _renderer.hasText(_root);
 
   /// Makes the pictures the document shows: bitmaps and SVG pictures in
   /// `data:` URLs, and, with [fetch], those at other URLs, which an SVG

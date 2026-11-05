@@ -23,65 +23,86 @@ Future<Uint8List> pixels(SvgImage image, int width, int height) async {
 
 const String _svg = '<svg xmlns="http://www.w3.org/2000/svg"';
 
+/// [source] parsed, once the recording the parse leaves for right after
+/// it is made.
+Future<SvgImage?> parsed(String source) async {
+  final image = SvgImage.parse(source);
+  await Future<void>.microtask(() {});
+  return image;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('a picture recorded when parsed', () {
-    test('one with a viewBox or a size of its own is recorded', () {
+    test('one with a viewBox or a size of its own is recorded right after '
+        'the parse returns, or by a draw that comes first', () async {
+      final drawn = SvgImage.parse(
+        '$_svg viewBox="0 0 10 10"><rect width="5" height="5"/></svg>',
+      );
+      if (drawn == null) fail('no picture');
+      expect(drawn.isRecorded, isFalse);
+      final recorder = ui.PictureRecorder();
+      drawn.paint(ui.Canvas(recorder), const ui.Rect.fromLTWH(0, 0, 10, 10));
+      recorder.endRecording().dispose();
+      expect(drawn.isRecorded, isTrue);
       for (final source in [
         '$_svg viewBox="0 0 10 10"><rect width="5" height="5"/></svg>',
         '$_svg width="10" height="10"><rect width="5" height="5"/></svg>',
         '$_svg viewBox="0 0 40 10"><text y="9">Hi</text></svg>',
       ]) {
-        final image = SvgImage.parse(source);
+        final image = await parsed(source);
         expect(image?.isRecorded, isTrue, reason: source);
       }
     });
 
-    test('one laid out in the box it is shown in is not', () {
-      final image = SvgImage.parse(
+    test('one laid out in the box it is shown in is not', () async {
+      final image = await parsed(
         '$_svg><rect width="50%" height="5"/></svg>',
       );
       expect(image?.isRecorded, isFalse);
     });
 
-    test('one whose drawing reads the resolution it is drawn at is not', () {
-      for (final source in [
-        '$_svg viewBox="0 0 10 10"><defs><pattern id="p" width="2" '
-            'height="2" patternUnits="userSpaceOnUse"><rect width="1" '
-            'height="1"/></pattern></defs><rect width="10" height="10" '
-            'fill="url(#p)"/></svg>',
-        '$_svg viewBox="0 0 10 10"><filter id="f"><feMorphology '
-            'radius="1"/></filter><rect width="5" height="5" '
-            'filter="url(#f)"/></svg>',
-        '$_svg viewBox="0 0 10 10"><filter id="f"><feGaussianBlur '
-            'stdDeviation="1"/><feOffset dx="1"/></filter><rect width="5" '
-            'height="5" filter="url(#f)"/></svg>',
-        '$_svg viewBox="0 0 10 10"><rect width="5" height="5" '
-            'style="filter: blur(1px)"/></svg>',
-      ]) {
-        final image = SvgImage.parse(source);
-        expect(image, isNotNull);
-        expect(image?.isRecorded, isFalse, reason: source);
-      }
-    });
+    test(
+      'one whose drawing reads the resolution it is drawn at is not',
+      () async {
+        for (final source in [
+          '$_svg viewBox="0 0 10 10"><defs><pattern id="p" width="2" '
+              'height="2" patternUnits="userSpaceOnUse"><rect width="1" '
+              'height="1"/></pattern></defs><rect width="10" height="10" '
+              'fill="url(#p)"/></svg>',
+          '$_svg viewBox="0 0 10 10"><filter id="f"><feMorphology '
+              'radius="1"/></filter><rect width="5" height="5" '
+              'filter="url(#f)"/></svg>',
+          '$_svg viewBox="0 0 10 10"><filter id="f"><feGaussianBlur '
+              'stdDeviation="1"/><feOffset dx="1"/></filter><rect width="5" '
+              'height="5" filter="url(#f)"/></svg>',
+          '$_svg viewBox="0 0 10 10"><rect width="5" height="5" '
+              'style="filter: blur(1px)"/></svg>',
+        ]) {
+          final image = await parsed(source);
+          expect(image, isNotNull);
+          expect(image?.isRecorded, isFalse, reason: source);
+        }
+      },
+    );
 
     test('one blurred by a filter, offset or not, is, the blur drawn as a '
-        'layer the recording scales', () {
+        'layer the recording scales', () async {
       for (final source in [
         File('test/data/badge.svg').readAsStringSync(),
         '$_svg viewBox="0 0 10 10"><filter id="f"><feOffset dx="1" '
             'result="o"/><feGaussianBlur in="o" stdDeviation="1 .5"/>'
             '</filter><rect width="5" height="5" filter="url(#f)"/></svg>',
       ]) {
-        final image = SvgImage.parse(source);
+        final image = await parsed(source);
         expect(image?.isRecorded, isTrue, reason: source);
       }
     });
 
     test('one that shows pictures is not, until they are made if all are '
         'bitmaps', () async {
-      final vector = SvgImage.parse(
+      final vector = await parsed(
         '$_svg viewBox="0 0 10 10"><image width="10" height="10" '
         'href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg'
         '%22/%3E"/></svg>',
@@ -96,7 +117,7 @@ void main() {
           '$_svg viewBox="0 0 10 10"><rect width="10" height="10" '
           'fill="navy"/><image x="2" y="2" width="6" height="6" '
           'href="data:image/png;base64,$png"/></svg>';
-      final bitmap = SvgImage.parse(source);
+      final bitmap = await parsed(source);
       final fromTree = SvgImage.parse(source, record: false);
       if (bitmap == null || fromTree == null) fail('no picture');
       expect(bitmap.isRecorded, isFalse);
@@ -112,7 +133,7 @@ void main() {
     });
 
     test('a recording dropped is made again when next drawn', () async {
-      final image = SvgImage.parse(
+      final image = await parsed(
         '$_svg viewBox="0 0 40 10"><text y="9">Hi</text></svg>',
       );
       if (image == null) fail('no picture');
@@ -148,7 +169,7 @@ void main() {
               'fill="none" stroke="black" stroke-width="10%"/></svg>',
         ];
         for (final source in sources) {
-          final recorded = SvgImage.parse(source);
+          final recorded = await parsed(source);
           final fromTree = SvgImage.parse(source, record: false);
           if (recorded == null || fromTree == null) fail('no picture');
           expect(recorded.isRecorded, isTrue, reason: source);
