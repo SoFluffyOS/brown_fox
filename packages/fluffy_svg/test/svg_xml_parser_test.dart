@@ -151,6 +151,16 @@ void main() {
       expect([image?.width, image?.height], [24, 12]);
     });
 
+    test('a comment before the DOCTYPE does not hide it', () {
+      final image = SvgImage.parse(
+        '<!-- drawn as <svg> by a tool -->\n'
+        '<!DOCTYPE svg [<!ENTITY w "24">]>\n'
+        '<svg xmlns="http://www.w3.org/2000/svg" width="&w;" height="12">'
+        '<rect/></svg>',
+      );
+      expect([image?.width, image?.height], [24, 12]);
+    });
+
     test('a document whose elements carry the svg prefix is a picture', () {
       final image = SvgImage.parse(
         '<svg:svg xmlns:svg="http://www.w3.org/2000/svg" width="8" '

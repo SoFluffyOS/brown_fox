@@ -10,13 +10,37 @@ abstract final class XmlEntities {
   );
   static final RegExp _reference = RegExp(r'&([A-Za-z_:][\w.:-]*);');
 
+  /// Where the DOCTYPE of [text] starts, or -1 when the prolog before its
+  /// first element has none: only the prolog is read, not the whole
+  /// document, which may be large.
+  static int _doctypeOf(String text) {
+    var index = 0;
+    final length = text.length;
+    while (index < length) {
+      final open = text.indexOf('<', index);
+      if (open < 0 || open + 1 >= length) return -1;
+      final next = text.codeUnitAt(open + 1);
+      final isName =
+          (next >= 0x41 && next <= 0x5A) ||
+          (next >= 0x61 && next <= 0x7A) ||
+          next == 0x5F;
+      if (isName) return -1;
+      if (text.startsWith('<!DOCTYPE', open)) return open;
+      final end = switch (text.startsWith('<!--', open)) {
+        true => text.indexOf('-->', open + 4),
+        false => text.indexOf('>', open + 1),
+      };
+      if (end < 0) return -1;
+      index = end + 1;
+    }
+    return -1;
+  }
+
   /// [text] with the entities its internal DTD subset declares replaced by
   /// their values, or [text] itself when it declares none.
   static String expand(String text) {
-    final doctype = text.indexOf('<!DOCTYPE');
+    final doctype = _doctypeOf(text);
     if (doctype < 0) return text;
-    final firstElement = RegExp(r'<[A-Za-z_]').firstMatch(text)?.start ?? -1;
-    if (firstElement >= 0 && firstElement < doctype) return text;
     final open = text.indexOf('[', doctype);
     final close = text.indexOf(']>', doctype);
     if (open < 0 || close < 0 || open > close) return text;
