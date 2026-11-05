@@ -2134,7 +2134,10 @@ final class HtmlPainter {
     }
     final fade = style.opacity * _inlineFade(box.node);
     if (fade <= 0) return const [];
-    final boxes = paragraph.getBoxesForRange(box.start, box.end);
+    final boxes = _withoutHangingSpaces(
+      paragraph,
+      paragraph.getBoxesForRange(box.start, box.end),
+    );
     if (boxes.isEmpty) return const [];
     if (fade < 1) {
       canvas.saveLayer(
@@ -2153,10 +2156,13 @@ final class HtmlPainter {
       true => last,
       false => 0,
     };
+    // Each piece of a cloned box is a whole box; the pieces of a sliced one
+    // are cut from one box set end to end.
+    final clones = style.keywordOf(Prop.boxDecorationBreak) == Kw.clone;
     for (var index = 0; index < boxes.length; index++) {
       final textBox = boxes[index];
-      final isFirst = index == leftmost;
-      final isLast = index == last - leftmost;
+      final isFirst = clones || index == leftmost;
+      final isLast = clones || index == last - leftmost;
       final rect = ui.Rect.fromLTRB(
         left +
             textBox.left -
@@ -2173,17 +2179,29 @@ final class HtmlPainter {
             },
         top + textBox.bottom + metrics.paddingBottom + metrics.borderBottom,
       );
-      final rounded = _decoration.roundedBox(
-        style,
-        rect.left,
-        rect.top,
-        rect.width,
-        rect.height,
-      );
+      final sliced = switch (clones || boxes.length == 1) {
+        true => null,
+        false => _brokenShadow(style, boxes, index, rect, leftmost),
+      };
+      final rounded = switch (sliced) {
+        (final whole, _) => whole,
+        null => _decoration.roundedBox(
+          style,
+          rect.left,
+          rect.top,
+          rect.width,
+          rect.height,
+        ),
+      };
+      if (sliced case (_, final stretch)) {
+        canvas
+          ..save()
+          ..clipRect(stretch);
+      }
       // A box broken over lines casts the shadow of the whole box, its
       // pieces set end to end, each line showing its own stretch of it.
       final shadowed = switch (hasShadow) {
-        true => _brokenShadow(style, boxes, index, rect, leftmost),
+        true => sliced ?? (rounded, ui.Rect.largest),
         false => null,
       };
       if (shadowed case (final whole, final stretch)) {
@@ -2213,9 +2231,48 @@ final class HtmlPainter {
         );
       }
       _paintBorders(canvas, style, rounded);
+      if (sliced != null) canvas.restore();
     }
     if (fade < 1) canvas.restore();
     return taken;
+  }
+
+  /// [boxes] of a paragraph without the spaces that hang at the ends of
+  /// their lines, which an inline box does not reach over in Chrome.
+  static List<ui.TextBox> _withoutHangingSpaces(
+    ui.Paragraph paragraph,
+    List<ui.TextBox> boxes,
+  ) {
+    if (boxes.length < 2) return boxes;
+    final trimmed = <ui.TextBox>[];
+    for (final box in boxes) {
+      final line = paragraph.getLineMetricsAt(
+        paragraph.getLineNumberAt(
+              paragraph
+                  .getPositionForOffset(
+                    ui.Offset(box.left, (box.top + box.bottom) / 2),
+                  )
+                  .offset,
+            ) ??
+            -1,
+      );
+      final end = switch (line) {
+        final metrics? => metrics.left + metrics.width,
+        null => double.infinity,
+      };
+      final hangs = box.direction == ui.TextDirection.ltr && box.right > end;
+      trimmed.add(switch (hangs && end > box.left) {
+        true => ui.TextBox.fromLTRBD(
+          box.left,
+          box.top,
+          end,
+          box.bottom,
+          box.direction,
+        ),
+        false => box,
+      });
+    }
+    return trimmed;
   }
 
   /// The border box of the whole inline box whose piece on one line is
