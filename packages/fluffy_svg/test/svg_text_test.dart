@@ -112,6 +112,29 @@ void main() {
       expect(px.at(20, 25), white);
     });
 
+    test('text-anchor start puts the start of the chunk\'s extent where '
+        'its first character stood, though dx or dy moved another past '
+        'it', () async {
+      final px = await renderSvg(
+        svg(
+          '<text x="10" y="10" dx="0 -20" font-size="10">ab</text>'
+          '<text x="60" y="10" dy="0 -20" writing-mode="vertical-rl" '
+          'font-size="10">cd</text>',
+        ),
+        height: 40,
+      );
+      // b from 10 to 20, a from 20 to 30.
+      expect(px.at(5, 7), white);
+      expect(px.at(15, 7), black);
+      expect(px.at(25, 7), black);
+      expect(px.at(35, 7), white);
+      // d from 10 to 20, c from 20 to 30.
+      expect(px.at(60, 5), white);
+      expect(px.at(60, 15), black);
+      expect(px.at(60, 25), black);
+      expect(px.at(60, 35), white);
+    });
+
     test('textLength spreads the characters to the length', () async {
       final px = await renderSvg(
         svg('<text y="20" font-size="10" textLength="100">ab</text>'),

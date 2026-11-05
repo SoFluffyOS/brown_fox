@@ -727,25 +727,24 @@ final class SvgTextLayout {
       }
       final anchor = host
           .styleOf(glyphs[start].element)
-          .keywordOf(
-            Prop.textAnchor,
-          );
-      if (anchor == Kw.middle || anchor == Kw.end) {
-        var left = double.infinity;
-        var right = double.negativeInfinity;
-        for (var index = start; index < end; index++) {
-          final glyph = glyphs[index];
-          left = math.min(left, glyph.left);
-          right = math.max(right, glyph.left + glyph.advance);
-        }
-        final from = glyphs[start].left;
-        final move = switch (anchor == Kw.middle) {
-          true => from - (left + right) / 2,
-          false => from - right,
-        };
-        for (var index = start; index < end; index++) {
-          glyphs[index].left += move;
-        }
+          .keywordOf(Prop.textAnchor);
+      var left = double.infinity;
+      var right = double.negativeInfinity;
+      for (var index = start; index < end; index++) {
+        final glyph = glyphs[index];
+        left = math.min(left, glyph.left);
+        right = math.max(right, glyph.left + glyph.advance);
+      }
+      final from = glyphs[start].left;
+      // The chunk's extent, wherever dx and dy moved its characters,
+      // starts, is centred on or ends at the first one's place.
+      final move = switch (anchor) {
+        Kw.middle => from - (left + right) / 2,
+        Kw.end => from - right,
+        _ => from - left,
+      };
+      for (var index = start; index < end; index++) {
+        glyphs[index].left += move;
       }
       start = end;
     }
