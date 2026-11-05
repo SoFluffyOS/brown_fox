@@ -1911,7 +1911,9 @@ final class HtmlPainter {
   }
 
   /// Where the text of [run] from [start] up to [end] is selected: each
-  /// stretch as tall as its line, as Chrome highlights it.
+  /// stretch as tall as its line, as Chrome highlights it, and the break
+  /// that ends a line inside the selection as a space after the line's
+  /// text, as it is when the selection goes on past the run.
   List<ui.Rect> _selectedRects(
     InlineRun run,
     int start,
@@ -1924,7 +1926,7 @@ final class HtmlPainter {
       final LaidParagraph laid when laid.lines.count > 0 => laid.lines,
       _ => null,
     };
-    return [
+    final rects = [
       for (final box in paragraph.getBoxesForRange(start, end))
         if (box.right > box.left)
           switch (lines) {
@@ -1940,6 +1942,50 @@ final class HtmlPainter {
             null => box.toRect().shift(ui.Offset(left, textTop)),
           },
     ];
+    if (rects.isEmpty) return rects;
+    final text = switch (paragraph) {
+      final LaidParagraph laid => laid.text,
+      _ => '',
+    };
+    ui.Rect broken(ui.Rect line, int at) {
+      final owner = run.spans.lastWhere(
+        (span) => span.start < at,
+        orElse: () => run.spans.first,
+      );
+      final space = _engine.text.spaceAdvance(_engine.style(owner.node));
+      return ui.Rect.fromLTWH(line.right, line.top, space, line.height);
+    }
+
+    final breaks = <ui.Rect>[];
+    for (var at = math.max(start, 1); at < end && at < text.length; at++) {
+      if (text.codeUnitAt(at) != 0x0A) continue;
+      final before = rects.lastWhere(
+        (rect) => rect.left < rect.right,
+        orElse: () => rects.first,
+      );
+      final ends = paragraph.getBoxesForRange(at - 1, at);
+      if (ends.isEmpty) continue;
+      final top = textTop + ends.first.top;
+      final line = rects.firstWhere(
+        (rect) => rect.top <= top && rect.bottom >= top,
+        orElse: () => before,
+      );
+      breaks.add(
+        broken(
+          ui.Rect.fromLTRB(
+            left + ends.first.right,
+            line.top,
+            left + ends.first.right,
+            line.bottom,
+          ),
+          at,
+        ),
+      );
+    }
+    if (_selection.continuesPast(run)) {
+      breaks.add(broken(rects.last, end));
+    }
+    return [...rects, ...breaks];
   }
 
   /// Draws the highlight of the [selected] stretches of [run] and its text
@@ -1967,18 +2013,44 @@ final class HtmlPainter {
       area.addRect(rect);
       bounds = bounds.expandToInclude(rect);
     }
+    final paragraph = _engine.inline.paragraphFor(run);
     canvas
       ..save()
-      ..clipPath(area)
-      ..saveLayer(
-        bounds,
-        ui.Paint()
-          ..colorFilter = ui.ColorFilter.mode(
-            ui.Color(ink),
-            ui.BlendMode.srcIn,
-          ),
+      ..clipPath(area);
+    // The rule's shadows are drawn under the selected text, the first on
+    // top.
+    final shadows = switch (styled) {
+      final rule? => _engine.text.shadows.of(rule),
+      null => const <TextShadow>[],
+    };
+    for (final shadow in shadows.reversed) {
+      if (shadow.color >> 24 == 0) continue;
+      final paint = ui.Paint()
+        ..colorFilter = ui.ColorFilter.mode(
+          ui.Color(shadow.color),
+          ui.BlendMode.srcIn,
+        );
+      if (shadow.blur > 0) {
+        paint.imageFilter = ui.ImageFilter.blur(
+          sigmaX: shadow.blur / 2,
+          sigmaY: shadow.blur / 2,
+        );
+      }
+      canvas.saveLayer(null, paint);
+      paintParagraph(
+        canvas,
+        paragraph,
+        left + shadow.dx,
+        textTop + shadow.dy,
       );
-    paintParagraph(canvas, _engine.inline.paragraphFor(run), left, textTop);
+      canvas.restore();
+    }
+    canvas.saveLayer(
+      bounds,
+      ui.Paint()
+        ..colorFilter = ui.ColorFilter.mode(ui.Color(ink), ui.BlendMode.srcIn),
+    );
+    paintParagraph(canvas, paragraph, left, textTop);
     canvas
       ..restore()
       ..restore();

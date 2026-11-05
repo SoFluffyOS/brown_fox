@@ -207,6 +207,13 @@ final class PageSelection {
     return _table().ranges[run.id];
   }
 
+  /// Whether the selection goes on past the end of [run], into a run after
+  /// it.
+  bool continuesPast(InlineRun run) {
+    if (isEmpty) return false;
+    return _table().continuing.contains(run.id);
+  }
+
   /// The paragraph offset of the caret in [run], when the selection is a
   /// caret drawn there.
   int? caretIn(InlineRun run) {
@@ -461,6 +468,7 @@ final class PageSelection {
       }
     }
     final ranges = <int, (int, int)>{};
+    final continuing = <int>{};
     final anchor = _anchor;
     final focus = _focus;
     if (anchor != null && focus != null) {
@@ -485,11 +493,12 @@ final class PageSelection {
           };
           if (last > first && isSelectable(run.spans.first.node)) {
             ranges[run.id] = (first, last);
+            if (index < end.$1) continuing.add(run.id);
           }
         }
       }
     }
-    return _Table(runs, origins, ranges);
+    return _Table(runs, origins, ranges, continuing);
   }
 
   (int, int)? _position(
@@ -563,9 +572,12 @@ final class PageSelection {
 }
 
 final class _Table {
-  const _Table(this.runs, this.origins, this.ranges);
+  const _Table(this.runs, this.origins, this.ranges, this.continuing);
 
   final List<InlineRun> runs;
   final Map<int, ui.Offset> origins;
   final Map<int, (int, int)> ranges;
+
+  /// The runs the selection goes on past.
+  final Set<int> continuing;
 }

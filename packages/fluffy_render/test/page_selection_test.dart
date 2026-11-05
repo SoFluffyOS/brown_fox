@@ -185,6 +185,35 @@ void main() {
     expect(pixels.at(15, 30), 0xFFFF0000);
   });
 
+  test('a selection that goes on past a line highlights its break as a '
+      'space after its text, and none after the last', () async {
+    final doc = layoutHtml(
+      '<p style="margin:0;font:10px/20px Ahem">aa<br>bb</p>'
+      '<p style="margin:0;font:10px/20px Ahem">cc</p>',
+    );
+    final controller = InteractionController(doc);
+    controller.selection.selectAll();
+    final pixels = await renderPixels(doc, width: 120, height: 70);
+    expect(pixels.at(25, 1), ControlPainter.pageSelectionColor);
+    expect(pixels.at(25, 21), ControlPainter.pageSelectionColor);
+    expect(pixels.at(35, 21), 0xFFFFFFFF);
+    expect(pixels.at(25, 41), 0xFFFFFFFF);
+  });
+
+  test('::selection draws its text-shadow under the selected text', () async {
+    final doc = layoutHtml(
+      '<style>p::selection{background:#fff;color:#000;'
+      'text-shadow:3px 0 #f00}</style>'
+      '<p style="margin:0;font:10px/20px Ahem;color:black">a a</p>',
+    );
+    final controller = InteractionController(doc);
+    controller.selection.selectAll();
+    final pixels = await renderPixels(doc, width: 120, height: 40);
+    expect(pixels.at(5, 10), 0xFF000000);
+    expect(pixels.at(11, 10), 0xFFFF0000);
+    expect(pixels.at(16, 10), 0xFFFFFFFF);
+  });
+
   test('a script selection of an element skips text that is not laid in a '
       'line', () {
     final doc = layoutHtml(
