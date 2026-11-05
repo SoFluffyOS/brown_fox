@@ -223,6 +223,8 @@ void main() {
       );
     final fonts = resolver.svg;
 
+    // The pixel filter primitives' shaders, before anything is drawn.
+    await SvgFilterShaders.load();
     final parsed = <String, SvgImage?>{};
     for (final entry in cases) {
       final text = readSvg(entry.file);

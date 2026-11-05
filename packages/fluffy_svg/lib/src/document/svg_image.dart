@@ -255,7 +255,7 @@ final class SvgImage {
     if (_recording == null) _recordIfFixed();
     final recording = _recording;
     if (recording == null || dest.width <= 0 || dest.height <= 0) {
-      _renderer.paint(canvas, _root, dest, aspect: aspect);
+      _paintTree(canvas, dest, aspect);
       canvas.restore();
       return;
     }
@@ -267,7 +267,7 @@ final class SvgImage {
     final sameViewport =
         viewportWidth == _recordedWidth && viewportHeight == _recordedHeight;
     if (!sameViewport) {
-      _renderer.paint(canvas, _root, dest, aspect: aspect);
+      _paintTree(canvas, dest, aspect);
       canvas.restore();
       return;
     }
@@ -276,6 +276,24 @@ final class SvgImage {
     canvas.drawPicture(recording);
     canvas.restore();
   }
+
+  /// Draws the document from its tree; a filter whose shaders had not
+  /// arrived yet draws it again when they do, as pictures arriving do.
+  void _paintTree(ui.Canvas canvas, ui.Rect dest, String? aspect) {
+    _renderer.waitsForShaders = false;
+    _renderer.paint(canvas, _root, dest, aspect: aspect);
+    if (!_renderer.waitsForShaders || _awaitsShaders) return;
+    _awaitsShaders = true;
+    SvgFilterShaders.whenLoaded(() {
+      _awaitsShaders = false;
+      invalidate();
+      for (final listener in List.of(_listeners)) {
+        listener();
+      }
+    });
+  }
+
+  var _awaitsShaders = false;
 
   late final bool _hasViewBox = _renderer.hasViewBox(_root);
 

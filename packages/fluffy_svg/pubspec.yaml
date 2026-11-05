@@ -23,3 +23,10 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   lints: ^6.0.0
+flutter:
+  shaders:
+    - shaders/convolve.frag
+    - shaders/displacement.frag
+    - shaders/lighting.frag
+    - shaders/morphology.frag
+    - shaders/turbulence.frag

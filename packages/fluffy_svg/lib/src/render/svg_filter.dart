@@ -7,6 +7,10 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_svg/src/geometry/geometry.dart';
 import 'package:fluffy_svg/src/render/svg_color_matrix.dart';
 import 'package:fluffy_svg/src/render/svg_embedded.dart';
+import 'package:fluffy_svg/src/render/svg_filter_shaders.dart';
+import 'package:fluffy_svg/src/render/svg_turbulence_tables.dart';
+
+part 'svg_filter_pixels.dart';
 
 /// What filters need from the renderer drawing them.
 abstract interface class SvgFilterHost {
@@ -37,6 +41,10 @@ abstract interface class SvgFilterHost {
 
   /// How a bitmap is filtered as it is scaled, by `image-rendering`.
   ui.FilterQuality imageQuality(ComputedStyle style);
+
+  /// Says a primitive was drawn before its shader arrived (see
+  /// [SvgFilterShaders]), so what was drawn is to be drawn again then.
+  void shadersMissing();
 
   /// The transform that fits [box] into a [width] by [height] viewport by
   /// the `preserveAspectRatio` of [node].
@@ -95,6 +103,7 @@ final class SvgFilterEffect {
   late final int _offsetAttr = _atoms.intern('offset');
   late final int _href = _atoms.intern('href');
   late final int _xlinkHref = _atoms.intern('xlink:href');
+  late final _PixelAtoms _pixelAtoms = _PixelAtoms(_atoms);
 
   /// The most pixels a filter region is drawn with; larger regions are
   /// drawn at a lower resolution.
@@ -767,6 +776,32 @@ final class SvgFilterEffect {
         return _make(space, region, linear, (canvas) {
           canvas.drawRect(region, ui.Paint()..shader = shader);
         });
+      case 'feturbulence':
+        return _turbulence(primitive, space, region, linear);
+      case 'fediffuselighting':
+        return _lighting(
+          primitive,
+          space,
+          region,
+          linear,
+          resolve,
+          specular: false,
+        );
+      case 'fespecularlighting':
+        return _lighting(
+          primitive,
+          space,
+          region,
+          linear,
+          resolve,
+          specular: true,
+        );
+      case 'femorphology':
+        return _morphology(primitive, space, region, linear, resolve);
+      case 'feconvolvematrix':
+        return _convolve(primitive, space, region, linear, resolve);
+      case 'fedisplacementmap':
+        return _displacement(primitive, space, region, linear, resolve);
       case 'feimage':
         // What it draws is in sRGB, whatever space the filter works in.
         return _make(space, region, false, (canvas) {

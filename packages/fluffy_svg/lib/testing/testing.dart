@@ -42,6 +42,7 @@ Future<SvgPixels> renderSvg(
   int height = 100,
   SvgFonts fonts = SvgFonts.platform,
 }) async {
+  await SvgFilterShaders.load();
   final image = SvgImage.parse(source, fonts: fonts);
   final recorder = ui.PictureRecorder();
   final canvas = ui.Canvas(recorder);

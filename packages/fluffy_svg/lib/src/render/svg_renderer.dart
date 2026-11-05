@@ -109,6 +109,12 @@ final class SvgRenderer
   /// recorded so cannot be scaled.
   bool readsResolution = false;
 
+  /// Whether a filter primitive was drawn before its shader arrived.
+  bool waitsForShaders = false;
+
+  @override
+  void shadersMissing() => waitsForShaders = true;
+
   @override
   Affine get deviceTransform {
     readsResolution = true;
