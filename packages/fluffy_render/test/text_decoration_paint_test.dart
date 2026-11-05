@@ -136,4 +136,22 @@ void main() {
       expect(_rows(pixels, 38, 0, 30, _red), isEmpty);
     },
   );
+
+  test(
+    'at device scale 2 a line stands on the baseline Chrome lays out in '
+    'device pixels, where a descent rounded down borrows from the ascent',
+    () async {
+      // Ahem at 26 device pixels: ascent 20.8 and descent 5.2 round to 21
+      // and 5, and the descent borrows a pixel: 20 and 6. Half the 14
+      // pixels of leading go above, so the baseline is at 27, half a CSS
+      // pixel lower than at scale 1, and the 2px underline 2 below it.
+      final doc = layoutHtml(
+        '<p style="margin:0;font:13px/20px Ahem;color:transparent;'
+        'text-decoration:underline red;text-decoration-skip-ink:none">'
+        'xx</p>',
+      );
+      final pixels = await renderPixels(doc, width: 40, height: 30, scale: 2);
+      expect(_rows(pixels, 10, 0, 60, _red), [29, 30]);
+    },
+  );
 }

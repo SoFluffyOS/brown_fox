@@ -1874,8 +1874,10 @@ final class HtmlPainter {
     final top = y + run.y;
     // Browsers put a text baseline on a whole pixel; a fractional one blurs
     // every glyph, and line heights like 1.1em make fractions the rule.
+    final scale = _engine.deviceScale;
     final textTop = switch (run.baseline.isFinite) {
-      true => (top + run.baseline).roundToDouble() - run.baseline,
+      true =>
+        ((top + run.baseline) * scale).roundToDouble() / scale - run.baseline,
       false => top,
     };
     final selected = switch (_selection.rangeIn(run)) {

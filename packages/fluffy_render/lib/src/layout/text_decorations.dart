@@ -45,6 +45,7 @@ final class TextDecorations {
     required double top,
     List<ComputedStyle> outer = const [],
     List<double> outerDrops = const [],
+    double Function(double baseline)? snap,
     TextShadowPassColor? shadowPass,
   }) {
     final stretches = script.decoratedStretches;
@@ -76,7 +77,10 @@ final class TextDecorations {
         final to = left + box.right;
         for (final decorating in boxes) {
           final drop = drops[decorating] ?? 0;
-          final baseline = (own + drop).roundToDouble();
+          final baseline = switch (snap) {
+            final snapped? => snapped(own + drop),
+            null => (own + drop).roundToDouble(),
+          };
           // Off the text's own baseline the line may cross any glyph.
           final crosses = ink || drop != 0;
           final index = lastOf[decorating];

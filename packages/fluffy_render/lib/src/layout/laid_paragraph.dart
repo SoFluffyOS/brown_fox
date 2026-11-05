@@ -177,6 +177,7 @@ final class LaidParagraph implements ui.Paragraph {
       top: top,
       outer: outerDecorations,
       outerDrops: outerDrops,
+      snap: snapBaseline,
       shadowPass: switch (script.shadowPass) {
         final pass? => (text) => script.styles.shadows.colorIn(text, pass),
         null => null,
@@ -277,13 +278,13 @@ final class LaidParagraph implements ui.Paragraph {
         draws++;
         canvas.drawParagraph(
           native,
-          ui.Offset(left, baseline.roundToDouble() - baseline + top + shift),
+          ui.Offset(left, snapBaseline(baseline) - baseline + top + shift),
         );
         return;
       }
     }
     double drop(int line) =>
-        (top + lines.baselineOf(line)).roundToDouble() - _baselines[line];
+        snapBaseline(top + lines.baselineOf(line)) - _baselines[line];
     final first = drop(0);
     var together = !across;
     for (var line = 1; line < count && together; line++) {
@@ -333,6 +334,30 @@ final class LaidParagraph implements ui.Paragraph {
       draws++;
     }
   }
+
+  /// Where a baseline laid out at [baseline] is drawn: on a whole pixel of
+  /// the screen, and on a screen finer than CSS pixels where Chrome's
+  /// layout in its pixels puts it.
+  double snapBaseline(double baseline) {
+    final scale = script.styles.deviceScale;
+    if (scale == 1) return baseline.roundToDouble();
+    if (_shiftScale != scale) {
+      _shiftScale = scale;
+      final style = script.blockStyle;
+      // Cells set on a baseline in common keep the place the row gives it.
+      final aligned =
+          style.display == Kw.tableCell &&
+          style.keywordOf(Prop.verticalAlign) == Kw.baseline;
+      _scaledShift = switch (aligned) {
+        true => 0,
+        false => script.styles.boxes.baselineShiftAt(style, scale),
+      };
+    }
+    return ((baseline + _scaledShift) * scale).roundToDouble() / scale;
+  }
+
+  var _shiftScale = 1.0;
+  var _scaledShift = 0.0;
 
   /// How many times laid paragraphs were handed to the canvas, for tests
   /// that keep the number down: each draw walks every line.

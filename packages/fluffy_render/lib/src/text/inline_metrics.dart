@@ -145,9 +145,21 @@ final class InlineMetrics {
     final size = style.fontSize * scale;
     if (size <= 0) return _none;
     final ems = _emsOf(style);
+    final ascent = _whole(ems.ascent * size);
+    final descent = _whole(ems.descent * size);
+    // On a screen finer than CSS pixels Chrome on Linux places glyphs at
+    // fractions of a pixel, and a descent rounded down borrows a pixel from
+    // the ascent, so the glyphs below the baseline are not cut.
+    final borrows = scale > 1 && descent < ems.descent * size && ascent >= 1;
     return (
-      ascent: _whole(ems.ascent * size),
-      descent: _whole(ems.descent * size),
+      ascent: switch (borrows) {
+        true => ascent - 1,
+        false => ascent,
+      },
+      descent: switch (borrows) {
+        true => descent + 1,
+        false => descent,
+      },
       lineGap: _whole(ems.gap * size),
     );
   }
@@ -183,6 +195,21 @@ final class InlineMetrics {
       ascent: rounded.ascent + above,
       descent: rounded.descent + leading - above,
     );
+  }
+
+  /// How much further down than at device scale 1 the baseline of a line
+  /// of [style] stands on a screen [scale] pixels to the pixel, in CSS
+  /// pixels: Chrome lays the line out in the screen's pixels, with the
+  /// font's metrics rounded there.
+  double baselineShiftAt(ComputedStyle style, double scale) {
+    if (scale == 1) return 0;
+    final rounded = fontAt(style, scale);
+    final leading =
+        LayoutUnit.truncate(lineHeight(style) * scale) -
+        rounded.ascent -
+        rounded.descent;
+    final ascent = (rounded.ascent + splitAbove(leading)) / scale;
+    return ascent - box(style).ascent;
   }
 
   /// The part of [leading] that goes above the text: half of it in
