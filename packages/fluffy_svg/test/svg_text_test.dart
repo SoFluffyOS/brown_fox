@@ -18,21 +18,28 @@ const int white = 0xFFFFFFFF;
 /// Fonts set as a page sets them, with a line height, which give the
 /// font's ascent and descent: the box of text spans the font alone.
 final class _LineHeightFonts implements SvgFonts {
-  const _LineHeightFonts();
+  const _LineHeightFonts({this.height = 3});
+
+  final double height;
 
   @override
   SvgTextStyler stylerFor(AtomTable atoms) =>
-      _LineHeightStyler(SvgFonts.platform.stylerFor(atoms));
+      _LineHeightStyler(SvgFonts.platform.stylerFor(atoms), height);
 }
 
 final class _LineHeightStyler implements SvgTextStyler {
-  _LineHeightStyler(this.inner);
+  _LineHeightStyler(this.inner, this.height);
 
   final SvgTextStyler inner;
+  final double height;
 
   @override
   ui.TextStyle textStyle(ComputedStyle style, {required int color}) =>
-      ui.TextStyle(color: ui.Color(color), fontSize: style.fontSize, height: 3);
+      ui.TextStyle(
+        color: ui.Color(color),
+        fontSize: style.fontSize,
+        height: height,
+      );
 
   @override
   void prepareText(String text, ComputedStyle style) {}
@@ -48,6 +55,32 @@ final class _LineHeightStyler implements SvgTextStyler {
 
 void main() {
   group('svg text', () {
+    test('text stands on the baseline its y gives, on the device pixel '
+        'nearest it, whatever line height its fonts carry', () async {
+      // Set with a line height of 2.9, the text engine's first baseline is
+      // 34.8 below the line's top, and it draws the glyphs 0.2 lower, on
+      // 35. Drawn at twice the size, a baseline at 20.2 is on device pixel
+      // 40.4, nearest to 40, not 41.
+      const source =
+          '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="80" '
+          'viewBox="0 0 100 40">'
+          '<text x="10" y="20.2" font-size="16">X</text></svg>';
+      final plain = await renderSvg(source, width: 200, height: 80);
+      final lined = await renderSvg(
+        source,
+        width: 200,
+        height: 80,
+        fonts: const _LineHeightFonts(height: 2.9),
+      );
+      for (var y = 10; y < 60; y++) {
+        expect(lined.at(30, y), plain.at(30, y), reason: 'row $y');
+      }
+      // The glyph's box rises 24 device pixels and falls 8.
+      expect(plain.at(30, 16), black);
+      expect(plain.at(30, 47), black);
+      expect(plain.at(30, 48), white);
+    });
+
     test('text-decoration draws its lines along the glyphs, whatever fonts '
         'set the text', () async {
       int below(SvgPixels px) {

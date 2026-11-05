@@ -798,11 +798,11 @@ final class SvgTextLayout {
     final ascent = switch (metrics.isEmpty) {
       true => style.fontSize * 0.8,
       false => metrics.first.ascent,
-    };
+    }.roundToDouble();
     final descent = switch (metrics.isEmpty) {
       true => style.fontSize * 0.2,
       false => metrics.first.descent,
-    };
+    }.roundToDouble();
     final xHeight = host.text?.xHeight(style) ?? style.fontSize * 0.5;
     return switch (keyword) {
       'middle' => xHeight / 2,
@@ -899,15 +899,27 @@ final class SvgTextLayout {
         extraSpacing: spacing,
         foreground: ink,
       );
-      final drop =
-          paragraph.alphabeticBaseline - _baselineShift(style, paragraph);
+      // The text engine draws the glyphs on the whole pixel nearest its
+      // first baseline, which the canvas then rounds again; drawn from
+      // there, they stand on the device pixel nearest their own baseline.
+      final drawnBaseline = (paragraph.alphabeticBaseline + 0.5)
+          .floorToDouble();
+      final shift = _baselineShift(style, paragraph);
+      final drop = drawnBaseline - shift;
       // The text engine puts half of the letter spacing before each glyph;
       // SVG puts all of it after.
       final lead = (style.letterSpacing + spacing) / 2;
       final rotated = run.glyphs.length == 1 && first.rotate != 0;
       canvas.save();
       if (first.vertical) {
-        _placeVertical(canvas, first, paragraph, style, lead, drop);
+        _placeVertical(
+          canvas,
+          first,
+          paragraph,
+          style,
+          lead,
+          paragraph.alphabeticBaseline - shift,
+        );
       } else {
         canvas.translate(first.left, first.top - first.shift);
         if (rotated) canvas.rotate(first.rotate * math.pi / 180);
