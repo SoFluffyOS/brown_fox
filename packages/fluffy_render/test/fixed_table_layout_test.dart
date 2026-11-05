@@ -98,4 +98,33 @@ void main() {
       [340, 300, 150],
     );
   });
+
+  test('a percentage column takes the padding of its cell on top', () {
+    List<double> rounded(List<double> values) => [
+      for (final value in values) (value * 100).round() / 100,
+    ];
+    expect(
+      rounded(
+        widths(
+          '<table style="width:400px"><tr><th id="a" style="width:30%">a</th>'
+          '<th id="b" style="width:30%">b</th><th id="c">c</th></tr></table>',
+          ['a', 'b', 'c'],
+        ),
+      ),
+      [119.59, 119.59, 152.81],
+    );
+    expect(
+      rounded(
+        widths(
+          '<table style="width:400px"><tr><td id="a" style="width:30%;'
+          'padding:5px 10px">a</td><td id="b">b</td></tr></table>'
+          '<table style="width:400px"><tr><td id="c" style="width:30%;'
+          'padding:5px 10px;box-sizing:border-box">a</td><td>b</td></tr>'
+          '</table>',
+          ['a', 'b', 'c'],
+        ),
+      ),
+      [138.19, 255.81, 118.19],
+    );
+  });
 }

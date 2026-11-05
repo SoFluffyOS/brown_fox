@@ -5,6 +5,7 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/collapsed_borders.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
+import 'package:fluffy_render/src/text/inline_metrics.dart';
 
 final class _Cell {
   _Cell(this.node, this.span, this.rowSpan);
@@ -42,6 +43,10 @@ final class _Column {
   double minimum = 0;
   double maximum = 0;
   double percent = 0;
+
+  /// What a fixed table adds to the column's percentage: the padding and
+  /// border of the cell that gives it, whose width is its content box.
+  double percentExtra = 0;
 
   /// Whether a cell of the column has a fixed `width`: the column's maximum
   /// is then that width, whatever the content of its other cells.
@@ -584,8 +589,14 @@ final class TableLayouter {
       if (style.kindOf(Prop.width) != ValueKind.length) continue;
       final percent = style.percentOf(Prop.width);
       if (percent > 0) {
+        final extra = switch (cell.span == 1 && !style.sizesBorderBox) {
+          true => BoxMetrics(style, 0).extraWidth,
+          false => 0.0,
+        };
         for (final index in spanned) {
-          columns[index].percent = percent / cell.span;
+          columns[index]
+            ..percent = percent / cell.span
+            ..percentExtra = extra;
         }
         continue;
       }
@@ -784,7 +795,12 @@ final class TableLayouter {
     var maxGuess = 0.0;
     final percentWidths = [
       for (final column in columns)
-        math.max(column.minimum, available * column.percent / 100),
+        math.max(
+          column.minimum,
+          // Chrome resolves the percentage to sixty-fourths, down.
+          LayoutUnit.truncate(available * column.percent / 100) +
+              column.percentExtra,
+        ),
     ];
     for (var index = 0; index < columns.length; index++) {
       final column = columns[index];
