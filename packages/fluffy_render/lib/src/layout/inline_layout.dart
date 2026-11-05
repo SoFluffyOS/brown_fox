@@ -917,16 +917,13 @@ final class InlineLayouter {
           };
       if (!ends) continue;
       if (at > start) {
-        final boxes = paragraph.getBoxesForRange(start, at);
-        if (boxes.isNotEmpty) {
-          var left = boxes.first.left;
-          var right = boxes.first.right;
-          for (final box in boxes) {
-            left = math.min(left, box.left);
-            right = math.max(right, box.right);
-          }
-          if (right - left > width) return false;
+        // The pieces' widths, summed: text read the other way may set them
+        // apart on the line.
+        var wide = 0.0;
+        for (final box in paragraph.getBoxesForRange(start, at)) {
+          wide += box.right - box.left;
         }
+        if (wide > width) return false;
       }
       start = at + 1;
     }

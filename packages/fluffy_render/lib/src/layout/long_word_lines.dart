@@ -251,7 +251,12 @@ final class LongWordLines {
   /// a word out. Zero when there is none.
   static double widestGlued(ParagraphScript script, ui.Paragraph unwrapped) {
     if (!script.gluesBoxes) return 0;
-    final units = _unitsOf(script);
+    return widestGluedIn(script.plainText, unwrapped);
+  }
+
+  /// [widestGlued] for the paragraph [unwrapped] of [text].
+  static double widestGluedIn(String text, ui.Paragraph unwrapped) {
+    final units = Uint16List.fromList(text.codeUnits);
     var widest = 0.0;
     var at = 0;
     while (at < units.length) {
@@ -266,15 +271,13 @@ final class LongWordLines {
         at++;
       }
       if (!glued) continue;
-      final boxes = unwrapped.getBoxesForRange(start, at);
-      if (boxes.isEmpty) continue;
-      var left = boxes.first.left;
-      var right = boxes.first.right;
-      for (final box in boxes) {
-        left = math.min(left, box.left);
-        right = math.max(right, box.right);
+      // The pieces' widths, summed: text read the other way may set them
+      // apart on the line.
+      var wide = 0.0;
+      for (final box in unwrapped.getBoxesForRange(start, at)) {
+        wide += box.right - box.left;
       }
-      widest = math.max(widest, right - left);
+      widest = math.max(widest, wide);
     }
     return widest;
   }
