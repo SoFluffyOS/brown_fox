@@ -260,7 +260,16 @@ final class StyleEngine implements StyleInvalidation {
   var _usesCounters = false;
   late final ScopeMatcher _scopeRules = ScopeMatcher(arena, matcher);
   late final PartMatcher _parts = PartMatcher(arena, matcher);
-  late final PresentationalHints _hints = PresentationalHints(arena.atoms);
+  late final PresentationalHints _hints = switch (sharedAtoms) {
+    true => _sharedPresentational[arena.atoms] ??= PresentationalHints(
+      arena.atoms,
+    ),
+    false => PresentationalHints(arena.atoms),
+  };
+
+  /// The hint tables of engines whose documents share an atom table: each
+  /// names the same atoms, which every engine interned again.
+  static final Expando<PresentationalHints> _sharedPresentational = Expando();
   final Map<String, DeclarationBlock> _hintCache = {};
   var _quirksMode = false;
   final Map<int, _ContentText> _contentTexts = {};

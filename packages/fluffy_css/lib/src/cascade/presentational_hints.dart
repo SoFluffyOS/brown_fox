@@ -131,7 +131,12 @@ final class PresentationalHints {
           'transform-origin',
         ])
           (name, atoms.intern(name)),
-      ];
+      ] {
+    count++;
+  }
+
+  /// Tables made since the process started; for tests and profiling.
+  static int count = 0;
 
   final int _bgcolor;
   final int _hspace;

@@ -1,5 +1,6 @@
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_css/src/cascade/presentational_hints.dart';
 import 'package:fluffy_html/fluffy_html.dart';
 import 'package:test/test.dart';
 
@@ -159,6 +160,27 @@ void main() {
     final arena = engine.arena;
     final p = engine.styleOf(arena.elementById(arena.atoms.intern('p')));
     expect(p.pxOf(Prop.marginTop), 16);
+  });
+
+  test('engines over a shared atom table share one table of presentational '
+      'hints', () {
+    final atoms = documentAtoms();
+    String fill() {
+      final arena = DocumentArena(atoms);
+      HtmlParser(arena).parse(
+        const StringSourceText('<svg><rect id="r" fill="red"/></svg>'),
+      );
+      final engine = StyleEngine(arena, sharedAtoms: true)..resolveAll();
+      final rect = arena.elementById(arena.atoms.intern('r'));
+      final style = engine.styleOf(rect);
+      return '${style.kindOf(Prop.fill)} ${style.numberOf(Prop.fill)}';
+    }
+
+    final first = fill();
+    final before = PresentationalHints.count;
+    expect(fill(), first);
+    // Each engine made its own, interning some 90 names.
+    expect(PresentationalHints.count - before, 0);
   });
 
   test('a document styled whole looks over no rule to learn what may wait '
