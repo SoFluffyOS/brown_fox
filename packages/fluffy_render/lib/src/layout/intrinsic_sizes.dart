@@ -359,6 +359,7 @@ final class IntrinsicSizer {
     // One the page made an inline block keeps the box its sizes give.
     final style = engine.style(node);
     final keepsBox =
+        style.display == Kw.inlineBlock &&
         style.numberOf(Prop.replacedInline) != 1 &&
         BrokenAlt.isSized(engine, node, style);
     return !keepsBox;

@@ -37,6 +37,17 @@ void main() {
     expect(image.width, 50);
   });
 
+  test('a broken block picture given both sizes does not shrink to nothing '
+      'for a percentage max-width either', () {
+    final document = _page(
+      '<!doctype html><div style="display:inline-block;width:min-content">'
+      '<img id="i" alt="ab" src="x" width="50" height="40" '
+      'style="display:block;max-width:100%"></div>',
+    );
+    final image = document.layout.borderBoxInDocument(document.byId('i'));
+    expect(image.width, 50);
+  });
+
   test("the alt text's lines stand a line height apart in the screen's "
       'pixels, as Chrome stacks them', () {
     final document = _page(
