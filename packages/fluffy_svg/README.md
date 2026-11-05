@@ -47,11 +47,13 @@ keep their meaning.
 ## Embedded pictures
 
 `<image>` shows PNG, JPEG, GIF (its first frame), WebP
-and SVG pictures, `data:` URLs in base64 or percent-encoded, with or
-without a media type (the bytes are sniffed); a gzipped SVG is read when it
-is fetched, not from a `data:` URL, where Chrome shows none. By default
+and SVG pictures, `data:` URLs in base64 or percent-encoded; a bitmap
+without a media type is sniffed, an SVG picture needs `image/svg+xml`, as
+Chrome takes them, and a gzipped SVG is read when it is fetched, not from a
+`data:` URL, where Chrome shows none. By default
 a picture follows Chrome's rules for an SVG shown by `<img>` or as a CSS
-background: it reads `data:` URLs and fetches nothing else.
+background: it reads `data:` URLs and fetches nothing else, showing
+Chrome's broken-image icon for a web URL and nothing for a relative one.
 `externalImages: true` loads other URLs as Chrome does for an SVG inline in
 a page, resolved against where the document came from: a file's folder
 for `FluffySvg.file`, the asset's folder for `FluffySvg.asset`, the URL
@@ -72,9 +74,12 @@ or filter other than a blur) is recorded once, as flutter_svg compiles a
 picture, and drawn at any size by replaying that recording. It is
 recorded right after the parse returns (in a microtask, so a picture
 loaded is ready by the frame that shows it), by its first draw when that
-comes sooner, or, when it shows bitmaps, once they are made. A blur,
+comes sooner, or, when it shows bitmaps, once they are made. Copies a
+`<use>` shows that are alike are recorded once and replayed. A blur,
 offset or not, as badges shadow their text with, is drawn as a layer
-whose blur Skia applies at the resolution the recording is replayed at. An icon is then drawn as a font's glyph is: `SvgRasterCache`
+whose blur Skia applies at the resolution the recording is replayed at;
+the widget draws such a picture from the raster cache's bitmap even with
+`rasterize: false`, so its blur is worked out once. An icon is then drawn as a font's glyph is: `SvgRasterCache`
 rasterizes it once per size and device pixel ratio (on the raster thread)
 and each frame draws that bitmap on whole device pixels. The color filter,
 and the tint of a picture painted only in `currentColor`, are applied as the
@@ -84,8 +89,8 @@ pictures larger than 512 by 512 device pixels, or drawn rotated, are drawn
 as vectors from `SvgPictureCache.shared` (by document and size, at most 512
 pictures). `FluffySvg.clearCaches()` empties all three.
 
-`tool/icon_bench.sh` times a frame of a list of 200 file icons: 2.2 ms from
-the raster cache, 5.4 ms as vectors, 5.3 ms with flutter_svg and 1.5 ms as
+`tool/icon_bench.sh` times a frame of a list of 200 file icons: 2.4 ms from
+the raster cache, 5.3 ms as vectors, 5.2 ms with flutter_svg and 1.5 ms as
 font glyphs (flutter_tester, CPU raster); see [BENCHMARKS.md](BENCHMARKS.md).
 
 ## Fonts
@@ -107,13 +112,15 @@ image?.paint(canvas, Offset.zero & const Size(64, 64));
 
 ## What it draws
 
-Shapes and paths, transforms, `viewBox` and `preserveAspectRatio`, nested
+Shapes and paths (a rect's `width` and `height` from CSS too, as SVG 2
+has them), `paint-order`, transforms, `viewBox` and `preserveAspectRatio`, nested
 `<svg>`, `use` and `symbol`, styles from `<style>`, `style` and presentation
 attributes through the CSS cascade, opacity, clip paths (and the CSS
 basic shapes `circle()`, `ellipse()`, `inset()` and `polygon()`), masks,
 linear and
 radial gradients, patterns, markers, dashes, text with `tspan`, `textLength`
-and `lengthAdjust`, filters (blur, offset, flood, composite, merge, color
+and `lengthAdjust`, `<textPath>`, `baseline-shift`, vertical writing modes
+(Latin turned on its side, East Asian scripts upright), filters (blur, offset, flood, composite, merge, color
 matrix, component transfer, blend, drop shadow, tile, image (a picture or
 an element, an element imaged by its own filter filtered as deep as Chrome
 filters it), turbulence, diffuse and specular lighting with distant, point
@@ -123,7 +130,7 @@ Chrome's broken-image icon), `image-rendering`, `<switch>` and conditional
 attributes, and `<a>`. The primitives that work pixel by pixel run in
 fragment shaders (`shaders/`) ported from the Skia code Chrome draws them
 with; they load once per process, and a picture drawn before they arrive is
-drawn again when they do. Not drawn yet: `<textPath>` and SMIL animation.
+drawn again when they do. Not drawn yet: SMIL animation.
 A standalone file is read as XML: its prolog, DOCTYPE entities, CDATA and
 namespace prefixes are understood.
 
