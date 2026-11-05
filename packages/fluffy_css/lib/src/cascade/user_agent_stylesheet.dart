@@ -10,7 +10,7 @@ body { display: block; margin: 8px; }
 address, article, aside, blockquote, center, details, dialog, dir, div, dd, dl,
 dt, fieldset, figcaption, figure, footer, form, header, hgroup, main, menu, nav,
 ol, p, pre, section, summary, ul, h1, h2, h3, h4, h5, h6, hr, legend,
-caption, search { display: block; }
+caption, search, xmp, listing, plaintext { display: block; }
 address, article, aside, blockquote, caption, center, dd, dir, div, dl, dt,
 figcaption, figure, footer, form, h1, h2, h3, h4, h5, h6, header, hgroup, hr,
 legend, li, main, menu, nav, ol, p, pre, search, section, summary, ul, table,
@@ -45,7 +45,9 @@ ol { list-style-type: decimal; }
 ul ul, ol ul { list-style-type: circle; }
 ul ul ul, ol ul ul, ul ol ul, ol ol ul { list-style-type: square; }
 ul ul, ul ol, ol ul, ol ol { margin-block: 0; }
-pre { font-family: Monaspace, monospace; white-space: pre; margin: 1em 0; }
+pre, xmp, listing, plaintext {
+  font-family: Monaspace, monospace; white-space: pre; margin: 1em 0;
+}
 code, kbd, samp, tt { font-family: Monaspace, monospace; }
 a:link { color: linktext; text-decoration-line: underline; cursor: pointer; }
 bdi, output { unicode-bidi: isolate; }
