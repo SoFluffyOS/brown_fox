@@ -101,6 +101,10 @@ final class ControlMetrics {
   /// The room before the text of a drop-down select.
   static const double selectTextStart = 4;
 
+  /// How far in from a list box's content edge its options' text starts:
+  /// the 2px padding Chrome gives an option.
+  static const double listBoxTextStart = 2;
+
   /// What it adds to its text's content area, a pixel above and below.
   static const double _selectTextInset = 2;
 

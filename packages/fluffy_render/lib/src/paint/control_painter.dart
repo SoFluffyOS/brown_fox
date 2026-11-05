@@ -148,18 +148,23 @@ final class ControlPainter {
     }
   }
 
-  /// Whether [node] is a text field or text area whose border and field
-  /// the user agent gave it, which Chrome's theme draws itself.
+  /// Whether [node] is a text field, text area or select whose border and
+  /// field the user agent gave it, which Chrome's theme draws itself.
   bool drawsNativeField(int node, ComputedStyle style) {
     if (style.keywordOf(Prop.appearance) == Kw.none) return false;
     final tag = engine.arena.tagAtom[node];
     final field = switch (tag) {
       Atoms.textarea => true,
       Atoms.input => _fields.isTextField(node),
+      Atoms.select => true,
       _ => false,
     };
     if (!field) return false;
-    if (!_nativeBackgrounds.contains(style.backgroundColor)) return false;
+    final backgrounds = switch (tag) {
+      Atoms.select => _nativeSelectBackgrounds,
+      _ => _nativeBackgrounds,
+    };
+    if (!backgrounds.contains(style.backgroundColor)) return false;
     final width = style.pxOf(Prop.borderTopWidth);
     final color = style.numberOf(Prop.borderTopColor).toInt();
     final lineStyle = style.keywordOf(Prop.borderTopStyle);
@@ -184,7 +189,16 @@ final class ControlPainter {
 
   /// The borders and fields of the user-agent sheet's text fields, light,
   /// dark and disabled.
-  static const Set<int> _nativeBorders = {0xFF767676, 0xFF858585, 0x4D767676};
+  static const Set<int> _nativeBorders = {
+    0xFF767676,
+    0xFF858585,
+    0x4D767676,
+    0x4D858585,
+  };
+
+  /// The user-agent sheet's select background, the colour of a button,
+  /// over which Chrome's theme draws a field.
+  static const Set<int> _nativeSelectBackgrounds = {0xFFEFEFEF, 0xFF6B6B6B};
   static const Set<int> _nativeBackgrounds = {
     0xFFFFFFFF,
     0xFF3B3B3B,
@@ -203,17 +217,29 @@ final class ControlPainter {
   ) {
     final palette = _palette(node, style);
     final disabled = engine.arena.hasAttribute(node, Atoms.disabled);
+    final select = engine.arena.tagAtom[node] == Atoms.select;
     final shape = ui.RRect.fromRectAndRadius(
       _snapped(box),
       const ui.Radius.circular(2),
     );
-    _paint.color = ui.Color(switch (disabled) {
-      true => palette.background,
-      false => style.backgroundColor,
+    final dark = engine.styles.colorSchemes.styleIsDark(style);
+    _paint.color = ui.Color(switch ((select, disabled)) {
+      // A select is a field whatever the sheet's button colour says, and
+      // a disabled one a faded field.
+      (true, false) => palette.background,
+      (true, true) => switch (dark) {
+        true => 0xFF2E2E2E,
+        false => 0xFFFAFAFA,
+      },
+      (false, true) => palette.background,
+      (false, false) => style.backgroundColor,
     });
     canvas.drawRRect(shape, _paint);
     _stroke
-      ..color = ui.Color(palette.border)
+      ..color = ui.Color(switch (select) {
+        true => style.numberOf(Prop.borderTopColor).toInt(),
+        false => palette.border,
+      })
       ..strokeWidth = 1;
     canvas.drawRRect(shape.deflate(0.5), _stroke);
   }
@@ -488,6 +514,10 @@ final class ControlPainter {
     double height,
     double? baselineY,
   ) {
+    if (engine.replaced.listBoxRows(engine.arena, node) case final rows?) {
+      _listBox(canvas, node, style, left, top, width, height, rows);
+      return;
+    }
     final label = _selectedLabel(node);
     // A select the page draws itself with `appearance: none` shows its text
     // from its content edge and no arrow.
@@ -513,14 +543,60 @@ final class ControlPainter {
     if (plain) return;
     _stroke
       ..color = ui.Color(style.color)
-      ..strokeWidth = 1.5;
+      ..strokeWidth = 1.75;
     final cx = left + width - 8;
     final cy = top + height / 2;
     final path = ui.Path()
-      ..moveTo(cx - 3.5, cy - 1.5)
-      ..lineTo(cx, cy + 2)
-      ..lineTo(cx + 3.5, cy - 1.5);
+      ..moveTo(cx - 3.5, cy - 2.25)
+      ..lineTo(cx, cy + 1.75)
+      ..lineTo(cx + 3.5, cy - 2.25);
     canvas.drawPath(path, _stroke);
+  }
+
+  /// Draws a select shown as a list box: its first [rows] options, one to
+  /// a row, a selected one on the grey Chrome marks a selection in a list
+  /// that does not have focus with.
+  void _listBox(
+    ui.Canvas canvas,
+    int node,
+    ComputedStyle style,
+    double left,
+    double top,
+    double width,
+    double height,
+    int rows,
+  ) {
+    final arena = engine.arena;
+    final rowHeight = height / rows;
+    final dark = engine.styles.colorSchemes.styleIsDark(style);
+    var row = 0;
+    for (final option in arena.descendants(node)) {
+      if (row >= rows) break;
+      if (arena.tagAtom[option] != Atoms.option) continue;
+      final rowTop = top + row * rowHeight;
+      if (arena.controls.isSelected(option)) {
+        _paint.color = ui.Color(switch (dark) {
+          true => 0xFF545454,
+          false => 0xFFCECECE,
+        });
+        canvas.drawRect(
+          ui.Rect.fromLTWH(left, rowTop, width, rowHeight),
+          _paint,
+        );
+      }
+      _text(
+        canvas,
+        option,
+        style,
+        arena.textContent(option).trim(),
+        left + ControlMetrics.listBoxTextStart,
+        rowTop,
+        width - ControlMetrics.listBoxTextStart,
+        ui.TextAlign.left,
+        centerVertically: rowHeight,
+      );
+      row++;
+    }
   }
 
   String _selectedLabel(int node) {
