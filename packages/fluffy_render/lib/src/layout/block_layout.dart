@@ -367,6 +367,7 @@ final class BlockLayouter {
             engine.arena,
             engine.sizedBy(node),
             Atoms.height,
+            style: style,
           )) {
         // An `aspect-ratio` gives it the height its width asks, whatever it
         // shows, as in Chrome.
@@ -1711,6 +1712,7 @@ final class BlockLayouter {
           engine.arena,
           engine.sizedBy(node),
           Atoms.width,
+          style: style,
         )) {
           return math.max(0.0, containingWidth - metrics.marginWidth);
         }

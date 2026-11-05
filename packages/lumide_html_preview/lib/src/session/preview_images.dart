@@ -470,6 +470,7 @@ final class PreviewImages extends ReplacedSizes {
         return style.percentOf(prop) == 0;
       }
       if (!style.isAuto(prop)) return false;
+      if (BrokenAlt.setsAside(style, attribute)) return false;
       final value = arena.attribute(sized, attribute)?.trim() ?? '';
       return double.tryParse(value) != null;
     }

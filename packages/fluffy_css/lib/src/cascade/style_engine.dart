@@ -3668,6 +3668,35 @@ final class StyleEngine implements StyleInvalidation {
     double fontSize,
     double rootFont,
   ) {
+    _assignValue(prop, value, parent, fontSize, rootFont);
+    final sizesPicture =
+        (prop == Prop.width || prop == Prop.height) &&
+        _styledNode >= 0 &&
+        arena.tagAtom[_styledNode] == Atoms.img;
+    if (sizesPicture) _noteAutoSize(prop);
+  }
+
+  /// Notes in [Prop.autoSizes] whether the page set [prop], `width` or
+  /// `height`, to `auto`.
+  void _noteAutoSize(int prop) {
+    final bit = switch (prop == Prop.width) {
+      true => 1,
+      false => 2,
+    };
+    final bits = _first[Prop.autoSizes].toInt();
+    _first[Prop.autoSizes] = switch (_kinds[prop] == ValueKind.auto) {
+      true => (bits | bit) * 1.0,
+      false => (bits & ~bit) * 1.0,
+    };
+  }
+
+  void _assignValue(
+    int prop,
+    CssValue value,
+    ComputedStyle parent,
+    double fontSize,
+    double rootFont,
+  ) {
     switch (value.kind) {
       case ValueKind.inherit:
         if (!PropertyTable.infos[prop].inherited) _tookFromParent = true;

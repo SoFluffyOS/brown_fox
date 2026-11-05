@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/layout/broken_alt.dart';
 import 'package:fluffy_render/src/layout/content_image.dart';
 import 'package:fluffy_render/src/layout/control_metrics.dart';
 import 'package:fluffy_svg/fluffy_svg.dart';
@@ -114,9 +115,10 @@ class ReplacedSizes {
       case Atoms.img:
         return _image(
           node,
-          attributeWidth,
-          attributeHeight,
+          _unlessSetAside(attributeWidth, style, Atoms.width),
+          _unlessSetAside(attributeHeight, style, Atoms.height),
           sourceless: namesNoImage(arena, node),
+          attributeRatio: _ratioOf(attributeWidth, attributeHeight),
         );
       case Atoms.input:
         return _input(arena, node, style, attributeWidth, attributeHeight);
@@ -190,13 +192,42 @@ class ReplacedSizes {
   /// The content size of the `<img>` [node] sized by the `width` and
   /// `height` of the `<source>` [source] whose image it shows, as Chrome
   /// maps a source's dimensions onto its image.
-  ReplacedBox sourceSizedImage(DocumentArena arena, int node, int source) =>
-      _image(
-        node,
-        _pixels(arena, source, Atoms.width),
-        _pixels(arena, source, Atoms.height),
-        sourceless: namesNoImage(arena, node),
-      );
+  ReplacedBox sourceSizedImage(
+    DocumentArena arena,
+    int node,
+    int source,
+    ComputedStyle style,
+  ) {
+    final width = _pixels(arena, source, Atoms.width);
+    final height = _pixels(arena, source, Atoms.height);
+    return _image(
+      node,
+      _unlessSetAside(width, style, Atoms.width),
+      _unlessSetAside(height, style, Atoms.height),
+      sourceless: namesNoImage(arena, node),
+      attributeRatio: _ratioOf(width, height),
+    );
+  }
+
+  /// The height over the width the `width` and `height` attributes give,
+  /// which stays the picture's ratio until its image is known when the
+  /// page sets either size to `auto`; `null` without both.
+  static double? _ratioOf(double? width, double? height) =>
+      switch ((width, height)) {
+        (final width?, final height?) when width > 0 => height / width,
+        _ => null,
+      };
+
+  /// [pixels], a picture's `width` or `height` [attribute], unless its
+  /// [style] sets that size to `auto`.
+  static double? _unlessSetAside(
+    double? pixels,
+    ComputedStyle style,
+    int attribute,
+  ) => switch (BrokenAlt.setsAside(style, attribute)) {
+    true => null,
+    false => pixels,
+  };
 
   /// Whether the picture [node] names no image at all: no `src`, no
   /// `srcset` and no `<source>` with one in a `<picture>` around it, so
@@ -212,6 +243,7 @@ class ReplacedSizes {
     double? attributeWidth,
     double? attributeHeight, {
     required bool sourceless,
+    double? attributeRatio,
   }) {
     // Both sizes given: the picture's own size does not matter.
     if ((attributeWidth, attributeHeight) case (final width?, final height?)) {
@@ -226,21 +258,24 @@ class ReplacedSizes {
         naturalHeight != null &&
         naturalWidth > 0 &&
         naturalHeight > 0;
+    final keepsRatio = known || attributeRatio != null;
     switch ((attributeWidth, attributeHeight)) {
       case (final width?, null):
-        final ratio = switch ((known, sourceless)) {
-          (true, _) => (naturalHeight ?? 0) / (naturalWidth ?? 1),
-          (false, true) => 0.0,
-          (false, false) => 1.0,
+        final ratio = switch ((known, attributeRatio, sourceless)) {
+          (true, _, _) => (naturalHeight ?? 0) / (naturalWidth ?? 1),
+          (false, final given?, _) => given,
+          (false, null, true) => 0.0,
+          (false, null, false) => 1.0,
         };
-        return (width: width, height: width * ratio, ratio: known);
+        return (width: width, height: width * ratio, ratio: keepsRatio);
       case (null, final height?):
-        final ratio = switch ((known, sourceless)) {
-          (true, _) => (naturalWidth ?? 0) / (naturalHeight ?? 1),
-          (false, true) => 0.0,
-          (false, false) => 1.0,
+        final ratio = switch ((known, attributeRatio, sourceless)) {
+          (true, _, _) => (naturalWidth ?? 0) / (naturalHeight ?? 1),
+          (false, final given?, _) when given > 0 => 1 / given,
+          (false, _, true) => 0.0,
+          (false, _, false) => 1.0,
         };
-        return (width: height * ratio, height: height, ratio: known);
+        return (width: height * ratio, height: height, ratio: keepsRatio);
     }
     return (width: naturalWidth ?? 0, height: naturalHeight ?? 0, ratio: known);
   }

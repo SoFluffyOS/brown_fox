@@ -48,14 +48,32 @@ abstract final class BrokenAlt {
     final arena = engine.arena;
     final sized = engine.sizedBy(node);
     return (style.kindOf(Prop.width) == ValueKind.length ||
-            givesSize(arena, sized, Atoms.width)) &&
+            givesSize(arena, sized, Atoms.width, style: style)) &&
         (style.kindOf(Prop.height) == ValueKind.length ||
-            givesSize(arena, sized, Atoms.height));
+            givesSize(arena, sized, Atoms.height, style: style));
+  }
+
+  /// Whether [style], a picture's, sets the size the `width` or `height`
+  /// [attribute] gives to `auto`, which sets the attribute aside in Chrome
+  /// as any declaration overrides a presentational hint.
+  static bool setsAside(ComputedStyle style, int attribute) {
+    final bit = switch (attribute == Atoms.width) {
+      true => 1,
+      false => 2,
+    };
+    return style.numberOf(Prop.autoSizes).toInt() & bit != 0;
   }
 
   /// Whether the `width` or `height` [attribute] of [node] is a size: an
-  /// empty or wordy one is not, as if it were not there.
-  static bool givesSize(DocumentArena arena, int node, int attribute) {
+  /// empty or wordy one is not, as if it were not there, and neither is one
+  /// the picture's [style] sets aside.
+  static bool givesSize(
+    DocumentArena arena,
+    int node,
+    int attribute, {
+    ComputedStyle? style,
+  }) {
+    if (style != null && setsAside(style, attribute)) return false;
     final raw = arena.attribute(node, attribute);
     if (raw == null) return false;
     return _size.hasMatch(raw);

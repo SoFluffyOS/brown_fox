@@ -470,7 +470,13 @@ abstract final class Prop {
   /// pages cannot name.
   static const int tableCaption = 234;
 
-  static const int count = 235;
+  /// Which of `width` (1) and `height` (2) the page sets to `auto`, which
+  /// in Chrome sets aside the size a picture's `width` and `height`
+  /// attributes give, as a presentational hint does: a longhand of its own
+  /// that pages cannot name.
+  static const int autoSizes = 235;
+
+  static const int count = 236;
 }
 
 abstract final class PropertyTable {
@@ -2630,6 +2636,14 @@ abstract final class PropertyTable {
     ),
     PropertyInfo(
       '-internal-table-caption',
+      Grammar.keyword,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.flags(0),
+      keywords: null,
+    ),
+    PropertyInfo(
+      '-internal-auto-sizes',
       Grammar.keyword,
       inherited: false,
       affectsLayout: true,

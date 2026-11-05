@@ -175,7 +175,9 @@ final class LayoutEngine {
     final sized = sizedBy(node);
     final heightAlone =
         arena.attribute(sized, Atoms.height) != null &&
-        arena.attribute(sized, Atoms.width) == null;
+        !BrokenAlt.setsAside(style, Atoms.height) &&
+        (arena.attribute(sized, Atoms.width) == null ||
+            BrokenAlt.setsAside(style, Atoms.width));
     if (heightAlone) {
       return (width: box.height * ratio, height: box.height, ratio: true);
     }
@@ -259,12 +261,12 @@ final class LayoutEngine {
     final sized = sizedBy(node);
     final box = switch (sized == node) {
       true => replaced.measure(arena, node, style),
-      false => replaced.sourceSizedImage(arena, node, sized),
+      false => replaced.sourceSizedImage(arena, node, sized, style),
     };
     if (box == null) return box;
     final unsized =
-        !BrokenAlt.givesSize(arena, sized, Atoms.width) &&
-        !BrokenAlt.givesSize(arena, sized, Atoms.height);
+        !BrokenAlt.givesSize(arena, sized, Atoms.width, style: style) &&
+        !BrokenAlt.givesSize(arena, sized, Atoms.height, style: style);
     if (unsized) {
       if (_brokenAltBox(node, style) case final alt?) return alt;
     }
