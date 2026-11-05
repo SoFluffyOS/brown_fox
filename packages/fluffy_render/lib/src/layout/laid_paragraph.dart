@@ -90,10 +90,9 @@ final class LaidParagraph implements ui.Paragraph {
   /// from it as their metrics say.
   double _drawnBaseline(int line) {
     final reported = native.getLineMetricsAt(line)?.baseline ?? 0;
-    final first = _firstReported ??=
-        native.getLineMetricsAt(0)?.baseline ?? 0;
-    final drawn = _firstDrawn ??=
-        (native.alphabeticBaseline + 0.5).floorToDouble();
+    final first = _firstReported ??= native.getLineMetricsAt(0)?.baseline ?? 0;
+    final drawn = _firstDrawn ??= (native.alphabeticBaseline + 0.5)
+        .floorToDouble();
     return drawn + reported - first;
   }
 

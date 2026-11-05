@@ -20,7 +20,7 @@ void main() {
       'width whatever outline-width says', () async {
     final pixels = await focused(
       '<div id="d" tabindex="0" style="position:absolute;left:20px;top:20px;'
-      'width:40px;height:30px;background:#00f;outline-width:8px"></div>',
+          'width:40px;height:30px;background:#00f;outline-width:8px"></div>',
       'd',
     );
     // Along the left edge, halfway down: the band covers 19 and 20.
@@ -37,9 +37,9 @@ void main() {
       'edge outside on a dark page', () async {
     final pixels = await focused(
       '<div style="position:absolute;inset:0;background:#000">'
-      '<div id="d" tabindex="0" style="position:absolute;left:20px;'
-      'top:20px;width:40px;height:30px;border:3px solid #0f0;'
-      'outline-color:#f00"></div></div>',
+          '<div id="d" tabindex="0" style="position:absolute;left:20px;'
+          'top:20px;width:40px;height:30px;border:3px solid #0f0;'
+          'outline-color:#f00"></div></div>',
       'd',
     );
     // The band is centred a pixel inside: on 20 and 21, the white edge on
@@ -53,7 +53,7 @@ void main() {
       'band of another', () async {
     final pixels = await focused(
       '<p style="margin:0;font:10px/10px Ahem;width:40px;position:absolute;'
-      'left:10px;top:10px"><span id="s" tabindex="0">aa bb</span></p>',
+          'left:10px;top:10px"><span id="s" tabindex="0">aa bb</span></p>',
       's',
     );
     // Two lines of 20px, 10px apart: the first ring's bottom band and the
