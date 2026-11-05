@@ -78,7 +78,8 @@ final class MarkdownDocument implements DocumentBuilder {
     final topLevel = builder.topLevel;
     final cut = topLevel.firstNode[first];
     final open = _openElements(arena, topLevel.parent[first]);
-    final canCut = open.isNotEmpty && arena.canTruncate(cut);
+    final canCut =
+        open.isNotEmpty && cut < arena.length && arena.canTruncate(cut);
     if (!canCut) return DocumentArena.noNode;
     if (!builder.parseTail(text, first)) return DocumentArena.noNode;
     _pendingBlock = first;

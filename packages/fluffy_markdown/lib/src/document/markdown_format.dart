@@ -11,4 +11,10 @@ final class MarkdownFormat implements DocumentFormat {
 
   @override
   DocumentBuilder newBuilder() => MarkdownDocument(gfm: gfm);
+
+  @override
+  bool operator ==(Object other) => other is MarkdownFormat && other.gfm == gfm;
+
+  @override
+  int get hashCode => gfm.hashCode;
 }
