@@ -541,4 +541,7 @@ abstract final class PseudoElement {
 
   /// `::placeholder`: the hint a text field shows while it is empty.
   static const int placeholder = 7;
+
+  /// `::selection`: the text of an element the user or script selected.
+  static const int selection = 8;
 }

@@ -324,6 +324,9 @@ final class _Cursor {
       case 'placeholder' || '-webkit-input-placeholder' when doubled:
         _index = end;
         return PseudoElement.placeholder;
+      case 'selection' when doubled:
+        _index = end;
+        return PseudoElement.selection;
       case 'slotted':
         if (end >= _text.length || _text[end] != '(') return -1;
         final close = _matchingParen(end);
