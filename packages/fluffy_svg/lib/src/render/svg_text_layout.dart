@@ -58,6 +58,9 @@ final class _Glyph {
 
   /// Whether it starts a text chunk, which `text-anchor` aligns.
   bool startsChunk = false;
+
+  /// How far `baseline-shift` raises it.
+  double shift = 0;
 }
 
 /// A run of glyphs drawn as one paragraph.
@@ -153,10 +156,73 @@ final class SvgTextLayout {
       _measure(run, runStyle, styler);
     }
     final runs = _runs(glyphs);
+    final shifts = <int, double>{};
+    for (final glyph in glyphs) {
+      glyph.shift = shifts[glyph.element] ??= _shiftUnder(glyph.element, node);
+    }
     _place(glyphs);
     _applyTextLengths(node, glyphs, owners);
     _anchor(glyphs);
     return (glyphs, runs);
+  }
+
+  /// How far the `baseline-shift` of [element] and of the elements around
+  /// it up to the `<text>` [root] raise its characters: each shift adds to
+  /// those of the elements holding it, as in Chrome, which shifts the
+  /// `<text>` itself too.
+  double _shiftUnder(int element, int root) {
+    var total = 0.0;
+    var cursor = element;
+    while (cursor != DocumentArena.noNode) {
+      total += _ownShift(cursor);
+      if (cursor == root) break;
+      cursor = _arena.parentIdx[cursor];
+    }
+    return total;
+  }
+
+  double _ownShift(int element) {
+    final style = host.styleOf(element);
+    final atom = style.rawAtom(Prop.baselineShift);
+    if (atom < 0) return 0;
+    final value = _atoms.resolve(atom).trim().toLowerCase();
+    return switch (value) {
+      '' || 'baseline' || 'none' || 'inherit' || 'initial' => 0,
+      // Half the height of the font, as Chrome raises and lowers them.
+      'super' => _fontHeight(style) / 2,
+      'sub' => -_fontHeight(style) / 2,
+      _ when value.endsWith('%') =>
+        (double.tryParse(value.substring(0, value.length - 1)) ?? 0) *
+            style.fontSize /
+            100,
+      _ => _shiftLength(value, style),
+    };
+  }
+
+  double _shiftLength(String value, ComputedStyle style) {
+    final plain = double.tryParse(value);
+    if (plain != null) return plain;
+    final known = RegExp(
+      r'^[+-]?(\d+\.?\d*|\.\d+)(px|mm|cm|in|pt|pc|em|ex|q)$',
+    );
+    if (!known.hasMatch(value)) return 0;
+    return host.parseLength(value, style.fontSize);
+  }
+
+  /// The ascent and descent of the font of [style] together.
+  double _fontHeight(ComputedStyle style) {
+    final styler = host.text;
+    if (styler == null) return style.fontSize;
+    final builder = ui.ParagraphBuilder(
+      ui.ParagraphStyle(textDirection: ui.TextDirection.ltr, maxLines: 1),
+    )..pushStyle(styler.textStyle(style, color: 0xFF000000));
+    builder.addText('x');
+    final paragraph = builder.build()
+      ..layout(const ui.ParagraphConstraints(width: double.infinity));
+    final metrics = paragraph.computeLineMetrics();
+    paragraph.dispose();
+    if (metrics.isEmpty) return style.fontSize;
+    return metrics.first.ascent + metrics.first.descent;
   }
 
   /// The box of the whole text, which `objectBoundingBox` paints read:
@@ -171,8 +237,8 @@ final class SvgTextLayout {
       final size = host.styleOf(glyph.element).fontSize;
       left = math.min(left, glyph.left);
       right = math.max(right, glyph.left + glyph.advance);
-      top = math.min(top, glyph.top - size * 0.9);
-      bottom = math.max(bottom, glyph.top + size * 0.25);
+      top = math.min(top, glyph.top - glyph.shift - size * 0.9);
+      bottom = math.max(bottom, glyph.top - glyph.shift + size * 0.25);
     }
     return ui.Rect.fromLTRB(left, top, right, bottom);
   }
@@ -607,7 +673,7 @@ final class SvgTextLayout {
       final lead = (style.letterSpacing + spacing) / 2;
       final rotated = run.glyphs.length == 1 && first.rotate != 0;
       canvas.save();
-      canvas.translate(first.left, first.top);
+      canvas.translate(first.left, first.top - first.shift);
       if (rotated) canvas.rotate(first.rotate * math.pi / 180);
       if (first.scale != 1) canvas.scale(first.scale, 1);
       canvas.drawParagraph(paragraph, ui.Offset(-lead, -drop));

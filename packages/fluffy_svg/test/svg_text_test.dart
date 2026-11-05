@@ -59,6 +59,27 @@ void main() {
       expect(px.at(85, 22), black);
     });
 
+    test('baseline-shift raises characters by the shifts of the elements '
+        'holding them, the <text> too', () async {
+      final px = await renderSvg(
+        svg(
+          '<text y="35" font-size="10" baseline-shift="5">a'
+          '<tspan baseline-shift="10">b<tspan baseline-shift="50%">c'
+          '</tspan></tspan><tspan baseline-shift="baseline">d</tspan></text>',
+        ),
+        height: 40,
+      );
+      // Baselines at 30, 20, 15 and 30; a glyph stands 8 above its
+      // baseline and 2 below.
+      expect(px.at(5, 25), black);
+      expect(px.at(5, 34), white);
+      expect(px.at(15, 25), white);
+      expect(px.at(15, 15), black);
+      expect(px.at(25, 10), black);
+      expect(px.at(25, 19), white);
+      expect(px.at(35, 25), black);
+    });
+
     test('textLength spreads the characters to the length', () async {
       final px = await renderSvg(
         svg('<text y="20" font-size="10" textLength="100">ab</text>'),
