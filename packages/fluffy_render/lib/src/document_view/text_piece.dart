@@ -66,12 +66,16 @@ class TextPiece extends ChangeNotifier implements Selectable {
       (place == _start && _startOutside) || (place == _end && _endOutside);
 
   /// Whether the selection runs into the piece from what comes before it.
+  bool get runsIn => _runsIn;
+
+  /// Whether the selection runs on from the piece into what comes after it.
+  bool get runsOut => _runsOut;
+
   bool get _runsIn => switch (range) {
     (final from, _) => from == _first && _outsideAt(from),
     null => false,
   };
 
-  /// Whether the selection runs on from the piece into what comes after it.
   bool get _runsOut => switch (range) {
     (_, final to) => to == _last && _outsideAt(to),
     null => false,

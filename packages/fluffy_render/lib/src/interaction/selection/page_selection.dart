@@ -377,14 +377,21 @@ final class PageSelection {
 
   /// The offset into [point]'s text node data that [point] stands for,
   /// undoing the collapse of white space the paragraph made.
-  int dataOffset(TextPoint point) {
-    final raw = document.arena.textOf(point.node);
-    final whiteSpace = _engine.style(point.node).whiteSpace;
+  int dataOffset(TextPoint point) => dataOffsetIn(
+    document.arena.textOf(point.node),
+    point.offset,
+    _engine.style(point.node).whiteSpace,
+  );
+
+  /// The offset into [raw], a text node's data, of [shown], an offset into
+  /// the text shown for it under [whiteSpace], undoing the collapse of
+  /// white space.
+  static int dataOffsetIn(String raw, int shown, int whiteSpace) {
     final preserves =
         whiteSpace == Kw.pre ||
         whiteSpace == Kw.preWrap ||
         whiteSpace == Kw.breakSpaces;
-    var shown = 0;
+    var counted = 0;
     var afterSpace = false;
     for (var index = 0; index < raw.length; index++) {
       final unit = raw.codeUnitAt(index);
@@ -392,14 +399,14 @@ final class PageSelection {
           unit == 0x20 || unit == 0x09 || unit == 0x0A || unit == 0x0C;
       // Spaces that collapsed into the one shown belong before the point.
       final collapsed = !preserves && isSpace && afterSpace;
-      if (shown >= point.offset && !collapsed) return index;
+      if (counted >= shown && !collapsed) return index;
       if (preserves) {
-        shown += PreservedSpace.unitsOf(whiteSpace, unit);
+        counted += PreservedSpace.unitsOf(whiteSpace, unit);
         continue;
       }
       if (isSpace && afterSpace) continue;
       afterSpace = isSpace;
-      shown++;
+      counted++;
     }
     return raw.length;
   }

@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_render/src/document/document.dart';
+import 'package:fluffy_render/src/document_view/document_range.dart';
 import 'package:fluffy_render/src/document_view/document_selection_delegate.dart';
 import 'package:fluffy_render/src/document_view/document_source.dart';
 import 'package:fluffy_render/src/document_view/document_text.dart';
@@ -877,6 +878,20 @@ class RenderHtmlDocument extends RenderBox
   FluffyDocument? _laidOutDocument() {
     if (!_laidOut) return null;
     return document..pump(_width, _viewportHeight);
+  }
+
+  /// What the selection runs through in the document, or `null` when none
+  /// of the page's text is selected.
+  DocumentRange? get selectedRange {
+    final document = _laidOutDocument();
+    if (document == null) return null;
+    ensureText();
+    return readDocumentRange(
+      document: document,
+      text: _text,
+      pieces: _pieces,
+      slots: _slotNodes,
+    );
   }
 
   /// Where [text] shows in the page, one rectangle per line of each match,

@@ -34,6 +34,14 @@ final class DocumentSource extends ChangeNotifier {
 
   /// The builder of the document, one per document made.
   DocumentBuilder? _builder;
+
+  /// The builder that made the document from the text in [format], such as
+  /// a `MarkdownDocument` with its source map, or `null` for HTML.
+  DocumentBuilder? get builder {
+    document;
+    return _builder;
+  }
+
   final FontResolver fonts;
   final AtomTable atoms;
   final StylePool stylePool;
