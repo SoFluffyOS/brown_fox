@@ -111,4 +111,97 @@ final class MarkdownSourceMap {
       false => offset,
     };
   }
+
+  /// The Markdown a selection from [startNode] to [endNode] stands for, as
+  /// written: a text node's ends at offsets [startOffset] and [endOffset]
+  /// into its data, an element's whole.
+  ///
+  /// An end inside an element the Markdown cannot cut, such as emphasis, a
+  /// link, inline code, a code block or a table, moves out to that
+  /// element's edge, up to the element both ends are in, so `word here` of
+  /// `A *word* here` is `*word* here`. Paragraphs, headings, quotes, lists
+  /// and their items are cut where the selection is. Empty when an end
+  /// maps to no Markdown.
+  String markdownBetween(
+    int startNode,
+    int startOffset,
+    int endNode,
+    int endOffset,
+  ) {
+    final common = _commonAncestor(startNode, endNode);
+    final from = _edge(startNode, startOffset, common, start: true);
+    final to = _edge(endNode, endOffset, common, start: false);
+    if (from == null || to == null || to < from) return '';
+    return text.substring(from, to);
+  }
+
+  static const Set<int> _cuttable = {
+    Atoms.html,
+    Atoms.body,
+    Atoms.p,
+    Atoms.h1,
+    Atoms.h2,
+    Atoms.h3,
+    Atoms.h4,
+    Atoms.h5,
+    Atoms.h6,
+    Atoms.blockquote,
+    Atoms.ul,
+    Atoms.ol,
+    Atoms.li,
+    Atoms.div,
+    Atoms.section,
+    Atoms.details,
+  };
+
+  /// The offset in the Markdown of an end of a selection at [node], moved
+  /// out of the outermost element below [common] that cannot be cut.
+  int? _edge(int node, int offset, int common, {required bool start}) {
+    var whole = DocumentArena.noNode;
+    for (
+      var cursor = node;
+      cursor != DocumentArena.noNode && cursor != common;
+      cursor = arena.parentIdx[cursor]
+    ) {
+      final uncuttable =
+          arena.isElement(cursor) && !_cuttable.contains(arena.tagAtom[cursor]);
+      if (uncuttable) whole = cursor;
+    }
+    final isText = !arena.isElement(node);
+    final edgeOf = switch ((whole == DocumentArena.noNode, isText)) {
+      (true, true) => null,
+      (true, false) => node,
+      (false, _) => whole,
+    };
+    if (edgeOf == null) {
+      if (rangeOf(node) == null) return null;
+      return sourceOffset(node, offset);
+    }
+    return switch (rangeOf(edgeOf)) {
+      (final from, final to) => switch (start) {
+        true => from,
+        false => to,
+      },
+      null => null,
+    };
+  }
+
+  int _commonAncestor(int a, int b) {
+    final above = <int>{};
+    for (
+      var cursor = a;
+      cursor != DocumentArena.noNode;
+      cursor = arena.parentIdx[cursor]
+    ) {
+      above.add(cursor);
+    }
+    for (
+      var cursor = b;
+      cursor != DocumentArena.noNode;
+      cursor = arena.parentIdx[cursor]
+    ) {
+      if (above.contains(cursor)) return cursor;
+    }
+    return DocumentArena.noNode;
+  }
 }
