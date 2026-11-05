@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 
+import 'package:fluffy_render/src/layout/baseline_shift.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/cloned_edges.dart';
 import 'package:fluffy_render/src/layout/edge_line_ends.dart';
@@ -302,6 +303,9 @@ final class InlineLayouter {
             lineTops: run.lineTops,
           ),
         );
+      }
+      if (paragraph case final LaidParagraph laid) {
+        _decorateFromAround(laid, block);
       }
       engine.paragraphs.put(run.id, paragraph);
     }
@@ -1037,17 +1041,30 @@ final class InlineLayouter {
       ),
       run.layoutWidth,
     );
-    final paragraph = laid(script, native)
-      ..outerDecorations = outerDecorations(run.block);
+    final paragraph = laid(script, native);
+    _decorateFromAround(paragraph, run.block);
     return (script, paragraph);
+  }
+
+  /// Gives [paragraph], the text of [block], the decorations of the boxes
+  /// around [block] that reach into it.
+  void _decorateFromAround(LaidParagraph paragraph, int block) {
+    final (outer, drops) = outerDecorationsOf(block);
+    paragraph
+      ..outerDecorations = outer
+      ..outerDrops = drops;
   }
 
   /// The decorating boxes around [block] whose lines reach into its text,
   /// outermost first: a box's decorations reach the blocks in its flow, not
   /// floats, positioned boxes or boxes laid in a line.
-  List<ComputedStyle> outerDecorations(int block) {
+  /// With them, how far below [block]'s baseline each draws its lines: as
+  /// far as `vertical-align` raised the boxes between them.
+  (List<ComputedStyle>, List<double>) outerDecorationsOf(int block) {
     final arena = engine.arena;
     List<ComputedStyle>? found;
+    List<double>? drops;
+    var drop = 0.0;
     var node = block;
     while (true) {
       final style = engine.style(node);
@@ -1062,15 +1079,19 @@ final class InlineLayouter {
             _ => false,
           };
       if (apart) break;
+      if (style.display == Kw.inline) {
+        drop += BaselineShift.of(engine, node, style) ?? 0;
+      }
       final parent = arena.flatParent(node);
       if (parent == DocumentArena.noNode || !arena.isElement(parent)) break;
       final outer = engine.style(parent);
       if (outer.decorationLine != 0 && outer.isVisible) {
         (found ??= []).insert(0, outer);
+        (drops ??= []).insert(0, drop);
       }
       node = parent;
     }
-    return found ?? const [];
+    return (found ?? const [], drops ?? const []);
   }
 
   /// The native paragraph of [script] for [run], laid out as it was, with the

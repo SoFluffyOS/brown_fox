@@ -100,4 +100,21 @@ void main() {
       expect(_rows(pixels, 60, 0, 60, _red), [34, 35, 36, 37]);
     },
   );
+
+  test(
+    'the underline of a box runs through raised and lowered text inside it '
+    'at the box\'s own place',
+    () async {
+      final doc = layoutHtml(
+        '<p style="margin:0;font:20px/40px Ahem;color:transparent;'
+        'text-decoration:underline red;text-decoration-skip-ink:none">'
+        'aa<sup>bb</sup><sub>cc</sub>dd</p>',
+      );
+      final pixels = await renderPixels(doc, width: 200, height: 50);
+      final under = _rows(pixels, 10, 0, 50, _red);
+      expect(under, isNotEmpty);
+      expect(_rows(pixels, 50, 0, 50, _red), under);
+      expect(_rows(pixels, 85, 0, 50, _red), under);
+    },
+  );
 }

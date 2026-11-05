@@ -176,6 +176,7 @@ final class LaidParagraph implements ui.Paragraph {
       left: left,
       top: top,
       outer: outerDecorations,
+      outerDrops: outerDrops,
       shadowPass: switch (script.shadowPass) {
         final pass? => (text) => script.styles.shadows.colorIn(text, pass),
         null => null,
@@ -195,6 +196,12 @@ final class LaidParagraph implements ui.Paragraph {
   /// The decorating boxes around the block whose lines run through its
   /// text too, outermost first: decorations reach into blocks in the flow.
   List<ComputedStyle> outerDecorations = const [];
+
+  /// How far below the paragraph's baseline each of [outerDecorations]
+  /// draws its lines: the text of a box `vertical-align` raises or lowers
+  /// is decorated from the baseline of the boxes around it, as Chrome
+  /// draws it.
+  List<double> outerDrops = const [];
 
   void _paintText(ui.Canvas canvas, double left, double top) {
     final shifts = lines.textShifts;

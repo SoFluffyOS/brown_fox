@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/layout/baseline_shift.dart';
 import 'package:fluffy_render/src/layout/bidi_controls.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/broken_alt.dart';
@@ -820,33 +821,8 @@ final class InlineBuilder {
     store.marginBottom[node] = 0;
   }
 
-  /// How far `vertical-align` raises the inline box [node] above the
-  /// baseline, as Chrome works it out, or `null` when it stays on it.
-  double? _baselineShift(int node, ComputedStyle style) {
-    final kind = style.kindOf(Prop.verticalAlign);
-    if (kind == ValueKind.length) {
-      // A percentage is of the box's own line height.
-      final lineHeight = engine.text.freshBoxes.lineHeight(style);
-      final shift = LayoutUnit.truncate(
-        style.lengthOf(Prop.verticalAlign, lineHeight),
-      );
-      return switch (shift == 0) {
-        true => null,
-        false => shift,
-      };
-    }
-    final keyword = style.keywordOf(Prop.verticalAlign);
-    if (keyword != Kw.superscript && keyword != Kw.subscript) return null;
-    final parent = _arena.flatParent(node);
-    final parentSize = switch (parent == DocumentArena.noNode) {
-      true => style.fontSize,
-      false => engine.style(parent).fontSize,
-    };
-    return switch (keyword) {
-      Kw.superscript => LayoutUnit.truncate(parentSize / 3 + 1),
-      _ => -LayoutUnit.truncate(parentSize / 5 + 1),
-    };
-  }
+  double? _baselineShift(int node, ComputedStyle style) =>
+      BaselineShift.of(engine, node, style);
 
   /// The atomic boxes added so far packed into lines of [width] by their
   /// own widths alone: text only lengthens a line, so the lines of the

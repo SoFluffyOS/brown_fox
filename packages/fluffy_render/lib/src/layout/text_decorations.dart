@@ -34,8 +34,9 @@ final class TextDecorations {
 
   /// The decorations of the text of [script], laid in [lines] and boxed by
   /// [boxesOf], drawn with the paragraph at [left], [top]; [outer] are the
-  /// decorating boxes around the block, outermost first. `null` when no
-  /// text is decorated.
+  /// decorating boxes around the block, outermost first, each drawing its
+  /// lines from a baseline as far below the paragraph's as [outerDrops]
+  /// says. `null` when no text is decorated.
   static TextDecorations? of(
     ParagraphScript script,
     LineGeometry lines,
@@ -43,6 +44,7 @@ final class TextDecorations {
     required double left,
     required double top,
     List<ComputedStyle> outer = const [],
+    List<double> outerDrops = const [],
     TextShadowPassColor? shadowPass,
   }) {
     final stretches = script.decoratedStretches;
@@ -53,6 +55,12 @@ final class TextDecorations {
     final segments = <DecorationSegment>[];
     // Where each decorating box's last segment is, to join the next to it.
     final lastOf = Map<ComputedStyle, int>.identity();
+    // How far below the paragraph's baseline the boxes around it draw
+    // theirs, where it is the text of a box raised or lowered off them.
+    final drops = Map<ComputedStyle, double>.identity();
+    for (var index = 0; index < outerDrops.length; index++) {
+      if (index < outer.length) drops[outer[index]] = outerDrops[index];
+    }
     for (final stretch in stretches) {
       final boxes = switch (outer.isEmpty) {
         true => stretch.boxes,
@@ -63,10 +71,14 @@ final class TextDecorations {
       for (final box in boxesOf(stretch.start, stretch.end)) {
         if (box.right <= box.left) continue;
         final line = lines.lineAt((box.top + box.bottom) / 2);
-        final baseline = (top + lines.baselineOf(line)).roundToDouble();
+        final own = top + lines.baselineOf(line);
         final from = left + box.left;
         final to = left + box.right;
         for (final decorating in boxes) {
+          final drop = drops[decorating] ?? 0;
+          final baseline = (own + drop).roundToDouble();
+          // Off the text's own baseline the line may cross any glyph.
+          final crosses = ink || drop != 0;
           final index = lastOf[decorating];
           final last = switch (index) {
             final at? => segments[at],
@@ -86,7 +98,7 @@ final class TextDecorations {
               baseline: baseline,
               left: last.left,
               right: to,
-              crossesInk: last.crossesInk || ink,
+              crossesInk: last.crossesInk || crosses,
             );
             continue;
           }
@@ -98,7 +110,7 @@ final class TextDecorations {
             baseline: baseline,
             left: from,
             right: to,
-            crossesInk: ink,
+            crossesInk: crosses,
           ));
         }
       }
