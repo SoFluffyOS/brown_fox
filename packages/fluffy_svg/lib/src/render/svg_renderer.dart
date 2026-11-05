@@ -126,6 +126,7 @@ final class SvgRenderer
   @override
   Affine get deviceTransform {
     readsResolution = true;
+    if (_recordingCopies > 0) _copyReadsPlace = true;
     final canvas = _activeCanvas;
     if (canvas == null) return Affine.identity;
     final m = canvas.getTransform();
@@ -366,6 +367,20 @@ final class SvgRenderer
     _viewportHeight = height;
     _depth = 0;
     _root = svg;
+    _painting++;
+    try {
+      _paintRoot(canvas, svg, opacity: opacity);
+    } finally {
+      _painting--;
+      if (_painting == 0) _forgetInstances();
+    }
+  }
+
+  /// How deep [paintContent] calls are nested, as an `<feImage>` or a
+  /// pattern draws more of the document while it is drawn.
+  var _painting = 0;
+
+  void _paintRoot(ui.Canvas canvas, int svg, {required bool opacity}) {
     canvas.save();
     // The root's own clip, mask, opacity and filter apply to the picture.
     final rootStyle = styles.styleOf(svg);
@@ -908,6 +923,7 @@ final class SvgRenderer
     final name = _atoms.resolve(arena.tagAtom[node]);
     if (_hidden.contains(name)) return;
     if (!_passes(node)) return;
+    elementsDrawn++;
     final (style, copy) = _styleHere(node);
     if (style.isDisplayNone) return;
     if (_depth > 24) return;
@@ -1912,6 +1928,7 @@ final class SvgRenderer
   /// The transform from the user space whose canvas transform is [space]
   /// to the user space [canvas] draws in now.
   Affine _relative(Affine space, ui.Canvas canvas) {
+    if (_recordingCopies > 0) _copyReadsPlace = true;
     final m = canvas.getTransform();
     final current = Affine(m[0], m[1], m[4], m[5], m[12], m[13]);
     final inverse = current.inverse();
@@ -2180,10 +2197,114 @@ final class SvgRenderer
       _element(canvas, target);
       _useSize = null;
     } else {
-      _element(canvas, target);
+      _drawCopy(canvas, target);
     }
     _copyParent = outer;
     canvas.restore();
+  }
+
+  /// Elements drawn since the process started; for tests.
+  static int elementsDrawn = 0;
+
+  /// What copies of an element drew, by the element, the style the copy
+  /// inherits and the viewport, kept while the document is drawn: a copy
+  /// alike to one drawn before is that picture again, as the 27 stars of
+  /// the flag of Brazil, each a dozen elements deep in `<use>`, are.
+  final Map<(int, int, double, double), ui.Picture> _copies = {};
+
+  /// Copies being recorded, and whether one met something that reads
+  /// where it is drawn, which a picture replayed elsewhere would get wrong.
+  var _recordingCopies = 0;
+  var _copyReadsPlace = false;
+
+  void _forgetInstances() {
+    for (final picture in _copies.values) {
+      picture.dispose();
+    }
+    _copies.clear();
+    _copyPlain.clear();
+  }
+
+  /// Draws the copy of [target] a `<use>` shows, from what an alike copy
+  /// drew when it is one whose picture does not depend on where it is.
+  void _drawCopy(ui.Canvas canvas, int target) {
+    final parent = _copyParent;
+    final keeps =
+        parent != null &&
+        parent.scope.isEmpty &&
+        _plainPaints(styles.pool[parent.styleId]) &&
+        _plainCopy(target, 0);
+    if (!keeps) {
+      _element(canvas, target);
+      return;
+    }
+    final key = (target, parent.styleId, _viewportWidth, _viewportHeight);
+    if (_copies[key] case final kept?) {
+      canvas.drawPicture(kept);
+      return;
+    }
+    final recorder = ui.PictureRecorder();
+    final outerReads = _copyReadsPlace;
+    _copyReadsPlace = false;
+    _recordingCopies++;
+    _element(ui.Canvas(recorder), target);
+    _recordingCopies--;
+    final picture = recorder.endRecording();
+    canvas.drawPicture(picture);
+    if (_copyReadsPlace) {
+      picture.dispose();
+    } else {
+      _copies[key] = picture;
+    }
+    _copyReadsPlace = outerReads || _copyReadsPlace;
+  }
+
+  /// Whether the paints [style] passes down are colours, not paint servers
+  /// laid out on the `<use>`'s box or the context's paints.
+  static bool _plainPaints(ComputedStyle style) =>
+      style.kindOf(Prop.fill) != ValueKind.atom &&
+      style.kindOf(Prop.stroke) != ValueKind.atom;
+
+  final Map<int, bool> _copyPlain = {};
+
+  /// Whether [node] and what it holds are shapes, groups and copies of
+  /// such, painted in colours, with no clip, mask, filter, marker, blend or
+  /// effect on the stroke: what they draw depends on nothing but their
+  /// styles and the viewport.
+  bool _plainCopy(int node, int depth) {
+    if (_copyPlain[node] case final known?) return known;
+    if (depth > 8) return false;
+    _copyPlain[node] = false;
+    final plain = _plainHere(node, depth);
+    _copyPlain[node] = plain;
+    return plain;
+  }
+
+  bool _plainHere(int node, int depth) {
+    if (!arena.isElement(node)) return true;
+    final name = _atoms.resolve(arena.tagAtom[node]);
+    if (_hidden.contains(name)) return true;
+    if (name != 'use' && !_drawsInPlace.contains(name)) return false;
+    final style = styles.styleOf(node);
+    final effects =
+        !_plainPaints(style) ||
+        style.rawAtom(Prop.clipPath) >= 0 ||
+        style.rawAtom(Prop.filter) >= 0 ||
+        style.rawAtom(Prop.mixBlendMode) >= 0 ||
+        style.rawAtom(Prop.vectorEffect) >= 0 ||
+        _markers.hasMarkers(style) ||
+        _masking.maskOf(node, style) != DocumentArena.noNode;
+    if (effects) return false;
+    if (name == 'use') {
+      final target = _referenced(node);
+      return target == DocumentArena.noNode || _plainCopy(target, depth + 1);
+    }
+    var child = arena.firstChildIdx[node];
+    while (child != DocumentArena.noNode) {
+      if (!_plainCopy(child, depth + 1)) return false;
+      child = arena.nextSiblingIdx[child];
+    }
+    return true;
   }
 
   // ───────────── text ─────────────

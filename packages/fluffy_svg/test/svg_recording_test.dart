@@ -54,6 +54,44 @@ void main() {
     expect(SvgRenderer.savedElements - before, 1);
   });
 
+  test('copies alike drawn by <use> are drawn once and replayed, as the '
+      'copies they stand for draw them', () async {
+    const star =
+        '<path d="M0 0l2 6h-4z"/><path d="M0 6l2-6h-4z" fill="#08f"/>'
+        '<circle cx="0" cy="3" r="1"/>';
+    final uses = StringBuffer();
+    final inline = StringBuffer();
+    for (var index = 0; index < 30; index++) {
+      final fill = switch (index.isEven) {
+        true => 'red',
+        false => 'green',
+      };
+      final x = 4 + (index % 10) * 9;
+      final y = 4 + (index ~/ 10) * 10;
+      uses.write('<use href="#s" x="$x" y="$y" fill="$fill"/>');
+      inline.write(
+        '<g transform="translate($x $y)" fill="$fill">'
+        '<g transform="scale(1.2)">$star</g></g>',
+      );
+    }
+    final copies = SvgImage.parse(
+      '$_svg viewBox="0 0 96 36"><defs><g id="s" transform="scale(1.2)">'
+      '$star</g></defs>$uses</svg>',
+      record: false,
+    );
+    final expanded = SvgImage.parse(
+      '$_svg viewBox="0 0 96 36">$inline</svg>',
+      record: false,
+    );
+    if (copies == null || expanded == null) fail('no picture');
+    final before = SvgRenderer.elementsDrawn;
+    final drawn = await pixels(copies, 192, 72);
+    // The 30 uses and one copy of each colour; each of the 30 copies drew
+    // its group and three shapes before.
+    expect(SvgRenderer.elementsDrawn - before, lessThanOrEqualTo(40));
+    expect(drawn, await pixels(expanded, 192, 72));
+  });
+
   group('a picture recorded when parsed', () {
     test('one with a viewBox or a size of its own is recorded right after '
         'the parse returns, or by a draw that comes first', () async {
