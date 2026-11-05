@@ -102,13 +102,23 @@ class _HtmlDocumentViewState extends State<HtmlDocumentView> {
   DocumentSource _sourceFor(BuildContext context) {
     final sheets = _sheetsFor(context);
     final current = _source;
-    final reparse =
-        current == null ||
-        current.html != widget.html ||
-        !identical(current.fonts, _fonts);
-    if (!reparse) {
+    final remake = current == null || !identical(current.fonts, _fonts);
+    if (!remake) {
+      final builderChanged = !identical(_builtWith, widget.slotBuilder);
+      if (current.html != widget.html) {
+        final kept = current.update(widget.html);
+        current.setSheets(sheets);
+        _collectSlots(
+          current,
+          from: switch (builderChanged) {
+            true => 0,
+            false => kept,
+          },
+        );
+        return current;
+      }
       current.setSheets(sheets);
-      if (!identical(_builtWith, widget.slotBuilder)) _collectSlots(current);
+      if (builderChanged) _collectSlots(current);
       return current;
     }
     current?.dispose();
@@ -133,7 +143,12 @@ class _HtmlDocumentViewState extends State<HtmlDocumentView> {
 
   /// Asks the builder about every element, in document order, and skips
   /// what is inside an element a widget stands in for.
-  void _collectSlots(DocumentSource source) {
+  ///
+  /// With [from], the first node an update made again, the widgets of the
+  /// elements before it stay as they were, the same objects, so Flutter
+  /// builds none of them again, and only the elements from [from] on are
+  /// asked about.
+  void _collectSlots(DocumentSource source, {int from = 0}) {
     _builtWith = widget.slotBuilder;
     final builder = widget.slotBuilder;
     if (builder == null) {
@@ -142,24 +157,41 @@ class _HtmlDocumentViewState extends State<HtmlDocumentView> {
     }
     final document = source.document;
     final arena = document.arena;
-    final found = <_Slot>[];
     final element = HtmlSlotElement(arena, 0);
-    void visit(int node) {
-      var child = arena.firstChildIdx[node];
-      while (child != DocumentArena.noNode) {
-        if (arena.isElement(child)) {
-          final slot = builder(element..moveTo(child));
-          if (slot != null) {
-            found.add((node: child, slot: slot));
-          } else {
-            visit(child);
-          }
-        }
-        child = arena.nextSiblingIdx[child];
+    final found = <_Slot>[];
+    late void Function(int node) visitChildren;
+    void visitChild(int child) {
+      if (!arena.isElement(child)) return;
+      final slot = builder(element..moveTo(child));
+      if (slot != null) {
+        found.add((node: child, slot: slot));
+        return;
       }
+      visitChildren(child);
     }
 
-    visit(0);
+    visitChildren = (node) {
+      var child = arena.firstChildIdx[node];
+      while (child != DocumentArena.noNode) {
+        visitChild(child);
+        child = arena.nextSiblingIdx[child];
+      }
+    };
+
+    final keeps =
+        from > 0 && from <= arena.length && _keepsSlotsBefore(arena, from);
+    switch (keeps) {
+      case true:
+        found.addAll(_slots.where((slot) => slot.node < from));
+        // What the update made follows the kept nodes: the nodes from
+        // [from] on are the children of the cut's ancestors after them,
+        // each made after its kept siblings.
+        for (var node = from; node < arena.length; node++) {
+          if (arena.parentIdx[node] < from) visitChild(node);
+        }
+      case false:
+        visitChildren(0);
+    }
     final changed =
         found.length != _slots.length ||
         [
@@ -176,6 +208,16 @@ class _HtmlDocumentViewState extends State<HtmlDocumentView> {
       document.notifyChanged();
     }
     _slots = found;
+  }
+
+  /// Whether the widgets of the elements before [from] can stay: none of
+  /// them holds a node the update made again.
+  bool _keepsSlotsBefore(DocumentArena arena, int from) {
+    for (final (:node, slot: _) in _slots) {
+      if (node >= from) continue;
+      if (node + arena.subtreeSize[node] > from) return false;
+    }
+    return true;
   }
 
   @override

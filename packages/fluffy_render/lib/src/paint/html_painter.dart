@@ -258,9 +258,12 @@ final class HtmlPainter {
       _engine.scrolledAcross - _engine.acrossAtLayout;
 
   /// Paints the document for the document-space rectangle [visible].
-  void paint(ui.Canvas canvas, ui.Rect visible) {
+  /// [scrollY], where the view's top stands for fixed and sticky boxes, is
+  /// the top of [visible] unless given: a page drawn a band at a time
+  /// gives the scroll offset the whole page has.
+  void paint(ui.Canvas canvas, ui.Rect visible, {double? scrollY}) {
     _splitsMoving = false;
-    _paintDocument(canvas, visible);
+    _paintDocument(canvas, visible, scrollY: scrollY);
   }
 
   final List<_Moving> _moving = [];
@@ -460,11 +463,11 @@ final class HtmlPainter {
     _closeContext(context);
   }
 
-  void _paintDocument(ui.Canvas canvas, ui.Rect visible) {
+  void _paintDocument(ui.Canvas canvas, ui.Rect visible, {double? scrollY}) {
     _decoration.scale = _engine.deviceScale;
     boxesPainted = 0;
     _accumulated.clear();
-    _scrollY = visible.top;
+    _scrollY = scrollY ?? visible.top;
     final root = _engine.rootElement();
     if (root == DocumentArena.noNode) return;
     _backgroundSource = _canvasSource(root);

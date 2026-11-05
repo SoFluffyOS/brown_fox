@@ -11,15 +11,19 @@ import 'package:flutter/foundation.dart';
 /// a few lines again takes well under a millisecond.
 final class DocumentSource extends ChangeNotifier {
   DocumentSource({
-    required this.html,
+    required String html,
     required List<String> sheets,
     required this.fonts,
     required this.atoms,
     required this.stylePool,
     this.textStyles,
-  }) : _sheets = sheets;
+  }) : _html = html,
+       _sheets = sheets;
 
-  final String html;
+  String _html;
+
+  /// The markup shown.
+  String get html => _html;
   final FontResolver fonts;
   final AtomTable atoms;
   final StylePool stylePool;
@@ -86,6 +90,48 @@ final class DocumentSource extends ChangeNotifier {
 
   void _repainted() => (repaints as _Repaints).notify();
 
+  /// Whether the markup was updated since the document was last let go of,
+  /// as a streamed reply is: a view keeps the document while updates may
+  /// follow, so each parses only what changed.
+  bool get streaming => _streaming;
+  var _streaming = false;
+
+  /// Shows [html] in place of the markup. When it starts as the markup
+  /// did, as a reply streamed into the page grows, the elements before the
+  /// first that changed keep their nodes, styles, boxes and paragraphs
+  /// ([FluffyDocument.reparseTail]), and only what follows is parsed,
+  /// styled and laid out again.
+  ///
+  /// Returns the first node made again: the nodes before it are the same
+  /// elements as before. `0` means the page is made again whole, and
+  /// [generation] moves on when it is.
+  int update(String html) {
+    if (html == _html) return _document?.arena.length ?? 0;
+    _html = html;
+    _streaming = true;
+    final document = _document;
+    if (document == null) {
+      notifyListeners();
+      return 0;
+    }
+    final cut = document.reparseTail(StringSourceText(_standards(html)));
+    if (cut == DocumentArena.noNode) {
+      _dropDocument(document);
+      notifyListeners();
+      return 0;
+    }
+    _changedFrom = cut;
+    document.notifyChanged();
+    _changedFrom = 0;
+    return cut;
+  }
+
+  /// While listeners hear of an [update] that kept the first nodes of the
+  /// page, the first node it made again; `0` while they hear of any other
+  /// change, which may reach anywhere in the page.
+  int get changedFrom => _changedFrom;
+  var _changedFrom = 0;
+
   /// Restyles the page with [sheets], without parsing it again.
   void setSheets(List<String> sheets) {
     if (listEquals(sheets, _sheets)) return;
@@ -105,8 +151,13 @@ final class DocumentSource extends ChangeNotifier {
 
   /// Lets the document go; the next use makes it again.
   void release() {
+    _streaming = false;
     final document = _document;
     if (document == null) return;
+    _dropDocument(document);
+  }
+
+  void _dropDocument(FluffyDocument document) {
     _document = null;
     document
       ..removeListener(notifyListeners)

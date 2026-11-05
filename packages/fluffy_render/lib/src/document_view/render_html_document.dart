@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
@@ -84,6 +85,9 @@ class RenderHtmlDocument extends RenderBox
     _resetSelection();
     _laidOut = false;
     _pictureStale = true;
+    _stableTop = 0;
+    _keptBefore = 0;
+    _shownText = null;
     markNeedsLayout();
   }
 
@@ -121,6 +125,7 @@ class RenderHtmlDocument extends RenderBox
     if (value == _viewportHeight) return;
     _viewportHeight = value;
     _contentChanged = true;
+    _keptBefore = 0;
     markNeedsLayout();
   }
 
@@ -135,6 +140,7 @@ class RenderHtmlDocument extends RenderBox
   }
 
   void _sourceChanged() {
+    _keptBefore = math.min(_keptBefore, _source.changedFrom);
     _contentChanged = true;
     _pictureStale = true;
     markNeedsLayout();
@@ -142,6 +148,7 @@ class RenderHtmlDocument extends RenderBox
 
   void _repainted() {
     _pictureStale = true;
+    _stableTop = 0;
     markNeedsPaint();
   }
 
@@ -166,6 +173,7 @@ class RenderHtmlDocument extends RenderBox
     }
     _tap.dispose();
     _dropPainter();
+    _dropBands();
     _picture?.dispose();
     _picture = null;
     _cancelRelease();
@@ -319,20 +327,32 @@ class RenderHtmlDocument extends RenderBox
       _layingOut = false;
     }
     _placeSlots();
+    final keptBefore = [
+      switch (widthChanged) {
+        true => 0,
+        false => _keptBefore,
+      },
+      ...changed,
+    ].reduce(math.min);
+    _keptBefore = _allKept;
+    _noteStableTop(keptBefore, changed);
     _laidOutSize = Size(width, contentHeight);
     size = constraints.constrain(_laidOutSize);
+    _shownText = null;
     _laidOut = true;
     _contentChanged = false;
     _pictureStale = true;
     markNeedsPaint();
-    _readText();
+    _readText(keptBefore: keptBefore);
     // A small page of text alone is drawn and let go of at once, so a frame
     // that lays out many, as a chat does as it opens, holds one document at
     // a time. One with widgets keeps it while they settle, as highlighted
     // code and diagrams change their size once they are ready.
     _cancelRelease();
     if (!_source.releasable) return;
-    if (_slots.isNotEmpty) {
+    // A page being streamed into keeps its document between updates, so
+    // each parses and lays out only what changed.
+    if (_slots.isNotEmpty || _source.streaming) {
       _scheduleRelease();
       return;
     }
@@ -428,12 +448,75 @@ class RenderHtmlDocument extends RenderBox
 
   // Painting.
 
-  /// The page as last drawn, replayed until it changes.
+  /// The page as last drawn: bands from its top, kept while updates change
+  /// only what is below them, as a reply streamed into the page does, and
+  /// the rest of the page under them in [_picture], recorded again at each
+  /// change. A long reply so records about as much at each update as it
+  /// changed, not the whole page.
+  final List<({double top, double bottom, ui.Picture picture})> _bands = [];
   ui.Picture? _picture;
 
+  /// How far down the page nothing drawn changed since the page was last
+  /// recorded; bands below it are dropped at the next recording.
+  var _stableTop = 0.0;
+
+  /// The first node the updates since the last layout made again
+  /// ([DocumentSource.changedFrom]); [_allKept] when none did.
+  var _keptBefore = _allKept;
+  static const int _allKept = 1 << 30;
+
+  /// How tall a stretch of the page that stays must be before it is kept
+  /// as a band of its own.
+  static const double bandHeight = 512;
+
   /// Bytes of the recording the view replays, for tests and profiling.
-  int get recordedBytes => _picture?.approximateBytesUsed ?? 0;
+  int get recordedBytes => [
+    for (final band in _bands) band.picture,
+    ?_picture,
+  ].fold(0, (bytes, picture) => bytes + picture.approximateBytesUsed);
+
+  /// Bands kept from earlier recordings, for tests and profiling.
+  int get bandCount => _bands.length;
   var _pictureStale = true;
+
+  /// Lowers [_stableTop] to the top of what the layout just made may have
+  /// changed: the last element the update kept before [keptBefore], whose
+  /// style may follow from what comes after it, and the widgets that
+  /// changed size.
+  void _noteStableTop(int keptBefore, List<int> resized) {
+    final engine = document.layout;
+    var top = switch (keptBefore) {
+      0 => 0.0,
+      _allKept => double.infinity,
+      _ => _topOfLastKept(keptBefore),
+    };
+    for (final node in resized) {
+      if (node >= document.arena.length) continue;
+      top = math.min(top, engine.borderBoxInDocument(node).top);
+    }
+    _stableTop = math.min(_stableTop, top);
+  }
+
+  double _topOfLastKept(int keptBefore) {
+    final document = this.document;
+    final arena = document.arena;
+    final body = document.byTag('body');
+    if (body == DocumentArena.noNode) return 0;
+    var child = arena.lastChildIdx[body];
+    while (child != DocumentArena.noNode &&
+        (child >= keptBefore || !arena.isElement(child))) {
+      child = arena.prevSiblingIdx[child];
+    }
+    if (child == DocumentArena.noNode) return 0;
+    return document.layout.borderBoxInDocument(child).top;
+  }
+
+  void _dropBands() {
+    for (final band in _bands) {
+      band.picture.dispose();
+    }
+    _bands.clear();
+  }
 
   @override
   void paint(PaintingContext context, Offset offset) {
@@ -441,6 +524,9 @@ class RenderHtmlDocument extends RenderBox
     final canvas = context.canvas
       ..save()
       ..translate(offset.dx, offset.dy);
+    for (final band in _bands) {
+      canvas.drawPicture(band.picture);
+    }
     if (_picture case final picture?) canvas.drawPicture(picture);
     _paintSelection(canvas);
     canvas.restore();
@@ -455,12 +541,52 @@ class RenderHtmlDocument extends RenderBox
   }
 
   void _record() {
-    final recorder = ui.PictureRecorder();
-    _livePainter.paint(Canvas(recorder), Offset.zero & size);
+    final stable = math.min(_stableTop, size.height).floorToDouble();
+    _stableTop = double.infinity;
+    while (_bands.isNotEmpty && _bands.last.bottom > stable) {
+      _bands.removeLast().picture.dispose();
+    }
+    var top = switch (_bands.isEmpty) {
+      true => 0.0,
+      false => _bands.last.bottom,
+    };
+    if (stable - top >= bandHeight) {
+      _bands.add((top: top, bottom: stable, picture: _recordBand(top, stable)));
+      top = stable;
+    }
     _picture?.dispose();
-    _picture = recorder.endRecording();
+    _picture = _recordBand(top, double.infinity);
     _pictureStale = false;
     document.markPainted();
+  }
+
+  /// Records what the page draws from [top] to [bottom], clipped to it:
+  /// bands drawn one over the other make the picture of the whole page,
+  /// which reaches past its sides and its ends as it did in one piece.
+  ui.Picture _recordBand(double top, double bottom) {
+    const far = 1e9;
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder)
+      ..clipRect(
+        Rect.fromLTRB(
+          -far,
+          switch (top) {
+            0 => -far,
+            _ => top,
+          },
+          far,
+          math.min(bottom, far),
+        ),
+        doAntiAlias: false,
+      );
+    final visible = Rect.fromLTRB(
+      0,
+      top,
+      size.width,
+      math.max(top, math.min(bottom, size.height)),
+    );
+    _livePainter.paint(canvas, visible, scrollY: 0);
+    return recorder.endRecording();
   }
 
   // Letting the document go at rest.
@@ -478,7 +604,7 @@ class RenderHtmlDocument extends RenderBox
 
   void _scheduleRelease() {
     if (!_source.releasable || !_source.isLoaded || _release != null) return;
-    final wait = switch (_slots.isEmpty) {
+    final wait = switch (_slots.isEmpty && !_source.streaming) {
       true => Duration.zero,
       false => settleTime,
     };
@@ -497,7 +623,7 @@ class RenderHtmlDocument extends RenderBox
     final selecting = _pieces.any((piece) => piece?.range != null);
     if (selecting) return;
     final document = _source.document;
-    _shownTextAtRest = _readShownText(document);
+    _shownTextAtRest = shownText;
     _linksAtRest = _readLinks(document);
     for (final piece in _pieces) {
       piece?.rest();
@@ -659,11 +785,19 @@ class RenderHtmlDocument extends RenderBox
     if (!_source.isLoaded) {
       if (_shownTextAtRest case final text?) return text;
     }
-    return _readShownText(document);
+    return _shownText ??= _readShownText(document);
   }
 
-  static String _readShownText(FluffyDocument document) {
-    final text = DocumentText.read(document, const []);
+  /// The text [shownText] read since the page was last laid out.
+  String? _shownText;
+
+  String _readShownText(FluffyDocument document) {
+    // In a selection area the layout read the page's text already.
+    final readByLayout = _registrar != null && _text.runs.isNotEmpty;
+    final text = switch (readByLayout) {
+      true => _text,
+      false => DocumentText.read(document, const []),
+    };
     if (text.runs.isEmpty) return '';
     return text.textBetween(
       (run: 0, offset: 0),
@@ -794,13 +928,25 @@ class RenderHtmlDocument extends RenderBox
 
   /// Reads the text of the layout just made and gives each piece of it
   /// between widgets a [TextPiece] in the selection area.
-  void _readText({bool force = false}) {
+  ///
+  /// The text of the blocks before [keptBefore], the first node changed
+  /// since the last read, is taken over, and the pieces wholly in it keep
+  /// what they worked out.
+  void _readText({bool force = false, int keptBefore = 0}) {
     final registrar = _registrar;
     if (registrar == null && !force) return;
     final nodes = _slots.keys.toList()..sort();
     _slotNodes = nodes;
-    _text = DocumentText.read(document, nodes);
+    final prior = _text;
+    _text = DocumentText.read(
+      document,
+      nodes,
+      prior: prior,
+      keptBefore: keptBefore,
+    );
     if (registrar == null) return;
+    final firstChanged = _text.firstChangedRun(prior);
+    final keptSlots = nodes.where((node) => node < keptBefore).length;
     _blockRects = [
       for (final node in nodes)
         switch (_slots[node]) {
@@ -827,7 +973,9 @@ class RenderHtmlDocument extends RenderBox
         continue;
       }
       if (existing != null) {
-        existing.layoutChanged();
+        final runs = _text.pieces[index];
+        final same = index < keptSlots && runs.last.run < firstChanged;
+        if (!same) existing.layoutChanged();
         continue;
       }
       final piece = TextPiece(this, index);
@@ -877,6 +1025,7 @@ class RenderHtmlDocument extends RenderBox
     for (final piece in _pieces) {
       if (piece == null) continue;
       final (startLink, endLink) = piece.handles;
+      if (startLink == null && endLink == null) continue;
       final geometry = piece.value;
       if ((startLink, geometry.startSelectionPoint) case (
         final link?,

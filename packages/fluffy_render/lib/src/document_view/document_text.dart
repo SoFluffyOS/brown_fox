@@ -51,8 +51,27 @@ final class DocumentText {
 
   /// Reads the paragraphs of [document]'s last layout. [slots] are the
   /// elements widgets stand in for, in document order.
-  factory DocumentText.read(FluffyDocument document, List<int> slots) {
+  ///
+  /// The paragraphs of [prior], the text read before, whose blocks lie
+  /// wholly before node [keptBefore] and which layout kept as they were,
+  /// in the same place, are taken over as they are: an update to the end
+  /// of a long page reads the text of what it changed.
+  factory DocumentText.read(
+    FluffyDocument document,
+    List<int> slots, {
+    DocumentText? prior,
+    int keptBefore = 0,
+  }) {
     final engine = document.layout;
+    final arena = document.arena;
+    final kept = Map<InlineRun, TextRun>.identity();
+    if (prior != null && keptBefore > 0 && arena.isLinear) {
+      for (final textRun in prior.runs) {
+        final block = textRun.run.block;
+        if (block + arena.subtreeSize[block] > keptBefore) continue;
+        kept[textRun.run] = textRun;
+      }
+    }
     final runs = <TextRun>[];
     final pieces = List<List<PieceRun>>.generate(
       slots.length + 1,
@@ -66,13 +85,11 @@ final class DocumentText {
       for (final run in blockRuns) {
         if (run.spans.isEmpty) continue;
         final index = runs.length;
-        runs.add(
-          TextRun(
-            run,
-            ui.Offset(box.left + run.x, box.top + run.y),
-            _runText(run),
-          ),
-        );
+        final origin = ui.Offset(box.left + run.x, box.top + run.y);
+        runs.add(switch (kept[run]) {
+          final same? when same.origin == origin => same,
+          _ => TextRun(run, origin, _runText(run)),
+        });
         _cut(run, index, slots, pieces, slotPlaces);
       }
     }
@@ -88,6 +105,15 @@ final class DocumentText {
 
   final List<TextRun> runs;
   final List<List<PieceRun>> pieces;
+
+  /// The first paragraph that is not the one [prior] read in its place.
+  int firstChangedRun(DocumentText prior) {
+    final shared = math.min(runs.length, prior.runs.length);
+    for (var index = 0; index < shared; index++) {
+      if (!identical(runs[index], prior.runs[index])) return index;
+    }
+    return shared;
+  }
 
   /// Where each widget stands in the text.
   final List<TextPlace?> slotPlaces;
