@@ -165,6 +165,19 @@ final class ControlState {
     if (_indeterminate.contains(source)) _indeterminate.add(copy);
   }
 
+  /// Forgets the state of the nodes from [first] on, which
+  /// [DocumentArena.truncate] dropped.
+  void forgetFrom(int first) {
+    bool dropped(int node) => node >= first;
+    _values.removeWhere((node, _) => dropped(node));
+    _checkedness.removeWhere((node, _) => dropped(node));
+    _selectedness.removeWhere((node, _) => dropped(node));
+    _indeterminate.removeWhere(dropped);
+    _customValidity.removeWhere((node, _) => dropped(node));
+    _interacted.removeWhere(dropped);
+    _selections.removeWhere((node, _) => dropped(node));
+  }
+
   void clear() {
     _values.clear();
     _checkedness.clear();

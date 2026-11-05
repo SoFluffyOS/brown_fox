@@ -96,6 +96,17 @@ final class InternalsState {
     _values.remove(node);
   }
 
+  /// Forgets what the nodes from [first] on kept, which
+  /// [DocumentArena.truncate] dropped.
+  void forgetFrom(int first) {
+    bool dropped(int node) => node >= first;
+    _formAssociated.removeWhere(dropped);
+    _states.removeWhere((node, _) => dropped(node));
+    _flags.removeWhere((node, _) => dropped(node));
+    _messages.removeWhere((node, _) => dropped(node));
+    _values.removeWhere((node, _) => dropped(node));
+  }
+
   void clear() {
     _formAssociated.clear();
     _states.clear();

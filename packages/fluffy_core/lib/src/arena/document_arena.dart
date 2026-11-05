@@ -270,6 +270,99 @@ final class DocumentArena {
     _sources.clear();
   }
 
+  /// Whether [truncate] can drop the nodes from [first] on: the tree is as
+  /// the parser made it, in pre-order with nothing made by script or style
+  /// past the parsed nodes, and holds no shadow roots, top layer or
+  /// template contents.
+  bool canTruncate(int first) =>
+      isLinear &&
+      first > 0 &&
+      first <= _length &&
+      shadow.isEmpty &&
+      topLayer.isEmpty &&
+      templateContents.isEmpty;
+
+  /// Drops the nodes from [first] on, so a parse can go on from there as
+  /// the document's markup grows or changes at its end
+  /// ([canTruncate] must hold).
+  ///
+  /// In pre-order every node from [first] on is [first], a node under it or
+  /// a later sibling of it or of one of its ancestors, so what stays is the
+  /// nodes before it, a tree on its own: the ancestors of [first] lose their
+  /// trailing children and their [subtreeSize] ends at [first], and the tree
+  /// stays linear. A parse that appends from here keeps it so, and the
+  /// nodes it adds take the dropped indices, which callers that keep
+  /// anything per node must forget first. Attributes and class atoms go
+  /// with their nodes, which the parser gave them in node order.
+  void truncate(int first) {
+    assert(canTruncate(first), 'truncate needs a parsed, linear tree');
+    if (first >= _length) return;
+    final parent = parentIdx[first];
+    final previous = prevSiblingIdx[first];
+    switch (previous == noNode) {
+      case true:
+        if (parent != noNode) firstChildIdx[parent] = noNode;
+      case false:
+        nextSiblingIdx[previous] = noNode;
+    }
+    if (parent != noNode) lastChildIdx[parent] = previous;
+    for (var cursor = parent; cursor != noNode; cursor = parentIdx[cursor]) {
+      final above = parentIdx[cursor];
+      if (above != noNode) {
+        // An ancestor of [first] is the last child its parent keeps.
+        nextSiblingIdx[cursor] = noNode;
+        lastChildIdx[above] = cursor;
+      }
+      subtreeSize[cursor] = first - cursor;
+    }
+    var attrEnd = _attrLength;
+    var classEnd = _classPoolLength;
+    for (var node = first; node < _length; node++) {
+      final slot = firstAttr[node];
+      if (slot != noNode && slot < attrEnd) attrEnd = slot;
+      if (classCount[node] > 0 && classStart[node] < classEnd) {
+        classEnd = classStart[node];
+      }
+    }
+    _length = first;
+    _attrLength = attrEnd;
+    _classPoolLength = classEnd;
+    bool dropped(int node) => node >= first;
+    final lostIds = <int>{};
+    idIndex.removeWhere((id, node) {
+      if (!dropped(node)) return false;
+      lostIds.add(id);
+      return true;
+    });
+    if (lostIds.isNotEmpty) {
+      // An id a dropped element took from a kept one goes back to it.
+      for (var node = 0; node < first; node++) {
+        final id = idAtom[node];
+        if (lostIds.contains(id)) idIndex.putIfAbsent(id, () => node);
+      }
+      _sharedIds = null;
+    }
+    _firstById.clear();
+    _firstByIdKey = (-1, -1, -1);
+    textOverrides.removeWhere((node, _) => dropped(node));
+    attrOverrides.removeWhere((node, _) => dropped(node));
+    eventListeners.removeWhere((node, _) => dropped(node));
+    pseudoNodes.removeWhere((key, _) => dropped(key ~/ 2));
+    definedElements.removeWhere(dropped);
+    controls.forgetFrom(first);
+    internals.forgetFrom(first);
+    structureVersion++;
+    attributeVersion++;
+  }
+
+  /// Puts [source] in place of the buffer [id] that text spans point into,
+  /// for markup that grew or changed at its end: the spans of the nodes
+  /// kept must read the same in it.
+  void replaceSource(int id, SourceText source) {
+    if (id < 0 || id >= _sources.length) return;
+    _sources[id] = source;
+  }
+
   /// The lanes a parse filled, trimmed to what is in use, for a parse made
   /// on a worker isolate.
   ArenaLanes exportLanes() {
