@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 /// Where parsed path data goes: lines, curves and closes, in absolute
@@ -72,83 +73,60 @@ abstract final class SvgPathParser {
     var startY = 0.0;
     var lastControlX = 0.0;
     var lastControlY = 0.0;
-    var previous = '';
-    var command = '';
+    var previous = 0;
+    var command = 0;
+    final v = reader.values;
     while (true) {
       reader.skipSeparators();
       if (reader.atEnd) break;
       final letter = reader.peekCommand();
-      if (letter != null) {
+      if (letter != 0) {
         command = letter;
         reader.advance();
-      } else if (command.isEmpty) {
+      } else if (command == 0) {
         break;
-      } else if (command == 'M') {
-        command = 'L';
-      } else if (command == 'm') {
-        command = 'l';
-      } else if (command == 'Z' || command == 'z') {
+      } else if (command == _upperM) {
+        command = _upperL;
+      } else if (command == _lowerM) {
+        command = _lowerL;
+      } else if (command == _upperZ || command == _lowerZ) {
         break;
       }
       sink.command();
-      final relative = command.toLowerCase() == command;
-      final upper = command.toUpperCase();
+      // Lower-case letters are 0x20 above their capitals.
+      final relative = command >= 0x61;
+      final upper = command & ~0x20;
+      final dx = switch (relative) {
+        true => x,
+        false => 0.0,
+      };
+      final dy = switch (relative) {
+        true => y,
+        false => 0.0,
+      };
       switch (upper) {
-        case 'M':
-          final nx = reader.number();
-          final ny = reader.number();
-          if (nx == null || ny == null) return;
-          x = switch (relative) {
-            true => x + nx,
-            false => nx,
-          };
-          y = switch (relative) {
-            true => y + ny,
-            false => ny,
-          };
+        case _upperM:
+          if (!reader.numbers(2)) return;
+          x = v[0] + dx;
+          y = v[1] + dy;
           path.moveTo(x, y);
           startX = x;
           startY = y;
-        case 'L':
-          final nx = reader.number();
-          final ny = reader.number();
-          if (nx == null || ny == null) return;
-          x = switch (relative) {
-            true => x + nx,
-            false => nx,
-          };
-          y = switch (relative) {
-            true => y + ny,
-            false => ny,
-          };
+        case _upperL:
+          if (!reader.numbers(2)) return;
+          x = v[0] + dx;
+          y = v[1] + dy;
           path.lineTo(x, y);
-        case 'H':
-          final nx = reader.number();
-          if (nx == null) return;
-          x = switch (relative) {
-            true => x + nx,
-            false => nx,
-          };
+        case _upperH:
+          if (!reader.numbers(1)) return;
+          x = v[0] + dx;
           path.lineTo(x, y);
-        case 'V':
-          final ny = reader.number();
-          if (ny == null) return;
-          y = switch (relative) {
-            true => y + ny,
-            false => ny,
-          };
+        case _upperV:
+          if (!reader.numbers(1)) return;
+          y = v[0] + dy;
           path.lineTo(x, y);
-        case 'C':
-          final v = reader.numbers(6);
-          if (v == null) return;
-          final dx = switch (relative) {
-            true => x,
-            false => 0.0,
-          };
-          final dy = switch (relative) {
-            true => y,
-            false => 0.0,
-          };
+        case _upperC:
+          if (!reader.numbers(6)) return;
           path.cubicTo(
             v[0] + dx,
             v[1] + dy,
@@ -161,18 +139,9 @@ abstract final class SvgPathParser {
           lastControlY = v[3] + dy;
           x = v[4] + dx;
           y = v[5] + dy;
-        case 'S':
-          final v = reader.numbers(4);
-          if (v == null) return;
-          final dx = switch (relative) {
-            true => x,
-            false => 0.0,
-          };
-          final dy = switch (relative) {
-            true => y,
-            false => 0.0,
-          };
-          final afterCurve = previous == 'C' || previous == 'S';
+        case _upperS:
+          if (!reader.numbers(4)) return;
+          final afterCurve = previous == _upperC || previous == _upperS;
           final c1x = switch (afterCurve) {
             true => 2 * x - lastControlX,
             false => x,
@@ -186,34 +155,16 @@ abstract final class SvgPathParser {
           lastControlY = v[1] + dy;
           x = v[2] + dx;
           y = v[3] + dy;
-        case 'Q':
-          final v = reader.numbers(4);
-          if (v == null) return;
-          final dx = switch (relative) {
-            true => x,
-            false => 0.0,
-          };
-          final dy = switch (relative) {
-            true => y,
-            false => 0.0,
-          };
+        case _upperQ:
+          if (!reader.numbers(4)) return;
           path.quadraticBezierTo(v[0] + dx, v[1] + dy, v[2] + dx, v[3] + dy);
           lastControlX = v[0] + dx;
           lastControlY = v[1] + dy;
           x = v[2] + dx;
           y = v[3] + dy;
-        case 'T':
-          final v = reader.numbers(2);
-          if (v == null) return;
-          final dx = switch (relative) {
-            true => x,
-            false => 0.0,
-          };
-          final dy = switch (relative) {
-            true => y,
-            false => 0.0,
-          };
-          final afterQuad = previous == 'Q' || previous == 'T';
+        case _upperT:
+          if (!reader.numbers(2)) return;
+          final afterQuad = previous == _upperQ || previous == _upperT;
           final cx = switch (afterQuad) {
             true => 2 * x - lastControlX,
             false => x,
@@ -227,35 +178,20 @@ abstract final class SvgPathParser {
           lastControlY = cy;
           x = v[0] + dx;
           y = v[1] + dy;
-        case 'A':
-          final rx = reader.number();
-          final ry = reader.number();
-          final rotation = reader.number();
+        case _upperA:
+          if (!reader.numbers(3)) return;
+          final rx = v[0];
+          final ry = v[1];
+          final rotation = v[2];
           final large = reader.flag();
           final sweep = reader.flag();
-          final nx = reader.number();
-          final ny = reader.number();
-          if (rx == null ||
-              ry == null ||
-              rotation == null ||
-              large == null ||
-              sweep == null ||
-              nx == null ||
-              ny == null) {
-            return;
-          }
-          final ex = switch (relative) {
-            true => x + nx,
-            false => nx,
-          };
-          final ey = switch (relative) {
-            true => y + ny,
-            false => ny,
-          };
-          _arc(path, x, y, rx, ry, rotation, large, sweep, ex, ey);
+          if (large < 0 || sweep < 0 || !reader.numbers(2)) return;
+          final ex = v[0] + dx;
+          final ey = v[1] + dy;
+          _arc(path, x, y, rx, ry, rotation, large == 1, sweep == 1, ex, ey);
           x = ex;
           y = ey;
-        case 'Z':
+        case _upperZ:
           path.close();
           x = startX;
           y = startY;
@@ -264,8 +200,21 @@ abstract final class SvgPathParser {
       }
       previous = upper;
     }
-    return;
   }
+
+  static const int _upperA = 0x41;
+  static const int _upperC = 0x43;
+  static const int _upperH = 0x48;
+  static const int _upperL = 0x4C;
+  static const int _upperM = 0x4D;
+  static const int _upperQ = 0x51;
+  static const int _upperS = 0x53;
+  static const int _upperT = 0x54;
+  static const int _upperV = 0x56;
+  static const int _upperZ = 0x5A;
+  static const int _lowerL = 0x6C;
+  static const int _lowerM = 0x6D;
+  static const int _lowerZ = 0x7A;
 
   /// Adds an elliptical arc as cubic curves, following the SVG
   /// endpoint-to-center conversion.
@@ -360,17 +309,21 @@ abstract final class SvgPathParser {
 }
 
 final class _Reader {
-  _Reader(this.text);
+  _Reader(this.text) : length = text.length;
 
   final String text;
+  final int length;
   var index = 0;
 
-  bool get atEnd => index >= text.length;
+  /// The numbers [numbers] read last.
+  final Float64List values = Float64List(6);
+
+  bool get atEnd => index >= length;
 
   void advance() => index++;
 
   void skipSeparators() {
-    while (index < text.length) {
+    while (index < length) {
       final unit = text.codeUnitAt(index);
       if (unit == 0x20 ||
           unit == 0x2C ||
@@ -385,31 +338,70 @@ final class _Reader {
     }
   }
 
-  /// The command letter at the cursor, or `null` when a number is next.
-  String? peekCommand() {
+  /// The command letter at the cursor, or 0 when a number is next.
+  int peekCommand() {
     final unit = text.codeUnitAt(index);
     final isLetter =
         (unit >= 0x41 && unit <= 0x5A) || (unit >= 0x61 && unit <= 0x7A);
-    if (!isLetter) return null;
-    final letter = text[index];
-    if (letter == 'e' || letter == 'E') return null;
-    return letter;
+    if (!isLetter || unit == 0x45 || unit == 0x65) return 0;
+    return unit;
   }
+
+  /// Reads [count] numbers into [values]; false when one is missing.
+  bool numbers(int count) {
+    for (var at = 0; at < count; at++) {
+      final value = number();
+      if (value == null) return false;
+      values[at] = value;
+    }
+    return true;
+  }
+
+  /// Exact powers of ten, the most a double holds without rounding.
+  static final Float64List _powers = Float64List.fromList([
+    for (var power = 0; power <= 22; power++) math.pow(10.0, power).toDouble(),
+  ]);
 
   double? number() {
     skipSeparators();
     final start = index;
-    if (index < text.length && (text[index] == '-' || text[index] == '+')) {
-      index++;
+    var negative = false;
+    if (index < length) {
+      final sign = text.codeUnitAt(index);
+      if (sign == 0x2D || sign == 0x2B) {
+        negative = sign == 0x2D;
+        index++;
+      }
     }
+    // The digits as a whole number and how many follow the point: a
+    // mantissa of at most 15 digits over an exact power of ten rounds once,
+    // as parsing the text does.
+    var mantissa = 0;
     var digits = 0;
-    while (index < text.length && _isDigit(text.codeUnitAt(index))) {
+    var significant = 0;
+    var fraction = 0;
+    while (index < length) {
+      final unit = text.codeUnitAt(index);
+      if (unit < 0x30 || unit > 0x39) break;
+      if (significant < 18) {
+        mantissa = mantissa * 10 + (unit - 0x30);
+        if (mantissa != 0) significant++;
+      } else {
+        fraction--;
+      }
       index++;
       digits++;
     }
-    if (index < text.length && text[index] == '.') {
+    if (index < length && text.codeUnitAt(index) == 0x2E) {
       index++;
-      while (index < text.length && _isDigit(text.codeUnitAt(index))) {
+      while (index < length) {
+        final unit = text.codeUnitAt(index);
+        if (unit < 0x30 || unit > 0x39) break;
+        if (significant < 18) {
+          mantissa = mantissa * 10 + (unit - 0x30);
+          if (mantissa != 0) significant++;
+          fraction++;
+        }
         index++;
         digits++;
       }
@@ -418,41 +410,61 @@ final class _Reader {
       index = start;
       return null;
     }
-    if (index < text.length && (text[index] == 'e' || text[index] == 'E')) {
-      final save = index;
-      index++;
-      if (index < text.length && (text[index] == '-' || text[index] == '+')) {
+    var exponent = 0;
+    var hasExponent = false;
+    if (index < length) {
+      final unit = text.codeUnitAt(index);
+      if (unit == 0x65 || unit == 0x45) {
+        final save = index;
         index++;
+        var exponentNegative = false;
+        if (index < length) {
+          final sign = text.codeUnitAt(index);
+          if (sign == 0x2D || sign == 0x2B) {
+            exponentNegative = sign == 0x2D;
+            index++;
+          }
+        }
+        var exponentDigits = 0;
+        while (index < length) {
+          final digit = text.codeUnitAt(index);
+          if (digit < 0x30 || digit > 0x39) break;
+          if (exponent < 10000) exponent = exponent * 10 + (digit - 0x30);
+          index++;
+          exponentDigits++;
+        }
+        if (exponentDigits == 0) {
+          index = save;
+          exponent = 0;
+        }
+        hasExponent = exponentDigits > 0;
+        if (exponentNegative) exponent = -exponent;
       }
-      var exponent = 0;
-      while (index < text.length && _isDigit(text.codeUnitAt(index))) {
-        index++;
-        exponent++;
-      }
-      if (exponent == 0) index = save;
     }
-    return double.tryParse(text.substring(start, index));
-  }
-
-  List<double>? numbers(int count) {
-    final values = <double>[];
-    for (var at = 0; at < count; at++) {
-      final value = number();
-      if (value == null) return null;
-      values.add(value);
+    final scale = exponent - fraction;
+    final exact = significant <= 15 && scale.abs() <= 22 && !hasExponent;
+    if (!exact) {
+      return double.tryParse(text.substring(start, index));
     }
-    return values;
+    final whole = mantissa.toDouble();
+    final magnitude = switch (scale < 0) {
+      true => whole / _powers[-scale],
+      false => whole * _powers[scale],
+    };
+    return switch (negative) {
+      true => -magnitude,
+      false => magnitude,
+    };
   }
 
   /// An arc flag, which may be glued to what follows: `a1 1 0 00.5.5`.
-  bool? flag() {
+  /// 1 or 0, or -1 when no flag is there.
+  int flag() {
     skipSeparators();
-    if (index >= text.length) return null;
-    final char = text[index];
-    if (char != '0' && char != '1') return null;
+    if (index >= length) return -1;
+    final unit = text.codeUnitAt(index);
+    if (unit != 0x30 && unit != 0x31) return -1;
     index++;
-    return char == '1';
+    return unit - 0x30;
   }
-
-  static bool _isDigit(int unit) => unit >= 0x30 && unit <= 0x39;
 }
