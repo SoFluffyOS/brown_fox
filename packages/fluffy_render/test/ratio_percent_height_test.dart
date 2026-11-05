@@ -14,4 +14,13 @@ void main() {
     expect(doc.rect('b'), [0, 0, 400, 200]);
     expect(doc.rect('c'), [0, 0, 400, 200]);
   });
+
+  test('a button centres what is shorter than its ratio', () {
+    final doc = layoutHtml(
+      '<div style="width:400px"><button style="width:100%;aspect-ratio:2/1;'
+      'padding:0;border:0"><div id="c" style="height:50%"></div></button>'
+      '</div>',
+    );
+    expect(doc.rect('c'), [0, 50, 400, 100]);
+  });
 }

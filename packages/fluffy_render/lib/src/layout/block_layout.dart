@@ -467,6 +467,8 @@ final class BlockLayouter {
       );
     }
 
+    // What the content takes, before an aspect-ratio sizes the box.
+    final contentTaken = contentHeight;
     if (replaced == null && definiteHeight == null && !isTable) {
       // Content taller than the ratio stretches the box only through the
       // automatic minimum height, which a set min-height or a box that
@@ -535,8 +537,8 @@ final class BlockLayouter {
         !isFlex &&
         !isGrid &&
         !isTable;
-    if (centresContent && finalContentHeight > contentHeight) {
-      final shift = (finalContentHeight - contentHeight) / 2;
+    if (centresContent && finalContentHeight > contentTaken) {
+      final shift = (finalContentHeight - contentTaken) / 2;
       engine.shiftContent(node, shift);
       // Its text moves down with it, and the baselines with the text.
       if (!holdsNoLine) {
