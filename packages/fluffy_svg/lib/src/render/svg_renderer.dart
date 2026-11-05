@@ -825,6 +825,23 @@ final class SvgRenderer
     }
   }
 
+  /// Elements drawn with the canvas saved around them since the process
+  /// started; for tests.
+  static int savedElements = 0;
+
+  /// Elements whose content leaves the canvas as it found it.
+  static const Set<String> _drawsInPlace = {
+    'g',
+    'a',
+    'path',
+    'rect',
+    'circle',
+    'ellipse',
+    'line',
+    'polyline',
+    'polygon',
+  };
+
   static const Set<String> _hidden = {
     'defs',
     'symbol',
@@ -897,15 +914,34 @@ final class SvgRenderer
     _depth++;
     final outer = _copyParent;
     _copyParent = copy;
-    canvas.save();
     final matrix = _matrixOf(node, style);
-    if (!matrix.isIdentity) canvas.transform(matrix.toMatrix4());
     final clip = _masking.clipOf(node, style);
-    if (clip case SvgPathClip(:final path)) canvas.clipPath(path);
     // A blend mode mixes the element with what is behind it; isolation
     // keeps the blends inside a group from reaching further.
     final blend = _blendOf(style);
     final isolated = blend != null || _isolates(style);
+    final filter = _filterOf(style);
+    final mask = _masking.maskOf(node, style);
+    // Most elements of a picture are shapes and groups drawn as they are:
+    // they leave the canvas as they found it, so it is not saved for them.
+    final plain =
+        matrix.isIdentity &&
+        clip is SvgNoClip &&
+        !isolated &&
+        style.opacity >= 1 &&
+        filter is _NoFilter &&
+        _drawsInPlace.contains(name) &&
+        mask == DocumentArena.noNode;
+    if (plain) {
+      _content(canvas, node, name, style, copy);
+      _copyParent = outer;
+      _depth--;
+      return;
+    }
+    savedElements++;
+    canvas.save();
+    if (!matrix.isIdentity) canvas.transform(matrix.toMatrix4());
+    if (clip case SvgPathClip(:final path)) canvas.clipPath(path);
     if (isolated) {
       canvas.saveLayer(
         null,
@@ -920,14 +956,13 @@ final class SvgRenderer
         ui.Paint()..color = ui.Color.fromRGBO(0, 0, 0, opacity),
       );
     }
-    final mask = _masking.maskOf(node, style);
     if (mask != DocumentArena.noNode) canvas.saveLayer(null, ui.Paint());
     if (clip is SvgLayerClip) canvas.saveLayer(null, ui.Paint());
     _drawFiltered(
       canvas,
       node,
       style,
-      _filterOf(style),
+      filter,
       (target) => _content(target, node, name, style, copy),
     );
     if (clip case final SvgLayerClip layer) {

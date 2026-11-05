@@ -34,6 +34,26 @@ Future<SvgImage?> parsed(String source) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('shapes and groups drawn as they are leave the canvas unsaved', () {
+    final shapes = [
+      for (var index = 0; index < 40; index++)
+        '<rect x="$index" width="1" height="1"/><path d="M0 0h1v1z"/>',
+    ].join();
+    final image = SvgImage.parse(
+      '$_svg viewBox="0 0 40 10"><g fill="red">$shapes</g>'
+      '<g transform="translate(1 1)" opacity="0.5"><circle r="2"/></g></svg>',
+      record: false,
+    );
+    if (image == null) fail('no picture');
+    final before = SvgRenderer.savedElements;
+    final recorder = ui.PictureRecorder();
+    image.paint(ui.Canvas(recorder), const ui.Rect.fromLTWH(0, 0, 40, 10));
+    recorder.endRecording().dispose();
+    // The transformed, translucent group alone; each of the 81 others was
+    // saved and restored.
+    expect(SvgRenderer.savedElements - before, 1);
+  });
+
   group('a picture recorded when parsed', () {
     test('one with a viewBox or a size of its own is recorded right after '
         'the parse returns, or by a draw that comes first', () async {
