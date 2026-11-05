@@ -11,6 +11,7 @@ import 'package:fluffy_render/src/layout/cloned_edges.dart';
 import 'package:fluffy_render/src/layout/edge_line_ends.dart';
 import 'package:fluffy_render/src/layout/edge_sides.dart';
 import 'package:fluffy_render/src/layout/float_lines.dart';
+import 'package:fluffy_render/src/layout/glued_lines.dart';
 import 'package:fluffy_render/src/layout/inline_builder.dart';
 import 'package:fluffy_render/src/layout/intrinsic_sizes.dart';
 import 'package:fluffy_render/src/layout/laid_paragraph.dart';
@@ -712,7 +713,11 @@ final class InlineLayouter {
       script,
       EdgeLineEnds.hung(
         script,
-        MixedLineEnds.hung(script, broken, layoutWidth),
+        MixedLineEnds.hung(
+          script,
+          GluedLines.kept(script, broken, layoutWidth),
+          layoutWidth,
+        ),
         layoutWidth,
       ),
       layoutWidth,
@@ -1034,7 +1039,11 @@ final class InlineLayouter {
         script,
         MixedLineEnds.hung(
           script,
-          _rebuilt(run, script, builder.blockNoWrap),
+          GluedLines.kept(
+            script,
+            _rebuilt(run, script, builder.blockNoWrap),
+            run.layoutWidth,
+          ),
           run.layoutWidth,
         ),
         run.layoutWidth,

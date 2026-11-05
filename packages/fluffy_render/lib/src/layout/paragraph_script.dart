@@ -505,6 +505,14 @@ final class ParagraphScript {
   /// a box written next hangs after where spaces are kept.
   bool endsInSpace = false;
 
+  /// Whether a word joiner keeps an inline element set apart as a box with
+  /// the text it touches (see `GluedLines`).
+  bool gluesBoxes = false;
+
+  /// The last code unit of text written, or -1 when a box or a spacer was
+  /// written after it.
+  int lastUnit = -1;
+
   /// Whether the text holds a fullwidth punctuation mark that may be set
   /// half wide (see `PunctuationTrim`).
   bool mayTrimPunctuation = false;
@@ -539,7 +547,10 @@ final class ParagraphScript {
   int _adjacentAt = -1;
 
   void addText(String text) {
-    if (text.isNotEmpty) endsInSpace = text.codeUnitAt(text.length - 1) == 0x20;
+    if (text.isNotEmpty) {
+      lastUnit = text.codeUnitAt(text.length - 1);
+      endsInSpace = lastUnit == 0x20;
+    }
     if (!mayTrimPunctuation) mayTrimPunctuation = _holdsTrimmable(text);
     // Characters none of the style's fonts has are drawn by the faces
     // Chrome falls back to, loaded before the paragraph is built.
@@ -1077,6 +1088,7 @@ final class ParagraphScript {
   }) {
     hasPlaceholders = true;
     hasBoxes = true;
+    lastUnit = -1;
     _lineKnown = _lineKnown && _tracking;
     if (_lineKnown) _lineX += width;
     _pieces.add((_end, _objectReplacement, null));
@@ -1106,6 +1118,7 @@ final class ParagraphScript {
   void addSpacer(double width, {int? hash}) {
     hasPlaceholders = true;
     endsInSpace = false;
+    lastUnit = -1;
     _lineKnown = _lineKnown && _tracking;
     if (_lineKnown) _lineX += width;
     _end++;

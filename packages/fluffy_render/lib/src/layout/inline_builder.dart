@@ -10,6 +10,7 @@ import 'package:fluffy_render/src/layout/cloned_edges.dart';
 import 'package:fluffy_render/src/layout/intrinsic_sizes.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
+import 'package:fluffy_render/src/layout/line_break_rules.dart';
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
 import 'package:fluffy_render/src/layout/preserved_space.dart';
 import 'package:fluffy_render/src/layout/reading_direction.dart';
@@ -325,13 +326,15 @@ final class InlineBuilder {
     // Text raised or lowered off the baseline is placed as a box of its own:
     // a paragraph has no way to shift a run.
     if (_baselineShift(node, style) case final shift?) {
-      _addAtomic(node, style, shift: shift);
+      _addAtomic(node, style, shift: shift, glued: true);
       script.inlineBoxes.add(script.lastBoxAt);
+      _glueAfter(node);
       return;
     }
     if (_alignsAsBox(node, style)) {
-      _addAtomic(node, style, inlineBox: true);
+      _addAtomic(node, style, inlineBox: true, glued: true);
       script.inlineBoxes.add(script.lastBoxAt);
+      _glueAfter(node);
       return;
     }
     _laidOut(node);
@@ -852,6 +855,68 @@ final class InlineBuilder {
     return engine.intrinsic.maxContent(node) <= width;
   }
 
+  /// Keeps an inline element set apart as a box with the text before it
+  /// where the line breaking rules give no break between that text and its
+  /// own, as Chrome lays both out as one text: `3.13.7<sup>[3]</sup>`.
+  void _glueBefore(int node) {
+    final before = script.lastUnit;
+    if (before < 0) return;
+    final (first, _) = _edgeUnits(node);
+    if (first < 0) return;
+    final pair = String.fromCharCodes([before, first]);
+    if (LineBreakRules.mayBreakInside(pair)) return;
+    _join();
+  }
+
+  /// Keeps the text after an inline element set apart as a box with it,
+  /// unless its own text ends where a line may break: a space after it
+  /// still breaks.
+  void _glueAfter(int node) {
+    final (_, last) = _edgeUnits(node);
+    if (last < 0) return;
+    final pair = String.fromCharCodes([last, 0x61]);
+    if (LineBreakRules.mayBreakInside(pair)) return;
+    _join();
+  }
+
+  void _join() {
+    script
+      ..gluesBoxes = true
+      ..addText('\u2060');
+    _length++;
+  }
+
+  /// The first and last code units of the text [node] holds, -1 for none.
+  (int, int) _edgeUnits(int node) {
+    var first = -1;
+    var last = -1;
+    var cursor = _arena.flatFirstChild(node);
+    while (cursor != DocumentArena.noNode && cursor != node) {
+      if (_arena.tagAtom[cursor] == Atoms.text) {
+        final text = _arena.textOf(cursor);
+        if (text.isNotEmpty) {
+          if (first < 0) first = text.codeUnitAt(0);
+          last = text.codeUnitAt(text.length - 1);
+        }
+      }
+      cursor = _nextInside(cursor, node);
+    }
+    return (first, last);
+  }
+
+  /// The node after [cursor] in tree order inside [root], or no node.
+  int _nextInside(int cursor, int root) {
+    final child = _arena.flatFirstChild(cursor);
+    if (child != DocumentArena.noNode) return child;
+    var at = cursor;
+    while (at != root && at != DocumentArena.noNode) {
+      final sibling = _arena.flatNextSibling(at);
+      if (sibling != DocumentArena.noNode) return sibling;
+      at = _arena.flatParent(at);
+    }
+    return DocumentArena.noNode;
+  }
+
   /// An inline box set as a box of its own takes only its line height in
   /// the line: its vertical margins do nothing, as for any inline box.
   void _keepToLineHeight(int node) {
@@ -886,6 +951,7 @@ final class InlineBuilder {
     ComputedStyle style, {
     double shift = 0,
     bool inlineBox = false,
+    bool glued = false,
   }) {
     if (_startsTail(node)) {
       _collapsed = true;
@@ -894,6 +960,7 @@ final class InlineBuilder {
       return;
     }
     _flushPending();
+    if (glued) _glueBefore(node);
     final store = engine.store;
     switch (mode) {
       case AtomicMode.layout:
