@@ -42,6 +42,91 @@ final class IntrinsicSizer {
     return LayoutUnit.ceil(paragraph.minIntrinsicWidth);
   }
 
+  /// The width of the widest stretch of [paragraph], built from [text],
+  /// that the text engine breaks and Chrome keeps whole, or 0. The text
+  /// engine breaks before and after every box, where a no-break space allows
+  /// no break before the box after it, and an inline element set in a box
+  /// of its own to be raised or aligned ([inlineBoxes], its offsets) is
+  /// text to Chrome, which does not break where it touches other text.
+  static double widestGluedBox(
+    ui.Paragraph paragraph,
+    String text,
+    Set<int> inlineBoxes,
+  ) {
+    final widths = <int, double>{};
+    double widthOf(int at) => widths[at] ??= paragraph
+        .getBoxesForRange(at, at + 1)
+        .fold(0.0, (sum, box) => sum + box.right - box.left);
+    // A box the text engine breaks around, unless it is empty.
+    bool isBox(int at) =>
+        text.codeUnitAt(at) == 0xFFFC &&
+        !inlineBoxes.contains(at) &&
+        widthOf(at) > 0;
+    bool breaksBetween(int before) {
+      final unit = text.codeUnitAt(before);
+      final next = text.codeUnitAt(before + 1);
+      if (_breaksAfter(unit) || _isSpace(next)) return true;
+      if (isBox(before)) return true;
+      if (isBox(before + 1)) return !_glues(unit);
+      return false;
+    }
+
+    bool joins(int before) {
+      if (breaksBetween(before)) return false;
+      final unit = text.codeUnitAt(before);
+      final next = text.codeUnitAt(before + 1);
+      final boxAfterSpace = next == 0xFFFC && _glues(unit);
+      final touchesInlineBox =
+          inlineBoxes.contains(before) || inlineBoxes.contains(before + 1);
+      return boxAfterSpace || touchesInlineBox;
+    }
+
+    var widest = 0.0;
+    var reached = -1;
+    for (var before = 0; before + 1 < text.length; before++) {
+      if (before < reached || !joins(before)) continue;
+      var start = before;
+      while (start > 0 && !breaksBetween(start - 1)) {
+        start--;
+      }
+      var end = before + 1;
+      while (end + 1 < text.length && !breaksBetween(end)) {
+        end++;
+      }
+      reached = end;
+      final boxes = paragraph.getBoxesForRange(start, end + 1);
+      if (boxes.isEmpty) continue;
+      final left = boxes.map((box) => box.left).reduce(math.min);
+      final right = boxes.map((box) => box.right).reduce(math.max);
+      widest = math.max(widest, right - left);
+    }
+    return widest;
+  }
+
+  /// No-break space, narrow no-break space, word joiner and zero-width
+  /// no-break space: no line breaks after them.
+  static bool _glues(int unit) =>
+      unit == 0xA0 || unit == 0x202F || unit == 0x2060 || unit == 0xFEFF;
+
+  static bool _isSpace(int unit) =>
+      unit == 0x20 || unit == 0x200B || unit == 0x0A || unit == 0x09;
+
+  /// Whether a line may break after [unit] whatever follows: after a
+  /// space, a hyphen, a dash, a slash, a question or exclamation mark, or
+  /// in text that breaks between its characters.
+  static bool _breaksAfter(int unit) =>
+      _isSpace(unit) ||
+      unit == 0x2D ||
+      unit == 0x2F ||
+      unit == 0x3F ||
+      unit == 0x21 ||
+      unit == 0x2010 ||
+      unit == 0x2013 ||
+      unit == 0x2014 ||
+      (unit >= 0x2E80 && unit <= 0x9FFF) ||
+      (unit >= 0xF900 && unit <= 0xFAFF) ||
+      (unit >= 0xFF00 && unit <= 0xFFEF);
+
   /// The width of the widest stretch of [text], laid out in [paragraph]
   /// unwrapped, that has no break point inside, a space or a line break
   /// ending the stretch it follows. A space of `break-spaces` text never
@@ -484,10 +569,13 @@ final class IntrinsicSizer {
     engine.measuredParagraphs++;
     final paragraph = script.build()
       ..layout(const ui.ParagraphConstraints(width: unbounded));
-    final narrowest = leastWidth(
-      paragraph,
-      inWords: builder.breaksInsideWords,
-      spaced: _spacedText(builder, script),
+    final narrowest = math.max(
+      leastWidth(
+        paragraph,
+        inWords: builder.breaksInsideWords,
+        spaced: _spacedText(builder, script),
+      ),
+      _gluedBoxes(paragraph, script),
     );
     paragraph.dispose();
     return (math.min(narrowest, least), most);
@@ -500,6 +588,15 @@ final class IntrinsicSizer {
         true => script.plainText,
         false => null,
       };
+
+  /// [widestGluedBox] of [paragraph], built from [script], when it holds a
+  /// box.
+  static double _gluedBoxes(ui.Paragraph paragraph, ParagraphScript script) {
+    if (!script.hasPlaceholders) return 0;
+    return LayoutUnit.ceil(
+      widestGluedBox(paragraph, script.plainText, script.inlineBoxes),
+    );
+  }
 
   /// Whether the run last measured held an atomic box that can narrow, and
   /// has no line breaks forbidden.
@@ -548,10 +645,13 @@ final class IntrinsicSizer {
     final result = (
       switch (builder.blockNoWrap) {
         true => longest,
-        false => leastWidth(
-          paragraph,
-          inWords: builder.breaksInsideWords,
-          spaced: _spacedText(builder, script),
+        false => math.max(
+          leastWidth(
+            paragraph,
+            inWords: builder.breaksInsideWords,
+            spaced: _spacedText(builder, script),
+          ),
+          _gluedBoxes(paragraph, script),
         ),
       },
       longest,

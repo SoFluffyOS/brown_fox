@@ -326,10 +326,12 @@ final class InlineBuilder {
     // a paragraph has no way to shift a run.
     if (_baselineShift(node, style) case final shift?) {
       _addAtomic(node, style, shift: shift);
+      script.inlineBoxes.add(script.lastBoxAt);
       return;
     }
     if (_alignsAsBox(node, style)) {
       _addAtomic(node, style, inlineBox: true);
+      script.inlineBoxes.add(script.lastBoxAt);
       return;
     }
     _laidOut(node);

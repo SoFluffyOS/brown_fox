@@ -1062,6 +1062,13 @@ final class ParagraphScript {
   /// A box [width] by [height] whose top stands [baselineOffset] above the
   /// baseline, or against the top or bottom of its line as [align] says,
   /// where [baselineOffset] is only where the text engine puts it.
+  /// Where in the text the boxes stand that hold an inline element set
+  /// apart to be raised or aligned, which Chrome lays out as text.
+  final Set<int> inlineBoxes = {};
+
+  /// Where in the text the last box added stands.
+  int get lastBoxAt => _end - 1;
+
   void addPlaceholder(
     double width,
     double height, {
