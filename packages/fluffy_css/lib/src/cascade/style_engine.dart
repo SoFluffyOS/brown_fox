@@ -572,6 +572,20 @@ final class StyleEngine implements StyleInvalidation {
   /// what a keyframe's values come to for that element. Nothing is
   /// restyled; inherited effects of the declarations on other properties
   /// are not followed.
+  /// [style] reading in [direction], `Kw.ltr` or `Kw.rtl`: the style of the
+  /// lines of a block of `unicode-bidi: plaintext`, whose text gives the
+  /// direction its lines read in.
+  ComputedStyle withDirection(ComputedStyle style, int direction) {
+    if (style.keywordOf(Prop.direction) == direction) return style;
+    for (var prop = 0; prop < Prop.count; prop++) {
+      _kinds[prop] = style.kindOf(prop);
+      _first[prop] = style.numberOf(prop);
+      _second[prop] = style.pxOf(prop);
+    }
+    _first[Prop.direction] = direction * 1.0;
+    return pool[pool.intern(_kinds, _first, _second)];
+  }
+
   ComputedStyle styleWith(
     ComputedStyle base,
     ComputedStyle parent,

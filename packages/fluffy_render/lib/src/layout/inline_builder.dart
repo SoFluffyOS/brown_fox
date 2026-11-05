@@ -15,6 +15,7 @@ import 'package:fluffy_render/src/layout/paragraph_script.dart';
 import 'package:fluffy_render/src/layout/preserved_space.dart';
 import 'package:fluffy_render/src/layout/reading_direction.dart';
 import 'package:fluffy_render/src/layout/wrap_marks.dart';
+import 'package:fluffy_render/src/text/bidi/bidi.dart';
 import 'package:fluffy_render/src/text/inline_metrics.dart';
 import 'package:fluffy_render/src/text/upright_text.dart';
 
@@ -53,7 +54,18 @@ final class InlineBuilder {
     Set<int> cloneBreaks = const {},
     List<int> items = const [],
   }) : cloned = ClonedEdges(cloneBreaks) {
-    final blockStyle = engine.style(blockNode);
+    var blockStyle = engine.style(blockNode);
+    if (blockStyle.keywordOf(Prop.unicodeBidi) == Kw.plaintext) {
+      // The text's first strong letter gives the direction its lines read
+      // in (rules P2 and P3), not the block's `direction`.
+      final roots = switch (items.isEmpty) {
+        true => [blockNode],
+        false => items,
+      };
+      if (_firstStrongDirection(roots) case final direction?) {
+        blockStyle = engine.styles.withDirection(blockStyle, direction);
+      }
+    }
     _blockStyle = blockStyle;
     final clips =
         blockStyle.keywordOf(Prop.textOverflow) == Kw.ellipsis &&
@@ -69,6 +81,48 @@ final class InlineBuilder {
       quirks: engine.styles.quirksMode,
     );
     if (indent != 0) _indentBy(indent);
+  }
+
+  /// `Kw.ltr` or `Kw.rtl` as the first letter of a strong direction in the
+  /// text of [nodes] reads, past isolated inline elements and boxes; `null`
+  /// when none has one.
+  int? _firstStrongDirection(List<int> nodes) {
+    final arena = engine.arena;
+    int? walk(int node) {
+      if (arena.tagAtom[node] == Atoms.text) {
+        final text = arena.textOf(node);
+        for (var index = 0; index < text.length; index++) {
+          switch (BidiClass.of(text.codeUnitAt(index))) {
+            case BidiClass.l:
+              return Kw.ltr;
+            case BidiClass.r || BidiClass.al:
+              return Kw.rtl;
+          }
+        }
+        return null;
+      }
+      if (!arena.isElement(node)) return null;
+      if (node != blockNode) {
+        final style = engine.style(node);
+        if (style.isDisplayNone || _isAtomic(node, style)) return null;
+        final isolated = switch (style.keywordOf(Prop.unicodeBidi)) {
+          Kw.isolate || Kw.isolateOverride || Kw.plaintext => true,
+          _ => false,
+        };
+        if (isolated) return null;
+      }
+      var child = arena.flatFirstChild(node);
+      while (child != DocumentArena.noNode) {
+        if (walk(child) case final found?) return found;
+        child = arena.flatNextSibling(child);
+      }
+      return null;
+    }
+
+    for (final node in nodes) {
+      if (walk(node) case final found?) return found;
+    }
+    return null;
   }
 
   /// Whether [nodes] hold atomic boxes and blank text but no words or breaks.
