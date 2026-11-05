@@ -415,6 +415,24 @@ final class SvgTextLayout {
     }
   }
 
+  /// The angles of [element]'s `rotate`, a list of plain numbers: one that
+  /// is not makes the whole list invalid, as in Chrome.
+  List<double>? _angles(int element) {
+    final raw = _arena.attribute(element, _rotate);
+    if (raw == null) return null;
+    final values = <double>[];
+    for (final part in raw.trim().split(RegExp(r'[\s,]+'))) {
+      if (part.isEmpty) continue;
+      final value = double.tryParse(part);
+      if (value == null || !value.isFinite) return null;
+      values.add(value);
+    }
+    return switch (values.isEmpty) {
+      true => null,
+      false => values,
+    };
+  }
+
   List<double>? _list(int element, int attribute, double basis) {
     final raw = _arena.attribute(element, attribute);
     if (raw == null) return null;
@@ -444,7 +462,7 @@ final class SvgTextLayout {
       final ys = _list(element, _y, host.viewportHeight);
       final dxs = _list(element, _dx, host.viewportWidth);
       final dys = _list(element, _dy, host.viewportHeight);
-      final rotations = _list(element, _rotate, 1);
+      final rotations = _angles(element);
       for (var index = start; index < end; index++) {
         final local = index - start;
         final glyph = glyphs[index];
