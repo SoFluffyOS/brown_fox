@@ -1111,11 +1111,16 @@ final class SvgRenderer
             _ => before,
           });
         }
+        // The filters of a list each filter the element once: the ones
+        // inside the others are no element an <feImage> reached again.
+        final depth = _filtering[node] ?? 0;
         void through(ui.Canvas target, int count) {
           if (count == 0) {
             draw(target);
             return;
           }
+          final outer = _filtering[node] ?? 0;
+          _filtering[node] = depth;
           _drawFiltered(
             target,
             node,
@@ -1124,6 +1129,7 @@ final class SvgRenderer
             (inner) => through(inner, count - 1),
             box: extents[count - 1],
           );
+          _filtering[node] = outer;
         }
 
         through(canvas, steps.length);

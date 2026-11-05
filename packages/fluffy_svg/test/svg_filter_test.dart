@@ -97,6 +97,22 @@ void main() {
       expect(px.at(75, 29) & 0xFF, inInclusiveRange(40, 240));
     });
 
+    test('each filter of a list keeps to its own region, the ones inside '
+        'others too', () async {
+      final px = await renderSvg(
+        svg(
+          '<filter id="small" filterUnits="userSpaceOnUse" x="20" y="20" '
+          'width="60" height="60"><feOffset/></filter>'
+          '<filter id="large" filterUnits="userSpaceOnUse" x="0" y="0" '
+          'width="100" height="100"><feOffset/></filter>'
+          '<rect width="100" height="100" fill="#ff0000" '
+          'filter="url(#small) url(#large)"/>',
+        ),
+      );
+      expect(px.at(10, 10), 0xFFFFFFFF);
+      expect(px.at(50, 50), 0xFFFF0000);
+    });
+
     test('a list of filters applies each to what those before it drew, '
         'leaving out a URL that names none', () async {
       final px = await renderSvg(
