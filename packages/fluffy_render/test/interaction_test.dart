@@ -447,9 +447,41 @@ void main() {
       controller.focusNode(DocumentArena.noNode);
       doc.pump(400, 600);
       expect(styles.styleOf(doc.byId('d')).color, isNot(0xFFFF0000));
+      controller.keyDown('Tab');
+      doc.pump(400, 600);
+      expect(styles.styleOf(doc.byId('i')).backgroundColor, 0xFF0000FF);
+    });
+
+    test('script focus shows as the user last moved focus: not after a '
+        'press, unless a key went down since or the element takes typing', () {
+      final doc = layoutHtml(
+        '<button id="a" style="display:block;height:20px">a</button>'
+        '<button id="b" style="display:block;height:20px">b</button>'
+        '<input id="i">',
+        css: ':focus-visible { background-color: blue }',
+      );
+      final controller = InteractionController(doc);
+      final styles = doc.styles;
+      bool shown(String id) =>
+          styles.styleOf(doc.byId(id)).backgroundColor == 0xFF0000FF;
+      // Nothing moved focus yet: script focus shows.
       controller.focusNode(doc.byId('b'));
       doc.pump(400, 600);
-      expect(styles.styleOf(doc.byId('b')).backgroundColor, 0xFF0000FF);
+      expect(shown('b'), isTrue);
+      final a = doc.rect('a');
+      controller.pointerDown(a[0] + 5, a[1] + 5, 0);
+      doc.pump(400, 600);
+      expect(shown('a'), isFalse);
+      controller.focusNode(doc.byId('b'));
+      doc.pump(400, 600);
+      expect(shown('b'), isFalse);
+      controller.focusNode(doc.byId('i'));
+      doc.pump(400, 600);
+      expect(shown('i'), isTrue);
+      controller.dispatchKeyDown('Shift');
+      controller.focusNode(doc.byId('a'));
+      doc.pump(400, 600);
+      expect(shown('a'), isTrue);
     });
 
     test('form submit events fire on the form', () {

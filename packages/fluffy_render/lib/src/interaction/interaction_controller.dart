@@ -313,8 +313,18 @@ final class InteractionController {
     final target = _focusableAncestor(node);
     // Nothing there can hold focus, so it stays where it was.
     if (target == DocumentArena.noNode) return;
-    _setFocus(target);
+    // Script shows focus as the user last moved it, as Chrome does: not
+    // after a press, unless a key went down since or the element takes
+    // typing.
+    final shown = !_focusedByPointer || _hadKeyboardEvent || _typesText(target);
+    _setFocus(target, visible: shown);
   }
+
+  /// Whether the user last moved focus with the pointer.
+  var _focusedByPointer = false;
+
+  /// Whether a key went down since the last press of the pointer.
+  var _hadKeyboardEvent = false;
 
   var _autofocusDone = false;
   var _autofocusScanned = 0;
@@ -581,6 +591,7 @@ final class InteractionController {
       ),
     );
     if (held) return;
+    _hadKeyboardEvent = false;
     final node = pointers.target(input, hitTest(x, y, scrollY));
     _pressed = node;
     _lastPressed = node;
@@ -617,6 +628,7 @@ final class InteractionController {
     // A cancelled pointerdown or mousedown keeps focus and the caret where
     // they were.
     if (leftOut || down.defaultPrevented) return;
+    _focusedByPointer = true;
     _setFocus(focusable, visible: _typesText(focusable));
     final pressesField =
         button == 0 && editor.isEditing && focusable == editor.node;
@@ -1163,6 +1175,7 @@ final class InteractionController {
     bool repeat = false,
     String? character,
   }) {
+    _hadKeyboardEvent = true;
     final target = keyTarget;
     if (target == DocumentArena.noNode) return false;
     final event = DomEvent(
@@ -1223,6 +1236,7 @@ final class InteractionController {
         return true;
       case 'Tab':
         final next = _order.next(focused, backwards: shift);
+        _focusedByPointer = false;
         _setFocus(next, keyboard: true);
         return true;
       case 'Enter' when editor.isEditing && !editor.isMultiline:
