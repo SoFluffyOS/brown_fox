@@ -32,6 +32,10 @@ final class SvgXmlParser {
   /// Prefixes bound to the SVG namespace, by the depth that bound them.
   final List<(String, int)> _svgPrefixes = [];
 
+  /// Default namespaces declared, whether each is SVG's, by the depth that
+  /// declared them.
+  final List<(bool, int)> _defaults = [];
+
   /// Parses [text] and returns the document node.
   int parse(String text) {
     final expanded = XmlEntities.expand(text);
@@ -41,6 +45,7 @@ final class SvgXmlParser {
     _length = expanded.length;
     _depth = 0;
     _svgPrefixes.clear();
+    _defaults.clear();
     final root = arena.openNode(tag: Atoms.document, buffer: _buffer);
     _push(root);
     var cursor = 0;
@@ -81,6 +86,9 @@ final class SvgXmlParser {
     arena.closeNode(node);
     while (_svgPrefixes.isNotEmpty && _svgPrefixes.last.$2 > _depth) {
       _svgPrefixes.removeLast();
+    }
+    while (_defaults.isNotEmpty && _defaults.last.$2 > _depth) {
+      _defaults.removeLast();
     }
   }
 
@@ -238,6 +246,13 @@ final class SvgXmlParser {
       }
       break;
     }
+    // An element of another namespace declared as the default is no SVG
+    // element, whatever its name: it is named so nothing draws it.
+    final foreign = _defaults.isNotEmpty && !_defaults.last.$1;
+    if (foreign) {
+      final name = _source.slice(start, end).toLowerCase();
+      return arena.atoms.intern('foreign:$name');
+    }
     return arena.atoms.internSliceLower(_source, start, end);
   }
 
@@ -320,6 +335,11 @@ final class SvgXmlParser {
 
   void _noteNamespace(int name, int valueStart, int valueEnd) {
     final attribute = arena.atoms.resolve(name);
+    if (attribute == 'xmlns') {
+      final value = _source.slice(valueStart, valueEnd).trim();
+      _defaults.add((value == svgNamespace, _depth));
+      return;
+    }
     if (!attribute.startsWith('xmlns:')) return;
     if (_source.slice(valueStart, valueEnd).trim() != svgNamespace) return;
     // Prefixes keep their case in names; the attribute name was lowered.

@@ -126,6 +126,21 @@ void main() {
       );
     });
 
+    test('an element of another namespace declared as the default is no '
+        'SVG element, whatever its name', () {
+      expect(
+        shape(
+          '<svg xmlns="http://www.w3.org/2000/svg">'
+          '<s:g xmlns="http://www.example.org/x" '
+          'xmlns:s="http://www.w3.org/2000/svg"><s:rect/><rect/></s:g>'
+          '<rect/></svg>',
+        ),
+        'svg[xmlns=http://www.w3.org/2000/svg]'
+        '(g[xmlns=http://www.example.org/x]'
+        '[xmlns:s=http://www.w3.org/2000/svg](rect()foreign:rect())rect())',
+      );
+    });
+
     test('a nested entity that grows without end is cut short', () {
       final source = StringBuffer('<!DOCTYPE svg [<!ENTITY a0 "xxxxxxxxxx">');
       for (var level = 1; level < 12; level++) {
