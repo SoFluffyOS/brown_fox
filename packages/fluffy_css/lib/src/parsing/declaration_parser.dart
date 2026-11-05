@@ -891,7 +891,7 @@ final class DeclarationParser {
   static String? _displayAlias(String lower) {
     final single = switch (lower) {
       'ruby' || 'ruby-text' || 'math' => 'inline',
-      'table-caption' || 'flow' || '-webkit-box' => 'block',
+      'flow' || '-webkit-box' => 'block',
       '-webkit-inline-box' => 'inline-block',
       '-webkit-flex' => 'flex',
       '-webkit-inline-flex' => 'inline-flex',

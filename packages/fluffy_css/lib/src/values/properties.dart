@@ -464,7 +464,13 @@ abstract final class Prop {
   /// keeps its box. A longhand of its own that pages cannot name.
   static const int replacedInline = 233;
 
-  static const int count = 234;
+  /// 1 on a box whose `display` is `table-caption`, laid out as a block:
+  /// in a table it stands outside the grid, as wide as the table, and only
+  /// its min-content width widens the table. A longhand of its own that
+  /// pages cannot name.
+  static const int tableCaption = 234;
+
+  static const int count = 235;
 }
 
 abstract final class PropertyTable {
@@ -489,6 +495,7 @@ abstract final class PropertyTable {
         Kw.tableHeaderGroup,
         Kw.tableFooterGroup,
         Kw.tableCell,
+        Kw.tableCaption,
         Kw.grid,
         Kw.inlineGrid,
         Kw.inlineTable,
@@ -2615,6 +2622,14 @@ abstract final class PropertyTable {
     ),
     PropertyInfo(
       '-internal-replaced-inline',
+      Grammar.keyword,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.flags(0),
+      keywords: null,
+    ),
+    PropertyInfo(
+      '-internal-table-caption',
       Grammar.keyword,
       inherited: false,
       affectsLayout: true,

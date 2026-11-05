@@ -154,8 +154,7 @@ final class TableLayouter {
         rows.add(_buildRow(child));
         continue;
       }
-      final isCaption = engine.arena.tagAtom[child] == Atoms.caption;
-      if (isCaption) {
+      if (_isCaption(child)) {
         captions.add(child);
         continue;
       }
@@ -173,12 +172,18 @@ final class TableLayouter {
     final arena = engine.arena;
     for (final child in engine.flowChildren(table)) {
       if (!arena.isElement(child)) continue;
-      if (_isTablePart(child) || arena.tagAtom[child] == Atoms.caption) {
+      if (_isTablePart(child) || _isCaption(child)) {
         return true;
       }
     }
     return false;
   }
+
+  /// Whether [node] is a caption of the table it stands in: a `<caption>`,
+  /// or a box whose `display` is `table-caption`.
+  bool _isCaption(int node) =>
+      engine.arena.tagAtom[node] == Atoms.caption ||
+      engine.style(node).numberOf(Prop.tableCaption) == 1;
 
   bool _isTablePart(int node) {
     final style = engine.style(node);
@@ -193,7 +198,7 @@ final class TableLayouter {
   /// when it stands between cells: not a row, cell, caption, column or a
   /// form the parser left in the table.
   bool _mayWrapAsCell(int node) {
-    if (_isTablePart(node)) return false;
+    if (_isTablePart(node) || _isCaption(node)) return false;
     return switch (engine.arena.tagAtom[node]) {
       Atoms.caption || Atoms.form || Atoms.col || Atoms.colgroup => false,
       _ => true,
@@ -965,7 +970,7 @@ final class TableLayouter {
   void placeCaptionsBelow(int node, double top) {
     var cursor = top;
     for (final child in engine.flowChildren(node)) {
-      if (engine.arena.tagAtom[child] != Atoms.caption) continue;
+      if (!_isCaption(child)) continue;
       if (!_standsBelow(child)) continue;
       if (engine.classify(child) == FlowKind.skip) continue;
       engine.setPosition(

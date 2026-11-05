@@ -3427,6 +3427,10 @@ final class StyleEngine implements StyleInvalidation {
   }
 
   void _finalize(ComputedStyle parent, {bool image = false}) {
+    if (_first[Prop.display].toInt() == Kw.tableCaption) {
+      _first[Prop.display] = Kw.block * 1.0;
+      _first[Prop.tableCaption] = 1;
+    }
     // A picture is laid out as an inline block whatever its display says;
     // that it said `inline` is kept for its fallback.
     if (image && _first[Prop.display].toInt() == Kw.inline) {

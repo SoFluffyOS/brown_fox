@@ -264,6 +264,10 @@ abstract final class Kw {
   static const int horizontal = 221;
   static const int vertical = 222;
 
+  /// `display: table-caption`, made a block with
+  /// `Prop.tableCaption` set once computed.
+  static const int tableCaption = 223;
+
   /// Keyword id by CSS spelling.
   static const Map<String, int> byName = {
     'flat': flat,
@@ -293,6 +297,7 @@ abstract final class Kw {
     'table-header-group': tableHeaderGroup,
     'table-footer-group': tableFooterGroup,
     'table-cell': tableCell,
+    'table-caption': tableCaption,
     'grid': grid,
     'inline-grid': inlineGrid,
     'contents': contents,

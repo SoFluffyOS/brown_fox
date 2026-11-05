@@ -75,4 +75,17 @@ void main() {
     expect(doc.rect('t').map((edge) => edge.roundToDouble()), [0, 0, 48, 100]);
     expect(doc.rect('c').map((edge) => edge.roundToDouble()), [0, 0, 48, 80]);
   });
+
+  test('display: table-caption makes a caption of any box', () {
+    final doc = layoutHtml(
+      '<!DOCTYPE html><style>body{margin:0;font:16px/20px Ahem}'
+      '.t{display:table;border:1px solid}.c{display:table-caption;'
+      'caption-side:bottom}</style><body>'
+      '<div class="t" id="t"><div id="a" style="width:32px;height:5px">'
+      '</div><div class="c" id="c">aaa bbb</div></div>',
+    );
+    expect(doc.rect('t').map((edge) => edge.roundToDouble()), [0, 0, 48, 47]);
+    expect(doc.rect('a').map((edge) => edge.roundToDouble()), [1, 1, 32, 5]);
+    expect(doc.rect('c').map((edge) => edge.roundToDouble()), [0, 7, 48, 40]);
+  });
 }
