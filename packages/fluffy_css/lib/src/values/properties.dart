@@ -409,7 +409,36 @@ abstract final class Prop {
   /// (`fill-box`, `stroke-box`).
   static const int transformBox = 217;
 
-  static const int count = 218;
+  /// How a text decoration line is drawn: `solid`, `double`, `dotted`,
+  /// `dashed` or `wavy`.
+  static const int textDecorationStyle = 218;
+
+  /// How thick a decoration line is: `auto`, `from-font`, or a length or a
+  /// percentage of the font size.
+  static const int textDecorationThickness = 219;
+
+  /// How far an underline stands from where the font places it.
+  static const int textUnderlineOffset = 220;
+
+  /// `auto`, or `under`: an underline below the text's descenders.
+  static const int textUnderlinePosition = 221;
+
+  /// Whether underlines and overlines break around the glyphs they cross.
+  static const int textDecorationSkipInk = 222;
+
+  /// How an inline box broken over lines is decorated: as one box cut into
+  /// pieces (`slice`), or each piece as a whole box (`clone`).
+  static const int boxDecorationBreak = 223;
+
+  /// The vertical radii of the corners, `auto` where a corner is a circle
+  /// whose vertical radius is its horizontal one: longhands of their own
+  /// that pages cannot name, set by the radius properties.
+  static const int borderTopLeftRadiusY = 224;
+  static const int borderTopRightRadiusY = 225;
+  static const int borderBottomRightRadiusY = 226;
+  static const int borderBottomLeftRadiusY = 227;
+
+  static const int count = 228;
 }
 
 abstract final class PropertyTable {
@@ -2434,6 +2463,82 @@ abstract final class PropertyTable {
       affectsLayout: false,
       initial: CssValue.none,
       keywords: null,
+    ),
+    PropertyInfo(
+      'text-decoration-style',
+      Grammar.keyword,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.keyword(Kw.solid),
+      keywords: {Kw.solid, Kw.doubleLine, Kw.dotted, Kw.dashed, Kw.wavy},
+    ),
+    PropertyInfo(
+      'text-decoration-thickness',
+      Grammar.keywordOrLength,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.keyword(Kw.auto),
+      keywords: {Kw.auto, Kw.fromFont},
+    ),
+    PropertyInfo(
+      'text-underline-offset',
+      Grammar.keywordOrLength,
+      inherited: true,
+      affectsLayout: false,
+      initial: CssValue.keyword(Kw.auto),
+      keywords: {Kw.auto},
+    ),
+    PropertyInfo(
+      'text-underline-position',
+      Grammar.keyword,
+      inherited: true,
+      affectsLayout: false,
+      initial: CssValue.keyword(Kw.auto),
+      keywords: {Kw.auto, Kw.under, Kw.fromFont},
+    ),
+    PropertyInfo(
+      'text-decoration-skip-ink',
+      Grammar.keyword,
+      inherited: true,
+      affectsLayout: false,
+      initial: CssValue.keyword(Kw.auto),
+      keywords: {Kw.auto, Kw.none, Kw.all},
+    ),
+    PropertyInfo(
+      'box-decoration-break',
+      Grammar.keyword,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.keyword(Kw.slice),
+      keywords: {Kw.slice, Kw.clone},
+    ),
+    PropertyInfo(
+      '-internal-border-top-left-radius-y',
+      Grammar.lengthAuto,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.auto,
+    ),
+    PropertyInfo(
+      '-internal-border-top-right-radius-y',
+      Grammar.lengthAuto,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.auto,
+    ),
+    PropertyInfo(
+      '-internal-border-bottom-right-radius-y',
+      Grammar.lengthAuto,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.auto,
+    ),
+    PropertyInfo(
+      '-internal-border-bottom-left-radius-y',
+      Grammar.lengthAuto,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.auto,
     ),
   ];
 

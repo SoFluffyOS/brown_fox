@@ -81,9 +81,7 @@ final class ComputedText {
     'quotes': 'auto',
     'resize': 'none',
     'text-align-last': 'auto',
-    'text-decoration-style': 'solid',
     'text-rendering': 'auto',
-    'text-underline-offset': 'auto',
     'widows': '2',
     'zoom': '1',
   };
@@ -319,6 +317,9 @@ final class ComputedText {
         };
     }
     final written = JsComputedStyle.serialize(atoms, style, prop);
+    if (_verticalRadius(prop) case final vertical?) {
+      return pair(written, vertical);
+    }
     if (prop == Prop.textIndent) {
       final bits = style.numberOf(Prop.textIndentMode).toInt();
       return TextIndentMode.write(written, bits);
@@ -388,6 +389,20 @@ final class ComputedText {
     return JsComputedStyle.serialize(atoms, style, prop);
   }
 
+  /// The vertical radius of the corner [prop] stands for, written, or
+  /// `null` when [prop] is no corner or the corner is a circle.
+  String? _verticalRadius(int prop) {
+    final vertical = switch (prop) {
+      Prop.borderTopLeftRadius => Prop.borderTopLeftRadiusY,
+      Prop.borderTopRightRadius => Prop.borderTopRightRadiusY,
+      Prop.borderBottomRightRadius => Prop.borderBottomRightRadiusY,
+      Prop.borderBottomLeftRadius => Prop.borderBottomLeftRadiusY,
+      _ => -1,
+    };
+    if (vertical < 0 || style.kindOf(vertical) == ValueKind.auto) return null;
+    return JsComputedStyle.serialize(atoms, style, vertical);
+  }
+
   String _named(String name) {
     final id = PropertyTable.idOf(name);
     if (id < 0) return _unmodeled[name] ?? '';
@@ -431,12 +446,24 @@ final class ComputedText {
         final part = name.substring(7);
         return sides([for (final side in _sides) _named('border-$side-$part')]);
       case 'border-radius':
-        return sides([
-          _named('border-top-left-radius'),
-          _named('border-top-right-radius'),
-          _named('border-bottom-right-radius'),
-          _named('border-bottom-left-radius'),
-        ]);
+        const corners = [
+          Prop.borderTopLeftRadius,
+          Prop.borderTopRightRadius,
+          Prop.borderBottomRightRadius,
+          Prop.borderBottomLeftRadius,
+        ];
+        final horizontal = [
+          for (final corner in corners)
+            JsComputedStyle.serialize(atoms, style, corner),
+        ];
+        final vertical = [
+          for (var index = 0; index < 4; index++)
+            _verticalRadius(corners[index]) ?? horizontal[index],
+        ];
+        final across = sides(horizontal);
+        final down = sides(vertical);
+        if (across == down) return across;
+        return '$across / $down';
       case 'border-top' || 'border-right' || 'border-bottom' || 'border-left':
         final side = name.substring(7);
         return [
@@ -498,11 +525,13 @@ final class ComputedText {
       case 'text-decoration':
         final line = _named('text-decoration-line');
         if (line == 'none') return line;
-        // The style and the color are left out when they are the initial ones:
-        // solid, and the text's own color.
+        // The thickness, style and color are left out when they are the
+        // initial ones: auto, solid, and the text's own color.
         final color = _named('text-decoration-color');
+        final thickness = _named('text-decoration-thickness');
         return [
           line,
+          if (thickness != 'auto') thickness,
           if (_named('text-decoration-style') != 'solid')
             _named('text-decoration-style'),
           if (color != ComputedValue.color(_currentColor)) color,

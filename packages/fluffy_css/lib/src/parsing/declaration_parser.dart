@@ -136,7 +136,8 @@ final class DeclarationParser {
             property == '-webkit-filter' ||
             property == '-webkit-user-select' ||
             property == '-webkit-appearance' ||
-            property == '-webkit-box-sizing')) {
+            property == '-webkit-box-sizing' ||
+            property == '-webkit-box-decoration-break')) {
       property = property.substring(8);
     }
     // Text painted by the fill colour is the text colour for this engine.
@@ -169,6 +170,9 @@ final class DeclarationParser {
     if (property == 'white-space') return _whiteSpace(value);
     if (property == 'text-indent') return _textIndent(value);
     final direct = PropertyTable.idOf(property);
+    if (_verticalRadii[direct] case final vertical?) {
+      return _cornerRadiusPair(direct, vertical, value);
+    }
     if (direct >= 0) {
       final parsed = _longhand(direct, value);
       if (parsed == null) return null;
@@ -313,7 +317,7 @@ final class DeclarationParser {
     }
     final direct = PropertyTable.idOf(property);
     final longhands = switch (direct >= 0) {
-      true => [direct],
+      true => [direct, ?_verticalRadii[direct]],
       false => _longhandsOf(property),
     };
     if (longhands.isEmpty) return null;
@@ -376,12 +380,15 @@ final class DeclarationParser {
           'border-${shorthand.substring(7)}-color',
         ],
       ),
-      'border-radius' => ids([
-        'border-top-left-radius',
-        'border-top-right-radius',
-        'border-bottom-right-radius',
-        'border-bottom-left-radius',
-      ]),
+      'border-radius' => [
+        ...ids([
+          'border-top-left-radius',
+          'border-top-right-radius',
+          'border-bottom-right-radius',
+          'border-bottom-left-radius',
+        ]),
+        ..._verticalRadii.values,
+      ],
       'background' => ids([
         'background-color',
         'background-image',
@@ -452,6 +459,8 @@ final class DeclarationParser {
       'text-decoration' => ids([
         'text-decoration-line',
         'text-decoration-color',
+        'text-decoration-style',
+        'text-decoration-thickness',
       ]),
       'list-style' => ids(['list-style-type', 'list-style-position']),
       'font' => ids([
@@ -649,16 +658,43 @@ final class DeclarationParser {
     Prop.borderBottomLeftRadius,
   };
 
-  /// A corner's radius: one length, or two for an ellipse, of which the
-  /// horizontal one is drawn, as in the `border-radius` shorthand.
-  CssValue? _cornerRadius(String text) {
+  /// The longhand keeping the vertical radius of each corner.
+  static const Map<int, int> _verticalRadii = {
+    Prop.borderTopLeftRadius: Prop.borderTopLeftRadiusY,
+    Prop.borderTopRightRadius: Prop.borderTopRightRadiusY,
+    Prop.borderBottomRightRadius: Prop.borderBottomRightRadiusY,
+    Prop.borderBottomLeftRadius: Prop.borderBottomLeftRadiusY,
+  };
+
+  /// A corner's horizontal radius, of the one or two lengths it is given.
+  CssValue? _cornerRadius(String text) => _cornerLengths(text)?.$1;
+
+  /// A corner's radii: one length for a circle, or two for an ellipse, the
+  /// vertical one `auto` for a circle.
+  (CssValue, CssValue)? _cornerLengths(String text) {
     final tokens = ValueParser.tokens(text);
     if (tokens.isEmpty || tokens.length > 2) return null;
     final radii = [
       for (final token in tokens) _nonNegative(ValueParser.length(token)),
     ];
-    if (radii.any((radius) => radius == null)) return null;
-    return radii.first;
+    return switch (radii) {
+      [final horizontal?] => (horizontal, CssValue.auto),
+      [final horizontal?, final vertical?] => (horizontal, vertical),
+      _ => null,
+    };
+  }
+
+  List<LonghandValue>? _cornerRadiusPair(
+    int horizontal,
+    int vertical,
+    String text,
+  ) {
+    final radii = _cornerLengths(text);
+    if (radii == null) return null;
+    return [
+      (prop: horizontal, value: radii.$1),
+      (prop: vertical, value: radii.$2),
+    ];
   }
 
   static const Set<int> _intrinsicLimits = {
@@ -1467,21 +1503,38 @@ final class DeclarationParser {
       true => tokens,
       false => tokens.sublist(0, slash),
     };
-    final parsed = [
-      for (final token in horizontal) _nonNegative(ValueParser.length(token)),
-    ];
-    final values = _fourValues(parsed, horizontal);
+    final values = _fourRadii(horizontal);
     if (values == null) return null;
+    final List<CssValue>? vertical = switch (slash < 0) {
+      true => const [
+        CssValue.auto,
+        CssValue.auto,
+        CssValue.auto,
+        CssValue.auto,
+      ],
+      false => _fourRadii(tokens.sublist(slash + 1)),
+    };
+    if (vertical == null) return null;
     const corners = [
-      'border-top-left-radius',
-      'border-top-right-radius',
-      'border-bottom-right-radius',
-      'border-bottom-left-radius',
+      Prop.borderTopLeftRadius,
+      Prop.borderTopRightRadius,
+      Prop.borderBottomRightRadius,
+      Prop.borderBottomLeftRadius,
     ];
     return [
-      for (var index = 0; index < 4; index++)
-        (prop: PropertyTable.idOf(corners[index]), value: values[index]),
+      for (var index = 0; index < 4; index++) ...[
+        (prop: corners[index], value: values[index]),
+        (prop: _verticalRadii[corners[index]] ?? 0, value: vertical[index]),
+      ],
     ];
+  }
+
+  /// One to four radii, given in the order of the corners, as four.
+  List<CssValue>? _fourRadii(List<String> tokens) {
+    final parsed = [
+      for (final token in tokens) _nonNegative(ValueParser.length(token)),
+    ];
+    return _fourValues(parsed, tokens);
   }
 
   List<LonghandValue>? _background(List<String> tokens) {
@@ -1734,8 +1787,11 @@ final class DeclarationParser {
   List<LonghandValue>? _textDecoration(List<String> tokens) {
     var bits = 0;
     CssValue color = CssValue.currentColor;
+    var lineStyle = const CssValue.keyword(Kw.solid);
+    var thickness = const CssValue.keyword(Kw.auto);
     for (final token in tokens) {
-      switch (token.toLowerCase()) {
+      final lower = token.toLowerCase();
+      switch (lower) {
         case 'none':
           bits = 0;
         case 'underline':
@@ -1745,14 +1801,22 @@ final class DeclarationParser {
         case 'overline':
           bits |= DecorationLine.overline;
         case 'solid' || 'double' || 'dotted' || 'dashed' || 'wavy':
-          break;
+          lineStyle = CssValue.keyword(Kw.byName[lower] ?? Kw.solid);
+        case 'auto' || 'from-font':
+          thickness = CssValue.keyword(Kw.byName[lower] ?? Kw.auto);
         default:
+          if (ValueParser.length(token) case final length?) {
+            thickness = length;
+            continue;
+          }
           if (ValueParser.color(token) case final parsed?) color = parsed;
       }
     }
     return [
       (prop: Prop.textDecorationLine, value: CssValue.flags(bits)),
       (prop: Prop.textDecorationColor, value: color),
+      (prop: Prop.textDecorationStyle, value: lineStyle),
+      (prop: Prop.textDecorationThickness, value: thickness),
     ];
   }
 

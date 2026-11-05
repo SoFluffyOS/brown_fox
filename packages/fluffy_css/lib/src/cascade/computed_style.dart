@@ -147,12 +147,40 @@ final class ComputedStyle {
     return sameTextLayout(other);
   }
 
+  /// Whether text decorated by a box in [other] is decorated as by a box
+  /// in this style.
+  bool decoratesLike(ComputedStyle other) {
+    for (final prop in _decorationProps) {
+      if (_kinds[prop] != other._kinds[prop] ||
+          _first[prop] != other._first[prop] ||
+          _second[prop] != other._second[prop]) {
+        return false;
+      }
+    }
+    return color == other.color;
+  }
+
+  static const List<int> _decorationProps = [
+    Prop.textDecorationLine,
+    Prop.textDecorationColor,
+    Prop.textDecorationStyle,
+    Prop.textDecorationThickness,
+    Prop.textUnderlineOffset,
+    Prop.textUnderlinePosition,
+    Prop.textDecorationSkipInk,
+  ];
+
   static const List<int> _textPaintProps = [
     Prop.color,
     Prop.visibility,
     Prop.backgroundClip,
     Prop.textDecorationLine,
     Prop.textDecorationColor,
+    Prop.textDecorationStyle,
+    Prop.textDecorationThickness,
+    Prop.textUnderlineOffset,
+    Prop.textUnderlinePosition,
+    Prop.textDecorationSkipInk,
     Prop.textShadow,
   ];
 

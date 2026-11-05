@@ -77,10 +77,13 @@ final class KeyframeReader {
     for (final offset in allOffsets) {
       final explicit = groups[offset];
       final isEdge = offset == 0 || offset == 1;
-      final wanted = <int>{
-        ...?explicit?.keys,
-        if (isEdge) ...props,
-      }.toList()..sort(_byName);
+      // Longhands the engine keeps for itself, such as a corner's vertical
+      // radius, are read with the property they belong to.
+      final wanted =
+          <int>{...?explicit?.keys, if (isEdge) ...props}
+              .where((prop) => !PropertyTable.infos[prop].name.startsWith('-'))
+              .toList()
+            ..sort(_byName);
       final style = styles.styleWith(base, parent, [
         for (final entry in (explicit ?? const <int, CssValue>{}).entries)
           Declaration.longhand(entry.key, entry.value),

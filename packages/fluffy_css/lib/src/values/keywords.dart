@@ -247,6 +247,19 @@ abstract final class Kw {
   /// `scrollbar-gutter: stable both-edges`, read as one keyword.
   static const int stableBothEdges = 215;
 
+  /// `text-decoration-style: wavy`.
+  static const int wavy = 216;
+
+  /// `text-decoration-thickness: from-font`.
+  static const int fromFont = 217;
+
+  /// `text-underline-position: under`.
+  static const int under = 218;
+
+  /// `box-decoration-break: slice` and `clone`.
+  static const int slice = 219;
+  static const int clone = 220;
+
   /// Keyword id by CSS spelling.
   static const Map<String, int> byName = {
     'flat': flat,
@@ -464,6 +477,11 @@ abstract final class Kw {
     'thin': thin,
     'stable-both-edges': stableBothEdges,
     'inline-table': inlineTable,
+    'wavy': wavy,
+    'from-font': fromFont,
+    'under': under,
+    'slice': slice,
+    'clone': clone,
   };
 
   static String nameOf(int keyword) {
