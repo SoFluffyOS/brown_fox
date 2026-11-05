@@ -15,19 +15,25 @@ void main() {
     );
     final one = await renderPixels(document, width: 60, height: 20);
     // 10.4 to 30.7 fills pixels 10 to 30.
-    expect([one.at(9, 5), one.at(10, 5), one.at(30, 5), one.at(31, 5)], [
-      0xFFFFFFFF,
-      0xFF000000,
-      0xFF000000,
-      0xFFFFFFFF,
-    ]);
+    expect(
+      [one.at(9, 5), one.at(10, 5), one.at(30, 5), one.at(31, 5)],
+      [
+        0xFFFFFFFF,
+        0xFF000000,
+        0xFF000000,
+        0xFFFFFFFF,
+      ],
+    );
     // On a screen of two pixels to one, 20.8 to 61.4 fills 21 to 60.
     final two = await renderPixels(document, width: 60, height: 20, scale: 2);
-    expect([two.at(20, 5), two.at(21, 5), two.at(60, 5), two.at(61, 5)], [
-      0xFFFFFFFF,
-      0xFF000000,
-      0xFF000000,
-      0xFFFFFFFF,
-    ]);
+    expect(
+      [two.at(20, 5), two.at(21, 5), two.at(60, 5), two.at(61, 5)],
+      [
+        0xFFFFFFFF,
+        0xFF000000,
+        0xFF000000,
+        0xFFFFFFFF,
+      ],
+    );
   });
 }

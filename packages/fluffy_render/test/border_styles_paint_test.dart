@@ -120,4 +120,22 @@ void main() {
       expect(_runs(pixels, 1, 0, 124, 0xFF000000), 11);
     },
   );
+
+  test('a rounded border of sides of unequal widths draws the whole ring of '
+      'its corners, the sides meeting on the line from the outer corner '
+      'through the inner one, as Chrome clips them', () async {
+    final doc = layoutHtml(
+      '<div style="$_box;background:#0f0;border-style:solid;'
+      'border-width:2px 12px;border-color:#000;border-radius:30px/20px">'
+      '</div><div style="$_box;background:#0f0;border-style:solid;'
+      'border-width:2px 20px;border-color:#000 #f00;border-radius:25px">'
+      '</div>',
+    );
+    final pixels = await renderPixels(doc, width: 140, height: 120);
+    // Past the inner rect's corner, between the outer and inner curves.
+    expect(pixels.at(12, 4), 0xFF000000);
+    // That part of a corner goes to the wide side, red, not the top.
+    expect(pixels.at(18, 58), 0xFFFF0000);
+    expect(pixels.at(22, 56), 0xFFFF0000);
+  });
 }

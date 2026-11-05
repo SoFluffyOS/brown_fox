@@ -65,7 +65,7 @@ abstract final class BorderRing {
         // Not smoothed: two sides of a color would leave a seam on the
         // diagonal they share.
         ..clipPath(
-          _trapezoid(outer.outerRect, inner.outerRect, side),
+          _trapezoid(outer.outerRect, inner, side),
           doAntiAlias: false,
         );
       _paintSide(
@@ -110,33 +110,40 @@ abstract final class BorderRing {
   }
 
   /// The part of the ring side [side] owns: from the outer corners to the
-  /// inner ones, so two sides meet on the diagonal of their corner.
-  static ui.Path _trapezoid(ui.Rect outer, ui.Rect inner, int side) {
+  /// inner ones, so two sides meet on the line through their corner, and
+  /// on past a rounded inner corner to the chord of its curve, as Chrome
+  /// clips a side, so the whole of a rounded corner's ring is drawn.
+  static ui.Path _trapezoid(ui.Rect outer, ui.RRect inner, int side) {
+    final box = inner.outerRect;
+    final topLeft = _reach(
+      outer.topLeft,
+      box.topLeft,
+      inner.tlRadiusX,
+      inner.tlRadiusY,
+    );
+    final topRight = _reach(
+      outer.topRight,
+      box.topRight,
+      -inner.trRadiusX,
+      inner.trRadiusY,
+    );
+    final bottomRight = _reach(
+      outer.bottomRight,
+      box.bottomRight,
+      -inner.brRadiusX,
+      -inner.brRadiusY,
+    );
+    final bottomLeft = _reach(
+      outer.bottomLeft,
+      box.bottomLeft,
+      inner.blRadiusX,
+      -inner.blRadiusY,
+    );
     final (a, b, c, d) = switch (side) {
-      0 => (
-        outer.topLeft,
-        outer.topRight,
-        inner.topRight,
-        inner.topLeft,
-      ),
-      1 => (
-        outer.topRight,
-        outer.bottomRight,
-        inner.bottomRight,
-        inner.topRight,
-      ),
-      2 => (
-        outer.bottomRight,
-        outer.bottomLeft,
-        inner.bottomLeft,
-        inner.bottomRight,
-      ),
-      _ => (
-        outer.bottomLeft,
-        outer.topLeft,
-        inner.topLeft,
-        inner.bottomLeft,
-      ),
+      0 => (outer.topLeft, outer.topRight, topRight, topLeft),
+      1 => (outer.topRight, outer.bottomRight, bottomRight, topRight),
+      2 => (outer.bottomRight, outer.bottomLeft, bottomLeft, bottomRight),
+      _ => (outer.bottomLeft, outer.topLeft, topLeft, bottomLeft),
     };
     return ui.Path()
       ..moveTo(a.dx, a.dy)
@@ -144,6 +151,24 @@ abstract final class BorderRing {
       ..lineTo(c.dx, c.dy)
       ..lineTo(d.dx, d.dy)
       ..close();
+  }
+
+  /// Where the line from [outerCorner] through [innerCorner] meets the
+  /// chord of the inner corner's curve, [dx] across and [dy] down from
+  /// it; the inner corner itself when it is square or the line runs
+  /// along the chord.
+  static ui.Offset _reach(
+    ui.Offset outerCorner,
+    ui.Offset innerCorner,
+    double dx,
+    double dy,
+  ) {
+    if (dx == 0 || dy == 0) return innerCorner;
+    final direction = innerCorner - outerCorner;
+    // The chord: points p with (p.x - c.x) / dx + (p.y - c.y) / dy = 1.
+    final along = direction.dx / dx + direction.dy / dy;
+    if (along.abs() < 1e-9) return innerCorner;
+    return innerCorner + direction * (1 / along);
   }
 
   static void _paintSide(
