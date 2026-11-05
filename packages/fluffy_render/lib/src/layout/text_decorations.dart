@@ -277,6 +277,8 @@ final class TextDecorations {
     );
   }
 
+  static const double _widestMargin = 13;
+
   (ui.Rect, double) _paintScaled(
     ui.Canvas canvas,
     DecorationSegment segment,
@@ -297,7 +299,9 @@ final class TextDecorations {
     final left = segment.left * scale;
     final right = segment.right * scale;
     final lineStyle = box.keywordOf(Prop.textDecorationStyle);
-    final margin = math.max(1.0, (thickness / 2).ceilToDouble());
+    // Chrome widens each gap around a glyph by the line's thickness, up to
+    // 13 pixels.
+    final margin = math.min(thickness, _widestMargin);
     switch (lineStyle) {
       case Kw.wavy:
         final center = switch (kind) {

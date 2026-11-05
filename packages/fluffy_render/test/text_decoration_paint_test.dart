@@ -117,4 +117,23 @@ void main() {
       expect(_rows(pixels, 85, 0, 50, _red), under);
     },
   );
+
+  test(
+    'an underline breaks around a glyph it crosses as far as it is thick on '
+    'each side, as Chrome breaks it',
+    () async {
+      // Ahem's glyphs reach the descent, so the 2px underline of 20px text
+      // crosses them, and shows in the space between only 2px from each.
+      final doc = layoutHtml(
+        '<p style="margin:0;font:20px/1 Ahem;color:blue;'
+        'text-decoration:underline red">p p</p>',
+      );
+      final pixels = await renderPixels(doc, width: 80, height: 30);
+      final under = _rows(pixels, 30, 0, 30, _red);
+      expect(under, isNotEmpty);
+      expect(_rows(pixels, 21, 0, 30, _red), isEmpty);
+      expect(_rows(pixels, 23, 0, 30, _red), under);
+      expect(_rows(pixels, 38, 0, 30, _red), isEmpty);
+    },
+  );
 }
