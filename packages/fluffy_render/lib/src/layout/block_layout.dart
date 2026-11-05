@@ -211,7 +211,8 @@ final class BlockLayouter {
     // A table row laid out here is the anonymous cell around what it holds
     // (its table places it): it takes no margin, border or padding, and its
     // height only stretches the row.
-    final rowCell = style.display == Kw.tableRow;
+    final replaced = engine.measureReplaced(node, style);
+    final rowCell = style.display == Kw.tableRow && replaced == null;
     final metrics = switch (rowCell) {
       true => BoxMetrics.none(),
       false => BoxMetrics(style, containingWidth),
@@ -219,7 +220,6 @@ final class BlockLayouter {
     if (!rowCell) QuirkMargins.apply(engine, node, style, metrics);
     final isTableBox =
         style.display == Kw.table || style.display == Kw.inlineTable;
-    final replaced = engine.measureReplaced(node, style);
     final borderBox = style.sizesBorderBox;
     final extraWidth = metrics.extraWidth;
     final extraHeight = metrics.extraHeight;

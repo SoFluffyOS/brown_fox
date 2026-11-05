@@ -105,4 +105,11 @@ void main() {
         '<b style="width:20px"></b></div></div>';
     expect(rect(positioned, 'ab'), [0, 0, 30, 50]);
   });
+
+  test('a form control set as a cell stands in its line', () {
+    const field =
+        '<div style="width:300px"><input id="i" style="display:table-cell;'
+        'width:100%;box-sizing:border-box"></div>';
+    expect(rect(field, 'i')[2], 300);
+  });
 }

@@ -168,10 +168,14 @@ final class TableLayouter {
     return false;
   }
 
-  bool _isTablePart(int node) => switch (engine.style(node).display) {
-    Kw.tableCell || Kw.tableRow => true,
-    _ => false,
-  };
+  bool _isTablePart(int node) {
+    final style = engine.style(node);
+    return switch (style.display) {
+      Kw.tableCell ||
+      Kw.tableRow => engine.measureReplaced(node, style) == null,
+      _ => false,
+    };
+  }
 
   /// Whether [node], a box straight in a table, takes the place of a cell
   /// when it stands between cells: not a row, cell, caption, column or a
@@ -231,7 +235,8 @@ final class TableLayouter {
           child,
     ];
     final holdsCell = children.any(
-      (child) => engine.style(child).display == Kw.tableCell,
+      (child) =>
+          _isTablePart(child) && engine.style(child).display == Kw.tableCell,
     );
     // What a row holds that is not a cell stands in an anonymous cell, as
     // CSS wraps it: a row of no cell is that one cell, which takes the

@@ -1180,6 +1180,11 @@ final class LayoutEngine {
       Kw.inlineFlex ||
       Kw.inlineGrid ||
       Kw.inlineTable => FlowKind.inline,
+      // A picture or a form control is no part of a table: as a row or a
+      // cell it stands in its line, as Chrome lays it out.
+      Kw.tableRow || Kw.tableCell
+          when measureReplaced(node, computed) != null =>
+        FlowKind.inline,
       _ => FlowKind.block,
     };
   }
