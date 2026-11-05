@@ -548,6 +548,26 @@ final class DocumentArena {
     return slot;
   }
 
+  /// Appends an attribute whose value is [value] itself, for a value no
+  /// source holds as written, such as one a Markdown parser puts together.
+  int addAttributeValue(
+    int node, {
+    required int name,
+    required String value,
+  }) {
+    if (_attrLength == _attrCapacity) _growAttrs();
+    final slot = _attrLength++;
+    attrName[slot] = name;
+    attrNext[slot] = noNode;
+    attrBuffer[slot] = noBuffer;
+    attrStart[slot] = 0;
+    attrLength[slot] = 0;
+    attrOverrides[slot] = value;
+    _linkAttribute(node, slot);
+    _indexAttribute(node, name, slot);
+    return slot;
+  }
+
   /// Gives [copy] the attributes of [source], as cloning does: [copy] was
   /// just made, holds no attribute and is in no tree, so nothing observes
   /// it and nothing is reported. The values share [source]'s spans.
