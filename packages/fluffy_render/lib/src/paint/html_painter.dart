@@ -865,7 +865,12 @@ final class HtmlPainter {
     }
 
     final visibleBox = style.isVisible;
-    final rounded = _decoration.roundedBox(style, x, y, width, height);
+    // A table's captions stand in its box, outside the border box its
+    // background and border fill.
+    final (captionAbove, captionBelow) = store.captionRoom[node] ?? (0.0, 0.0);
+    final boxY = y + captionAbove;
+    final boxHeight = height - captionAbove - captionBelow;
+    final rounded = _decoration.roundedBox(style, x, boxY, width, boxHeight);
     final propagated = _backgroundPropagated(node);
     // `background-clip: text` shows the background only where the text is:
     // the background goes into a layer, and the text cuts it out.
@@ -892,9 +897,9 @@ final class HtmlPainter {
             rounded,
             ui.Rect.fromLTRB(
               x + box.borderLeft,
-              y + box.borderTop,
+              boxY + box.borderTop,
               x + width - box.borderRight,
-              y + height - box.borderBottom,
+              boxY + boxHeight - box.borderBottom,
             ),
             _lookupImage,
             _lookupSvg,

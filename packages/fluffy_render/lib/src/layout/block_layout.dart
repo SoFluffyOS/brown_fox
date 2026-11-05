@@ -555,7 +555,14 @@ final class BlockLayouter {
         lastBaseline += drop;
       }
     }
-    final borderBoxHeight = finalContentHeight + extraHeight;
+    var borderBoxHeight = finalContentHeight + extraHeight;
+    // A table's captions stand above and below its border box, in its box.
+    if (isTable) {
+      if (store.captionRoom[node] case (final above, final below)) {
+        engine.table.placeCaptionsBelow(node, above + borderBoxHeight);
+        borderBoxHeight += above + below;
+      }
+    }
 
     final (effectiveTop, negativeTop) = switch (collapseTop) {
       true => _collapsed(metrics.marginTop, topEscape, topEscapeNegative),

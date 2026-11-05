@@ -476,9 +476,22 @@ final class TableLayouter {
     final gaps = spacing * (columns.length + 1);
     var captionMin = 0.0;
     var captionMax = 0.0;
-    for (final caption in [...captions, ...others]) {
-      captionMin = math.max(captionMin, engine.intrinsic.minContent(caption));
-      captionMax = math.max(captionMax, engine.intrinsic.maxContent(caption));
+    // A caption stands outside the table's border and padding.
+    final outside = BoxMetrics(engine.style(node), 0).extraWidth;
+    for (final caption in captions) {
+      final margins = BoxMetrics(engine.style(caption), 0).marginWidth;
+      captionMin = math.max(
+        captionMin,
+        engine.intrinsic.minContent(caption) + margins - outside,
+      );
+      captionMax = math.max(
+        captionMax,
+        engine.intrinsic.maxContent(caption) + margins - outside,
+      );
+    }
+    for (final other in others) {
+      captionMin = math.max(captionMin, engine.intrinsic.minContent(other));
+      captionMax = math.max(captionMax, engine.intrinsic.maxContent(other));
     }
     final least = math.max(minimum + gaps, captionMin);
     if (fixedPercent) return (least, math.max(least, _fixedPercentMax));
@@ -741,42 +754,76 @@ final class TableLayouter {
     final available = contentWidth - spacing * (columns.length + 1);
     final widths = _distribute(columns, available);
 
-    var cursor = 0.0;
+    // Captions stand outside the table's border and padding, as wide as its
+    // border box: those of caption-side: top above it, the others below,
+    // placed once the table's height is known ([placeCaptionsBelow]).
+    final borderWidth = contentWidth + metrics.extraWidth;
+    var above = 0.0;
+    var below = 0.0;
     for (final caption in captions) {
-      engine.block.layout(caption, contentWidth, bfcRoot: true);
+      engine.block.layout(caption, borderWidth, bfcRoot: true);
+      final outer = _outerHeight(caption);
+      if (_standsBelow(caption)) {
+        below += outer;
+        continue;
+      }
       engine.setPosition(
         caption,
-        metrics.contentLeft + engine.store.marginLeft[caption],
-        metrics.contentTop + cursor + engine.store.marginTop[caption],
+        engine.store.marginLeft[caption],
+        above + engine.store.marginTop[caption],
       );
-      cursor +=
-          engine.store.marginTop[caption] +
-          engine.height(caption) +
-          engine.store.marginBottom[caption];
+      above += outer;
     }
-    cursor += spacing;
-    cursor = _layoutRows(
+    switch (above + below > 0) {
+      case true:
+        engine.store.captionRoom[node] = (above, below);
+      case false:
+        engine.store.captionRoom.remove(node);
+    }
+    final contentTop = metrics.contentTop + above;
+    var cursor = _layoutRows(
       node,
       rows,
       widths,
       spacing,
       contentWidth,
       metrics.contentLeft,
-      metrics.contentTop,
-      cursor,
+      contentTop,
+      spacing,
       definiteHeight,
     );
     for (final other in others) {
       engine.block.layout(other, contentWidth, bfcRoot: true);
-      engine.setPosition(
-        other,
-        metrics.contentLeft,
-        metrics.contentTop + cursor,
-      );
+      engine.setPosition(other, metrics.contentLeft, contentTop + cursor);
       cursor += engine.height(other);
     }
     if (rows.isEmpty) cursor -= spacing;
     return math.max(0.0, cursor);
+  }
+
+  double _outerHeight(int node) =>
+      engine.store.marginTop[node] +
+      engine.height(node) +
+      engine.store.marginBottom[node];
+
+  bool _standsBelow(int caption) =>
+      engine.style(caption).keywordOf(Prop.captionSide) == Kw.bottom;
+
+  /// Places the captions of the table [node] that stand below it from
+  /// [top], the bottom of its border box in its own box.
+  void placeCaptionsBelow(int node, double top) {
+    var cursor = top;
+    for (final child in engine.flowChildren(node)) {
+      if (engine.arena.tagAtom[child] != Atoms.caption) continue;
+      if (!_standsBelow(child)) continue;
+      if (engine.classify(child) == FlowKind.skip) continue;
+      engine.setPosition(
+        child,
+        engine.store.marginLeft[child],
+        cursor + engine.store.marginTop[child],
+      );
+      cursor += _outerHeight(child);
+    }
   }
 
   /// The widths of [columns] sharing [available], as the CSS table

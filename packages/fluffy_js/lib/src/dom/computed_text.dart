@@ -70,7 +70,6 @@ final class ComputedText {
     'background-origin': 'padding-box',
     'border-image-slice': '100%',
     'border-image-source': 'none',
-    'caption-side': 'top',
     'empty-cells': 'show',
     'font-kerning': 'auto',
     'font-stretch': '100%',

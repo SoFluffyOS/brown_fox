@@ -438,7 +438,10 @@ abstract final class Prop {
   static const int borderBottomRightRadiusY = 226;
   static const int borderBottomLeftRadiusY = 227;
 
-  static const int count = 228;
+  /// Whether a table's caption stands above it (`top`) or below (`bottom`).
+  static const int captionSide = 228;
+
+  static const int count = 229;
 }
 
 abstract final class PropertyTable {
@@ -2539,6 +2542,14 @@ abstract final class PropertyTable {
       inherited: false,
       affectsLayout: false,
       initial: CssValue.auto,
+    ),
+    PropertyInfo(
+      'caption-side',
+      Grammar.keyword,
+      inherited: true,
+      affectsLayout: true,
+      initial: CssValue.keyword(Kw.top),
+      keywords: {Kw.top, Kw.bottom},
     ),
   ];
 

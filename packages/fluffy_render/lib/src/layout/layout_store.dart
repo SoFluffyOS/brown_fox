@@ -351,6 +351,10 @@ final class LayoutStore {
   /// The track sizes a grid container used on its last layout.
   final Map<int, GridTracks> gridTracks = {};
 
+  /// How tall the captions above and below a table stand, outside its
+  /// border box but inside its box, for the tables that have any.
+  final Map<int, (double, double)> captionRoom = {};
+
   /// How far a box's own content reaches past its border box, relative to
   /// its top-left, for culling. Equal to the size when nothing overflows.
   late Float32List overflowRight;
@@ -487,6 +491,7 @@ final class LayoutStore {
     outOfFlow.clear();
     autoMargins.clear();
     gridTracks.clear();
+    captionRoom.clear();
     _allocate(_releasedCapacity);
     epoch++;
   }

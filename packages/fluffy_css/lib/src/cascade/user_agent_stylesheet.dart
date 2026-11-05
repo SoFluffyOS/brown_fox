@@ -27,7 +27,7 @@ td, th { display: table-cell; padding: 1px; vertical-align: inherit; }
 tbody, thead, tfoot { vertical-align: middle; }
 tr { vertical-align: inherit; }
 th { font-weight: bold; text-align: center; }
-caption { text-align: center; }
+caption { text-align: -webkit-center; }
 center { text-align: -webkit-center; }
 p { margin-block: 1em; margin-inline: 0; }
 h1 { font-size: 2em; margin-block: 0.67em; margin-inline: 0; font-weight: bold; }

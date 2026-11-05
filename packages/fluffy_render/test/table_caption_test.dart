@@ -1,0 +1,50 @@
+import 'package:fluffy_render/testing/testing.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+// A table's caption stands outside its border and padding, above it or,
+// with caption-side: bottom, below it, as wide as the table's border box;
+// the table's box holds both, and its height is the height of the part
+// below the caption (numbers from headless Chrome).
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  List<double> rect(String table, String id) {
+    final doc = layoutHtml(
+      '<!DOCTYPE html><style>body{margin:0;font:16px/20px Ahem}'
+      'b{display:block;height:10px}'
+      'table{border:5px solid;padding:7px;border-spacing:2px;margin:3px}'
+      '</style><body>$table</body>',
+    );
+    return doc.rect(id);
+  }
+
+  const above =
+      '<table id="t"><caption id="c"><b id="cb" style="width:30px"></b>'
+      '</caption><tr><td id="d"><b style="width:50px"></b></td></tr></table>';
+
+  test('a caption stands above the border, as wide as the table', () {
+    expect(rect(above, 't'), [3, 3, 80, 50]);
+    expect(rect(above, 'c'), [3, 3, 80, 10]);
+    expect(rect(above, 'cb'), [28, 3, 30, 10]);
+    expect(rect(above, 'd'), [17, 27, 52, 12]);
+  });
+
+  test('caption-side: bottom puts it below, and it may widen the table', () {
+    const below =
+        '<table id="t"><caption id="c" style="caption-side:bottom;'
+        'margin:4px;padding:1px"><b style="width:300px"></b></caption>'
+        '<tr><td id="d"><b style="width:50px"></b></td></tr></table>';
+    expect(rect(below, 't'), [3, 3, 310, 60]);
+    expect(rect(below, 'c'), [7, 47, 302, 12]);
+    expect(rect(below, 'd'), [17, 17, 282, 12]);
+  });
+
+  test('the height of the table leaves the caption out', () {
+    const tall =
+        '<table id="t" style="height:100px"><caption id="c">'
+        '<b style="width:30px;height:20px"></b></caption><tr><td id="d">'
+        '<b style="width:50px"></b></td></tr></table>';
+    expect(rect(tall, 't'), [3, 3, 80, 120]);
+    expect(rect(tall, 'd'), [17, 37, 52, 72]);
+  });
+}
