@@ -36,8 +36,21 @@ final class BoxDecorationPainter {
       Prop.borderBottomRightRadius,
       Prop.borderBottomLeftRadius,
     ];
+    const verticalProps = [
+      Prop.borderTopLeftRadiusY,
+      Prop.borderTopRightRadiusY,
+      Prop.borderBottomRightRadiusY,
+      Prop.borderBottomLeftRadiusY,
+    ];
     final horizontal = [for (final prop in props) style.lengthOf(prop, w)];
-    final vertical = [for (final prop in props) style.lengthOf(prop, h)];
+    // A circle's corner takes its one radius down the side as well.
+    final vertical = [
+      for (var index = 0; index < 4; index++)
+        switch (style.kindOf(verticalProps[index])) {
+          ValueKind.auto => style.lengthOf(props[index], h),
+          _ => style.lengthOf(verticalProps[index], h),
+        },
+    ];
     if (horizontal.every((value) => value <= 0) &&
         vertical.every((value) => value <= 0)) {
       return null;

@@ -926,7 +926,10 @@ final class HtmlPainter {
           rounded.blRadius != ui.Radius.zero;
       switch (hasRadius) {
         case true:
-          canvas.clipRRect(rounded, doAntiAlias: true);
+          canvas.clipRRect(
+            _decoration.paddingBox(style, rounded),
+            doAntiAlias: true,
+          );
         case false:
           canvas.clipRect(padding);
       }
