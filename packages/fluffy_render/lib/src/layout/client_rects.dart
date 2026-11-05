@@ -352,12 +352,20 @@ final class ClientRects {
           _arena.isElement(parent)) {
         final box = engine.borderBoxInDocument(cursor);
         final around = engine.borderBoxInDocument(parent);
+        final port = engine.stickyPort(cursor);
         shift += engine.stickyShiftX(
           cursor,
           left: box.left,
           width: box.width,
           parentLeft: around.left,
           parentRight: around.right,
+          // Boxes here are where their scrolled boxes moved them, so the
+          // view of a box that scrolls starts where that box is.
+          scrollX: switch (port) {
+            final view? => view.left + view.scrollX - _scrolledLeft(cursor),
+            null => 0,
+          },
+          viewWidth: port?.width,
         );
       }
       cursor = parent;
@@ -405,6 +413,18 @@ final class ClientRects {
     while (cursor != DocumentArena.noNode && _arena.isElement(cursor)) {
       if (engine.scrollOffsets.containsKey(cursor)) {
         total += engine.scrollOf(cursor).dy;
+      }
+      cursor = _arena.flatParent(cursor);
+    }
+    return total;
+  }
+
+  double _scrolledLeft(int node) {
+    var total = 0.0;
+    var cursor = _arena.flatParent(node);
+    while (cursor != DocumentArena.noNode && _arena.isElement(cursor)) {
+      if (engine.scrollOffsets.containsKey(cursor)) {
+        total += engine.scrollOf(cursor).dx;
       }
       cursor = _arena.flatParent(cursor);
     }

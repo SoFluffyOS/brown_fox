@@ -1533,12 +1533,18 @@ final class HtmlPainter {
       true => double.infinity,
       false => _engine.width(parent),
     };
+    final port = _engine.stickyPort(node);
     return _engine.stickyShiftX(
       node,
       left: left,
       width: width,
       parentLeft: parentLeft,
       parentRight: parentLeft + parentWidth,
+      scrollX: switch (port) {
+        final view? => view.left + view.scrollX,
+        null => 0,
+      },
+      viewWidth: port?.width,
     );
   }
 

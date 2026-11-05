@@ -494,36 +494,55 @@ final class LayoutEngine {
   }
 
   /// How far a `position: sticky` box is pushed across to stay at its
-  /// `left` or `right` inset from the page's view, which is not scrolled
-  /// across. [left] and [width] are its box in document space and
-  /// [parentLeft] and [parentRight] the box it may not leave. One that
-  /// sticks in a box of its own stays where it is.
+  /// `left` or `right` inset from the view it sticks in: the page's, which
+  /// is not scrolled across, or, given [viewWidth], that of the box that
+  /// scrolls it, whose left edge stands at [scrollX]. [left] and [width] are
+  /// its box in document space and [parentLeft] and [parentRight] the box
+  /// it may not leave.
   double stickyShiftX(
     int node, {
     required double left,
     required double width,
     required double parentLeft,
     required double parentRight,
+    double scrollX = 0,
+    double? viewWidth,
   }) {
     final style = this.style(node);
     if (style.position != Kw.sticky) return 0;
-    final view = viewWidth;
+    final view = viewWidth ?? this.viewWidth;
     final shift = switch ((
       style.kindOf(Prop.left) == ValueKind.length,
       style.kindOf(Prop.right) == ValueKind.length,
     )) {
-      (true, _) => math.max(0.0, style.lengthOf(Prop.left, view) - left),
+      (true, _) => math.max(
+        0.0,
+        scrollX + style.lengthOf(Prop.left, view) - left,
+      ),
       (false, true) => math.min(
         0.0,
-        view - style.lengthOf(Prop.right, view) - (left + width),
+        scrollX + view - style.lengthOf(Prop.right, view) - (left + width),
       ),
       (false, false) => 0.0,
     };
-    if (shift == 0 || stickyPort(node) != null) return 0;
+    if (shift == 0) return 0;
+    // In the box that scrolls it, a sticky box may go as far across as that
+    // box's content reaches, not only its view.
+    final parent = arena.flatParent(node);
+    final inScroller =
+        viewWidth != null &&
+        parent != DocumentArena.noNode &&
+        arena.isElement(parent) &&
+        (_scrollsContent(this.style(parent).overflowX) ||
+            _scrollsContent(this.style(parent).overflowY));
+    final reach = switch (inScroller) {
+      true => maxScroll(parent).dx,
+      false => 0.0,
+    };
     // Its margins stay inside the box it may not leave.
     final after = math.max(
       0.0,
-      parentRight - store.marginRight[node] - (left + width),
+      parentRight + reach - store.marginRight[node] - (left + width),
     );
     final before = math.min(
       0.0,
@@ -535,11 +554,19 @@ final class LayoutEngine {
   /// The view a `position: sticky` box [node] sticks in when that is not
   /// the page's: the nearest box above it that scrolls its content, as the
   /// document y of its view's top with no box scrolled, how far it is
-  /// scrolled and how tall its view is. `null` for the page's view. A box
+  /// scrolled and how tall its view is, and the same across. `null` for the page's view. A box
   /// that sticks in a box of its own does not move as the page scrolls:
   /// developer.mozilla.org's sidebar header, which stuck to the page, made
   /// every frame of a scroll paint the whole view again.
-  ({double top, double scroll, double height})? stickyPort(int node) {
+  ({
+    double top,
+    double scroll,
+    double height,
+    double left,
+    double scrollX,
+    double width,
+  })?
+  stickyPort(int node) {
     var cursor = arena.flatParent(node);
     while (cursor != DocumentArena.noNode && arena.isElement(cursor)) {
       final tag = arena.tagAtom[cursor];
@@ -549,11 +576,21 @@ final class LayoutEngine {
           _scrollsContent(style.overflowY)) {
         final borderTop = style.pxOf(Prop.borderTopWidth);
         final borderBottom = style.pxOf(Prop.borderBottomWidth);
-        final (_, originTop) = layoutOrigin(cursor);
+        final borderLeft = style.pxOf(Prop.borderLeftWidth);
+        final borderRight = style.pxOf(Prop.borderRightWidth);
+        final before = borderTop;
+        final after = borderBottom;
+        final start = borderLeft;
+        final end = borderRight;
+        final (originLeft, originTop) = layoutOrigin(cursor);
+        final scroll = scrollOf(cursor);
         return (
-          top: originTop + borderTop,
-          scroll: scrollOf(cursor).dy,
-          height: math.max(0.0, height(cursor) - borderTop - borderBottom),
+          top: originTop + before,
+          scroll: scroll.dy,
+          height: math.max(0.0, height(cursor) - before - after),
+          left: originLeft + start,
+          scrollX: scroll.dx,
+          width: math.max(0.0, width(cursor) - start - end),
         );
       }
       cursor = arena.flatParent(cursor);

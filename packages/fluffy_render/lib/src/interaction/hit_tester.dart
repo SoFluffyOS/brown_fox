@@ -253,6 +253,7 @@ final class HitTester {
     var y = parentY + engine.y(node) + store.offsetY[node];
     if (style.position == Kw.sticky) {
       final parent = engine.arena.flatParent(node);
+      final port = engine.stickyPort(node);
       x += engine.stickyShiftX(
         node,
         left: x,
@@ -264,12 +265,16 @@ final class HitTester {
               true => double.infinity,
               false => engine.width(parent),
             },
+        scrollX: switch (port) {
+          final view? => view.left + view.scrollX,
+          null => 0,
+        },
+        viewWidth: port?.width,
       );
       final parentHeight = switch (parent == DocumentArena.noNode) {
         true => double.infinity,
         false => engine.height(parent),
       };
-      final port = engine.stickyPort(node);
       y += engine.stickyShift(
         node,
         top: y,
