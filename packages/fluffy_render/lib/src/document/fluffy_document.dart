@@ -230,9 +230,7 @@ final class FluffyDocument extends ChangeNotifier {
     if (before == null) return DocumentArena.noNode;
     final cut = TailCut.find(arena, result.root, before, source);
     if (cut == DocumentArena.noNode) return DocumentArena.noNode;
-    final hadSheets = _sheetElements(result.root).any((node) => node >= cut);
     final parent = arena.parentIdx[cut];
-    final previous = arena.prevSiblingIdx[cut];
     final open = <int>[
       for (
         var node = parent;
@@ -242,20 +240,57 @@ final class FluffyDocument extends ChangeNotifier {
         node,
     ].reversed.toList();
     final offset = arena.sourceStart[cut];
+    _replaceTail(result, cut, () {
+      arena
+        ..truncate(cut)
+        ..replaceSource(result.bufferId, source);
+      return (HtmlParser(arena)..resume(
+            source,
+            buffer: result.bufferId,
+            offset: offset,
+            open: open,
+          ))
+          .finish();
+    });
+    return cut;
+  }
+
+  /// Replaces the document with [text] built by [builder], a document in
+  /// a format other than HTML, without styling it, as [parse] does with
+  /// markup.
+  void build(DocumentBuilder builder, String text) {
+    _replace(() => builder.build(arena, text));
+  }
+
+  /// Shows [text] in place of the text [builder] built the document from,
+  /// as [reparseTail] does for markup: the nodes before the first that
+  /// [builder] makes again keep their styles, boxes and paragraphs, and the
+  /// next [pump] styles and lays out the rest. Returns the first node made
+  /// again, or [DocumentArena.noNode] when the document must be built
+  /// whole ([build]).
+  int rebuildTail(DocumentBuilder builder, String text) {
+    final result = parsed;
+    if (result == null || !animations.isEmpty) return DocumentArena.noNode;
+    final cut = builder.prepareUpdate(arena, text);
+    if (cut == DocumentArena.noNode) return DocumentArena.noNode;
+    _replaceTail(result, cut, () => builder.buildTail(arena));
+    return cut;
+  }
+
+  /// Drops what the engines kept of the nodes from [cut] on, lets [build]
+  /// drop the nodes and make the new ones, and flags what they reach.
+  void _replaceTail(
+    HtmlParseResult result,
+    int cut,
+    HtmlParseResult Function() build,
+  ) {
+    final hadSheets = _sheetElements(result.root).any((node) => node >= cut);
+    final parent = arena.parentIdx[cut];
+    final previous = arena.prevSiblingIdx[cut];
     styles.forgetFrom(cut);
     layout.forgetFrom(cut);
     refusedStyles.removeWhere((node) => node >= cut);
-    arena
-      ..truncate(cut)
-      ..replaceSource(result.bufferId, source);
-    final tail =
-        (HtmlParser(arena)..resume(
-              source,
-              buffer: result.bufferId,
-              offset: offset,
-              open: open,
-            ))
-            .finish();
+    final tail = build();
     parsed = HtmlParseResult(
       root: result.root,
       bufferId: result.bufferId,
@@ -283,13 +318,14 @@ final class FluffyDocument extends ChangeNotifier {
         arena.markDirty(node, DirtyFlags.all);
       }
     }
-    arena.markDirty(parent, DirtyFlags.layout | DirtyFlags.paint);
+    if (parent != DocumentArena.noNode) {
+      arena.markDirty(parent, DirtyFlags.layout | DirtyFlags.paint);
+    }
     if (previous != DocumentArena.noNode && arena.isElement(previous)) {
       arena.markDirty(previous, DirtyFlags.ownStyle);
     }
     final hasSheets = tail.styleNodes.isNotEmpty || tail.linkNodes.isNotEmpty;
     if (hadSheets || hasSheets) reloadStyles();
-    return cut;
   }
 
   /// Replaces the document with one parsed on a worker isolate, without

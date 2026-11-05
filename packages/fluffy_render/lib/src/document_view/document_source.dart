@@ -1,5 +1,6 @@
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_html/fluffy_html.dart';
 import 'package:fluffy_render/src/document/document.dart';
 import 'package:fluffy_render/src/document_view/slot_sizes.dart';
 import 'package:fluffy_render/src/text/text.dart';
@@ -17,13 +18,22 @@ final class DocumentSource extends ChangeNotifier {
     required this.atoms,
     required this.stylePool,
     this.textStyles,
+    this.format,
   }) : _html = html,
        _sheets = sheets;
 
   String _html;
 
-  /// The markup shown.
+  /// The markup shown, or the text in [format].
   String get html => _html;
+
+  /// The format [html] is in when it is not HTML, such as Markdown: its
+  /// builder makes the document from the text and updates it as the text
+  /// changes.
+  final DocumentFormat? format;
+
+  /// The builder of the document, one per document made.
+  DocumentBuilder? _builder;
   final FontResolver fonts;
   final AtomTable atoms;
   final StylePool stylePool;
@@ -68,8 +78,15 @@ final class DocumentSource extends ChangeNotifier {
       textStyles: textStyles,
     );
     document.extraSheets.addAll(_sheets);
+    final builder = format?.newBuilder();
+    _builder = builder;
+    switch (builder) {
+      case final builder?:
+        document.build(builder, html);
+      case null:
+        document.parse(StringSourceText(_standards(html)));
+    }
     document
-      ..parse(StringSourceText(_standards(html)))
       ..applyStyles()
       ..addListener(notifyListeners)
       ..repaints.addListener(_repainted);
@@ -114,7 +131,10 @@ final class DocumentSource extends ChangeNotifier {
       notifyListeners();
       return 0;
     }
-    final cut = document.reparseTail(StringSourceText(_standards(html)));
+    final cut = switch (_builder) {
+      final builder? => document.rebuildTail(builder, html),
+      null => document.reparseTail(StringSourceText(_standards(html))),
+    };
     if (cut == DocumentArena.noNode) {
       _dropDocument(document);
       notifyListeners();
@@ -159,6 +179,7 @@ final class DocumentSource extends ChangeNotifier {
 
   void _dropDocument(FluffyDocument document) {
     _document = null;
+    _builder = null;
     document
       ..removeListener(notifyListeners)
       ..repaints.removeListener(_repainted)

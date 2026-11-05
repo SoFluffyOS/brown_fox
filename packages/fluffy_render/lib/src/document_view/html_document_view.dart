@@ -1,5 +1,6 @@
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_html/fluffy_html.dart';
 import 'package:fluffy_render/src/document_view/document_selection_delegate.dart';
 import 'package:fluffy_render/src/document_view/document_source.dart';
 import 'package:fluffy_render/src/document_view/html_slot.dart';
@@ -29,11 +30,19 @@ class HtmlDocumentView extends StatefulWidget {
     this.slotBuilder,
     this.onLinkTap,
     this.fonts,
+    this.format,
     super.key,
   });
 
-  /// The markup, a fragment or a whole document.
+  /// The markup, a fragment or a whole document, or the text in [format].
   final String html;
+
+  /// The format [html] is in when it is not HTML: Markdown with
+  /// fluffy_markdown's `MarkdownFormat`, whose builder makes the elements
+  /// straight from the text and, as the text grows or changes, makes again
+  /// only the blocks the change reaches. fluffy_render knows formats only
+  /// through this interface, so it depends on none of them.
+  final DocumentFormat? format;
 
   /// The host's CSS, after the user agent's and the text style's.
   final String styleSheet;
@@ -102,7 +111,10 @@ class _HtmlDocumentViewState extends State<HtmlDocumentView> {
   DocumentSource _sourceFor(BuildContext context) {
     final sheets = _sheetsFor(context);
     final current = _source;
-    final remake = current == null || !identical(current.fonts, _fonts);
+    final remake =
+        current == null ||
+        !identical(current.fonts, _fonts) ||
+        current.format != widget.format;
     if (!remake) {
       final builderChanged = !identical(_builtWith, widget.slotBuilder);
       if (current.html != widget.html) {
@@ -129,6 +141,7 @@ class _HtmlDocumentViewState extends State<HtmlDocumentView> {
       atoms: HtmlDocumentView.sharedAtoms,
       stylePool: HtmlDocumentView.sharedStyles,
       textStyles: HtmlDocumentView.textStylesFor(_fonts),
+      format: widget.format,
     );
     _slots = const [];
     _collectSlots(source);
