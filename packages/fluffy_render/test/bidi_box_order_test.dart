@@ -1,6 +1,7 @@
 import 'dart:ui' as ui;
 
 import 'package:fluffy_render/fluffy_render.dart';
+import 'package:fluffy_render/src/layout/bidi_line_order.dart';
 import 'package:fluffy_render/testing/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -104,5 +105,16 @@ void main() {
     );
     expect(paragraphOf(doc, 'd').script.mayMisorderBoxes, isFalse);
     expect(doc.boxOf('a').x, closeTo(30, 0.01));
+  });
+
+  test('a line holding the edge of a box or a tab keeps the order the text '
+      'engine gives it', () {
+    final doc = layoutHtml(
+      '<div id="d" dir="rtl" style="width:300px;$font;white-space:pre">'
+      'ab\t${box('a', 30)} \u05D0\u05D1</div>',
+    );
+    final paragraph = paragraphOf(doc, 'd');
+    expect(paragraph.script.edgeSpacers, isNotEmpty);
+    expect(BidiLineOrder.of(paragraph.script, paragraph.native), isNull);
   });
 }

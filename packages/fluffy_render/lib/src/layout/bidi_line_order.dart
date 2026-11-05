@@ -53,15 +53,24 @@ final class BidiLineOrder {
       }
       final orderable = line != null && range.start <= at && at < range.end;
       if (orderable) {
-        final lineMoves = _orderLine(
-          native,
-          levels,
-          range.start,
-          range.end,
-          placeholders,
-          boxes,
-          index,
+        // The edge of an inline box goes with what the box holds, which a
+        // piece of its own cannot say: such a line keeps the text engine's
+        // order.
+        final edged = script.edgeSpacers.any(
+          (spacer) => spacer >= range.start && spacer < range.end,
         );
+        final lineMoves = switch (edged) {
+          true => null,
+          false => _orderLine(
+            native,
+            levels,
+            range.start,
+            range.end,
+            placeholders,
+            boxes,
+            index,
+          ),
+        };
         if (lineMoves != null) moves[line] = lineMoves;
       }
       index = last + 1;

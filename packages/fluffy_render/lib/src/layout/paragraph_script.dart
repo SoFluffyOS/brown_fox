@@ -1112,12 +1112,17 @@ final class ParagraphScript {
   /// more room, as a spacer of negative width gives it.
   void addIndent(double width) {
     if (width < 0) pullbacks[_end] = width;
-    addSpacer(width);
+    addSpacer(width, indent: true);
   }
+
+  /// Where in the text the spacers stand that are not `text-indent`: the
+  /// edges of inline boxes and tabs, which belong with the text beside them.
+  final Set<int> edgeSpacers = {};
 
   /// Room of [width] on the line that holds nothing, for the padding,
   /// border and margin of inline boxes and for `text-indent`.
-  void addSpacer(double width, {int? hash}) {
+  void addSpacer(double width, {int? hash, bool indent = false}) {
+    if (!indent) edgeSpacers.add(_end);
     hasPlaceholders = true;
     endsInSpace = false;
     lastUnit = -1;
