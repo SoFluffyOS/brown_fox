@@ -353,12 +353,12 @@ final class BlockLayouter {
       }
       if (engine.isBrokenBlockPicture(node, style) &&
           !BrokenAlt.givesSize(engine.arena, node, Atoms.height)) {
-        contentHeight = BrokenAlt.heightAt(
-          engine,
-          node,
-          style,
-          contentWidth,
-        );
+        // An `aspect-ratio` gives it the height its width asks, whatever it
+        // shows, as in Chrome.
+        contentHeight = switch (aspectRatio(style)) {
+          final ratio? => contentWidth / ratio,
+          null => BrokenAlt.heightAt(engine, node, style, contentWidth),
+        };
       }
     }
     var flexReadsHeight = true;
