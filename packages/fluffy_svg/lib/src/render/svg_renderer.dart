@@ -249,6 +249,39 @@ final class SvgRenderer
   double parseLength(String raw, double basis) => _parseLength(raw, basis);
 
   @override
+  ui.Path? textPathOf(int textPath) {
+    // Its own `path`, as far as it is valid, comes before the one it
+    // names.
+    if (arena.attribute(textPath, _pathTag) case final data?) {
+      final own = SvgPathParser.parse(data);
+      if (own.computeMetrics().any((segment) => segment.length > 0)) {
+        return own;
+      }
+    }
+    final target = _referenced(textPath);
+    // Chrome lays text along a <path> alone.
+    if (target == DocumentArena.noNode || arena.tagAtom[target] != _pathTag) {
+      return null;
+    }
+    final shape = _pathOf(target);
+    // The path is laid in the user space of the text, through its own
+    // transform.
+    final turn = _matrixOf(target, styles.styleOf(target));
+    if (turn.isIdentity) return shape;
+    return shape.transform(turn.toMatrix4());
+  }
+
+  @override
+  double? authorLengthOf(int textPath) {
+    final target = _referenced(textPath);
+    if (target == DocumentArena.noNode) return null;
+    final raw = arena.attribute(target, _pathLength);
+    final length = double.tryParse(raw?.trim() ?? '');
+    if (length == null || length <= 0) return null;
+    return length;
+  }
+
+  @override
   double get viewportWidth => _viewportWidth;
 
   @override
@@ -277,6 +310,10 @@ final class SvgRenderer
   late final int _d = _atoms.intern('d');
   late final int _transform = _atoms.intern('transform');
   late final int _href = _atoms.intern('href');
+  late final int _pathLength = _atoms.intern('pathlength');
+
+  /// The atom of `path`, the element and the `<textPath>` attribute.
+  late final int _pathTag = _atoms.intern('path');
   late final int _xlinkHref = _atoms.intern('xlink:href');
 
   /// Paints the `<svg>` element [svg] into [dest].

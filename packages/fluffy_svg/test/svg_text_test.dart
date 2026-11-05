@@ -80,6 +80,25 @@ void main() {
       expect(px.at(35, 25), black);
     });
 
+    test('textPath lays characters along the path, each turned with it '
+        'and dropped when its middle falls off the end', () async {
+      final px = await renderSvg(
+        svg(
+          '<path id="p" d="M10 0V34"/>'
+          '<text font-size="10">'
+          '<textPath href="#p" x="50">abcde</textPath></text>',
+        ),
+        height: 40,
+      );
+      // Turned a quarter clockwise: each glyph stands 8 to the right of
+      // the path and 2 to its left, from 0 down.
+      expect(px.at(14, 5), black);
+      expect(px.at(14, 25), black);
+      expect(px.at(5, 25), white);
+      expect(px.at(14, 33), white);
+      expect(px.at(55, 3), white);
+    });
+
     test('textLength spreads the characters to the length', () async {
       final px = await renderSvg(
         svg('<text y="20" font-size="10" textLength="100">ab</text>'),

@@ -25,6 +25,14 @@ abstract interface class SvgTextHost {
   /// [raw], a length, in user units against [basis] for percentages.
   double parseLength(String raw, double basis);
 
+  /// The path the `<textPath>` [textPath] lays its characters along, in
+  /// the user space of its text, or `null` when it names none.
+  ui.Path? textPathOf(int textPath);
+
+  /// The `pathLength` of the path [textPath] names, which its
+  /// `startOffset` is measured in, or `null`.
+  double? authorLengthOf(int textPath);
+
   double get viewportWidth;
   double get viewportHeight;
 }
@@ -61,6 +69,11 @@ final class _Glyph {
 
   /// How far `baseline-shift` raises it.
   double shift = 0;
+
+  /// The `<textPath>` it is laid along, if any, and whether it falls off
+  /// the end of that path, where it is not drawn.
+  int path = DocumentArena.noNode;
+  bool hidden = false;
 }
 
 /// A run of glyphs drawn as one paragraph.
@@ -100,6 +113,8 @@ final class SvgTextLayout {
   late final int _tspan = _atoms.intern('tspan');
   late final int _a = _atoms.intern('a');
   late final int _textAtom = _atoms.intern('text');
+  late final int _textPathAtom = _atoms.intern('textpath');
+  late final int _startOffset = _atoms.intern('startoffset');
 
   /// Draws the `<text>` element [node] in [style]; with [solid], filled
   /// with it alone, as a clip path covers.
@@ -163,6 +178,7 @@ final class SvgTextLayout {
     _place(glyphs);
     _applyTextLengths(node, glyphs, owners);
     _anchor(glyphs);
+    _alongPaths(glyphs);
     return (glyphs, runs);
   }
 
@@ -234,6 +250,7 @@ final class SvgTextLayout {
     var top = double.infinity;
     var bottom = double.negativeInfinity;
     for (final glyph in glyphs) {
+      if (glyph.hidden) continue;
       final size = host.styleOf(glyph.element).fontSize;
       left = math.min(left, glyph.left);
       right = math.max(right, glyph.left + glyph.advance);
@@ -261,21 +278,37 @@ final class SvgTextLayout {
     List<_Glyph> glyphs,
     List<(int, int, int)> owners, {
     required bool preserve,
+    int path = DocumentArena.noNode,
   }) {
     final start = glyphs.length;
     var child = _arena.firstChildIdx[node];
     while (child != DocumentArena.noNode) {
       final tag = _arena.tagAtom[child];
+      final shown =
+          _arena.isElement(child) && !host.styleOf(child).isDisplayNone;
+      final keeps = switch (_arena.attribute(child, _xmlSpace)) {
+        final value? => value.trim() == 'preserve',
+        null => preserve,
+      };
+      // A `<textPath>` lays its characters along the path it names; one
+      // naming none, or inside another, shows nothing, as in Chrome.
+      final alongPath =
+          shown &&
+          tag == _textPathAtom &&
+          path == DocumentArena.noNode &&
+          host.textPathOf(child) != null;
       if (tag == Atoms.text) {
-        _addText(_arena.textOf(child), node, glyphs, preserve: preserve);
-      } else if (_arena.isElement(child) &&
-          (tag == _tspan || tag == _a || tag == _textAtom) &&
-          !host.styleOf(child).isDisplayNone) {
-        final keeps = switch (_arena.attribute(child, _xmlSpace)) {
-          final value? => value.trim() == 'preserve',
-          null => preserve,
-        };
-        _collect(child, glyphs, owners, preserve: keeps);
+        _addText(
+          _arena.textOf(child),
+          node,
+          glyphs,
+          preserve: preserve,
+          path: path,
+        );
+      } else if (shown && (tag == _tspan || tag == _a || tag == _textAtom)) {
+        _collect(child, glyphs, owners, preserve: keeps, path: path);
+      } else if (alongPath) {
+        _collect(child, glyphs, owners, preserve: keeps, path: child);
       }
       child = _arena.nextSiblingIdx[child];
     }
@@ -287,6 +320,7 @@ final class SvgTextLayout {
     int element,
     List<_Glyph> glyphs, {
     required bool preserve,
+    required int path,
   }) {
     final text = switch (preserve) {
       true => raw.replaceAll(RegExp('[\n\r\t]'), ' '),
@@ -299,7 +333,7 @@ final class SvgTextLayout {
           char == ' ' &&
           (glyphs.isEmpty || glyphs.last.text == ' ');
       if (collapses) continue;
-      glyphs.add(_Glyph(char, element));
+      glyphs.add(_Glyph(char, element)..path = path);
     }
   }
 
@@ -335,6 +369,8 @@ final class SvgTextLayout {
     // Owners are listed innermost first; apply outermost first so inner
     // lists win.
     for (final (element, start, end) in owners.reversed) {
+      // A `<textPath>` takes no positions of its own.
+      if (_arena.tagAtom[element] == _textPathAtom) continue;
       final xs = _list(element, _x, host.viewportWidth);
       final ys = _list(element, _y, host.viewportHeight);
       final dxs = _list(element, _dx, host.viewportWidth);
@@ -367,7 +403,10 @@ final class SvgTextLayout {
     var element = DocumentArena.noNode;
     for (final glyph in glyphs) {
       final shifted = glyph.dx != 0 || glyph.dy != 0 || glyph.rotate != 0;
-      final placed = glyph.x != null || glyph.y != null || (shifts && shifted);
+      final placed =
+          glyph.x != null ||
+          glyph.y != null ||
+          (shifts && (shifted || glyph.path != DocumentArena.noNode));
       final breaks = current == null || placed || glyph.element != element;
       if (breaks) {
         current = [glyph];
@@ -454,12 +493,24 @@ final class SvgTextLayout {
   void _place(List<_Glyph> glyphs) {
     var x = 0.0;
     var y = 0.0;
+    var path = DocumentArena.noNode;
+    _pathBaselines.clear();
     for (final glyph in glyphs) {
+      // A path's characters start a chunk at its start; across it, `x`
+      // is the distance along it and `y` the distance off it.
+      if (glyph.path != path) {
+        path = glyph.path;
+        if (path != DocumentArena.noNode) {
+          x = 0;
+          glyph.startsChunk = true;
+          _pathBaselines[path] = y;
+        }
+      }
       if (glyph.x case final absolute?) {
         x = absolute;
         glyph.startsChunk = true;
       }
-      if (glyph.y case final absolute?) {
+      if (glyph.y case final absolute? when path == DocumentArena.noNode) {
         y = absolute;
         glyph.startsChunk = true;
       }
@@ -470,6 +521,80 @@ final class SvgTextLayout {
         ..top = y;
       x += glyph.advance;
     }
+  }
+
+  /// The `y` each `<textPath>` started at, which the distance of its
+  /// characters off the path is measured from.
+  final Map<int, double> _pathBaselines = {};
+
+  /// Lays the characters of each `<textPath>` along its path, each by the
+  /// middle of its advance, turned with the path there; one whose middle
+  /// falls off either end is not drawn.
+  void _alongPaths(List<_Glyph> glyphs) {
+    var path = DocumentArena.noNode;
+    List<ui.PathMetric> segments = const [];
+    var total = 0.0;
+    var start = 0.0;
+    for (final glyph in glyphs) {
+      if (glyph.path == DocumentArena.noNode) continue;
+      if (glyph.path != path) {
+        path = glyph.path;
+        segments = host.textPathOf(path)?.computeMetrics().toList() ?? const [];
+        total = segments.fold(0.0, (sum, segment) => sum + segment.length);
+        start = _offsetOf(path, total);
+      }
+      final width = glyph.advance;
+      final middle = start + glyph.left + width / 2;
+      final tangent = _tangentAt(segments, middle);
+      if (tangent == null || middle < 0 || middle > total) {
+        glyph.hidden = true;
+        continue;
+      }
+      // Tangent.angle turns the other way, as y grows upwards in it.
+      final angle = math.atan2(tangent.vector.dy, tangent.vector.dx);
+      final along = ui.Offset(math.cos(angle), math.sin(angle));
+      final across = ui.Offset(-along.dy, along.dx);
+      final off = glyph.top - (_pathBaselines[path] ?? 0) - glyph.shift;
+      final origin = tangent.position - along * (width / 2) + across * off;
+      glyph
+        ..left = origin.dx
+        ..top = origin.dy
+        ..shift = 0
+        ..rotate = glyph.rotate + angle * 180 / math.pi
+        ..rotated = true;
+    }
+  }
+
+  /// Where along a path of length [total] the characters of [textPath]
+  /// start: its `startOffset`, a length in the path's own `pathLength`
+  /// units when it has one, or a percentage of the path.
+  double _offsetOf(int textPath, double total) {
+    final raw = _arena.attribute(textPath, _startOffset)?.trim();
+    if (raw == null || raw.isEmpty) return 0;
+    if (raw.endsWith('%')) {
+      final percent = double.tryParse(raw.substring(0, raw.length - 1));
+      return (percent ?? 0) * total / 100;
+    }
+    final length = host.parseLength(raw, total);
+    final author = host.authorLengthOf(textPath);
+    return switch (author) {
+      final declared? => length * total / declared,
+      null => length,
+    };
+  }
+
+  /// The point and direction [distance] along [segments], the subpaths
+  /// one after another.
+  static ui.Tangent? _tangentAt(List<ui.PathMetric> segments, double distance) {
+    var left = distance;
+    for (final (index, segment) in segments.indexed) {
+      final last = index == segments.length - 1;
+      if (left <= segment.length || last) {
+        return segment.getTangentForOffset(left.clamp(0, segment.length));
+      }
+      left -= segment.length;
+    }
+    return null;
   }
 
   /// Stretches or squeezes the characters of each element with a
@@ -612,6 +737,7 @@ final class SvgTextLayout {
     final style = host.styleOf(run.element);
     if (!style.isVisible) return;
     final first = run.glyphs.first;
+    if (first.hidden) return;
     final spacing = first.spacing / first.scale;
     final fill = host.paintFor(
       style,
