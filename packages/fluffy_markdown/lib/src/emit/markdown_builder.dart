@@ -12,10 +12,14 @@ import 'package:fluffy_markdown/src/text/text.dart';
 /// parser in place. Text and attribute values are spans of the Markdown
 /// source wherever the source reads as they do.
 final class MarkdownBuilder {
-  MarkdownBuilder(this.arena, {this.gfm = true})
+  MarkdownBuilder(this.arena, {this.gfm = true, this.rawHtml = true})
     : atoms = MarkdownAtoms(arena.atoms) {
-    _blockParser.gfm = gfm;
-    _inlines.gfm = gfm;
+    _blockParser
+      ..gfm = gfm
+      ..htmlBlocks = rawHtml;
+    _inlines
+      ..gfm = gfm
+      ..rawHtml = rawHtml;
   }
 
   final DocumentArena arena;
@@ -23,6 +27,10 @@ final class MarkdownBuilder {
 
   /// Whether GitHub's extensions are read.
   final bool gfm;
+
+  /// Whether raw HTML in the Markdown makes elements; without, it shows as
+  /// the text it is, as a chat that shows what was written does.
+  final bool rawHtml;
 
   final BlockTable blocks = BlockTable();
   final LinkDefinitions definitions = LinkDefinitions();

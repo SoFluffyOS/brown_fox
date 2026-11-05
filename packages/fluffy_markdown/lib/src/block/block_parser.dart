@@ -17,6 +17,9 @@ final class BlockParser {
   /// and footnote definitions.
   bool gfm = true;
 
+  /// Whether lines of raw HTML make HTML blocks; without, they are text.
+  bool htmlBlocks = true;
+
   static const int _tabStop = 4;
   static const int _codeIndent = 4;
   static const int _maxListDepth = 100;
@@ -389,6 +392,7 @@ final class BlockParser {
         blocks.data2[container] = _firstNonspace - _offset;
         _advanceOffset(_firstNonspace + matched - _offset, columns: false);
       } else if (!indented &&
+          htmlBlocks &&
           first == Chars.lessThan &&
           _htmlBlockType(containerKind) > 0) {
         final type = _htmlBlockType(containerKind);

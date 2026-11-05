@@ -23,6 +23,9 @@ final class InlineParser {
   /// inside a code span.
   bool inTableCell = false;
 
+  /// Whether tags and comments are raw HTML; without, they are text.
+  bool rawHtml = true;
+
   late Subject _subject;
   var _text = '';
   var _start = 0;
@@ -332,7 +335,10 @@ final class InlineParser {
       _pos = emailEnd;
       return _autolinkNode(at, at + 1, emailEnd - 1, email: true);
     }
-    final htmlEnd = HtmlTagScanner.scan(_text, at, _end);
+    final htmlEnd = switch (rawHtml) {
+      true => HtmlTagScanner.scan(_text, at, _end),
+      false => -1,
+    };
     if (htmlEnd > 0) {
       _pos = htmlEnd;
       return tree.make(InlineKind.html, at, htmlEnd);
