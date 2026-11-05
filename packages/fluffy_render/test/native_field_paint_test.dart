@@ -66,6 +66,27 @@ void main() {
     expect([pixels.at(0, 40), pixels.at(5, 40)], [0xFF363636, 0xFF363636]);
   });
 
+  test('a disabled select is drawn in the theme\'s colours for a disabled '
+      'field and faded to 0.7 opacity, as Chrome draws it', () async {
+    final document = layoutHtml(
+      '<!DOCTYPE html><style>select{position:absolute;left:0;margin:0;'
+      'width:60px}</style><select disabled style="top:0"></select>'
+      '<div style="color-scheme:dark;background:#121212;position:absolute;'
+      'left:0;top:30px;width:80px;height:30px"><select disabled '
+      'style="top:0"></select></div>',
+      width: 80,
+      height: 60,
+    );
+    final pixels = await renderPixels(document, width: 80, height: 60);
+    int grey(int x, int y) => pixels.at(x, y) & 0xFF;
+    // Chrome's light select: field 250 and border 221 over white; its dark
+    // one field 46 and border 74 over #121212.
+    expect(grey(5, 10), closeTo(250, 1));
+    expect(grey(0, 10), closeTo(222, 2));
+    expect(grey(5, 40), closeTo(46, 1));
+    expect(grey(0, 40), closeTo(74, 1));
+  });
+
   test("a text field's corner is a step of whole pixels, drawn without "
       'antialiasing as by the theme', () async {
     final document = layoutHtml(

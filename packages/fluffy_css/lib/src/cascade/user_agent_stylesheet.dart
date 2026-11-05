@@ -113,7 +113,7 @@ details > summary:first-of-type { display: list-item; list-style: disclosure-clo
 details[open] > summary:first-of-type { list-style-type: disclosure-open; }
 details:not([open]) > :not(summary:first-of-type) { display: none; }
 [disabled] { color: light-dark(#6d6d6d, #8b8b8b); cursor: default; }
-select:disabled { color: light-dark(#808080, #8b8b8b); border-color: light-dark(rgba(118, 118, 118, 0.3), rgba(133, 133, 133, 0.3)); }
+select:disabled { color: light-dark(#808080, #aaaaaa); border-color: rgba(118, 118, 118, 0.3); opacity: 0.7; }
 button:disabled, input[type="submit"]:disabled, input[type="button"]:disabled, input[type="reset"]:disabled { color: light-dark(rgba(16, 16, 16, 0.3), rgba(255, 255, 255, 0.3)); background-color: light-dark(rgba(239, 239, 239, 0.3), rgba(107, 107, 107, 0.3)); border-color: light-dark(rgba(118, 118, 118, 0.3), rgba(107, 107, 107, 0.3)); }
 input:disabled:not([type="submit"]):not([type="button"]):not([type="reset"]), textarea:disabled { color: light-dark(#545454, #aaaaaa); background-color: light-dark(rgba(239, 239, 239, 0.3), rgba(59, 59, 59, 0.3)); border-color: rgba(118, 118, 118, 0.3); }
 :focus-visible { outline: auto 1px -webkit-focus-ring-color; }

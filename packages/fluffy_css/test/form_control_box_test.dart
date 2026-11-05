@@ -43,13 +43,21 @@ void main() {
     final doc = StyledDocument(
       '<select id="s"><option>a</option></select>'
       '<select id="sd" disabled><option>a</option></select>'
+      '<div style="color-scheme:dark"><select id="sk" disabled>'
+      '<option>a</option></select></div>'
       '<button id="b" disabled>x</button><input id="t" disabled>'
       '<textarea id="x"></textarea>',
     );
     final select = doc.styleOfId('s');
     expect(select.backgroundColor, 0xFFEFEFEF);
     expect(select.pxOf(Prop.paddingLeft), 0);
-    expect(doc.styleOfId('sd').color, 0xFF808080);
+    final disabled = doc.styleOfId('sd');
+    expect(disabled.color, 0xFF808080);
+    expect(disabled.opacity, closeTo(0.7, 1e-6));
+    final dark = doc.styleOfId('sk');
+    expect(dark.color, 0xFFAAAAAA);
+    expect(dark.numberOf(Prop.borderTopColor).toInt(), 0x4D767676);
+    expect(dark.opacity, closeTo(0.7, 1e-6));
     final button = doc.styleOfId('b');
     expect(button.color, 0x4D101010);
     expect(button.backgroundColor, 0x4DEFEFEF);

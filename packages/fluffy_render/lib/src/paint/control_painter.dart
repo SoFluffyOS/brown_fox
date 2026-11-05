@@ -201,7 +201,6 @@ final class ControlPainter {
     0xFF767676,
     0xFF858585,
     0x4D767676,
-    0x4D858585,
   };
 
   /// The user-agent sheet's select background, the colour of a button,
@@ -230,17 +229,11 @@ final class ControlPainter {
       _snapped(box),
       const ui.Radius.circular(2),
     );
-    final dark = engine.styles.colorSchemes.styleIsDark(style);
-    _paint.color = ui.Color(switch ((select, disabled)) {
-      // A select is a field whatever the sheet's button colour says, and
-      // a disabled one a faded field.
-      (true, false) => palette.background,
-      (true, true) => switch (dark) {
-        true => 0xFF2E2E2E,
-        false => 0xFFFAFAFA,
-      },
-      (false, true) => palette.background,
-      (false, false) => style.backgroundColor,
+    // A select is a field whatever the sheet's button colour says, and a
+    // disabled one a disabled field, which its opacity fades.
+    _paint.color = ui.Color(switch (select || disabled) {
+      true => palette.background,
+      false => style.backgroundColor,
     });
     // Chrome's theme draws the field and its line without antialiasing,
     // a corner a step of whole pixels.
@@ -248,7 +241,7 @@ final class ControlPainter {
     canvas.drawRRect(shape, _paint);
     _paint.isAntiAlias = true;
     _stroke
-      ..color = ui.Color(switch (select) {
+      ..color = ui.Color(switch (select && !disabled) {
         true => style.numberOf(Prop.borderTopColor).toInt(),
         false => palette.border,
       })
