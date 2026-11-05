@@ -63,10 +63,25 @@ abstract final class SvgPathParser {
     return path;
   }
 
+  /// The path the data [text] holds from [start] to [end], or `null` when
+  /// it holds an `&` there (see [parseRange]).
+  static ui.Path? parseSpan(String text, int start, int end) {
+    final path = ui.Path();
+    if (parseRange(text, start, end, _UiPathSink(path))) return path;
+    return null;
+  }
+
   /// Parses [data] into [sink].
-  static void parseInto(String data, SvgPathSink sink) {
+  static void parseInto(String data, SvgPathSink sink) =>
+      parseRange(data, 0, data.length, sink);
+
+  /// Parses the path data [text] holds from [start] to [end] into [sink],
+  /// as a document's attribute lies in its source, without copying it out.
+  /// False when the data stopped at an `&`, which may be a character
+  /// reference: the caller then parses the decoded value instead.
+  static bool parseRange(String text, int start, int end, SvgPathSink sink) {
     final path = sink;
-    final reader = _Reader(data);
+    final reader = _Reader(text, start, end);
     var x = 0.0;
     var y = 0.0;
     var startX = 0.0;
@@ -78,19 +93,19 @@ abstract final class SvgPathParser {
     final v = reader.values;
     while (true) {
       reader.skipSeparators();
-      if (reader.atEnd) break;
+      if (reader.atEnd) return true;
       final letter = reader.peekCommand();
       if (letter != 0) {
         command = letter;
         reader.advance();
       } else if (command == 0) {
-        break;
+        return reader.complete;
       } else if (command == _upperM) {
         command = _upperL;
       } else if (command == _lowerM) {
         command = _lowerL;
       } else if (command == _upperZ || command == _lowerZ) {
-        break;
+        return reader.complete;
       }
       sink.command();
       // Lower-case letters are 0x20 above their capitals.
@@ -106,27 +121,27 @@ abstract final class SvgPathParser {
       };
       switch (upper) {
         case _upperM:
-          if (!reader.numbers(2)) return;
+          if (!reader.numbers(2)) return reader.complete;
           x = v[0] + dx;
           y = v[1] + dy;
           path.moveTo(x, y);
           startX = x;
           startY = y;
         case _upperL:
-          if (!reader.numbers(2)) return;
+          if (!reader.numbers(2)) return reader.complete;
           x = v[0] + dx;
           y = v[1] + dy;
           path.lineTo(x, y);
         case _upperH:
-          if (!reader.numbers(1)) return;
+          if (!reader.numbers(1)) return reader.complete;
           x = v[0] + dx;
           path.lineTo(x, y);
         case _upperV:
-          if (!reader.numbers(1)) return;
+          if (!reader.numbers(1)) return reader.complete;
           y = v[0] + dy;
           path.lineTo(x, y);
         case _upperC:
-          if (!reader.numbers(6)) return;
+          if (!reader.numbers(6)) return reader.complete;
           path.cubicTo(
             v[0] + dx,
             v[1] + dy,
@@ -140,7 +155,7 @@ abstract final class SvgPathParser {
           x = v[4] + dx;
           y = v[5] + dy;
         case _upperS:
-          if (!reader.numbers(4)) return;
+          if (!reader.numbers(4)) return reader.complete;
           final afterCurve = previous == _upperC || previous == _upperS;
           final c1x = switch (afterCurve) {
             true => 2 * x - lastControlX,
@@ -156,14 +171,14 @@ abstract final class SvgPathParser {
           x = v[2] + dx;
           y = v[3] + dy;
         case _upperQ:
-          if (!reader.numbers(4)) return;
+          if (!reader.numbers(4)) return reader.complete;
           path.quadraticBezierTo(v[0] + dx, v[1] + dy, v[2] + dx, v[3] + dy);
           lastControlX = v[0] + dx;
           lastControlY = v[1] + dy;
           x = v[2] + dx;
           y = v[3] + dy;
         case _upperT:
-          if (!reader.numbers(2)) return;
+          if (!reader.numbers(2)) return reader.complete;
           final afterQuad = previous == _upperQ || previous == _upperT;
           final cx = switch (afterQuad) {
             true => 2 * x - lastControlX,
@@ -179,13 +194,14 @@ abstract final class SvgPathParser {
           x = v[0] + dx;
           y = v[1] + dy;
         case _upperA:
-          if (!reader.numbers(3)) return;
+          if (!reader.numbers(3)) return reader.complete;
           final rx = v[0];
           final ry = v[1];
           final rotation = v[2];
           final large = reader.flag();
           final sweep = reader.flag();
-          if (large < 0 || sweep < 0 || !reader.numbers(2)) return;
+          if (large < 0 || sweep < 0 || !reader.numbers(2))
+            return reader.complete;
           final ex = v[0] + dx;
           final ey = v[1] + dy;
           _arc(path, x, y, rx, ry, rotation, large == 1, sweep == 1, ex, ey);
@@ -196,7 +212,7 @@ abstract final class SvgPathParser {
           x = startX;
           y = startY;
         default:
-          return;
+          return reader.complete;
       }
       previous = upper;
     }
@@ -309,9 +325,11 @@ abstract final class SvgPathParser {
 }
 
 final class _Reader {
-  _Reader(this.text) : length = text.length;
+  _Reader(this.text, this.index, this.length);
 
   final String text;
+
+  /// Where the data ends in [text].
   final int length;
   var index = 0;
 
@@ -319,6 +337,9 @@ final class _Reader {
   final Float64List values = Float64List(6);
 
   bool get atEnd => index >= length;
+
+  /// True unless reading stopped at an `&` (see [SvgPathParser.parseRange]).
+  bool get complete => index >= length || text.codeUnitAt(index) != 0x26;
 
   void advance() => index++;
 
@@ -351,7 +372,7 @@ final class _Reader {
   bool numbers(int count) {
     for (var at = 0; at < count; at++) {
       final value = number();
-      if (value == null) return false;
+      if (value.isNaN) return false;
       values[at] = value;
     }
     return true;
@@ -362,7 +383,9 @@ final class _Reader {
     for (var power = 0; power <= 22; power++) math.pow(10.0, power).toDouble(),
   ]);
 
-  double? number() {
+  /// The number at the cursor, or NaN when there is none (a nullable
+  /// double would be allocated for each of the thousands a path holds).
+  double number() {
     skipSeparators();
     final start = index;
     var negative = false;
@@ -408,7 +431,7 @@ final class _Reader {
     }
     if (digits == 0) {
       index = start;
-      return null;
+      return double.nan;
     }
     var exponent = 0;
     var hasExponent = false;
@@ -444,7 +467,7 @@ final class _Reader {
     final scale = exponent - fraction;
     final exact = significant <= 15 && scale.abs() <= 22 && !hasExponent;
     if (!exact) {
-      return double.tryParse(text.substring(start, index));
+      return double.tryParse(text.substring(start, index)) ?? double.nan;
     }
     final whole = mantissa.toDouble();
     final magnitude = switch (scale < 0) {

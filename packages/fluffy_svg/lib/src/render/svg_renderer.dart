@@ -1427,10 +1427,23 @@ final class SvgRenderer
 
   // ───────────── shapes ─────────────
 
-  ui.Path _pathOf(int node) => _kept.path(
-    node,
-    () => SvgPathParser.parse(arena.attribute(node, _d) ?? ''),
-  );
+  ui.Path _pathOf(int node) => _kept.path(node, () => _parsedPath(node));
+
+  /// The path of [node]'s `d`, read where it lies in the document's source
+  /// when it can be: a flag's paths are most of its text.
+  ui.Path _parsedPath(int node) {
+    final slot = arena.findAttribute(node, _d);
+    if (slot == DocumentArena.noNode) return ui.Path();
+    final source = arena.sourceOf(arena.attrBuffer[slot]);
+    if (source is StringSourceText && !arena.attrOverrides.containsKey(slot)) {
+      final start = arena.attrStart[slot];
+      final end = start + arena.attrLength[slot];
+      if (SvgPathParser.parseSpan(source.text, start, end) case final path?) {
+        return path;
+      }
+    }
+    return SvgPathParser.parse(arena.attributeAt(slot));
+  }
 
   ui.Path _rect(int node) {
     final x = _length(node, _x, _viewportWidth);
