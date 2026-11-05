@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_render/fluffy_render.dart';
@@ -77,6 +78,28 @@ void main() {
     // Both stand on their text's baseline: 8 + 10 below the top of the
     // first and 8 + 1 below the top of the second.
     expect(short.top - tall.top, 9);
+  });
+
+  test('a broken image with alt text is aligned in its line by its '
+      'vertical-align, as any inline block', () {
+    // 20px lines of 10px Ahem put the baseline 13 down; the 16px box of the
+    // fallback stands on its text's baseline, 8 down, so its top is 5 down.
+    final document = _page(
+      '<!doctype html><div style="font:10px/20px Ahem">'
+      '<p id="pb" style="margin:0">x<img id="b" alt="ab" src="x"></p>'
+      '<p id="pt" style="margin:0">x<img id="t" alt="ab" src="x" '
+      'style="vertical-align:text-bottom"></p>'
+      '<p id="pl" style="margin:0">x<img id="l" alt="ab" src="x" '
+      'style="vertical-align:-3px"></p></div>',
+    );
+    ui.Rect box(String id) =>
+        document.layout.borderBoxInDocument(document.byId(id));
+    expect(box('b').top - box('pb').top, 5);
+    // Its bottom on the bottom of the text, 2 below the baseline, puts its
+    // top 1 above the line's, which grows by that.
+    expect(box('t').top - box('pt').top, 0);
+    expect(box('pt').height, 21);
+    expect(box('l').top - box('pl').top, 8);
   });
 
   test('a broken image with alt text grows its line by its padding', () {

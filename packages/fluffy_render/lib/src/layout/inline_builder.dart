@@ -414,10 +414,18 @@ final class InlineBuilder {
       boxWidth,
     );
     final begin = _length;
+    final boxHeight = above + inner + below;
+    final (align, raised) = _placeOnLine(
+      node,
+      style,
+      boxHeight,
+      onBaseline: above + baseline + (_baselineShift(node, style) ?? 0),
+    );
     script.addPlaceholder(
       boxWidth,
-      above + inner + below,
-      baselineOffset: above + baseline,
+      boxHeight,
+      baselineOffset: raised,
+      align: align,
     );
     placeholders.add(-2 - node);
     _length++;
@@ -947,8 +955,40 @@ final class InlineBuilder {
           true => boxHeight,
           false => topMargin + baseline,
         };
+    final (align, raised) = _placeOnLine(
+      node,
+      style,
+      boxHeight,
+      onBaseline: switch (_alignsCentrally) {
+        true => shift + _central(node, style, boxHeight, topMargin, baseline),
+        false => offset,
+      },
+    );
+    script.pushUndecorated();
+    script.addPlaceholder(
+      boxWidth,
+      boxHeight,
+      baselineOffset: raised,
+      align: align,
+    );
+    script.pop();
+    placeholders.add(node);
+    _length++;
+    _markContent();
+  }
+
+  /// Where an atomic box [boxHeight] tall with its margins stands on the
+  /// line by its `vertical-align`: how the text engine aligns it and how far
+  /// above that its top stands, [onBaseline] above the baseline when the
+  /// keyword leaves it on the baseline, raised or lowered.
+  (LineAlign, double) _placeOnLine(
+    int node,
+    ComputedStyle style,
+    double boxHeight, {
+    required double onBaseline,
+  }) {
     final root = script.root;
-    final (align, raised) = switch (style.keywordOf(Prop.verticalAlign)) {
+    return switch (style.keywordOf(Prop.verticalAlign)) {
       Kw.middle => (LineAlign.baseline, _middle(node, boxHeight)),
       // The top of the box at the top of the parent's text, or its bottom
       // at the bottom of it.
@@ -964,23 +1004,8 @@ final class InlineBuilder {
         LineAlign.lineBottom,
         math.max(0.0, boxHeight - root.descent),
       ),
-      _ when _alignsCentrally => (
-        LineAlign.baseline,
-        shift + _central(node, style, boxHeight, topMargin, baseline),
-      ),
-      _ => (LineAlign.baseline, offset),
+      _ => (LineAlign.baseline, onBaseline),
     };
-    script.pushUndecorated();
-    script.addPlaceholder(
-      boxWidth,
-      boxHeight,
-      baselineOffset: raised,
-      align: align,
-    );
-    script.pop();
-    placeholders.add(node);
-    _length++;
-    _markContent();
   }
 
   /// Whether boxes on the lines align on the central baseline, as in
