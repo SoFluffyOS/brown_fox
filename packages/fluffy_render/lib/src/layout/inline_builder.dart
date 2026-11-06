@@ -613,7 +613,21 @@ final class InlineBuilder {
     final below =
         metrics.marginBottom + metrics.borderBottom + metrics.paddingBottom;
     final room = width - leading - trailing;
-    final boxWidth = BrokenAlt.fitWidth(engine, alt, shown, styleId, room);
+    // The box keeps within the picture's min-width and max-width, as
+    // Chrome sizes it: a max-width of 100% wraps the text at its line.
+    final sides =
+        metrics.borderLeft +
+        metrics.paddingLeft +
+        metrics.borderRight +
+        metrics.paddingRight;
+    final boxWidth =
+        BoxMetrics.clampWidth(
+          style,
+          BrokenAlt.fitWidth(engine, alt, shown, styleId, room) + sides,
+          width,
+          engine.units,
+        ) -
+        sides;
     final (inner, baseline) = BrokenAlt.linesAt(
       engine,
       alt,

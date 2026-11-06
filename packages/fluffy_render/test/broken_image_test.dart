@@ -439,6 +439,20 @@ void main() {
     expect(image.height, 30);
   });
 
+  test('alt text in a line keeps within the max-width and min-width of '
+      'the picture, as Chrome sizes its box', () {
+    final document = _page(
+      '<!doctype html><div style="width:100px"><img id="i" '
+      'alt="aaaa bbbb cccc dddd" src="x" style="max-width:50%"></div>'
+      '<div style="width:100px"><img id="j" alt="ab" src="x" '
+      'style="min-width:90px"></div>',
+    );
+    double widthOf(String id) =>
+        document.layout.borderBoxInDocument(document.byId(id)).width;
+    expect(widthOf('i'), 50);
+    expect(widthOf('j'), 90);
+  });
+
   test('alt text narrower than its line shrinks its box to fit', () {
     final document = _page(
       '<!doctype html><div style="width:200px"><img id="i" alt="ab cd" '
