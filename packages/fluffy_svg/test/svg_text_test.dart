@@ -53,6 +53,44 @@ final class _LineHeightStyler implements SvgTextStyler {
   @override
   ({double ascent, double descent})? fontExtent(ComputedStyle style) =>
       (ascent: style.fontSize * 0.75, descent: style.fontSize * 0.25);
+
+  @override
+  List<SvgFaceStretch> faces(String text, ComputedStyle style) => const [];
+}
+
+/// Fonts that set the second character of every text in a face of its
+/// own, twice the size.
+final class _FacedFonts implements SvgFonts {
+  const _FacedFonts();
+
+  @override
+  SvgTextStyler stylerFor(AtomTable atoms) =>
+      _FacedStyler(SvgFonts.platform.stylerFor(atoms));
+}
+
+final class _FacedStyler implements SvgTextStyler {
+  _FacedStyler(this.inner);
+
+  final SvgTextStyler inner;
+
+  @override
+  ui.TextStyle textStyle(ComputedStyle style, {required int color}) =>
+      inner.textStyle(style, color: color);
+
+  @override
+  void prepareText(String text, ComputedStyle style) {}
+
+  @override
+  double xHeight(ComputedStyle style) => inner.xHeight(style);
+
+  @override
+  ({double ascent, double descent})? fontExtent(ComputedStyle style) => null;
+
+  @override
+  List<SvgFaceStretch> faces(String text, ComputedStyle style) => [
+    if (text.length > 1)
+      (start: 1, end: 2, style: ui.TextStyle(fontSize: style.fontSize * 2)),
+  ];
 }
 
 void main() {
@@ -541,6 +579,19 @@ void main() {
       }
       expect(inked, greaterThan(50));
       expect(differ, lessThan(inked ~/ 10));
+    });
+
+    test('characters the styler sets in a face of their own are shaped and '
+        'drawn in it', () async {
+      final px = await renderSvg(
+        svg('<text x="10" y="30" font-size="10">ab</text>'),
+        height: 40,
+        fonts: const _FacedFonts(),
+      );
+      // The "b" is set twice as large, from 20 to 40, rising 15.
+      expect(px.at(25, 18), black);
+      expect(px.at(35, 28), black);
+      expect(px.at(15, 18), white);
     });
   });
 }

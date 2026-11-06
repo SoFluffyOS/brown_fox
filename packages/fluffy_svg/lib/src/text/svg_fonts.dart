@@ -20,7 +20,17 @@ abstract interface class SvgTextStyler {
   /// box of text spans; `null` when the text engine's line, set with no
   /// line height, gives them.
   ({double ascent, double descent})? fontExtent(ComputedStyle style);
+
+  /// The stretches of [text] in [style] set in a face of their own, as code
+  /// unit offsets with the style pushed over them, in order: emoji in the
+  /// color emoji font, and characters the fonts of [style] lack in the face
+  /// Chrome picks for them. Empty when there are none.
+  List<SvgFaceStretch> faces(String text, ComputedStyle style);
 }
+
+/// A stretch of text, from [start] to [end], set in the font list of
+/// [style] (see [SvgTextStyler.faces]).
+typedef SvgFaceStretch = ({int start, int end, ui.TextStyle style});
 
 /// A styler whose fonts stay as they are for the life of the process, so
 /// text set in them is shaped once for every picture (see
@@ -79,6 +89,9 @@ final class _PlatformStyler implements SvgSettledStyler {
 
   @override
   ({double ascent, double descent})? fontExtent(ComputedStyle style) => null;
+
+  @override
+  List<SvgFaceStretch> faces(String text, ComputedStyle style) => const [];
 
   @override
   ui.TextStyle textStyle(ComputedStyle style, {required int color}) {

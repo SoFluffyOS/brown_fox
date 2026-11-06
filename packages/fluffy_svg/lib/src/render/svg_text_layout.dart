@@ -517,6 +517,7 @@ final class SvgTextLayout {
       text,
       style,
       ui.TextStyle(fontSize: style.fontSize),
+      faced: false,
     );
     var offset = 0;
     for (final glyph in glyphs) {
@@ -586,11 +587,23 @@ final class SvgTextLayout {
     for (final span in unit.spans) {
       final style = host.styleOf(span.element);
       builder.pushStyle(styler.textStyle(style, color: 0xFF000000));
+      final faces = [
+        for (final face in styler.faces(
+          unit.text.substring(span.start, span.end),
+          style,
+        ))
+          (
+            start: face.start + span.start,
+            end: face.end + span.start,
+            style: face.style,
+          ),
+      ];
       final cuts = <int>{
         span.start,
         span.end,
         if (inkStart > span.start && inkStart < span.end) inkStart,
         if (end > span.start && end < span.end) end,
+        for (final face in faces) ...[face.start, face.end],
       }.toList()..sort();
       for (var index = 0; index + 1 < cuts.length; index++) {
         final from = cuts[index];
@@ -616,9 +629,14 @@ final class SvgTextLayout {
             },
           ),
         );
+        final face = faces.where(
+          (face) => face.start <= from && to <= face.end,
+        );
+        if (face.isNotEmpty) builder.pushStyle(face.first.style);
         builder
           ..addText(unit.text.substring(from, to))
           ..pop();
+        if (face.isNotEmpty) builder.pop();
       }
       builder.pop();
     }
@@ -1021,6 +1039,7 @@ final class SvgTextLayout {
     ui.TextStyle textStyle, {
     double extraSpacing = 0,
     ui.Paint? foreground,
+    bool faced = true,
   }) {
     final builder = ui.ParagraphBuilder(
       ui.ParagraphStyle(textDirection: ui.TextDirection.ltr, maxLines: 1),
@@ -1054,7 +1073,20 @@ final class SvgTextLayout {
         ),
       );
     }
-    builder.addText(text);
+    final faces = switch (faced) {
+      true => host.text?.faces(text, style) ?? const <SvgFaceStretch>[],
+      false => const <SvgFaceStretch>[],
+    };
+    var done = 0;
+    for (final face in faces) {
+      if (face.start > done) builder.addText(text.substring(done, face.start));
+      builder
+        ..pushStyle(face.style)
+        ..addText(text.substring(face.start, face.end))
+        ..pop();
+      done = face.end;
+    }
+    if (done < text.length) builder.addText(text.substring(done));
     return builder.build()
       ..layout(const ui.ParagraphConstraints(width: double.infinity));
   }
