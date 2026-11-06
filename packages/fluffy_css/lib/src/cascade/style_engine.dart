@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/src/cascade/attribute_bucket_memo.dart';
 import 'package:fluffy_css/src/cascade/candidate_filter.dart';
 import 'package:fluffy_css/src/cascade/color_schemes.dart';
 import 'package:fluffy_css/src/cascade/computed_style.dart';
@@ -5038,7 +5039,14 @@ final class StyleEngine implements StyleInvalidation {
       while (slot != DocumentArena.noNode) {
         final name = arena.attrName[slot];
         if (attributeMask & RuleIndex.attributeBit(name) != 0) {
-          _scan(index.byAttribute[name], node, bloom, scope);
+          _scanAttribute(
+            index.byAttribute[name],
+            name,
+            slot,
+            node,
+            bloom,
+            scope,
+          );
         }
         slot = arena.attrNext[slot];
       }
@@ -5114,36 +5122,72 @@ final class StyleEngine implements StyleInvalidation {
     if (rules == null) return;
     if (_ownNode != node) _readOwnBloom(node);
     for (final entry in rules) {
-      // User agent rules (origin 0) reach every tree.
-      if (!entry.active || (entry.scope != scope && entry.origin != 0)) {
-        continue;
-      }
-      if (entry.subjectLow & ~_ownLow != 0 ||
-          entry.subjectHigh & ~_ownHigh != 0) {
-        continue;
-      }
-      if (entry.multiBucket) {
-        if (entry.lastGather == _gatherSerial) continue;
-        entry.lastGather = _gatherSerial;
-      }
-      stats.candidates++;
-      final selector = entry.rule.selector;
-      final needsAncestors = selector.needsAncestors;
-      if (needsAncestors) {
-        stats.ancestorChecked++;
-        if (!_ancestorsMayMatch(selector.ancestorSlots, bloom)) {
-          stats.bloomRejected++;
-          continue;
-        }
-      }
-      stats.fullMatches++;
-      if (needsAncestors) stats.fullMatchesWithAncestors++;
-      if (!_ruleMatches(entry.rule, node)) continue;
-      stats.matched++;
-      if (needsAncestors) stats.matchedWithAncestors++;
-      _matchKeys.add(entry.key);
-      _matchBlocks.add(entry.rule.block);
+      _consider(entry, node, bloom, scope);
     }
+  }
+
+  /// [_scan] for the rules filed under the attribute [name], which [node]
+  /// carries in [slot]: only those whose test of that attribute passes for
+  /// its value are tried.
+  void _scanAttribute(
+    List<IndexedRule>? rules,
+    int name,
+    int slot,
+    int node,
+    int bloom,
+    int scope,
+  ) {
+    if (rules == null) return;
+    final picked = switch (rules.length < AttributeBucketMemo.minEntries) {
+      true => null,
+      false => AttributeBucketMemo.pickedFor(
+        rules,
+        name,
+        arena.attributeAt(slot),
+        matcher,
+      ),
+    };
+    if (picked == null) {
+      _scan(rules, node, bloom, scope);
+      return;
+    }
+    if (_ownNode != node) _readOwnBloom(node);
+    for (final index in picked) {
+      _consider(rules[index], node, bloom, scope);
+    }
+  }
+
+  /// Adds the match of [entry] on [node], if it matches.
+  void _consider(IndexedRule entry, int node, int bloom, int scope) {
+    // User agent rules (origin 0) reach every tree.
+    if (!entry.active || (entry.scope != scope && entry.origin != 0)) {
+      return;
+    }
+    if (entry.subjectLow & ~_ownLow != 0 ||
+        entry.subjectHigh & ~_ownHigh != 0) {
+      return;
+    }
+    if (entry.multiBucket) {
+      if (entry.lastGather == _gatherSerial) return;
+      entry.lastGather = _gatherSerial;
+    }
+    stats.candidates++;
+    final selector = entry.rule.selector;
+    final needsAncestors = selector.needsAncestors;
+    if (needsAncestors) {
+      stats.ancestorChecked++;
+      if (!_ancestorsMayMatch(selector.ancestorSlots, bloom)) {
+        stats.bloomRejected++;
+        return;
+      }
+    }
+    stats.fullMatches++;
+    if (needsAncestors) stats.fullMatchesWithAncestors++;
+    if (!_ruleMatches(entry.rule, node)) return;
+    stats.matched++;
+    if (needsAncestors) stats.matchedWithAncestors++;
+    _matchKeys.add(entry.key);
+    _matchBlocks.add(entry.rule.block);
   }
 
   bool _ruleMatches(StyleRule rule, int node) {
