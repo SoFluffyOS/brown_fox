@@ -65,6 +65,17 @@ void main() {
       expect(doc.styleOfId('b').fontWeight, 700);
       expect(doc.styleOfId('i').isItalic, isTrue);
     });
+
+    test('b and strong are a step bolder than the text around, as Chrome '
+        'sets them', () {
+      final doc = StyledDocument(
+        '<p style="font-weight:300"><b id="l">l</b></p>'
+        '<p><strong id="s">s<b id="n">n</b></strong></p>',
+      );
+      expect(doc.styleOfId('l').fontWeight, 400);
+      expect(doc.styleOfId('s').fontWeight, 700);
+      expect(doc.styleOfId('n').fontWeight, 900);
+    });
   });
 
   group('custom property scopes', () {

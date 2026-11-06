@@ -53,7 +53,7 @@ a:link { color: linktext; text-decoration-line: underline; cursor: pointer; }
 svg a:link { color: inherit; text-decoration-line: none; }
 bdi, output { unicode-bidi: isolate; }
 bdo { unicode-bidi: isolate-override; }
-b, strong { font-weight: bold; }
+b, strong { font-weight: bolder; }
 i, em, cite, dfn, var, address { font-style: italic; }
 u, ins { text-decoration-line: underline; }
 s, strike, del { text-decoration-line: line-through; }
