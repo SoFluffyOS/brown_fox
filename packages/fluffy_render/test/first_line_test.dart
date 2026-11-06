@@ -71,4 +71,12 @@ void main() {
     expect(across(letter(doc, 'd', 0, 0)), [0, 20]);
     expect(letter(doc, 'p', 0, 0), [0, 30, 10]);
   });
+
+  test('text set to no letter spacing inside spaced text is not spaced', () {
+    final doc = layoutHtml(
+      '<p style="width:400px;$font;letter-spacing:3px">aa '
+      '<span id="s" style="letter-spacing:0">bb</span> cc</p>',
+    );
+    expect(letter(doc, 's', 0, 0)[2], 10);
+  });
 }

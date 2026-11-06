@@ -209,7 +209,6 @@ final class TextStyleBuilder {
       inLine: true,
       separatorsApart: true,
       extraSpacing: -style.letterSpacing,
-      noSpacing: true,
     );
   }
 
@@ -535,9 +534,7 @@ final class TextStyleBuilder {
   /// letter spacing and [fontFeatures] turn on OpenType features. A
   /// [asSeparator] style is for one word separator: its word spacing is
   /// given as letter spacing. With [separatorsApart] the text engine adds no
-  /// word spacing, as the separators stand in styles of their own, and with
-  /// [noSpacing] it adds no letter spacing either, where the style of the text
-  /// around would give some. Text shadows are drawn apart from the text (see
+  /// word spacing, as the separators stand in styles of their own. Text shadows are drawn apart from the text (see
   /// [TextShadows]); [nativeShadows] has the text engine draw them, for a
   /// paragraph drawn on its own.
   ui.TextStyle textStyle(
@@ -550,7 +547,6 @@ final class TextStyleBuilder {
     double extraSpacing = 0,
     bool asSeparator = false,
     bool separatorsApart = false,
-    bool noSpacing = false,
     List<ui.FontFeature>? fontFeatures,
     bool nativeShadows = false,
   }) {
@@ -589,10 +585,9 @@ final class TextStyleBuilder {
       },
       fontFamily: font.family,
       fontFamilyFallback: font.fallbacks,
-      letterSpacing: switch ((spacing == 0, noSpacing)) {
-        (true, false) => null,
-        _ => NativeNumber.finite(spacing),
-      },
+      // Always given, so text set to none inside text spaced out is not
+      // spaced as the text around it.
+      letterSpacing: NativeNumber.finite(spacing),
       // Always given, so a run with none does not take the room of the run
       // around it.
       wordSpacing: switch (asSeparator || separatorsApart) {
