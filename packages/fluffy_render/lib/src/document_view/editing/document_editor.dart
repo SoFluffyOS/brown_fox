@@ -158,6 +158,14 @@ class _DocumentEditorState extends State<DocumentEditor>
   @override
   void focus() => _focus.requestFocus();
 
+  @override
+  void leaveSlot(int node, {required bool forward}) {
+    final target = geometry?.besideSlot(node, forward: forward);
+    _focus.requestFocus();
+    if (target == null) return;
+    _setSelection(target, target);
+  }
+
   // Focus and the caret's blink.
 
   void _focusChanged() {
@@ -359,6 +367,7 @@ class _DocumentEditorState extends State<DocumentEditor>
       false => null,
     };
     final target = layout.moved(_extent, move, x: x);
+    if (!extend && _enteredSlot(layout, move, target)) return true;
     if (target == null) return true;
     final base = switch (extend) {
       true => _base,
@@ -367,6 +376,26 @@ class _DocumentEditorState extends State<DocumentEditor>
     _setSelection(base, target, keepX: vertical);
     if (vertical) _preferredX = x;
     return true;
+  }
+
+  /// Whether a block widget on the way from the caret to [target] took the
+  /// caret.
+  bool _enteredSlot(EditGeometry layout, CaretMove move, int? target) {
+    final enter = widget.editing.enterSlot;
+    if (enter == null) return false;
+    final down = switch (move) {
+      CaretMove.lineDown ||
+      CaretMove.characterForward ||
+      CaretMove.wordForward => true,
+      CaretMove.lineUp ||
+      CaretMove.characterBack ||
+      CaretMove.wordBack => false,
+      _ => null,
+    };
+    if (down == null) return false;
+    final slot = layout.slotPassed(_extent, target, down: down);
+    if (slot == null) return false;
+    return enter(slot, down: down);
   }
 
   bool _delete(DeleteKey key) {

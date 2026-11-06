@@ -35,6 +35,8 @@ final class EditGeometry {
     required this.source,
     required this.paragraphOf,
     required this.blockSlotRects,
+    this.blockSlots = const [],
+    this.blockSlotBoxes = const [],
   });
 
   final FluffyDocument document;
@@ -42,6 +44,74 @@ final class EditGeometry {
   final EditableSource source;
   final ui.Paragraph Function(InlineRun run) paragraphOf;
   final List<ui.Rect?> blockSlotRects;
+
+  /// The elements widgets stand in for as blocks, and where each stands.
+  final List<int> blockSlots;
+  final List<ui.Rect?> blockSlotBoxes;
+
+  /// The block widget a caret moving from [offset] to [target] passes on
+  /// its way [down] the page or up it, the nearest; `null` when it passes
+  /// none. A [target] of `null` goes to the end of the page that way.
+  int? slotPassed(int offset, int? target, {required bool down}) {
+    final from = caretRect(offset);
+    if (from == null) return null;
+    final to = switch (target) {
+      final at? => caretRect(at),
+      null => null,
+    };
+    int? found;
+    var nearest = double.infinity;
+    for (var index = 0; index < blockSlots.length; index++) {
+      final box = blockSlotBoxes[index];
+      if (box == null) continue;
+      final passed = switch (down) {
+        true =>
+          box.top >= from.bottom - 1 &&
+              (to == null || box.bottom <= to.top + 1),
+        false =>
+          box.bottom <= from.top + 1 &&
+              (to == null || box.top >= to.bottom - 1),
+      };
+      if (!passed) continue;
+      final distance = switch (down) {
+        true => box.top - from.bottom,
+        false => from.top - box.bottom,
+      };
+      if (distance >= nearest) continue;
+      nearest = distance;
+      found = blockSlots[index];
+    }
+    return found;
+  }
+
+  /// Where a caret leaving the block widget standing for [slot] goes: the
+  /// first place in the text below it, [forward], or the last above it.
+  int? besideSlot(int slot, {required bool forward}) {
+    final index = blockSlots.indexOf(slot);
+    if (index < 0) return null;
+    final box = blockSlotBoxes[index];
+    if (box == null) return null;
+    final count = text.runs.length;
+    for (var step = 0; step < count; step++) {
+      final run = switch (forward) {
+        true => step,
+        false => count - 1 - step,
+      };
+      final bounds = text.runs[run].bounds;
+      final beyond = switch (forward) {
+        true => bounds.top >= box.bottom - 1,
+        false => bounds.bottom <= box.top + 1,
+      };
+      if (!beyond) continue;
+      final edge = switch (forward) {
+        true => 0,
+        false => text.runs[run].length,
+      };
+      final found = caretOffsetAt((run: run, offset: edge));
+      if (found != null) return found;
+    }
+    return null;
+  }
 
   DocumentArena get arena => document.arena;
 

@@ -28,6 +28,25 @@ final class MarkdownEditing {
   (int, int)? atomNextTo(int offset, {required bool backward}) =>
       context.carets.atomNextTo(_clamp(offset), backward: backward);
 
+  int? codeOffset(int pre, int index) {
+    final tree = context.tree;
+    if (pre < 0 || pre >= tree.arena.length || !context.isCode(pre)) {
+      return null;
+    }
+    for (final node in tree.inlineNodes(pre)) {
+      if (!tree.isMappedText(node)) continue;
+      final offsets = tree.offsetsOf(node);
+      if (offsets.length == 0) continue;
+      if (index < 0) return offsets.startOf(0);
+      if (index < offsets.length) return offsets.startOf(index);
+      return offsets.endOf(offsets.length - 1);
+    }
+    // An empty fence: the code goes on the line after the opening one.
+    final range = tree.rangeOf(pre);
+    if (range == null) return null;
+    return tree.nextLineStart(range.$1);
+  }
+
   DocumentCaret caretAt(int offset) =>
       context.carets.caretAt(offset.clamp(0, text.length));
 

@@ -19,4 +19,8 @@ abstract interface class SourceEditorHandle {
 
   /// Takes the keyboard focus to edit.
   void focus();
+
+  /// Takes the caret back from the block widget standing for [node], which
+  /// took it: to the text after it, [forward], or before it.
+  void leaveSlot(int node, {required bool forward});
 }

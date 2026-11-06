@@ -849,12 +849,22 @@ class RenderHtmlDocument extends RenderBox
     if (document == null) return null;
     if (_source.builder case final EditableSource editable) {
       if (_text.runs.isEmpty) _readText(force: true);
+      final slots = <int>[];
+      final rects = <Rect?>[];
+      for (final MapEntry(key: node, value: child) in _slots.entries) {
+        final data = _dataOf(child);
+        if (!data.shown || data.placement != HtmlSlotPlacement.block) continue;
+        slots.add(node);
+        rects.add(data.offset & child.size);
+      }
       return EditGeometry(
         document: document,
         text: _text,
         source: editable,
         paragraphOf: paragraphOf,
         blockSlotRects: _blockRects,
+        blockSlots: slots,
+        blockSlotBoxes: rects,
       );
     }
     return null;

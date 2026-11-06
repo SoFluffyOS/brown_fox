@@ -63,6 +63,13 @@ class HtmlDocumentController {
   /// Gives an editable view the keyboard focus.
   void focusEditor() => _editor?.focus();
 
+  /// Gives an editable view the caret back from the block widget standing
+  /// for the element [node], which took it (see `DocumentEditing.enterSlot`):
+  /// at the start of the text after it, [forward], or the end of the text
+  /// before it.
+  void leaveSlot(int node, {required bool forward}) =>
+      _editor?.leaveSlot(node, forward: forward);
+
   /// The editor of the editable view this controller reads.
   // ignore: use_setters_to_change_properties
   void attachEditor(SourceEditorHandle? editor) => _editor = editor;

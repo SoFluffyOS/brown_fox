@@ -19,6 +19,7 @@ class DocumentEditing {
     this.selectionColor,
     this.blinks = true,
     this.commandOf,
+    this.enterSlot,
   });
 
   /// Called with each change to make in the text.
@@ -48,6 +49,13 @@ class DocumentEditing {
   /// host.
   final EditCommand? Function(KeyEvent event)? commandOf;
 
+  /// Called when the caret, moved by a key, reaches the widget standing as
+  /// a block for the element [node], coming [down] the page or up it:
+  /// `true` when the widget takes the caret, as an editor of a code block
+  /// shown there does, which gives it back with
+  /// `HtmlDocumentController.leaveSlot`. The caret steps over it otherwise.
+  final bool Function(int node, {required bool down})? enterSlot;
+
   @override
   bool operator ==(Object other) =>
       other is DocumentEditing &&
@@ -58,7 +66,8 @@ class DocumentEditing {
       other.caretColor == caretColor &&
       other.selectionColor == selectionColor &&
       other.blinks == blinks &&
-      other.commandOf == commandOf;
+      other.commandOf == commandOf &&
+      other.enterSlot == enterSlot;
 
   @override
   int get hashCode => Object.hash(
@@ -70,5 +79,6 @@ class DocumentEditing {
     selectionColor,
     blinks,
     commandOf,
+    enterSlot,
   );
 }

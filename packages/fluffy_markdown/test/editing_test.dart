@@ -361,4 +361,28 @@ void main() {
       );
     });
   });
+
+  group('code blocks edited as code', () {
+    int? offset(String markdown, int index) {
+      final (document, arena, _, _) = _build(markdown);
+      return document.codeOffset(_element(arena, Atoms.pre), index);
+    }
+
+    test('map each place of the code to the Markdown', () {
+      expect(offset('```\nab\ncd\n```', 0), 4);
+      expect(offset('```\nab\ncd\n```', 3), 7);
+      expect(offset('```\nab\ncd\n```', 5), 9);
+      expect(offset('> ```\n> ab\n> cd\n> ```', 3), 13);
+      expect(offset('> ```\n> ab\n> cd\n> ```', 5), 15);
+      expect(offset('```\n```', 0), 4);
+      expect(offset('    code', 4), 8);
+    });
+
+    test('a line typed in a quote stays in it', () {
+      expect(
+        _edit('> ```\n> ab‸\n> ```', (at, _) => ReplaceText(at, at, '\nc')),
+        '> ```\n> ab\n> c‸\n> ```',
+      );
+    });
+  });
 }

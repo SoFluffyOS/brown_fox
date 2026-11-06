@@ -18,6 +18,7 @@ class _Host extends StatefulWidget {
     this.slotBuilder,
     this.format = const MarkdownFormat(),
     this.commandOf,
+    this.enterSlot,
   });
 
   final String markdown;
@@ -26,6 +27,7 @@ class _Host extends StatefulWidget {
   final HtmlSlotBuilder? slotBuilder;
   final MarkdownFormat format;
   final EditCommand? Function(KeyEvent event)? commandOf;
+  final bool Function(int node, {required bool down})? enterSlot;
 
   @override
   State<_Host> createState() => _HostState();
@@ -40,6 +42,7 @@ class _HostState extends State<_Host> {
     onSelectionChanged: (value) => selection = value,
     blinks: false,
     commandOf: widget.commandOf,
+    enterSlot: widget.enterSlot,
   );
 
   void _changed(SourceChange change) {
@@ -552,6 +555,45 @@ void main() {
     expect(copied, isNull);
     await withControl(LogicalKeyboardKey.insert);
     expect(copied, 'abc def');
+  });
+
+  testWidgets('arrows give the caret to a block widget that takes it', (
+    tester,
+  ) async {
+    final controller = HtmlDocumentController();
+    final entered = <(int, bool)>[];
+    const markdown = 'abc\n\n```\nx\n```\n\ndef';
+    await tester.pumpWidget(
+      _Host(
+        markdown,
+        controller: controller,
+        slotBuilder: (element) => switch (element.tag) {
+          'pre' => const HtmlSlot.block(SizedBox(height: 40)),
+          _ => null,
+        },
+        enterSlot: (node, {required down}) {
+          entered.add((node, down));
+          return true;
+        },
+      ),
+    );
+    await _tapAt(tester, 1);
+    await _key(tester, LogicalKeyboardKey.arrowDown);
+    expect(entered, hasLength(1));
+    final (pre, down) = entered.single;
+    expect(down, isTrue);
+    expect(controller.editSelection, (base: 1, extent: 1));
+    controller.leaveSlot(pre, forward: true);
+    await tester.pump();
+    expect(controller.editSelection, (base: 16, extent: 16));
+    await _key(tester, LogicalKeyboardKey.arrowLeft);
+    expect(entered.last, (pre, false));
+    controller.leaveSlot(pre, forward: false);
+    await tester.pump();
+    expect(controller.editSelection, (base: 3, extent: 3));
+    await _key(tester, LogicalKeyboardKey.arrowLeft);
+    expect(controller.editSelection, (base: 2, extent: 2));
+    expect(entered, hasLength(2));
   });
 }
 

@@ -76,6 +76,11 @@ final class MarkdownDocument implements PatchingBuilder, EditableSource {
   (int, int)? atomNextTo(int offset, {required bool backward}) =>
       editing?.atomNextTo(offset, backward: backward);
 
+  /// Where the place [index] of the code the code block [pre] shows, its
+  /// text without the last line ending, is in the Markdown: an editor of
+  /// the code shown in place of the block edits the Markdown there.
+  int? codeOffset(int pre, int index) => editing?.codeOffset(pre, index);
+
   @override
   DocumentCaret caretAt(int offset) =>
       editing?.caretAt(offset) ?? const GapCaret(DocumentArena.noNode);
