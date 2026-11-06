@@ -734,5 +734,22 @@ void main() {
       expect(px.at(19, 17), black);
       expect(px.at(7, 17), white);
     });
+
+    test('the characters of elements set alike but for their paint are '
+        'shaped together, kerned across the elements, as Chrome shapes '
+        'them', () async {
+      SvgTextLayout.forgetShapes();
+      final before = SvgTextLayout.shaped;
+      final px = await renderSvg(
+        svg(
+          '<text x="10" y="20" font-size="10">qj<tspan fill="#f00">kz'
+          '</tspan></text>',
+        ),
+        height: 40,
+      );
+      expect(SvgTextLayout.shaped - before, 1);
+      expect(px.at(15, 17), black);
+      expect(px.at(35, 17), 0xFFFF0000);
+    });
   });
 }

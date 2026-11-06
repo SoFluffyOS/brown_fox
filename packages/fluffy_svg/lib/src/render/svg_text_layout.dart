@@ -826,6 +826,18 @@ final class SvgTextLayout {
   /// its order forced.
   bool _isComplex(_Unit unit, ComputedStyle rootStyle) {
     if (rootStyle.keywordOf(Prop.direction) == Kw.rtl) return true;
+    // Characters of several elements set alike but for their paint are
+    // shaped together, kerned across the elements, as Chrome shapes them.
+    final element = unit.glyphs.first.element;
+    final style = host.styleOf(element);
+    for (final glyph in unit.glyphs) {
+      if (glyph.element == element) continue;
+      final other = host.styleOf(glyph.element);
+      final spacedAlike =
+          other.letterSpacing == style.letterSpacing &&
+          other.wordSpacing == style.wordSpacing;
+      if (spacedAlike) return true;
+    }
     if (rootStyle.keywordOf(Prop.unicodeBidi) == Kw.bidiOverride) return true;
     for (final glyph in unit.glyphs) {
       if (glyph.text.codeUnitAt(0) >= 0x300) return true;
