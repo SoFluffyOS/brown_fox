@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/src/parsing/parsing.dart';
 import 'package:fluffy_css/src/selectors/selectors.dart';
@@ -163,12 +165,50 @@ final class RuleReach {
     };
   }
 
+  /// The [AncestorBloom] bits of the tags, ids and classes of [node]'s
+  /// ancestors, the elements a selector's matching walks up through.
+  static Int32List _ancestorNames(DocumentArena arena, int node) {
+    final words = Int32List(AncestorBloom.words);
+    void set(int atom) {
+      final slot = AncestorBloom.slot(atom);
+      words[slot >> 5] |= 1 << (slot & 31);
+    }
+
+    var cursor = arena.parentIdx[node];
+    while (cursor != DocumentArena.noNode) {
+      if (arena.isElement(cursor)) {
+        set(arena.tagAtom[cursor]);
+        final id = arena.idAtom[cursor];
+        if (id != 0) set(id);
+        final end = arena.classStart[cursor] + arena.classCount[cursor];
+        for (var at = arena.classStart[cursor]; at < end; at++) {
+          set(arena.classPool[at]);
+        }
+      }
+      cursor = arena.parentIdx[cursor];
+    }
+    return words;
+  }
+
   static bool _isSibling(Combinator combinator) =>
       combinator == Combinator.adjacent || combinator == Combinator.sibling;
 
   /// Whether a selector filed here matches [node].
   bool matchesAny(DocumentArena arena, int node) {
-    bool matches(ComplexSelector selector) => _matcher.matches(selector, node);
+    Int32List? above;
+    bool matches(ComplexSelector selector) {
+      final slots = selector.ancestorSlots;
+      if (slots.isNotEmpty) {
+        // Names the selector needs above the element that none of its
+        // ancestors carries rule it out without walking up for each.
+        final names = above ??= _ancestorNames(arena, node);
+        for (final slot in slots) {
+          if (names[slot >> 5] & (1 << (slot & 31)) == 0) return false;
+        }
+      }
+      return _matcher.matches(selector, node);
+    }
+
     if (_subjects.any(arena, node, matches)) return true;
     final parent = arena.parentIdx[node];
     final hasParent = parent != DocumentArena.noNode && arena.isElement(parent);
