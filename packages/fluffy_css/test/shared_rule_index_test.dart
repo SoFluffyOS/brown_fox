@@ -119,4 +119,60 @@ void main() {
       ..resolveAll();
     expect(StyleEngine.sharedIndexHits, hits);
   });
+
+  test('what the engine let go of worked out for styling left for later '
+      'is read by the next one, not filed again', () {
+    // A long page whose bottom waits, over text no other test parses.
+    const lazySheet =
+        '.gone { display: none } .lift { margin-top: -4px } '
+        '.tag::before { content: "*" } p { color: #00f }';
+    final rows = [
+      for (var index = 0; index < 400; index++)
+        '<p class="${switch (index % 3) {
+          0 => 'gone',
+          1 => 'lift',
+          _ => 'plain',
+        }}">$index</p>',
+    ].join();
+    StyleEngine lazy() {
+      final arena = DocumentArena(documentAtoms(), capacity: 2048);
+      HtmlParser(arena).parse(StringSourceText('<body>$rows</body>'));
+      return StyleEngine(arena)
+        ..onDemandBudget = 50
+        ..addAuthorSheet(lazySheet)
+        ..resolveAll();
+    }
+
+    List<bool> waits(StyleEngine engine) => [
+      for (var node = 0; node < engine.arena.length; node++)
+        if (engine.arena.isElement(node)) engine.waitsUnstyled(node),
+    ];
+
+    lazy().dispose();
+    final first = lazy();
+    final expected = waits(first);
+    expect(expected.where((wait) => wait), isNotEmpty);
+    expect(first.stats.reachRules, greaterThan(0));
+    first.dispose();
+    final second = lazy();
+    expect(second.stats.reachRules, 0);
+    expect(waits(second), expected);
+    second.dispose();
+    // One that files a rule of its own does it in its own copy, not the
+    // kept one.
+    final added = lazy();
+    expect(added.stats.reachRules, 0);
+    added.addAuthorSheet('.plain { position: absolute }');
+    expect(added.keepIndex(), isTrue);
+    added.resolveDirty();
+    final plain = [
+      for (var node = 0; node < added.arena.length; node++)
+        if (added.arena.isElement(node) &&
+            added.arena.attribute(node, Atoms.classAttr) == 'plain')
+          node,
+    ];
+    expect(added.waitsUnstyled(plain.last), isFalse);
+    final third = lazy();
+    expect(waits(third), expected);
+  });
 }

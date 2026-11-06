@@ -821,7 +821,7 @@ final class StyleEngine implements StyleInvalidation {
 
   /// Room for the ancestor filter of an element styled on its own.
   final Int32List _demandWords = Int32List(AncestorBloom.words * 2);
-  late final EstimateRisk _riskReach = EstimateRisk(matcher);
+  late EstimateRisk _riskReach = EstimateRisk(matcher);
 
   /// Set while layout runs: an element styled then waits to get its
   /// `::before` and `::after` boxes until [flushHeldBoxes], so the tree
@@ -1245,8 +1245,8 @@ final class StyleEngine implements StyleInvalidation {
     }
   }
 
-  late final RuleReach _beforeBoxesReach = RuleReach(matcher);
-  late final RuleReach _afterBoxesReach = RuleReach(matcher);
+  late RuleReach _beforeBoxesReach = RuleReach(matcher);
+  late RuleReach _afterBoxesReach = RuleReach(matcher);
 
   RuleReach get _beforeBoxes {
     _settleReaches();
@@ -2149,6 +2149,7 @@ final class StyleEngine implements StyleInvalidation {
       if (_sharedIndexFor(_authorSheets) case final shared?) {
         _building = null;
         _finishIndex(_borrowingShared(shared), shared: shared);
+        _borrowReaches(shared);
         return true;
       }
       build = _building = _startIndex();
@@ -2199,6 +2200,28 @@ final class StyleEngine implements StyleInvalidation {
     return shared;
   }
 
+  /// The reaches worked out from the index being kept, for the engines
+  /// that borrow it, or `null` when they were not worked out from it alone.
+  ({EstimateRisk risk, RuleReach before, RuleReach after})? _lentReaches() {
+    if (_reachesStale) return null;
+    return (
+      risk: EstimateRisk.lent(_riskReach),
+      before: RuleReach.lent(_beforeBoxesReach),
+      after: RuleReach.lent(_afterBoxesReach),
+    );
+  }
+
+  /// Reads the reaches an engine let go of with [shared], instead of
+  /// filing every rule again: ghreadme's reload spent a twentieth on it.
+  void _borrowReaches(_SharedIndex shared) {
+    final reaches = shared.reaches;
+    if (reaches == null) return;
+    _riskReach = EstimateRisk.borrowing(reaches.risk, matcher);
+    _beforeBoxesReach = RuleReach.borrowing(reaches.before, matcher);
+    _afterBoxesReach = RuleReach.borrowing(reaches.after, matcher);
+    _reachesStale = false;
+  }
+
   /// A build reading [shared]'s sets as they are.
   _IndexBuild _borrowingShared(_SharedIndex shared) {
     final from = shared.build;
@@ -2246,7 +2269,7 @@ final class StyleEngine implements StyleInvalidation {
       _builtRules,
       _builtFootprint,
       _footprintAtoms,
-    );
+    )..reaches = _lentReaches();
     while (_sharedIndexes.length > keptIndexes || keptRules > keptIndexRules) {
       _sharedIndexes.remove(_sharedIndexes.keys.first);
     }
@@ -5275,6 +5298,10 @@ final class _SharedIndex {
   final int rules;
   final ChainFootprint? footprint;
   final int atoms;
+
+  /// What the engine that let the index go worked out from it for styling
+  /// left for later, if it did.
+  ({EstimateRisk risk, RuleReach before, RuleReach after})? reaches;
 }
 
 /// The parsed sheets an index was built from, by identity, with what else

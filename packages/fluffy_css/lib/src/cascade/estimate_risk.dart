@@ -16,6 +16,18 @@ final class _Filed {
   bool get isEmpty =>
       classes.isEmpty && ids.isEmpty && tags.isEmpty && attributes.isEmpty;
 
+  /// A copy whose lists can change without changing this one's.
+  _Filed copy() {
+    Map<int, List<ComplexSelector>> of(Map<int, List<ComplexSelector>> map) => {
+      for (final entry in map.entries) entry.key: List.of(entry.value),
+    };
+    return _Filed()
+      ..classes.addAll(of(classes))
+      ..ids.addAll(of(ids))
+      ..tags.addAll(of(tags))
+      ..attributes.addAll(of(attributes));
+  }
+
   void clear() {
     classes.clear();
     ids.clear();
@@ -106,13 +118,43 @@ final class _Filed {
 /// element's parent or an ancestor, so whether any of them matches an
 /// element is asked of the few filed under its names.
 final class RuleReach {
-  RuleReach(this._matcher);
+  RuleReach(SelectorMatcher this._matcher);
 
-  final SelectorMatcher _matcher;
-  final _Filed _subjects = _Filed();
-  final _Filed _parents = _Filed();
-  final _Filed _ancestors = _Filed();
+  /// A reach that reads what [other] filed, as it is, with [_matcher]: the
+  /// engines of the pages loaded over the same rules file them once. What
+  /// either then adds is filed into a copy of its own.
+  RuleReach.borrowing(RuleReach other, SelectorMatcher this._matcher)
+    : _subjects = other._subjects,
+      _parents = other._parents,
+      _ancestors = other._ancestors,
+      _everything = other._everything,
+      _hosts = other._hosts,
+      _borrowed = true {
+    other._borrowed = true;
+  }
+
+  /// What [other] filed, held for engines to come, without a document to
+  /// match against: [matchesAny] answers that anything may match.
+  RuleReach.lent(RuleReach other)
+    : _matcher = null,
+      _subjects = other._subjects,
+      _parents = other._parents,
+      _ancestors = other._ancestors,
+      _everything = other._everything,
+      _hosts = other._hosts,
+      _borrowed = true {
+    other._borrowed = true;
+  }
+
+  final SelectorMatcher? _matcher;
+  _Filed _subjects = _Filed();
+  _Filed _parents = _Filed();
+  _Filed _ancestors = _Filed();
   var _everything = false;
+
+  /// Whether the tables are shared with another reach, so a change copies
+  /// them first.
+  var _borrowed = false;
 
   /// Whether a selector whose subject is `:host` was added: it matches
   /// only elements that host a shadow tree, so it puts those at risk and
@@ -122,11 +164,26 @@ final class RuleReach {
   var _hosts = false;
 
   void clear() {
+    _everything = false;
+    _hosts = false;
+    if (_borrowed) {
+      _borrowed = false;
+      _subjects = _Filed();
+      _parents = _Filed();
+      _ancestors = _Filed();
+      return;
+    }
     _subjects.clear();
     _parents.clear();
     _ancestors.clear();
-    _everything = false;
-    _hosts = false;
+  }
+
+  void _own() {
+    if (!_borrowed) return;
+    _borrowed = false;
+    _subjects = _subjects.copy();
+    _parents = _parents.copy();
+    _ancestors = _ancestors.copy();
   }
 
   /// Whether a selector names nothing to file it by, so it may match any
@@ -145,6 +202,7 @@ final class RuleReach {
       },
     );
     if (needsFullscreen) return;
+    _own();
     if (_add(selector, selector)) return;
     if (selector.subjectIsHost) {
       _hosts = true;
@@ -208,6 +266,8 @@ final class RuleReach {
 
   /// Whether a selector filed here matches [node].
   bool matchesAny(DocumentArena arena, int node) {
+    final matcher = _matcher;
+    if (matcher == null) return true;
     Int32List? above;
     bool matches(ComplexSelector selector) {
       final slots = selector.ancestorSlots;
@@ -219,7 +279,7 @@ final class RuleReach {
           if (names[slot >> 5] & (1 << (slot & 31)) == 0) return false;
         }
       }
-      return _matcher.matches(selector, node);
+      return matcher.matches(selector, node);
     }
 
     if (_hosts && arena.shadow.rootOf(node) != DocumentArena.noNode) {
@@ -248,6 +308,13 @@ final class RuleReach {
 /// shows nor where, so it can wait unstyled until it scrolls near.
 final class EstimateRisk {
   EstimateRisk(SelectorMatcher matcher) : _rules = RuleReach(matcher);
+
+  /// A risk that reads what [other] filed, as [RuleReach.borrowing] does.
+  EstimateRisk.borrowing(EstimateRisk other, SelectorMatcher matcher)
+    : _rules = RuleReach.borrowing(other._rules, matcher);
+
+  /// What [other] filed, held for engines to come, as [RuleReach.lent].
+  EstimateRisk.lent(EstimateRisk other) : _rules = RuleReach.lent(other._rules);
 
   final RuleReach _rules;
 
