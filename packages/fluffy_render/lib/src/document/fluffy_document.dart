@@ -601,10 +601,13 @@ final class FluffyDocument extends ChangeNotifier {
   }
 
   /// The texts sheets were made into, read again on every sheet change.
-  final SheetTexts _sheetTexts = SheetTexts();
+  final SheetTexts _sheetTexts = SheetTexts(keep: SheetCache.shared.kept);
 
   /// How many sheet reads found the text made before, for tests.
   int get sheetTextHits => _sheetTexts.hits;
+
+  /// The stylesheet texts the document holds, for tests.
+  Iterable<String> get heldSheetTexts => _sheetTexts.held;
 
   static final RegExp _cssUrl = RegExp(
     r'''url\(\s*(["']?)([^"')]+)\1\s*\)''',

@@ -9,6 +9,14 @@
 /// parsing it, and a rewritten copy is a new string the sheet cache has to
 /// hash and compare again. A text read as before gets the same copy back.
 final class SheetTexts {
+  /// [keep] gives the copy of a text kept elsewhere, so that a text read
+  /// again is held once: the parsed sheets of the process keep theirs.
+  SheetTexts({String Function(String text) keep = _asItIs}) : _keep = keep;
+
+  final String Function(String text) _keep;
+
+  static String _asItIs(String text) => text;
+
   /// Entries kept at most; a page with more sheets than this reads the rest
   /// as before.
   static const maxEntries = 512;
@@ -49,13 +57,26 @@ final class SheetTexts {
       _ => hasImport(css),
     };
     _scanned = null;
-    final prepared = build();
+    final made = build();
+    final prepared = _keep(made);
+    final text = switch (identical(made, css)) {
+      true => prepared,
+      false => css,
+    };
     if (_texts.length >= maxEntries) _texts.clear();
-    _texts[_keyOf(css, source, medias)] = _SheetText(css, imports, prepared);
+    _texts[_keyOf(css, source, medias)] = _SheetText(text, imports, prepared);
     return prepared;
   }
 
   void clear() => _texts.clear();
+
+  /// The texts held, read and prepared, for tests.
+  Iterable<String> get held sync* {
+    for (final entry in _texts.values) {
+      yield entry.text;
+      yield entry.prepared;
+    }
+  }
 
   /// Whether [css] holds `@import`, as `css.contains('@import')` answers,
   /// looking at whole words only where an `@` is: the generic search tried

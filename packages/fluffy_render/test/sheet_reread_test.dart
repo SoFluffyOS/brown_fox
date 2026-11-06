@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 /// While a page loads that happens again and again, so reading sheets that
 /// did not change must cost neither a restyle nor a new copy of the text.
 void main() {
+  _keptOnce();
   const linked =
       '.card { padding: 4px; background: url(img/a.png) } '
       'p { margin: 0 }';
@@ -276,5 +277,50 @@ void main() {
       document.pump(400, 600);
       same(document, page(middle: many));
     });
+  });
+}
+
+void _keptOnce() {
+  test('a page loaded again holds its sheets as the parsed sheets keep '
+      'them, not each read anew', () {
+    // Text no other test reads, so the process's parsed sheets start
+    // without it.
+    final linked = [
+      for (var rule = 0; rule < 200; rule++)
+        '.kept-once-$rule { margin-left: ${rule % 7}px }',
+    ].join('\n');
+    FluffyDocument load() {
+      final document =
+          FluffyDocument(
+              fonts: FontResolver(
+                sansSerif: 'Ahem',
+                monospace: 'Ahem',
+                serif: 'Ahem',
+              ),
+            )
+            ..resolveStyleSheet = (href) => switch (href) {
+              // A file read from disk is a new string each time.
+              'site.css' => String.fromCharCodes(linked.codeUnits),
+              _ => null,
+            };
+      document
+        ..loadString(
+          '<html><head><link rel="stylesheet" href="site.css"></head>'
+          '<body><p class="kept-once-3">a</p></body></html>',
+        )
+        ..pump(400, 600);
+      return document;
+    }
+
+    final first = load();
+    final second = load();
+    final held = second.heldSheetTexts.toList();
+    expect(held, isNotEmpty);
+    for (final text in held) {
+      expect(text, linked);
+      expect(identical(text, first.heldSheetTexts.first), isTrue);
+    }
+    first.dispose();
+    second.dispose();
   });
 }

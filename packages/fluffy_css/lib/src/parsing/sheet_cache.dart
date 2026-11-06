@@ -125,6 +125,18 @@ final class SheetCache {
     return false;
   }
 
+  /// The text kept equal to [css], or [css] when none is: a sheet read
+  /// again is a new string of the same text, which a page that keeps it
+  /// would hold beside the one kept here.
+  String kept(String css) {
+    final bucket = _entries[Object.hash(css.length, css.hashCode)];
+    if (bucket == null) return css;
+    for (final cached in bucket) {
+      if (cached.text == css) return cached.text;
+    }
+    return css;
+  }
+
   /// Keeps [sheet], parsed from [css] elsewhere with its atoms in [atoms]
   /// and its rules numbered from zero, as [parse] would have; the first
   /// document that parses [css] takes a copy with its own atoms.
