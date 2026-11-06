@@ -17,6 +17,7 @@ const String fixtureFaces =
     '/f/NotoSansMongolian-Regular.ttf\t0\tNoto Sans Mongolian\t80\t0\t20 1800-18aa 3001-3002 300a-300f\n'
     '/f/NotoSansCJK-Regular.ttc\t0\tNoto Sans CJK JP,Noto Sans CJK\t80\t0\t20-7e 2713 3000-30ff 4e00-9fff\n'
     '/f/NotoSansCJK-Regular.ttc\t2\tNoto Sans CJK SC\t80\t0\t20-7e 2713 3000-30ff 4e00-9fff\n'
+    '/f/NotoSansCJK-Bold.ttc\t0\tNoto Sans CJK JP,Noto Sans CJK\t200\t0\t20-7e 2713 3000-30ff 4e00-9fff\n'
     '/f/NotoSerifCJK-Regular.ttc\t0\tNoto Serif CJK JP\t80\t0\t20-7e 4e00-9fff\n'
     '/f/Ubuntu[wdth,wght].ttf\t0\tUbuntu\t[0 205]\t0\t20-7e a0-24f\n'
     '/f/Ubuntu[wdth,wght].ttf\t0\tUbuntu\t80\t0\t20-7e a0-24f\n'

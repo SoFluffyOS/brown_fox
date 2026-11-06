@@ -31,6 +31,13 @@ void main() {
       expect(loaded, ['Ubuntu', 'LiberationSans', 'LiberationSans']);
     });
 
+    test('a CJK family a page names loads its bold face too', () {
+      final (resolver, loaded) = _resolver();
+      expect(resolver.resolve('Noto Sans CJK JP').family, 'NotoSansCJKJP');
+      // Chrome draws its bold in Noto Sans CJK Bold, not emboldened.
+      expect(loaded, ['NotoSansCJKJP', 'NotoSansCJKJP']);
+    });
+
     test('missing names are skipped, metric equivalents taken', () {
       final (resolver, _) = _resolver();
       expect(resolver.resolve('Verdana, Arial').family, 'LiberationSans');

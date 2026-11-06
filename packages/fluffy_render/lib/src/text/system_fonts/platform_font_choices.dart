@@ -51,11 +51,9 @@ final class PlatformFontChoices {
     var loaded = false;
     final upright = <SystemFontFace>[];
     for (final face in fonts.catalog.facesOf(family)) {
-      // A collection holds big CJK faces; its bold one is drawn emboldened,
-      // as Chrome draws the bold of a fallback face, rather than loaded too.
-      final inCollection =
-          face.path.endsWith('.ttc') || face.path.endsWith('.otc');
-      if (inCollection && (face.bold || face.italic)) continue;
+      // A family a page names, or a generic family stands for, draws its
+      // bold in its own bold face, a CJK collection's too, as Chrome draws
+      // it: Noto Sans CJK Bold sets digits wider than the regular face.
       if (!fonts.loader.load(face)) continue;
       loaded = true;
       if (!face.bold && !face.italic) upright.add(face);
