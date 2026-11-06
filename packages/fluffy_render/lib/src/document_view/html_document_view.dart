@@ -143,10 +143,14 @@ class _HtmlDocumentViewState extends State<HtmlDocumentView> {
     if (!remake) {
       final builderChanged = !identical(_builtWith, widget.slotBuilder);
       // The editor shows its edits before the host gives them back: only a
-      // text the host gives that it did not give before replaces them.
+      // text the host gives that it did not give before replaces them, and
+      // not one the edits shown went through, which a host that makes them
+      // later gives on its way to the last.
       final given = widget.html != _givenHtml;
       _givenHtml = widget.html;
-      if (given && current.html != widget.html) {
+      final catchingUp = given && _catchesUp(widget.html);
+      if (given && !catchingUp && current.html != widget.html) {
+        _shownEdits.clear();
         final kept = current.update(widget.html);
         current.setSheets(sheets);
         _collectSlots(
@@ -176,16 +180,35 @@ class _HtmlDocumentViewState extends State<HtmlDocumentView> {
     _collectSlots(source);
     _source = source;
     _givenHtml = widget.html;
+    _shownEdits.clear();
     return source;
   }
 
   /// The text the host last gave.
   String? _givenHtml;
 
+  /// The texts the editor's edits showed that the host has not given back
+  /// yet, oldest first.
+  final List<String> _shownEdits = [];
+
+  /// The most edits kept waiting for a host that gives none back.
+  static const int _mostShownEdits = 256;
+
+  /// Whether [html], a text the host gives, is one the edits shown went
+  /// through: the host is catching up, and the edits after it stay.
+  bool _catchesUp(String html) {
+    final at = _shownEdits.indexOf(html);
+    if (at < 0) return false;
+    _shownEdits.removeRange(0, at + 1);
+    return true;
+  }
+
   /// Shows [text], an edit the editor made, before the host gives it back.
   void _showEdit(String text) {
     final source = _source;
     if (source == null || source.html == text) return;
+    _shownEdits.add(text);
+    if (_shownEdits.length > _mostShownEdits) _shownEdits.removeAt(0);
     final kept = source.update(text);
     _collectSlots(source, from: kept);
     setState(() {});

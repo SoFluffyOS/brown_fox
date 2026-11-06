@@ -68,6 +68,62 @@ class _HostState extends State<_Host> {
   );
 }
 
+/// A host that makes each change the view reports a while later, in order,
+/// as one that sends it through a queue or another isolate does.
+class _LateHost extends StatefulWidget {
+  const _LateHost(this.markdown, {required this.controller});
+
+  final String markdown;
+  final HtmlDocumentController controller;
+
+  @override
+  State<_LateHost> createState() => _LateHostState();
+}
+
+class _LateHostState extends State<_LateHost> {
+  late String markdown = widget.markdown;
+  final pending = <SourceChange>[];
+  late final DocumentEditing editing = DocumentEditing(
+    onChange: pending.add,
+    blinks: false,
+  );
+
+  /// Makes the oldest change not made yet.
+  void applyOne() {
+    if (pending.isEmpty) return;
+    final change = pending.removeAt(0);
+    setState(() => markdown = change.applyTo(markdown));
+  }
+
+  @override
+  Widget build(BuildContext context) => Directionality(
+    textDirection: TextDirection.ltr,
+    child: MediaQuery(
+      data: const MediaQueryData(size: Size(800, 600)),
+      child: DefaultTextStyle(
+        style: const TextStyle(
+          fontSize: 10,
+          height: 2,
+          color: Color(0xFF000000),
+        ),
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 400,
+            child: HtmlDocumentView(
+              html: markdown,
+              format: const MarkdownFormat(),
+              styleSheet: _style,
+              controller: widget.controller,
+              editing: editing,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 _HostState _state(WidgetTester tester) =>
     tester.state<_HostState>(find.byType(_Host));
 
@@ -304,6 +360,37 @@ void main() {
     final caret = _geometry(tester).caretRect(5);
     expect(caret, isNotNull);
     expect(caret?.top, greaterThan(19));
+  });
+
+  testWidgets('a host that makes the changes later keeps the caret', (
+    tester,
+  ) async {
+    final controller = HtmlDocumentController();
+    await tester.pumpWidget(_LateHost('- one', controller: controller));
+    final host = tester.state<_LateHostState>(find.byType(_LateHost));
+    controller
+      ..focusEditor()
+      ..selectSource((base: 5, extent: 5));
+    await tester.pump();
+    await _type(tester, 'xy');
+    await _key(tester, LogicalKeyboardKey.enter);
+    await _type(tester, 'z');
+    const typed = '- onexy\n- z';
+    expect(host.pending, hasLength(4));
+    expect(controller.editSelection, (base: 11, extent: 11));
+    while (host.pending.isNotEmpty) {
+      host.applyOne();
+      await tester.pump();
+      // The host is behind: the view keeps what was typed and its caret.
+      expect(_geometry(tester).source.text, typed);
+      expect(controller.editSelection, (base: 11, extent: 11));
+    }
+    expect(host.markdown, typed);
+    await _type(tester, '!');
+    host.applyOne();
+    await tester.pump();
+    expect(host.markdown, '- onexy\n- z!');
+    expect(controller.editSelection, (base: 12, extent: 12));
   });
 }
 
