@@ -622,7 +622,7 @@ final class DomContext {
     if (rects.isEmpty) return empty;
     final sized = [
       for (final rect in rects)
-        if (rect.width != 0 || rect.height != 0) rect,
+        if (rect.width != 0 && rect.height != 0) rect,
     ];
     if (sized.isEmpty) return rects.first;
     var left = sized.first.x;
