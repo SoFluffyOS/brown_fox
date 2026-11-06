@@ -53,8 +53,10 @@ abstract interface class ScriptVisitor {
 }
 
 /// The first formatted line of a paragraph in its `::first-line` styles:
-/// where in the text it ends and what each style written on it becomes.
-typedef FirstLine = ({int end, FirstLineRestyle restyle});
+/// where in the text it ends, what each style written on it becomes, and
+/// whether a line break is forced there, as text after it, smaller in the
+/// block's styles, would otherwise move up onto it.
+typedef FirstLine = ({int end, FirstLineRestyle restyle, bool breaks});
 
 /// What a paragraph is made of, written down before any native object exists:
 /// the block's style, then styles pushed and popped and text added. Two
@@ -214,6 +216,32 @@ final class ParagraphScript {
   /// again from the script says the same.
   final Map<int, int> rewrites = {};
   final Set<int> emptied = {};
+
+  /// Ends a line at the space the line that wrapped at [end] ends with, a
+  /// space written as a line separator, so offsets stay as they are; a line
+  /// that wrapped elsewhere than at a space is left to the text engine.
+  void endLineAt(int end) {
+    final text = plainText;
+    var next = end;
+    while (next < text.length && text.codeUnitAt(next) == _space) {
+      next++;
+    }
+    final space = next - 1;
+    final wrappedAtSpace =
+        next < text.length && space >= 0 && text.codeUnitAt(space) == _space;
+    if (!wrappedAtSpace) return;
+    rewrites[space] = _lineSeparator;
+    forcedBreaks = {...forcedBreaks, space}.toList()..sort();
+  }
+
+  static const int _space = 0x20;
+  static const int _lineSeparator = 0x2028;
+
+  /// [breaks] with the spaces [rewrites] writes as line breaks, ascending.
+  List<int> withRewrites(Iterable<int> breaks) => switch (rewrites.isEmpty) {
+    true => breaks.toList(),
+    false => {...breaks, ...rewrites.keys}.toList()..sort(),
+  };
 
   /// Whether the space at [offset] is written as a line break, as
   /// [forcedBreaks] lists.

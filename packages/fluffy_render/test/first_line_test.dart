@@ -40,6 +40,18 @@ void main() {
     expect(doc.boxOf('p').height, 40);
   });
 
+  test('text after the first line\'s end stays off it, though at the '
+      'block\'s smaller size it would fit there', () {
+    final doc = layoutHtml(
+      '<p id="p" style="width:150px;$font">aaaa bbbb cccc</p>',
+      css: '#p::first-line { font-size: 20px }',
+    );
+    // "bbbb" at 20px does not fit after "aaaa ", and at 10px it would.
+    expect(letter(doc, 'p', 0, 5), [0, 30, 10]);
+    expect(letter(doc, 'p', 0, 10), [50, 30, 10]);
+    expect(doc.boxOf('p').height, 30);
+  });
+
   test('an inline element on the first line inherits from the line what it '
       'does not set itself', () {
     final doc = layoutHtml(

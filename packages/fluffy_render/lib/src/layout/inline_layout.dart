@@ -185,9 +185,9 @@ final class InlineLayouter {
     // them throughout first, which finds where it ends, then written in
     // them up to there.
     if (firstLineStyle != null) {
-      ParagraphScript writeFirstLine(int end) {
+      ParagraphScript writeFirstLine(int end, {bool breaks = false}) {
         shaped.paragraph?.dispose();
-        firstLine = (end: end, restyle: firstLineStyle);
+        firstLine = (end: end, restyle: firstLineStyle, breaks: breaks);
         final written = build().finish();
         shaped = _shape(
           written,
@@ -204,6 +204,10 @@ final class InlineLayouter {
       script = writeFirstLine(_wholeParagraph);
       if (_firstLineEnd(shaped.paragraph) case final end?) {
         script = writeFirstLine(end);
+        // Text after the end, in the block's smaller styles, moved up.
+        if (_firstLineEnd(shaped.paragraph) != end) {
+          script = writeFirstLine(end, breaks: true);
+        }
       }
     }
     // A box whose edges were written for the text around it and that is
@@ -679,7 +683,7 @@ final class InlineLayouter {
       final plan = FloatLines.plan(script, beside);
       script
         ..floatPlan = plan
-        ..forcedBreaks = plan?.breaks ?? const [];
+        ..forcedBreaks = script.withRewrites(plan?.breaks ?? const []);
     }
     final free = beside == null;
     // Edges set for the text around them are checked against the lines of a

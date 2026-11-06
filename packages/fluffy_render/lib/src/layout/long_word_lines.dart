@@ -124,10 +124,9 @@ final class LongWordLines {
 
   /// The breaks [changes] forces, with those [script] ends lines beside
   /// floats at.
-  static List<int> _sorted(ParagraphScript script, Map<int, int> changes) => {
-    ...?script.floatPlan?.breaks,
-    ...changes.keys,
-  }.toList()..sort();
+  static List<int> _sorted(ParagraphScript script, Map<int, int> changes) =>
+      script.withRewrites({...?script.floatPlan?.breaks, ...changes.keys})
+        ..sort();
 
   /// Adds to [breaks] a new line for each space [paragraph] ends a line at.
   static void _forceLineEnds(

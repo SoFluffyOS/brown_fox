@@ -2484,6 +2484,9 @@ final class InlineBuilder {
       if (extra > 0) _emitBreaks(_emptyLines(extra));
       _pendingBreaks = 0;
     }
+    if (_firstLine case (:final end, restyle: _, breaks: true)) {
+      script.endLineAt(end);
+    }
     return script;
   }
 }
