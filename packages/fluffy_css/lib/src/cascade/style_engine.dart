@@ -9,6 +9,7 @@ import 'package:fluffy_css/src/cascade/container_queries.dart';
 import 'package:fluffy_css/src/cascade/counter_pass.dart';
 import 'package:fluffy_css/src/cascade/counters.dart';
 import 'package:fluffy_css/src/cascade/element_signals.dart';
+import 'package:fluffy_css/src/cascade/environment_change.dart';
 import 'package:fluffy_css/src/cascade/estimate_risk.dart';
 import 'package:fluffy_css/src/cascade/first_letter.dart';
 import 'package:fluffy_css/src/cascade/font_sizes.dart';
@@ -107,7 +108,12 @@ final class _SharedStyle {
     this.styleId,
     this.scope, {
     required this.readsParent,
+    required this.readsViewport,
   });
+
+  /// Whether the style was computed from a length resolved against the
+  /// viewport, which every element sharing it reads too.
+  final bool readsViewport;
 
   final int parentStyleId;
   final Map<int, String> parentScope;
@@ -1664,6 +1670,24 @@ final class StyleEngine implements StyleInvalidation {
   /// changes computed values.
   var _usesViewportUnits = false;
 
+  /// Moves each time a length is resolved against the viewport, so a style
+  /// computation can tell whether it read one.
+  var _viewportReads = 0;
+
+  /// How deep in [_compute] the engine is: a viewport read outside it
+  /// belongs to no element.
+  var _computeDepth = 0;
+
+  /// Whether a value was resolved against the viewport outside the styling
+  /// of an element, which a resize can only bring up to date by restyling
+  /// everything.
+  var _viewportReadOutside = false;
+
+  /// The elements whose last computed style, or that of one of their
+  /// generated boxes, read the viewport: what a resize that flips no rule
+  /// restyles. It may hold elements that no longer do.
+  final Set<int> _viewportNodes = {};
+
   /// The element being styled and whether a length of it was resolved against
   /// its container, which keeps the result from being shared with elements
   /// in other containers.
@@ -1672,9 +1696,16 @@ final class StyleEngine implements StyleInvalidation {
 
   /// Changes what media queries and viewport units see. Returns whether
   /// styles must be redone: a resize that flips no media rule and meets no
-  /// viewport unit costs nothing.
-  bool setEnvironment(MediaEnvironment environment) {
-    if (environment == _environment) return false;
+  /// viewport unit costs nothing. See [applyEnvironment].
+  bool setEnvironment(MediaEnvironment environment) =>
+      applyEnvironment(environment) != EnvironmentChange.none;
+
+  /// Changes what media queries and viewport units see and says what that
+  /// changes. When only values computed from viewport units move, the
+  /// elements holding them are flagged and [resolveDirty] restyles them and
+  /// what inherits from them; otherwise [resolveAll] is needed.
+  EnvironmentChange applyEnvironment(MediaEnvironment environment) {
+    if (environment == _environment) return EnvironmentChange.none;
     final before = _environment;
     final resized =
         environment.width != _environment.width ||
@@ -1687,9 +1718,17 @@ final class StyleEngine implements StyleInvalidation {
     _afterContent.applyEnvironment(environment);
     final schemeChanged = colorSchemes.environmentChanged(before, _rootNode());
     final unitsChanged = resized && _usesViewportUnits;
-    if (!rulesChanged && !unitsChanged && !schemeChanged) return false;
+    if (!rulesChanged && !unitsChanged && !schemeChanged) {
+      return EnvironmentChange.none;
+    }
     _shareCache.clear();
-    return true;
+    final onlyUnits = !rulesChanged && !schemeChanged && !_viewportReadOutside;
+    if (!onlyUnits) return EnvironmentChange.all;
+    for (final node in _viewportNodes) {
+      if (node >= arena.length || !arena.isElement(node)) continue;
+      arena.markDirty(node, DirtyFlags.ownStyle);
+    }
+    return EnvironmentChange.viewportUnits;
   }
 
   /// Tells the engine layout has run. Containers whose settled size changes
@@ -1706,6 +1745,7 @@ final class StyleEngine implements StyleInvalidation {
   /// ([DocumentArena.truncate]): the nodes the parse puts in their place
   /// are styled as new ones. It goes over the dropped nodes alone.
   void forgetFrom(int first) {
+    _viewportNodes.removeWhere((node) => node >= first);
     final end = arena.length;
     for (var node = first; node < end; node++) {
       _everStyled.remove(node);
@@ -3359,6 +3399,8 @@ final class StyleEngine implements StyleInvalidation {
     return out.toString();
   }
 
+  /// The style of [node] as [_computeStyle] works it out, noting the
+  /// element whose style read the viewport.
   int _compute(
     int node,
     int parentStyleId,
@@ -3369,7 +3411,44 @@ final class StyleEngine implements StyleInvalidation {
     bool plain = false,
     Map<int, String>? parentScopeOverride,
   }) {
+    final reads = _viewportReads;
+    _computeDepth++;
+    try {
+      return _computeStyle(
+        node,
+        parentStyleId,
+        bloom,
+        chain,
+        pseudoKind: pseudoKind,
+        gathered: gathered,
+        plain: plain,
+        parentScopeOverride: parentScopeOverride,
+      );
+    } finally {
+      _computeDepth--;
+      if (_viewportReads != reads) {
+        // A generated box is restyled with its element.
+        final element = switch (arena.isPseudo(node)) {
+          true => arena.parentIdx[node],
+          false => node,
+        };
+        _viewportNodes.add(element);
+      }
+    }
+  }
+
+  int _computeStyle(
+    int node,
+    int parentStyleId,
+    int bloom,
+    int chain, {
+    int pseudoKind = PseudoElement.none,
+    bool gathered = false,
+    bool plain = false,
+    Map<int, String>? parentScopeOverride,
+  }) {
     stats.nodesStyled++;
+    final readsBefore = _viewportReads;
     final parent = pool[parentStyleId];
     if (!gathered) {
       _gather(node, bloom, chain, pseudoKind: pseudoKind);
@@ -3421,6 +3500,7 @@ final class StyleEngine implements StyleInvalidation {
       if (shared != null &&
           _isShared(shared, parentStyleId, parentScope, inline)) {
         stats.styleShares++;
+        if (shared.readsViewport) _viewportReads++;
         while (_scopes.length <= node) {
           _scopes.add(null);
         }
@@ -3510,6 +3590,7 @@ final class StyleEngine implements StyleInvalidation {
         id,
         scope,
         readsParent: readsParent,
+        readsViewport: _viewportReads != readsBefore,
       );
     }
     return id;
@@ -3870,6 +3951,8 @@ final class StyleEngine implements StyleInvalidation {
       case ValueKind.length:
         if (value.vw != 0 || value.vh != 0 || value.math != null) {
           _usesViewportUnits = true;
+          _viewportReads++;
+          if (_computeDepth == 0) _viewportReadOutside = true;
         }
         if (value.math case final math?) {
           _assignMath(prop, math, fontSize, rootFont);

@@ -804,8 +804,14 @@ final class FluffyDocument extends ChangeNotifier {
   /// Changes what media queries see, restyling if it matters.
   void setEnvironment(MediaEnvironment environment) {
     _environment = environment;
-    if (!styles.setEnvironment(environment)) return;
-    styles.resolveAll();
+    switch (styles.applyEnvironment(environment)) {
+      case EnvironmentChange.none:
+        return;
+      case EnvironmentChange.viewportUnits:
+        styles.resolveDirty();
+      case EnvironmentChange.all:
+        styles.resolveAll();
+    }
     layout.store.invalidateAll();
     _laidOut = false;
   }

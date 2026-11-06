@@ -1,5 +1,6 @@
 export 'package:fluffy_css/src/cascade/computed_style.dart';
 export 'package:fluffy_css/src/cascade/counters.dart';
+export 'package:fluffy_css/src/cascade/environment_change.dart';
 export 'package:fluffy_css/src/cascade/first_letter.dart';
 export 'package:fluffy_css/src/cascade/picture_source.dart';
 export 'package:fluffy_css/src/cascade/rule_index.dart';
