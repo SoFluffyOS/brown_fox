@@ -673,5 +673,21 @@ void main() {
         }
       }
     });
+
+    test('a character laid along a path turns by its rotate about the middle '
+        'of its advance, as Chrome turns it', () async {
+      final px = await renderSvg(
+        svg(
+          '<path id="p" d="M10 20 H90"/>'
+          '<text font-size="10" rotate="90"><textPath href="#p">a</textPath>'
+          '</text>',
+        ),
+        height: 40,
+      );
+      // The box from 10 to 20 turned a quarter about (15, 20).
+      expect(px.at(20, 16), black);
+      expect(px.at(14, 24), black);
+      expect(px.at(9, 27), white);
+    });
   });
 }

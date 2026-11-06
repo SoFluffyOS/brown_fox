@@ -1364,13 +1364,21 @@ final class SvgTextLayout {
       final angle = math.atan2(tangent.vector.dy, tangent.vector.dx);
       final along = ui.Offset(math.cos(angle), math.sin(angle));
       final across = ui.Offset(-along.dy, along.dx);
-      final off = glyph.top - (_pathBaselines[path] ?? 0) - glyph.shift;
-      final origin = tangent.position - along * (width / 2) + across * off;
+      final off = glyph.top - (_pathBaselines[path] ?? 0);
+      // Its own `rotate` turns it about the middle of its advance too, and
+      // its baseline shift raises it as it is turned.
+      final turned = angle + glyph.rotate * math.pi / 180;
+      final (cos, sin) = (math.cos(turned), math.sin(turned));
+      final (startX, startY) = (-width / 2, -glyph.shift);
+      final origin =
+          tangent.position +
+          across * off +
+          ui.Offset(startX * cos - startY * sin, startX * sin + startY * cos);
       glyph
         ..left = origin.dx
         ..top = origin.dy
         ..shift = 0
-        ..rotate = glyph.rotate + angle * 180 / math.pi
+        ..rotate = turned * 180 / math.pi
         ..rotated = true;
     }
   }
