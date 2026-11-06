@@ -92,8 +92,10 @@ pictures). `FluffySvg.clearCaches()` empties all three.
 Text set in fonts that do not change (`SvgFonts.platform`) is shaped once
 for every picture that sets the same string in the same style, and the
 paragraph it is drawn with is kept (`SvgShapeCache`, 512 shapes and 128
-paragraphs, least recently used first out; `SvgTextLayout.forgetShapes()`
-empties it when fonts change). Pictures without a sheet of their own
+paragraphs, least recently used first out), and a `<text>` holding
+characters alone is laid out once for every picture that sets the same
+characters at the same positions in the same style (256 layouts);
+`SvgTextLayout.forgetShapes()` empties both when fonts change. Pictures without a sheet of their own
 share the styles their elements are given: one whose elements all stand
 where elements of a picture styled before stood (the same names, the same
 attributes that can reach a style, and the same of their ancestors) takes
@@ -101,8 +103,8 @@ their styles without a style engine, and so do the copies its `<use>`
 elements show (`SvgStyleMemo`). A hundred icons styled alike are styled
 by the cascade once.
 
-`tool/icon_bench.sh` times a frame of a list of 200 file icons: 2.3 ms from
-the raster cache, 5.5 ms as vectors, 5.3 ms with flutter_svg and 1.5 ms as
+`tool/icon_bench.sh` times a frame of a list of 200 file icons: 2.2 ms from
+the raster cache, 5.3 ms as vectors, 5.2 ms with flutter_svg and 1.5 ms as
 font glyphs (flutter_tester, CPU raster); see [BENCHMARKS.md](BENCHMARKS.md).
 
 ## Fonts
@@ -131,8 +133,12 @@ attributes through the CSS cascade, opacity, clip paths (and the CSS
 basic shapes `circle()`, `ellipse()`, `inset()` and `polygon()`), masks,
 linear and
 radial gradients, patterns, markers, dashes, text with `tspan` (its own
-opacity, clip path, mask and filter too), `textLength`
-and `lengthAdjust`, `<textPath>`, `baseline-shift`, vertical writing modes
+opacity, clip path, mask and filter too), shaped a line at a time as
+Chrome shapes it (right to left and bidirectional, joined scripts keeping
+their forms under per-character positions, emoji in the color emoji font),
+`textLength`
+and `lengthAdjust`, `<textPath>`, `baseline-shift`, small capitals,
+`text-decoration` filled and stroked as the glyphs are, vertical writing modes
 (Latin turned on its side, East Asian scripts upright), filters (blur, offset, flood, composite, merge, color
 matrix, component transfer, blend, drop shadow, tile, image (a picture or
 an element, an element imaged by its own filter filtered as deep as Chrome
