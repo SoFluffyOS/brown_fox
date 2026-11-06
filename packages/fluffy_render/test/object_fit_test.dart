@@ -29,6 +29,26 @@ final class _Halves extends ReplacedSizes {
   SvgImage? svgImage(int node) => _svg;
 }
 
+/// Every picture is a 100px square drawn in pixels.
+final class _Raster extends ReplacedSizes {
+  _Raster() {
+    final recorder = ui.PictureRecorder();
+    ui.Canvas(recorder).drawRect(
+      const ui.Rect.fromLTWH(0, 0, 100, 100),
+      ui.Paint()..color = const ui.Color(0xFFFF0000),
+    );
+    _image = recorder.endRecording().toImageSync(100, 100);
+  }
+
+  late final ui.Image _image;
+
+  @override
+  ui.Size? imageSize(int node) => const ui.Size(100, 100);
+
+  @override
+  ui.Image? image(int node) => _image;
+}
+
 Future<Pixels> _render(String style) async {
   final document = FluffyDocument(fonts: _fonts, replacedSizes: _Halves());
   document.extraSheets.add('body { margin: 0 }');
@@ -56,4 +76,20 @@ void main() {
     expect(px.at(10, 5), 0xFF0000FF);
     expect(px.at(40, 95), 0xFF0000FF);
   });
+
+  test(
+    'a picture in a box of no size is not drawn, whatever its fit',
+    () async {
+      final document = FluffyDocument(fonts: _fonts, replacedSizes: _Raster());
+      document.extraSheets.add('body { margin: 0 }');
+      document.loadString(
+        '<!doctype html><div style="width:0"><img src="a.png" '
+        'style="display:block;width:100%;aspect-ratio:4/3;object-fit:cover">'
+        '</div>',
+      );
+      document.pump(200, 120);
+      final px = await renderPixels(document, width: 200, height: 120);
+      expect(px.at(1, 1), 0xFFFFFFFF);
+    },
+  );
 }

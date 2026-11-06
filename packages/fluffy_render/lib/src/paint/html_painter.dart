@@ -3130,6 +3130,9 @@ final class HtmlPainter {
     ui.Rect content, {
     String? url,
   }) {
+    // A box of no size shows nothing, and a fit scaled to it divides by
+    // nothing.
+    if (content.isEmpty) return;
     final vector = switch (url) {
       final String address => _lookupSvg(address),
       null => _engine.replaced.svgImage(node),
