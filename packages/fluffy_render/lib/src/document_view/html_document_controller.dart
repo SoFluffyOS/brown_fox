@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:fluffy_html/fluffy_html.dart';
 import 'package:fluffy_render/src/document_view/document_range.dart';
 import 'package:fluffy_render/src/document_view/render_html_document.dart';
@@ -16,6 +18,14 @@ class HtmlDocumentController {
   /// What the selection runs through, or `null` when none of the page's
   /// text is selected.
   DocumentRange? get selection => _render?.selectedRange;
+
+  /// The border box of the view's highlight in the view's coordinates, or
+  /// `null` when it outlines nothing.
+  Rect? get highlightRect => _render?.highlightRect;
+
+  /// Scrolls what holds the view until its highlight shows, when it does
+  /// not already.
+  void revealHighlight() => _render?.revealHighlight();
 
   /// The document view this controller reads, from its render object.
   void attach(RenderHtmlDocument render) => _render = render;

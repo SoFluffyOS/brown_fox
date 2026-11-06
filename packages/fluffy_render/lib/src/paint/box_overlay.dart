@@ -4,6 +4,16 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_render/src/document/document.dart';
 import 'package:fluffy_render/src/layout/layout.dart';
 
+/// An element's boxes as [BoxModelOverlay.measure] found them, in document
+/// coordinates, and the name its label shows.
+typedef BoxModelBoxes = ({
+  ui.Rect margin,
+  ui.Rect border,
+  ui.Rect padding,
+  ui.Rect content,
+  String name,
+});
+
 /// Draws an element's box model over the page: margin, border, padding and
 /// content in separate tints, with a label naming the element and its size.
 final class BoxModelOverlay {
@@ -28,11 +38,20 @@ final class BoxModelOverlay {
     int node,
     ui.Rect visible,
   ) {
+    final boxes = measure(document, node);
+    if (boxes == null) return;
+    paintBoxes(canvas, boxes, visible);
+  }
+
+  /// The boxes of [node] in document coordinates and the label naming it,
+  /// or `null` when it is no element or is not rendered: what [paintBoxes]
+  /// draws once the document is gone.
+  BoxModelBoxes? measure(FluffyDocument document, int node) {
     final engine = document.layout;
-    if (node < 0 || node >= document.arena.length) return;
-    if (!document.arena.isElement(node)) return;
+    if (node < 0 || node >= document.arena.length) return null;
+    if (!document.arena.isElement(node)) return null;
     final style = engine.style(node);
-    if (style.isDisplayNone) return;
+    if (style.isDisplayNone) return null;
     final border = engine.borderBoxInDocument(node);
     final parent = document.arena.flatParent(node);
     final basis = switch (parent == DocumentArena.noNode) {
@@ -58,12 +77,24 @@ final class BoxModelOverlay {
       padding.right - metrics.paddingRight,
       padding.bottom - metrics.paddingBottom,
     );
-    _ring(canvas, margin, border, marginColor);
-    _ring(canvas, border, padding, borderColor);
-    _ring(canvas, padding, content, paddingColor);
+    return (
+      margin: margin,
+      border: border,
+      padding: padding,
+      content: content,
+      name: _nameOf(document, node),
+    );
+  }
+
+  /// Paints [boxes] as [measure] found them, in document coordinates, with
+  /// the label kept inside [visible].
+  void paintBoxes(ui.Canvas canvas, BoxModelBoxes boxes, ui.Rect visible) {
+    _ring(canvas, boxes.margin, boxes.border, marginColor);
+    _ring(canvas, boxes.border, boxes.padding, borderColor);
+    _ring(canvas, boxes.padding, boxes.content, paddingColor);
     _paint.color = contentColor;
-    canvas.drawRect(content, _paint);
-    _label(canvas, document, node, border, visible);
+    canvas.drawRect(boxes.content, _paint);
+    _label(canvas, boxes.name, boxes.border, visible);
   }
 
   void _ring(ui.Canvas canvas, ui.Rect outer, ui.Rect inner, ui.Color color) {
@@ -76,13 +107,7 @@ final class BoxModelOverlay {
     canvas.drawPath(path, _paint);
   }
 
-  void _label(
-    ui.Canvas canvas,
-    FluffyDocument document,
-    int node,
-    ui.Rect border,
-    ui.Rect visible,
-  ) {
+  String _nameOf(FluffyDocument document, int node) {
     final arena = document.arena;
     final tag = arena.atoms.resolve(arena.tagAtom[node]);
     final id = arena.attribute(node, Atoms.idAttr);
@@ -92,6 +117,15 @@ final class BoxModelOverlay {
     if (cls != null && cls.trim().isNotEmpty) {
       name.write('.${cls.trim().split(RegExp(r'\s+')).join('.')}');
     }
+    return name.toString();
+  }
+
+  void _label(
+    ui.Canvas canvas,
+    String name,
+    ui.Rect border,
+    ui.Rect visible,
+  ) {
     final size = '${border.width.round()} × ${border.height.round()}';
     final builder =
         ui.ParagraphBuilder(

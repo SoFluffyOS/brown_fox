@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_render/src/document/document.dart';
+import 'package:fluffy_render/src/document_view/document_highlight.dart';
 import 'package:fluffy_render/src/document_view/document_range.dart';
 import 'package:fluffy_render/src/document_view/document_selection_delegate.dart';
 import 'package:fluffy_render/src/document_view/document_source.dart';
@@ -343,6 +344,9 @@ class RenderHtmlDocument extends RenderBox
     _laidOut = true;
     _contentChanged = false;
     _pictureStale = true;
+    _highlightBoxes = null;
+    _highlightMeasured = false;
+    if (_highlight != null) _measureHighlight();
     markNeedsPaint();
     _readText(keptBefore: keptBefore);
     // A small page of text alone is drawn and let go of at once, so a frame
@@ -537,6 +541,7 @@ class RenderHtmlDocument extends RenderBox
       if (data.shown) context.paintChild(child, offset + data.offset);
       child = data.nextSibling;
     }
+    _paintHighlight(context.canvas, offset);
     _paintHandles(context, offset);
     _scheduleRelease();
   }
@@ -588,6 +593,75 @@ class RenderHtmlDocument extends RenderBox
     );
     _livePainter.paint(canvas, visible, scrollY: 0);
     return recorder.endRecording();
+  }
+
+  // The highlight.
+
+  DocumentHighlight? _highlight;
+  final BoxModelOverlay _highlightOverlay = BoxModelOverlay();
+
+  /// The highlight's boxes, measured once per layout while the document is
+  /// at hand, so drawing it never makes a page let go of again.
+  BoxModelBoxes? _highlightBoxes;
+  var _highlightMeasured = false;
+
+  /// The element outlined over the page, as an inspector outlines it.
+  DocumentHighlight? get highlight => _highlight;
+
+  set highlight(DocumentHighlight? value) {
+    if (value == _highlight) return;
+    _highlight = value;
+    _highlightBoxes = null;
+    _highlightMeasured = false;
+    markNeedsPaint();
+  }
+
+  /// The border box of the outlined element in this box's coordinates, or
+  /// `null` when nothing is outlined.
+  Rect? get highlightRect {
+    if (!_laidOut) return null;
+    _measureHighlight();
+    return _highlightBoxes?.border;
+  }
+
+  /// Scrolls what holds this box until the outlined element shows, when it
+  /// does not already; the element's margin and label are shown with it
+  /// when they fit.
+  void revealHighlight() {
+    if (!attached || !_laidOut) return;
+    _measureHighlight();
+    final boxes = _highlightBoxes;
+    if (boxes == null) return;
+    showOnScreen(rect: boxes.margin.expandToInclude(boxes.border));
+  }
+
+  void _measureHighlight() {
+    if (_highlightMeasured) return;
+    _highlightMeasured = true;
+    final highlight = _highlight;
+    if (highlight == null) {
+      _highlightBoxes = null;
+      return;
+    }
+    final document = _laidOutDocument();
+    if (document == null) {
+      _highlightMeasured = false;
+      return;
+    }
+    final node = highlight.nodeIn(document, _source.builder);
+    _highlightBoxes = _highlightOverlay.measure(document, node);
+  }
+
+  void _paintHighlight(Canvas canvas, Offset offset) {
+    if (_highlight == null) return;
+    _measureHighlight();
+    final boxes = _highlightBoxes;
+    if (boxes == null) return;
+    canvas
+      ..save()
+      ..translate(offset.dx, offset.dy);
+    _highlightOverlay.paintBoxes(canvas, boxes, Offset.zero & size);
+    canvas.restore();
   }
 
   // Letting the document go at rest.

@@ -1,6 +1,7 @@
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_html/fluffy_html.dart';
+import 'package:fluffy_render/src/document_view/document_highlight.dart';
 import 'package:fluffy_render/src/document_view/document_selection_delegate.dart';
 import 'package:fluffy_render/src/document_view/document_source.dart';
 import 'package:fluffy_render/src/document_view/html_document_controller.dart';
@@ -33,6 +34,7 @@ class HtmlDocumentView extends StatefulWidget {
     this.fonts,
     this.format,
     this.controller,
+    this.highlight,
     super.key,
   });
 
@@ -49,6 +51,10 @@ class HtmlDocumentView extends StatefulWidget {
   /// Reads the builder of the document and what the selection runs
   /// through, for the host.
   final HtmlDocumentController? controller;
+
+  /// The element outlined over the page, found again in each document the
+  /// view makes; [controller] reveals it.
+  final DocumentHighlight? highlight;
 
   /// The host's CSS, after the user agent's and the text style's.
   final String styleSheet;
@@ -255,6 +261,7 @@ class _HtmlDocumentViewState extends State<HtmlDocumentView> {
       },
       selectionColor: selectionColor,
       controller: widget.controller,
+      highlight: widget.highlight,
       children: [
         for (final (:node, :slot) in _slots)
           _SlotData(
@@ -277,6 +284,7 @@ class _DocumentRender extends MultiChildRenderObjectWidget {
     required this.selectionDelegate,
     required this.selectionColor,
     required this.controller,
+    required this.highlight,
     super.children,
   });
 
@@ -285,6 +293,7 @@ class _DocumentRender extends MultiChildRenderObjectWidget {
   final DocumentSelectionDelegate? selectionDelegate;
   final Color selectionColor;
   final HtmlDocumentController? controller;
+  final DocumentHighlight? highlight;
 
   SelectionRegistrar? _registrarOf(BuildContext context) =>
       switch (selectionDelegate) {
@@ -294,14 +303,17 @@ class _DocumentRender extends MultiChildRenderObjectWidget {
 
   @override
   RenderHtmlDocument createRenderObject(BuildContext context) {
-    final render = RenderHtmlDocument(
-      source: source,
-      onLinkTap: onLinkTap,
-      registrar: _registrarOf(context),
-      selectionDelegate: selectionDelegate,
-      selectionColor: selectionColor,
-      viewportHeight: MediaQuery.maybeSizeOf(context)?.height ?? 600,
-    )..textDirection = Directionality.maybeOf(context) ?? TextDirection.ltr;
+    final render =
+        RenderHtmlDocument(
+            source: source,
+            onLinkTap: onLinkTap,
+            registrar: _registrarOf(context),
+            selectionDelegate: selectionDelegate,
+            selectionColor: selectionColor,
+            viewportHeight: MediaQuery.maybeSizeOf(context)?.height ?? 600,
+          )
+          ..textDirection = Directionality.maybeOf(context) ?? TextDirection.ltr
+          ..highlight = highlight;
     controller?.attach(render);
     return render;
   }
@@ -323,7 +335,8 @@ class _DocumentRender extends MultiChildRenderObjectWidget {
       ..selectionDelegate = selectionDelegate
       ..selectionColor = selectionColor
       ..viewportHeight = MediaQuery.maybeSizeOf(context)?.height ?? 600
-      ..textDirection = Directionality.maybeOf(context) ?? TextDirection.ltr;
+      ..textDirection = Directionality.maybeOf(context) ?? TextDirection.ltr
+      ..highlight = highlight;
     controller?.attach(renderObject);
   }
 }
