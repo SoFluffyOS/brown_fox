@@ -87,7 +87,8 @@ void main() {
     expect(refused, isEmpty);
   });
 
-  test('a limit of min-content or max-content is kept across, not along', () {
+  test('a limit of min-content or max-content is kept across, and along as '
+      'a minimum only', () {
     final width = parser.expand('max-width', 'max-content');
     expect(width?.single.value.kind, ValueKind.keyword);
     expect(
@@ -96,7 +97,7 @@ void main() {
     );
     expect(
       parser.expand('min-height', 'min-content')?.single.value.kind,
-      ValueKind.auto,
+      ValueKind.keyword,
     );
     expect(
       parser.expand('max-width', 'stretch')?.single.value.kind,

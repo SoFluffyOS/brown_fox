@@ -517,10 +517,14 @@ final class DeclarationParser {
       switch (lower) {
         case 'min-content' || 'max-content' || 'fit-content':
           // Across, the box is limited to its content's width; along, a
-          // block's height is its content's, which no limit changes.
-          final across = prop == Prop.minWidth || prop == Prop.maxWidth;
-          if (across) return CssValue.keyword(Kw.byName[lower] ?? Kw.auto);
-          if (prop == Prop.minHeight) return CssValue.auto;
+          // block's height is its content's: as a minimum it keeps a box
+          // set to a height from cutting its content, as a maximum it
+          // limits nothing.
+          final keeps =
+              prop == Prop.minWidth ||
+              prop == Prop.maxWidth ||
+              prop == Prop.minHeight;
+          if (keeps) return CssValue.keyword(Kw.byName[lower] ?? Kw.auto);
           return CssValue.none;
       }
     }

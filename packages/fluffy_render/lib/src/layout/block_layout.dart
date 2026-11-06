@@ -529,6 +529,19 @@ final class BlockLayouter {
         borderBox,
       );
     }
+    // A min-height of min-content, max-content or fit-content is, in the
+    // block axis, the height its content takes, which a set height then
+    // does not cut: Starlight's sidebar, 100% tall, grows to its links.
+    final contentMinimum = switch (style.keywordOf(Prop.minHeight)) {
+      Kw.minContent || Kw.maxContent || Kw.fitContent => true,
+      _ => false,
+    };
+    if (contentMinimum && replaced == null) {
+      finalContentHeight = math.max(
+        finalContentHeight,
+        store.flowHeight[node],
+      );
+    }
     if (definiteHeight == null && _fillsView(node, style)) {
       // The margins its children's collapse through it count as its own.
       final margins =
