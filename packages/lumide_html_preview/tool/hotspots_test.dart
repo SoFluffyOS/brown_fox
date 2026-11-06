@@ -1,7 +1,8 @@
 // Samples the CPU while a scenario loops on a saved page and prints the
 // hottest functions. PROFILE_HTML is the page, PROFILE_SCENARIO one of
 // edit, scroll, layout, coldlayout, viewportlayout, resize, toggle, paintall, click, animate, style, reload, sheetadd, reloadframe, cold, state, load, pagereload or firstframe,
-// PROFILE_FONTS=1 shapes real fonts, PROFILE_SECONDS the
+// PROFILE_FONTS=1 shapes real fonts, PROFILE_RELOADS loads the page again
+// that many times first, PROFILE_SECONDS the
 // sampling time. The state scenario flips :hover and :active on the element
 // with id `go` and its ancestors.
 import 'dart:developer';
@@ -60,6 +61,16 @@ void main() {
       }
 
       final session = open();
+      // PROFILE_RELOADS loads the page again that many times first, as
+      // edits to its file do.
+      for (
+        var reload = 0;
+        reload < int.parse(env['PROFILE_RELOADS'] ?? '0');
+        reload++
+      ) {
+        session.reload(source);
+        session.document.pump(width, height);
+      }
       if (scenario == 'memory') {
         final info = await Service.controlWebServer(enable: true);
         final uri = info.serverUri;
