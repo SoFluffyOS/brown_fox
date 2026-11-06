@@ -32,6 +32,8 @@ final class MarkdownEditing {
       context.carets.caretAt(offset.clamp(0, text.length));
 
   SourceChange? change(SourceIntent intent) => switch (intent) {
+    ReplaceText(:final start, :final end, text: ' ') when start == end =>
+      _space(_clamp(start)),
     ReplaceText(:final start, :final end, text: final inserted) => _replace(
       _clamp(start),
       _clamp(end),
@@ -56,6 +58,44 @@ final class MarkdownEditing {
   };
 
   int _clamp(int offset) => offset.clamp(0, text.length);
+
+  /// A space typed at [offset]. Markdown shows a run of spaces as one and
+  /// none at the start of a line, so one typed where it would not show is
+  /// not typed, as Typora does: after a space or at the start of a line.
+  /// Code keeps every space as typed.
+  SourceChange? _space(int offset) {
+    if (_keepsSpaces(offset)) return _replace(offset, offset, ' ');
+    final before = switch (offset) {
+      0 => 0x0A,
+      _ => text.codeUnitAt(offset - 1),
+    };
+    final block = context.blockAt(offset);
+    final atContentStart =
+        block != EditingContext.noNode &&
+        offset <= context.carets.contentStart(block);
+    if (atContentStart || _isSpaceOrLineEnd(before)) return null;
+    return _replace(offset, offset, ' ');
+  }
+
+  /// Whether a caret at [offset] stands in code, a block or a span.
+  bool _keepsSpaces(int offset) {
+    final tree = context.tree;
+    final block = context.blockAt(offset);
+    if (block != EditingContext.noNode && context.isCode(block)) return true;
+    final caret = context.carets.caretAt(offset);
+    if (caret is! TextCaret) return false;
+    for (
+      var node = caret.node;
+      node != EditingContext.noNode;
+      node = tree.parentOf(node)
+    ) {
+      if (tree.isElement(node) && tree.tagOf(node) == Atoms.code) return true;
+    }
+    return false;
+  }
+
+  static bool _isSpaceOrLineEnd(int unit) =>
+      unit == 0x20 || unit == 0x09 || unit == 0x0A || unit == 0x0D;
 
   SourceChange? _ordered(
     int start,

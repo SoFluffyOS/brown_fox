@@ -436,6 +436,15 @@ void main() {
     await deleteAt('ab\\\ncd', 4, LogicalKeyboardKey.backspace);
     expect(_markdown(tester), 'abcd');
   });
+
+  testWidgets('a second space is not typed, as it would not show', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const _Host('ab'));
+    await _tapAt(tester, 1);
+    await _type(tester, '  x  y');
+    expect(_markdown(tester), 'a x yb');
+  });
 }
 
 EditGeometry _geometry(WidgetTester tester) {

@@ -240,7 +240,11 @@ class _DocumentEditorState extends State<DocumentEditor>
       _ => ReplaceText(start, end, text),
     };
     final change = _source?.change(intent);
-    if (change == null) return;
+    if (change == null) {
+      // The input method holds what it typed: it is told the text again.
+      _afterLayout(syncInput: true);
+      return;
+    }
     _emit(change);
     if (composingLength == null || composingLength <= 0) return;
     final caret = _extent;

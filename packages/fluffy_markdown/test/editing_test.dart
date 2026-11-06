@@ -176,6 +176,18 @@ void main() {
       expect(_type('- a‸', 'x\ny'), '- ax\n  y‸');
     });
 
+    test('a space where one would not show is not typed', () {
+      expect(_type('a ‸b', ' '), 'no change');
+      expect(_type('a‸ b', ' '), 'a ‸ b');
+      expect(_type('‸ab', ' '), 'no change');
+      expect(_type('ab\n‸cd', ' '), 'no change');
+      expect(_type('- ‸a', ' '), 'no change');
+      expect(_type('a‸b', ' '), 'a ‸b');
+      expect(_type('ab‸', ' '), 'ab ‸');
+      expect(_type('`a ‸b`', ' '), '`a  ‸b`');
+      expect(_type('```\na ‸b\n```', ' '), '```\na  ‸b\n```');
+    });
+
     test('on the line after a block, a block of its own', () {
       expect(_type('abc\n\n‸', 'x'), 'abc\n\nx‸');
       expect(_type('- a\n- b\n‸', 'x'), '- a\n- b\n\nx‸');
