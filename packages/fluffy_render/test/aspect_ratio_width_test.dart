@@ -14,6 +14,19 @@ void main() {
     expect(doc.boxOf('c').height, 100);
   });
 
+  test('aspect-ratio sizes a frame, whose size attributes are no ratio of '
+      'its own', () {
+    final doc = layoutHtml(
+      '<div style="width:800px"><iframe id="f" width="560" height="315" '
+      'style="display:block;width:100%;height:auto;aspect-ratio:16/9;'
+      'border:0"></iframe><embed id="e" width="560" height="315" '
+      'style="display:block;width:400px;height:auto;aspect-ratio:2">'
+      '</div>',
+    );
+    expect(doc.boxOf('f').height, 450);
+    expect(doc.boxOf('e').height, 200);
+  });
+
   test('a shrink-wrapped box with a height and a ratio takes its width', () {
     final doc = layoutHtml(
       '<div id="f" style="float:left;height:50px;aspect-ratio:16/9">'

@@ -164,7 +164,7 @@ final class LayoutEngine {
     final picture =
         tag == Atoms.img ||
         switch (arena.atoms.resolve(tag)) {
-          'svg' || 'canvas' || 'video' => true,
+          'svg' || 'canvas' || 'video' || 'iframe' || 'embed' => true,
           _ => false,
         };
     if (!picture) return box;
