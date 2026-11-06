@@ -17,7 +17,8 @@
 //    most any frame ended with) and Dart heap over a fixed number of
 //    scrolled frames.
 //
-// Every figure is the median of several warmed runs. flutter_tester runs
+// Every figure is the median of several warmed runs, the costs taken once
+// every renderer has drawn every file ten times. flutter_tester runs
 // Dart in JIT (debug) mode and rasterizes on the CPU, so the numbers
 // compare the renderers with one another, not with a release build on a
 // GPU. Results go to BENCH_OUT/bench.json and the BENCH lines of stdout.
@@ -39,6 +40,13 @@ import 'package:vm_service/vm_service_io.dart' as vm_io;
 
 const double ratio = 2;
 const int costRuns = 7;
+
+/// Passes over every file of every set each renderer makes before costs
+/// are timed: Dart runs in JIT mode here, and code that only some files
+/// reach (a cascade, for the pictures with sheets of their own) is
+/// compiled well only after many calls, which dropping each file's first
+/// run did not give it.
+const int costWarmPasses = 10;
 const int warmup = 30;
 const int frameCount = 300;
 const int cpuFrames = 600;
@@ -135,6 +143,47 @@ final class Costs {
     if (rasterize.isNotEmpty) 'rasterize_once_us': median(rasterize),
     'main_thread_us': median(mainThread),
   };
+}
+
+/// Parses and records every file of [files] [costWarmPasses] times with
+/// each renderer, so the code every one runs is compiled before it is
+/// timed.
+Future<void> warmRenderers(List<File> files) async {
+  final texts = [for (final file in files) file.readAsStringSync()];
+  for (var pass = 0; pass < costWarmPasses; pass++) {
+    for (final text in texts) {
+      final image = SvgImage.parse(text);
+      if (image == null) continue;
+      await Future<void>.microtask(() {});
+      if (image.hasImages) await image.loadImages();
+      final (_, picture) = record(
+        (canvas) => image.paint(
+          canvas,
+          ui.Rect.fromLTWH(0, 0, image.width, image.height),
+        ),
+      );
+      picture.dispose();
+      try {
+        fsvg.svg.cache.clear();
+        final info = await fsvg.vg.loadPicture(
+          fsvg.SvgStringLoader(text),
+          null,
+        );
+        info.picture.dispose();
+      } on Object {
+        // As in the timed runs.
+      }
+      try {
+        final si = jovial.ScalableImage.fromSvgString(text, warnF: (_) {});
+        await si.prepareImages();
+        final (_, shot) = record(si.paint);
+        shot.dispose();
+        si.unprepareImages();
+      } on Object {
+        // As in the timed runs.
+      }
+    }
+  }
 }
 
 /// Per file medians of [costRuns] runs, folded into the medians over the
@@ -604,6 +653,14 @@ void main() {
   test('costs per file', () async {
     if (part != 'all' && part != 'costs') return;
     final costs = <String, Object?>{};
+    await warmRenderers([
+      for (final dir in [
+        'tool/corpus/lumide_icons',
+        'tool/corpus/badges',
+        'tool/corpus/illustrations',
+      ])
+        ...svgFiles(dir),
+    ]);
     for (final (set, dir) in [
       ('icons', 'tool/corpus/lumide_icons'),
       ('badges', 'tool/corpus/badges'),
