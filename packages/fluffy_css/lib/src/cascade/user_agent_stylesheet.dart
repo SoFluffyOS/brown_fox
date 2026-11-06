@@ -50,6 +50,7 @@ pre, xmp, listing, plaintext {
 }
 code, kbd, samp, tt { font-family: Monaspace, monospace; }
 a:link { color: linktext; text-decoration-line: underline; cursor: pointer; }
+svg a:link { color: inherit; text-decoration-line: none; }
 bdi, output { unicode-bidi: isolate; }
 bdo { unicode-bidi: isolate-override; }
 b, strong { font-weight: bold; }

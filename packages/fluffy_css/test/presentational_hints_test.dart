@@ -206,6 +206,19 @@ void main() {
     expect(doc.styleOfId('s').keywordOf(Prop.direction), Kw.rtl);
   });
 
+  test('an svg link is neither underlined nor in the link color, as '
+      "Chrome's user-agent sheet styles HTML links alone", () {
+    final doc = StyledDocument(
+      '<p style="color: #123456"><a id="h" href="#">x</a>'
+      '<svg><a id="s" href="#"><text id="t">y</text></a></svg></p>',
+    );
+    final html = doc.styleOfId('h');
+    expect(html.decorationLine, DecorationLine.underline);
+    final svg = doc.styleOfId('s');
+    expect(svg.decorationLine, 0);
+    expect(svg.color, 0xFF123456);
+  });
+
   test('drop-shadow() on svg takes lengths without units, blur() does not, '
       'as in Chrome', () {
     final doc = StyledDocument(
