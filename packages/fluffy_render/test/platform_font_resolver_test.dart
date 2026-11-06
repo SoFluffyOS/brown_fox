@@ -193,6 +193,20 @@ void main() {
       );
     });
 
+    test('a joiner that starts Arabic text is drawn in the letters\' face', () {
+      // The joiner keeps a bold letter joined to the regular one before:
+      // drawn in the first font of the list, it left the letter alone.
+      final (resolver, _) = _resolver(lang: 'ar');
+      const text = '\u200d\u0628\u0628\u200d';
+      resolver.prepareText(text, 'Liberation Sans');
+      expect(resolver.hintedFaces(text, 'Liberation Sans'), [
+        (0, 4, 'NotoSansArabic'),
+      ]);
+      const inside = '\u0628\u200d\u0628';
+      resolver.prepareText(inside, 'Liberation Sans');
+      expect(resolver.hintedFaces(inside, 'Liberation Sans'), isEmpty);
+    });
+
     test('a bracket with an ideograph takes the face of the ideograph', () {
       final (resolver, _) = _resolver();
       resolver.prepareText('x「次」', 'Liberation Sans');

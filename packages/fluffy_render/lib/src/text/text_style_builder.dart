@@ -118,6 +118,28 @@ final class TextStyleBuilder {
   final Map<ComputedStyle, Map<String, ui.TextStyle>> _faced =
       HashMap.identity();
 
+  /// The style of characters of [style] drawn with the face [face] behind
+  /// a zero-width joiner that starts them: [face] ahead of every family,
+  /// so the joiner, which the first family of a list draws, is shaped with
+  /// the letters it joins.
+  ui.TextStyle cachedLeadingFacedStyle(ComputedStyle style, String face) {
+    _dropStaleStyles();
+    final kept = _leadingFaced[style] ??= {};
+    if (kept[face] case final known?) return known;
+    final font = fonts.resolve(_familyList(style));
+    return kept[face] = ui.TextStyle(
+      fontFamily: face,
+      fontFamilyFallback: [
+        ?font.family,
+        for (final family in font.fallbacks)
+          if (family != face) family,
+      ],
+    );
+  }
+
+  final Map<ComputedStyle, Map<String, ui.TextStyle>> _leadingFaced =
+      HashMap.identity();
+
   /// The style emoji in [style] are pushed in, over the style of their
   /// text: only the font list changes, the color emoji font moved ahead of
   /// the fonts other text falls back to. `null` while no emoji fell back.
@@ -361,6 +383,7 @@ final class TextStyleBuilder {
     _zeros.clear();
     _emoji.clear();
     _faced.clear();
+    _leadingFaced.clear();
     _spacing.clear();
     upright.clear();
     combined.clear();
@@ -380,6 +403,7 @@ final class TextStyleBuilder {
     _small.clear();
     _emoji.clear();
     _faced.clear();
+    _leadingFaced.clear();
   }
 
   /// Small capitals: no font here carries them, so the capital letters are

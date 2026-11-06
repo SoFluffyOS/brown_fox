@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/layout/arabic_joining.dart';
 import 'package:fluffy_render/src/layout/line_plan.dart';
 import 'package:fluffy_render/src/layout/punctuation_trim.dart';
 import 'package:fluffy_render/src/layout/reading_direction.dart';
@@ -858,6 +859,7 @@ final class ParagraphScript {
       if (style == null) continue;
       final text = plainText.substring(from, to);
       for (final (a, b, face) in _styles.hintedFaces(text, style)) {
+        _noteJoined(text, a, from + a);
         out.add((from + a, from + b, face, style));
       }
     }
@@ -901,14 +903,24 @@ final class ParagraphScript {
         if (!together) break;
       }
       index = end;
-      for (final (from, to, face) in _styles.hintedFaces(
-        text.toString(),
-        style,
-      )) {
+      final written = text.toString();
+      for (final (from, to, face) in _styles.hintedFaces(written, style)) {
+        _noteJoined(written, from, start + from);
         found.add((start + from, start + to, face, style));
       }
     }
     return found;
+  }
+
+  /// The offsets of the stretches of [hintedFaces] that start with a
+  /// zero-width joiner, written in their face ahead of every other: the
+  /// joiner is drawn in the face of the letters after it, which it keeps
+  /// joined to the text before (see [ArabicJoining]).
+  final Set<int> _joinedStarts = {};
+
+  void _noteJoined(String text, int at, int offset) {
+    if (text.codeUnitAt(at) != ArabicJoining.zeroWidthJoiner) return;
+    _joinedStarts.add(offset);
   }
 
   /// Whether text in [a] and [b] is drawn in one font, as Chrome shapes it
@@ -1814,7 +1826,10 @@ final class ParagraphScript {
             stretches,
           );
         }
-        builder.pushStyle(_styles.cachedFacedStyle(style, face));
+        builder.pushStyle(switch (_joinedStarts.contains(start)) {
+          true => _styles.cachedLeadingFacedStyle(style, face),
+          false => _styles.cachedFacedStyle(style, face),
+        });
         _addShown(
           builder,
           text.substring(a, b),

@@ -181,11 +181,13 @@ final class PlatformFontChoices {
       if (_addFallback(face, lang)) added = true;
     }
     final loaded = _fallbackFaces[lang] ?? const <SystemFontFace>[];
+    final joined = _joinedStart(text, faces, loaded);
     final stretches = <(int, int, String)>[];
     for (final MapEntry(key: at, value: face) in faces.entries) {
       if (!loaded.any((known) => known.engineFamily == face.engineFamily)) {
         continue;
       }
+      if (joined != null && at < joined.$2) continue;
       final codePoint = _codePointAt(text, at);
       SystemFontFace? natural;
       for (final known in loaded) {
@@ -209,8 +211,48 @@ final class PlatformFontChoices {
       }
       stretches.add((at, end, face.engineFamily));
     }
+    if (joined != null) stretches.insert(0, joined);
     return (stretches, added);
   }
+
+  /// The stretch from a zero-width joiner that starts [text] over the
+  /// letters after it the same fallback face draws, in that face, or
+  /// `null`. The joiner keeps the first letter joined to the text before,
+  /// shaped apart in another weight or size; but the text engine gives a
+  /// joiner standing first the first font of the list, which draws it, so
+  /// the letter was shaped alone in its fallback face and took the form
+  /// it has standing alone: a bold ب after a regular one in Noto Sans
+  /// Arabic, 19.86px wide at 20px where Chrome's final form is 21.875.
+  static (int, int, String)? _joinedStart(
+    String text,
+    Map<int, SystemFontFace> faces,
+    List<SystemFontFace> loaded,
+  ) {
+    if (text.length < 2 || text.codeUnitAt(0) != _zeroWidthJoiner) {
+      return null;
+    }
+    final face = faces[1];
+    if (face == null) return null;
+    final family = face.engineFamily;
+    if (!loaded.any((known) => known.engineFamily == family)) return null;
+    var end = 1;
+    while (end < text.length) {
+      // A joiner after the letters keeps them joined to the text after.
+      if (text.codeUnitAt(end) == _zeroWidthJoiner) {
+        end++;
+        continue;
+      }
+      final next = faces[end];
+      if (next == null || next.engineFamily != family) break;
+      end += switch (_codePointAt(text, end) >= 0x10000) {
+        true => 2,
+        false => 1,
+      };
+    }
+    return (0, end, family);
+  }
+
+  static const int _zeroWidthJoiner = 0x200D;
 
   static bool _lacksAny(String text, bool Function(int codePoint) owned) {
     for (var index = 0; index < text.length; index++) {
