@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>grid items spanning auto rows</title>
+<style>
+body { margin: 0; padding: 8px; width: 784px; font-family: 'Liberation Sans'; font-size: 16px; }
+.g { display: grid; grid-template-columns: 100px 100px 100px; grid-template-rows: auto auto auto auto; margin-bottom: 10px; }
+.g > div { background: #cde; }
+</style></head><body>
+<div class="g" id="g1">
+  <div id="g1a" style="grid-row:1;grid-column:3;height:8px"></div>
+  <div id="g1b" style="grid-row:1/3;grid-column:1;height:30px"></div>
+  <div id="g1c" style="grid-row:1/4;grid-column:2;height:300px"></div>
+  <div id="g1d" style="grid-row:3;grid-column:3;height:8px"></div>
+  <div id="g1e" style="grid-row:4;grid-column:1/4;height:40px"></div>
+</div>
+<div class="g" id="g2">
+  <div id="g2a" style="grid-row:1;grid-column:1;height:20px"></div>
+  <div id="g2b" style="grid-row:1/3;grid-column:2;height:100px"></div>
+  <div id="g2c" style="grid-row:2;grid-column:3;height:10px"></div>
+</div>
+<div class="g" id="g3">
+  <div id="g3a" style="grid-row:1/3;grid-column:1;height:100px"></div>
+  <div id="g3b" style="grid-row:2/4;grid-column:2;height:60px"></div>
+</div>
+<div class="g" id="g4" style="grid-template-columns:auto auto auto;width:400px">
+  <div id="g4a" style="grid-column:1/3">long text that spans two columns here</div>
+  <div id="g4b" style="grid-column:1">ab</div>
+  <div id="g4c" style="grid-column:3">x</div>
+</div>
+</body></html>

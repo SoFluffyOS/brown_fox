@@ -114,6 +114,127 @@ final class _GridItem {
   bool estimated = false;
 }
 
+/// Grows the base sizes of the intrinsically sized tracks a [group] of
+/// items of one span count crosses to hold their least contributions: the
+/// space each needs is shared equally, a track stopping at its growth
+/// limit until all have, and then shared among the tracks that also grow
+/// with their content.
+void _spanBases(List<_Track> tracks, List<_AxisItem> group, double gap) {
+  final planned = <_Track, double>{};
+  for (final item in group) {
+    final span = tracks.sublist(item.start, item.start + item.span);
+    final sum = span.fold(0.0, (total, track) => total + track.base);
+    final space = item.minContribution - sum - gap * (item.span - 1);
+    if (space <= 0) continue;
+    final targets = [
+      for (final track in span)
+        if (track.def.min.isIntrinsic && !track.collapsed) track,
+    ];
+    if (targets.isEmpty) continue;
+    final overflow = [
+      for (final track in targets)
+        if (track.def.max.isIntrinsic) track,
+    ];
+    final increase = _share(
+      targets,
+      space,
+      size: (track) => track.base,
+      limit: (track) => switch (track.grown) {
+        true => math.max(track.growth, track.base),
+        false => double.infinity,
+      },
+      overflow: switch (overflow.isEmpty) {
+        true => targets,
+        false => overflow,
+      },
+    );
+    increase.forEach((track, value) {
+      planned[track] = math.max(planned[track] ?? 0, value);
+    });
+  }
+  planned.forEach((track, value) => track.base += value);
+}
+
+/// Grows the growth limits of the content-sized tracks a [group] of items
+/// of one span count crosses to hold their max-content contributions: a
+/// track with no limit of its own takes the space first, as one whose
+/// limit was unbounded until then may grow without end.
+void _spanGrowths(List<_Track> tracks, List<_AxisItem> group, double gap) {
+  final planned = <_Track, double>{};
+  for (final item in group) {
+    final span = tracks.sublist(item.start, item.start + item.span);
+    double size(_Track track) => switch (track.grown) {
+      true => math.max(track.growth, track.base),
+      false => track.base,
+    };
+    final sum = span.fold(0.0, (total, track) => total + size(track));
+    final space = item.maxContribution - sum - gap * (item.span - 1);
+    final targets = [
+      for (final track in span)
+        if (track.def.max.isIntrinsic && !track.collapsed) track,
+    ];
+    // Every track crossed takes a growth limit, its base size where it had
+    // none, whether the item needs more or not.
+    for (final track in targets) {
+      planned[track] ??= 0;
+    }
+    if (space <= 0 || targets.isEmpty) continue;
+    final increase = _share(
+      targets,
+      space,
+      size: size,
+      limit: (track) => switch (track.grown && !track.growsFreely) {
+        true => size(track),
+        false => double.infinity,
+      },
+      overflow: targets,
+    );
+    increase.forEach((track, value) {
+      planned[track] = math.max(planned[track] ?? 0, value);
+    });
+  }
+  for (final track in planned.keys) {
+    final value = planned[track] ?? 0;
+    final grownBefore = track.grown;
+    track.growth = math.max(track.growth, track.base) + value;
+    track.grown = true;
+    if (!grownBefore) track.growsFreely = true;
+  }
+}
+
+/// [space] shared equally among [targets] from their [size]s, each stopping
+/// at its [limit]; what is left once all have stopped is shared equally
+/// among [overflow]. Returns each track's increase.
+Map<_Track, double> _share(
+  List<_Track> targets,
+  double space, {
+  required double Function(_Track) size,
+  required double Function(_Track) limit,
+  required List<_Track> overflow,
+}) {
+  final increase = {for (final track in targets) track: 0.0};
+  var left = space;
+  var open = [...targets];
+  for (var round = 0; round < 16 && left > 1e-9 && open.isNotEmpty; round++) {
+    final share = left / open.length;
+    final still = <_Track>[];
+    for (final track in open) {
+      final room = limit(track) - size(track) - (increase[track] ?? 0);
+      final taken = math.min(share, math.max(0.0, room));
+      increase[track] = (increase[track] ?? 0) + taken;
+      left -= taken;
+      if (taken >= share) still.add(track);
+    }
+    open = still;
+  }
+  if (left > 1e-9) {
+    for (final track in overflow) {
+      increase[track] = (increase[track] ?? 0) + left / overflow.length;
+    }
+  }
+  return increase;
+}
+
 final class _Track {
   _Track(this.def);
 
@@ -121,6 +242,15 @@ final class _Track {
   double base = 0;
   double limit = double.infinity;
   double growth = 0;
+
+  /// Whether an item spanning this track alone set [growth]: until one
+  /// does, its growth limit is unbounded, and space spanning items need
+  /// goes there first.
+  bool grown = false;
+
+  /// Whether a spanning item first gave this track a growth limit, which
+  /// may still grow without end for the items spanning more tracks.
+  bool growsFreely = false;
   double fr = 0;
   double position = 0;
   bool collapsed = false;
@@ -883,71 +1013,61 @@ final class GridLayouter {
         _ => 0,
       };
       track.growth = 0;
+      track.grown = false;
+      track.growsFreely = false;
       if (track.limit < track.base) track.limit = track.base;
     }
     final sorted = [...items]..sort((a, b) => a.span.compareTo(b.span));
+    final spanning = <_AxisItem>[];
     for (final item in sorted) {
       final span = tracks.sublist(item.start, item.start + item.span);
-      if (item.span == 1) {
-        final track = span.first;
-        if (track.collapsed) continue;
-        final def = track.def;
-        if (def.min.isIntrinsic) {
-          final wanted = switch (def.min.kind) {
-            _Size.maxContent => item.maxContribution,
-            _Size.auto => item.autoMinimum,
-            _ => item.minContribution,
-          };
-          track.base = math.max(track.base, wanted);
-        }
-        if (def.max.isIntrinsic) {
-          final wanted = switch (def.max.kind) {
-            _Size.minContent => item.minContribution,
-            _ => item.maxContribution,
-          };
-          track.growth = math.max(track.growth, wanted);
-        }
-        // A flexible track of a grid with no definite size is as big as
-        // its items want, whatever its least size.
-        final flexes =
-            def.max.kind == _Size.fr &&
-            (def.min.kind != _Size.length || available == null);
-        if (flexes) {
-          track.growth = math.max(track.growth, item.maxContribution);
-        }
-        if (def.fitContent) {
-          track.growth = math.max(track.growth, item.maxContribution);
-        }
+      if (item.span != 1) {
+        if (!span.any((track) => track.fr > 0)) spanning.add(item);
         continue;
       }
-      if (span.any((track) => track.fr > 0)) continue;
-      final spanGaps = gap * (item.span - 1);
-      final baseSum = span.fold(0.0, (sum, track) => sum + track.base);
-      final extra = item.minContribution - baseSum - spanGaps;
-      if (extra > 0) {
-        final targets = [
-          for (final track in span)
-            if (track.def.min.isIntrinsic && !track.collapsed) track,
-        ];
-        for (final track in targets) {
-          track.base += extra / targets.length;
-        }
+      final track = span.first;
+      if (track.collapsed) continue;
+      final def = track.def;
+      if (def.min.isIntrinsic) {
+        final wanted = switch (def.min.kind) {
+          _Size.maxContent => item.maxContribution,
+          _Size.auto => item.autoMinimum,
+          _ => item.minContribution,
+        };
+        track.base = math.max(track.base, wanted);
       }
-      final growthSum = span.fold(
-        0.0,
-        (sum, track) => sum + math.max(track.growth, track.base),
-      );
-      final more = item.maxContribution - growthSum - spanGaps;
-      if (more > 0) {
-        final targets = [
-          for (final track in span)
-            if (track.def.max.isIntrinsic && !track.collapsed) track,
-        ];
-        for (final track in targets) {
-          track.growth =
-              math.max(track.growth, track.base) + more / targets.length;
-        }
+      if (def.max.isIntrinsic) {
+        final wanted = switch (def.max.kind) {
+          _Size.minContent => item.minContribution,
+          _ => item.maxContribution,
+        };
+        track.growth = math.max(track.growth, wanted);
+        track.grown = true;
       }
+      // A flexible track of a grid with no definite size is as big as
+      // its items want, whatever its least size.
+      final flexes =
+          def.max.kind == _Size.fr &&
+          (def.min.kind != _Size.length || available == null);
+      if (flexes) {
+        track.growth = math.max(track.growth, item.maxContribution);
+      }
+      if (def.fitContent) {
+        track.growth = math.max(track.growth, item.maxContribution);
+      }
+    }
+    // Items spanning several tracks, those of fewer tracks first and those
+    // of as many together, each track taking the most any of them needs of
+    // it (css-grid-1, 11.5.3).
+    for (var from = 0; from < spanning.length;) {
+      var to = from;
+      while (to < spanning.length && spanning[to].span == spanning[from].span) {
+        to++;
+      }
+      final group = spanning.sublist(from, to);
+      from = to;
+      _spanBases(tracks, group, gap);
+      _spanGrowths(tracks, group, gap);
     }
     for (final track in tracks) {
       if (track.def.fitContent) {
