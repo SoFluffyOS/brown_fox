@@ -52,6 +52,11 @@ final class RuleSet {
   /// Rules in the set.
   int get length => _stable.length + _volatile.length;
 
+  /// Lets go of how borrowed indexes would be copied, for a set nothing
+  /// changes any more and others borrow from: the copier is the engine's
+  /// that made the set, which it would keep alive.
+  void forgetCopier() => _own = null;
+
   /// Makes the indexes this set's own, copies of the borrowed ones.
   void _ownIndexes() {
     final own = _own;

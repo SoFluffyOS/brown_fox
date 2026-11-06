@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -2030,12 +2031,110 @@ final class StyleEngine implements StyleInvalidation {
   bool _buildIndex(int budgetMicros) {
     var build = _building;
     if (build == null || build.version != _sheetsVersion) {
+      if (_sharedIndexFor(_authorSheets) case final shared?) {
+        _building = null;
+        _finishIndex(_borrowingShared(shared), shared: shared);
+        return true;
+      }
       build = _building = _startIndex();
     }
     if (!_fillIndex(build, budgetMicros)) return false;
     _building = null;
     _finishIndex(build);
     return true;
+  }
+
+  /// Rule indexes of engines let go of, by the parsed sheets they were
+  /// built from, for the next engine over the same sheets: each edit of a
+  /// previewed page loads it again, and filing github.com's 20,000 rules
+  /// again took a fifth of the load. An engine reads one as it is and
+  /// copies what it must change, as it does the user-agent index (see
+  /// [RuleSet.borrowing]), so nothing changes one once kept.
+  static final LinkedHashMap<_SharedIndexKey, _SharedIndex> _sharedIndexes =
+      LinkedHashMap();
+
+  /// Indexes kept at most, and the rules they may hold together.
+  static const keptIndexes = 4;
+  static const keptIndexRules = 60000;
+
+  /// Rules filed into the kept indexes, for tests.
+  static int get keptRules => _sharedIndexes.values.fold(
+    0,
+    (sum, shared) => sum + shared.rules,
+  );
+
+  /// Indexes taken from those kept, for tests and profiling.
+  static int sharedIndexHits = 0;
+
+  _SharedIndexKey? _sharedKeyOf(List<_AuthorSheet> sheets) =>
+      switch (_sharesUserAgent && sheets.isNotEmpty) {
+        true => _SharedIndexKey(_quirksMode, _optgroupAtom, [
+          for (final scoped in sheets) (scoped.sheet, scoped.scope),
+        ]),
+        false => null,
+      };
+
+  _SharedIndex? _sharedIndexFor(List<_AuthorSheet> sheets) {
+    final key = _sharedKeyOf(sheets);
+    if (key == null) return null;
+    final shared = _sharedIndexes.remove(key);
+    if (shared == null) return null;
+    _sharedIndexes[key] = shared;
+    sharedIndexHits++;
+    return shared;
+  }
+
+  /// A build reading [shared]'s sets as they are.
+  _IndexBuild _borrowingShared(_SharedIndex shared) {
+    final from = shared.build;
+    final build = _borrowingBuild(from)
+      ..siblings = from.siblings
+      ..relational = from.relational
+      ..relationalSiblings = from.relationalSiblings
+      ..states = from.states;
+    build.bases.addAll(from.bases);
+    build.contexts.addAll(from.contexts);
+    build.hasBases.addAll(from.hasBases);
+    build.siblingBases.addAll(from.siblingBases);
+    return build;
+  }
+
+  /// The build the index in use came from, and the rules it held then.
+  _IndexBuild? _builtIndex;
+  var _builtRules = 0;
+
+  /// The footprint of the index in use and the atoms there were then.
+  ChainFootprint? _builtFootprint;
+  var _footprintAtoms = 0;
+
+  static int _rulesOf(_IndexBuild build) => build.sets.fold(
+    0,
+    (sum, set) => sum + set.length,
+  );
+
+  /// Lets go of what the engine holds for others: its rule index, unless a
+  /// rule was filed into it since it was built, is kept for the next
+  /// engine over the same sheets.
+  void dispose() {
+    final build = _builtIndex;
+    _builtIndex = null;
+    if (build == null || _indexStale || _building != null) return;
+    if (_rulesOf(build) != _builtRules) return;
+    final key = _sharedKeyOf(_indexedSheets);
+    if (key == null || _builtRules > keptIndexRules) return;
+    for (final set in build.sets) {
+      set.forgetCopier();
+    }
+    _sharedIndexes.remove(key);
+    _sharedIndexes[key] = _SharedIndex(
+      build,
+      _builtRules,
+      _builtFootprint,
+      _footprintAtoms,
+    );
+    while (_sharedIndexes.length > keptIndexes || keptRules > keptIndexRules) {
+      _sharedIndexes.remove(_sharedIndexes.keys.first);
+    }
   }
 
   _IndexBuild _startIndex() {
@@ -2147,7 +2246,7 @@ final class StyleEngine implements StyleInvalidation {
     return _footprints[key] = footprint;
   }
 
-  void _finishIndex(_IndexBuild build) {
+  void _finishIndex(_IndexBuild build, {_SharedIndex? shared}) {
     final sheets = build.sheets;
     for (var at = 0; at < sheets.length; at++) {
       sheets[at].base = build.bases[at];
@@ -2198,19 +2297,28 @@ final class StyleEngine implements StyleInvalidation {
         if (rule.syntax != '*') _syntaxes[atom] = rule.syntax;
       }
     }
-    final footprint = _footprintOf([
-      index,
-      beforeIndex,
-      afterIndex,
-      beforeContent,
-      afterContent,
-      markerIndex,
-      backdropIndex,
-      placeholderIndex,
-      selectionIndex,
-      firstLetterIndex,
-      firstLineIndex,
-    ], sheets);
+    final footprint = switch (shared) {
+      _SharedIndex(footprint: final known?, :final atoms)
+          when atoms == arena.atoms.length =>
+        known,
+      _ => _footprintOf([
+        index,
+        beforeIndex,
+        afterIndex,
+        beforeContent,
+        afterContent,
+        markerIndex,
+        backdropIndex,
+        placeholderIndex,
+        selectionIndex,
+        firstLetterIndex,
+        firstLineIndex,
+      ], sheets),
+    };
+    _builtIndex = build;
+    _builtRules = _rulesOf(build);
+    _builtFootprint = footprint;
+    _footprintAtoms = arena.atoms.length;
     _signals.reset(footprint.predicates);
     _ownAtomMask = footprint.ownAtoms;
     _ancestorAtomMask = footprint.ancestorAtoms;
@@ -4849,6 +4957,54 @@ final class _FootprintKey {
   );
 }
 
+/// A rule index kept for other engines (see [StyleEngine._sharedIndexes]),
+/// with the rules it holds and the footprint of its chains over [atoms]
+/// atoms.
+final class _SharedIndex {
+  _SharedIndex(this.build, this.rules, this.footprint, this.atoms);
+
+  final _IndexBuild build;
+  final int rules;
+  final ChainFootprint? footprint;
+  final int atoms;
+}
+
+/// The parsed sheets an index was built from, by identity, with what else
+/// it was built for.
+final class _SharedIndexKey {
+  _SharedIndexKey(this.quirks, this.optgroup, this.sheets);
+
+  final bool quirks;
+  final int optgroup;
+  final List<(StyleSheet, int)> sheets;
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! _SharedIndexKey) return false;
+    if (quirks != other.quirks ||
+        optgroup != other.optgroup ||
+        sheets.length != other.sheets.length) {
+      return false;
+    }
+    for (var index = 0; index < sheets.length; index++) {
+      final (sheet, scope) = sheets[index];
+      final (otherSheet, otherScope) = other.sheets[index];
+      if (!identical(sheet, otherSheet) || scope != otherScope) return false;
+    }
+    return true;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    quirks,
+    optgroup,
+    Object.hashAll([
+      for (final (sheet, scope) in sheets)
+        Object.hash(identityHashCode(sheet), scope),
+    ]),
+  );
+}
+
 final class _IndexBuild {
   _IndexBuild(
     this.version,
@@ -4895,6 +5051,21 @@ final class _IndexBuild {
   var sheet = 0;
   var rule = 0;
   final Stopwatch clock = Stopwatch();
+
+  /// Every set of the build.
+  List<RuleSet> get sets => [
+    index,
+    beforeIndex,
+    afterIndex,
+    beforeContent,
+    afterContent,
+    markerIndex,
+    backdropIndex,
+    placeholderIndex,
+    selectionIndex,
+    firstLetterIndex,
+    firstLineIndex,
+  ];
 
   void add(StyleRule rule, int origin, [int scope = 0, int base = 0]) {
     switch (rule.selector.pseudoElement) {

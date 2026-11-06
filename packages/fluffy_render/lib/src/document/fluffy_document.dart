@@ -1590,6 +1590,7 @@ final class FluffyDocument extends ChangeNotifier {
     animations.dispose();
     _repaints.dispose();
     layout.dispose();
+    styles.dispose();
     super.dispose();
   }
 }
