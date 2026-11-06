@@ -7,6 +7,7 @@ import 'package:fluffy_render/src/layout/punctuation_trim.dart';
 import 'package:fluffy_render/src/layout/reading_direction.dart';
 import 'package:fluffy_render/src/text/bidi/bidi.dart';
 import 'package:fluffy_render/src/text/inline_metrics.dart';
+import 'package:fluffy_render/src/text/native_number.dart';
 import 'package:fluffy_render/src/text/system_fonts/system_fonts.dart';
 import 'package:fluffy_render/src/text/text_shadows.dart';
 import 'package:fluffy_render/src/text/text_style_builder.dart';
@@ -1773,12 +1774,12 @@ final class ParagraphScript {
           builder.addPlaceholder(
             switch (empty.contains(at - 1)) {
               true => 0,
-              false => arg.width,
+              false => NativeNumber.finite(arg.width),
             },
-            arg.height,
+            NativeNumber.finite(arg.height),
             ui.PlaceholderAlignment.baseline,
             baseline: ui.TextBaseline.alphabetic,
-            baselineOffset: arg.baselineOffset,
+            baselineOffset: NativeNumber.finite(arg.baselineOffset),
           );
       }
     }

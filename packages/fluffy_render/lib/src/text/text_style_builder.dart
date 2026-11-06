@@ -10,6 +10,7 @@ import 'package:fluffy_render/src/text/font_resolver.dart';
 import 'package:fluffy_render/src/text/font_x_height.dart';
 import 'package:fluffy_render/src/text/inline_metrics.dart';
 import 'package:fluffy_render/src/text/line_spacing.dart';
+import 'package:fluffy_render/src/text/native_number.dart';
 import 'package:fluffy_render/src/text/style_features.dart';
 import 'package:fluffy_render/src/text/text_shadows.dart';
 import 'package:fluffy_render/src/text/upright_styles.dart';
@@ -490,11 +491,11 @@ final class TextStyleBuilder {
       final multiplier? when scale == 1 => multiplier,
       _ => null,
     };
-    final fontSize = style.fontSize * scale;
+    final fontSize = NativeNumber.finite(style.fontSize * scale);
     // Hidden text still takes its space, so it is drawn invisibly; so is
     // text waiting for a web font, which stands in the fallback's room.
     final hidden = !style.isVisible || unseen || font.blocked;
-    final wordRoom = style.wordSpacing * scale;
+    final wordRoom = NativeNumber.finite(style.wordSpacing * scale);
     final spacing =
         style.letterSpacing +
         extraSpacing +
@@ -518,7 +519,7 @@ final class TextStyleBuilder {
       fontFamilyFallback: font.fallbacks,
       letterSpacing: switch ((spacing == 0, noSpacing)) {
         (true, false) => null,
-        _ => spacing,
+        _ => NativeNumber.finite(spacing),
       },
       // Always given, so a run with none does not take the room of the run
       // around it.
@@ -530,7 +531,7 @@ final class TextStyleBuilder {
         (final own?, final extra?) => [...own, ...extra],
         (final own, final extra) => own ?? extra,
       },
-      height: lineHeight,
+      height: NativeNumber.finiteOrNull(lineHeight),
       leadingDistribution: switch (inLine) {
         true => ui.TextLeadingDistribution.proportional,
         false => ui.TextLeadingDistribution.even,
@@ -574,11 +575,11 @@ final class TextStyleBuilder {
       return ui.StrutStyle(
         fontFamily: font.family,
         fontSize: switch (total > 0) {
-          true => style.fontSize,
+          true => NativeNumber.finite(style.fontSize),
           false => 0,
         },
         height: switch (total > 0 && style.fontSize > 0) {
-          true => total / style.fontSize,
+          true => NativeNumber.finiteOrNull(total / style.fontSize),
           false => null,
         },
         leading: 0,
@@ -589,7 +590,7 @@ final class TextStyleBuilder {
     return ui.StrutStyle(
       fontFamily: font.family,
       fontSize: size,
-      height: total / size,
+      height: NativeNumber.finiteOrNull(total / size),
       leading: 0,
       leadingDistribution: ui.TextLeadingDistribution.even,
       forceStrutHeight: force,
@@ -721,7 +722,7 @@ final class TextStyleBuilder {
       _ => ui.TextDirection.ltr,
     },
     fontSize: switch (strut) {
-      true => style.fontSize,
+      true => NativeNumber.finite(style.fontSize),
       false => 0.01,
     },
     strutStyle: switch (strut) {

@@ -6,6 +6,7 @@ export 'package:fluffy_render/src/text/font_size_adjust.dart';
 export 'package:fluffy_render/src/text/font_underline.dart';
 export 'package:fluffy_render/src/text/font_x_height.dart';
 export 'package:fluffy_render/src/text/inline_metrics.dart';
+export 'package:fluffy_render/src/text/native_number.dart';
 export 'package:fluffy_render/src/text/paragraph_pool.dart';
 export 'package:fluffy_render/src/text/script_runs/script_runs.dart';
 export 'package:fluffy_render/src/text/style_features.dart';
