@@ -705,5 +705,20 @@ void main() {
       expect(px.at(23, 13), white);
       expect(px.at(28, 17), white);
     });
+
+    test('a tspan set in another writing mode than its text shows nothing, '
+        'as in Chrome', () async {
+      final px = await renderSvg(
+        svg(
+          '<text x="10" y="20" font-size="10">a<tspan writing-mode="tb">b'
+          '</tspan>c</text>',
+        ),
+        height: 40,
+      );
+      expect(px.at(15, 17), black);
+      // "c" follows "a" at once.
+      expect(px.at(25, 17), black);
+      expect(px.at(35, 17), white);
+    });
   });
 }

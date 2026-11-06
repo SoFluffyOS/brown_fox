@@ -793,6 +793,14 @@ final class SvgTextLayout {
     return runs;
   }
 
+  /// Whether [element] is set down a vertical line.
+  bool _vertical(int element) => switch (host
+      .styleOf(element)
+      .keywordOf(Prop.writingMode)) {
+    Kw.verticalRl || Kw.verticalLr || Kw.sidewaysRl || Kw.sidewaysLr => true,
+    _ => false,
+  };
+
   /// Splits the characters into units shaped as one (see [_Unit]).
   List<_Unit> _units(List<_Glyph> glyphs) {
     final units = <_Unit>[];
@@ -974,8 +982,12 @@ final class SvgTextLayout {
     var child = _arena.firstChildIdx[node];
     while (child != DocumentArena.noNode) {
       final tag = _arena.tagAtom[child];
+      // An element set in another writing mode than the text around it
+      // shows nothing, as in Chrome.
       final shown =
-          _arena.isElement(child) && !host.styleOf(child).isDisplayNone;
+          _arena.isElement(child) &&
+          !host.styleOf(child).isDisplayNone &&
+          _vertical(child) == _vertical(node);
       final keeps = switch (_arena.attribute(child, _xmlSpace)) {
         final value? => value.trim() == 'preserve',
         null => preserve,
