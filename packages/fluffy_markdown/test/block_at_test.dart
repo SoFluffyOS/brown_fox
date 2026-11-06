@@ -63,6 +63,8 @@ void main() {
     expect(tagAt('cell'), Atoms.td);
     expect(tagAt('a |'), Atoms.th);
     expect(tagAt('---\n\n1.', shift: 0), Atoms.hr);
+    expect(tagAt('---\n\n1.', shift: 2), Atoms.hr);
+    expect(tagAt('---\n\n1.', shift: 3), Atoms.hr);
   });
 
   test('nothing between blocks', () {

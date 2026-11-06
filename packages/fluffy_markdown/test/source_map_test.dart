@@ -26,6 +26,19 @@ void main() {
     expect(map.markdownOf(find(Atoms.pre)), '```\ncode\n```');
   });
 
+  test('a rule maps to the whole line it is written on', () {
+    const rule = 'Above\n\n- - -\n';
+    final ruleArena = DocumentArena(AtomTable(), capacity: 16);
+    final ruleMap =
+        (MarkdownDocument()..build(ruleArena, rule)).sourceMap ??
+        (throw StateError('no map'));
+    var hr = DocumentArena.noNode;
+    for (var node = 0; node < ruleArena.length; node++) {
+      if (ruleArena.tagAtom[node] == Atoms.hr) hr = node;
+    }
+    expect(ruleMap.markdownOf(hr), '- - -');
+  });
+
   test('an offset maps to the deepest node there', () {
     final word = markdown.indexOf('word');
     final node = map.nodeAt(word + 1);

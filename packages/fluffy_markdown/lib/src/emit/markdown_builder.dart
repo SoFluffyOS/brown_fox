@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_html/fluffy_html.dart';
 import 'package:fluffy_markdown/src/block/block.dart';
@@ -185,6 +187,16 @@ final class MarkdownBuilder {
     );
   }
 
+  /// A rule is empty, so its element closes where its Markdown ends.
+  void _writeRule(int block) {
+    final start = blocks.start[block];
+    _html.openElement(
+      Atoms.hr,
+      start: start,
+      end: math.max(start, blocks.end[block]),
+    );
+  }
+
   void _writeBlock(int block) {
     switch (blocks.kind[block]) {
       case BlockKind.paragraph:
@@ -203,7 +215,7 @@ final class MarkdownBuilder {
       case BlockKind.item:
         _writeItem(block);
       case BlockKind.thematicBreak:
-        _open(Atoms.hr, block);
+        _writeRule(block);
       case BlockKind.codeBlock:
         _writeCode(block);
       case BlockKind.htmlBlock:
