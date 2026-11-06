@@ -192,7 +192,7 @@ final class FlexLayouter {
     }
     final lines = _breakLines(items, containerMain, mainGap, wraps);
     for (final line in lines) {
-      _resolveFlexibleLengths(line, containerMain, mainGap);
+      _resolveFlexibleLengths(line, containerMain, mainGap, isRow);
     }
     // Items placed one after another down the page, each line below the
     // one before, can be estimated where they start below what layout
@@ -642,7 +642,18 @@ final class FlexLayouter {
     _Line line,
     double containerMain,
     double mainGap,
+    bool isRow,
   ) {
+    // Shrinking is shared out by the flex base sizes inside padding and
+    // border, as Chrome and the spec share it.
+    double inner(_Item item) => math.max(
+      0.0,
+      item.basis -
+          switch (isRow) {
+            true => item.metrics.extraWidth,
+            false => item.metrics.extraHeight,
+          },
+    );
     final items = line.items;
     final gaps = mainGap * math.max(0, items.length - 1);
     if (containerMain.isInfinite) {
@@ -693,7 +704,7 @@ final class FlexLayouter {
           true => item.grow,
           false => item.shrink,
         };
-        scaledSum += item.shrink * item.basis;
+        scaledSum += item.shrink * inner(item);
       }
       if (growing && factorSum < 1) {
         final scaled = initialFree * factorSum;
@@ -707,7 +718,7 @@ final class FlexLayouter {
         }
         final share = switch (scaledSum == 0) {
           true => 0.0,
-          false => item.shrink * item.basis / scaledSum,
+          false => item.shrink * inner(item) / scaledSum,
         };
         item.target = item.basis + free * share;
       }
