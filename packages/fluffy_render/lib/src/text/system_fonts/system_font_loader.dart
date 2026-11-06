@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:fluffy_render/src/text/font_char_widths.dart';
 import 'package:fluffy_render/src/text/font_underline.dart';
 import 'package:fluffy_render/src/text/font_x_height.dart';
+import 'package:fluffy_render/src/text/system_fonts/font_buffers.dart';
 import 'package:fluffy_render/src/text/system_fonts/font_file.dart';
 import 'package:fluffy_render/src/text/system_fonts/sfnt_collection.dart';
 import 'package:fluffy_render/src/text/system_fonts/system_font_face.dart';
@@ -28,18 +29,24 @@ typedef FontRegistrar = void Function(Uint8List bytes, String family);
 final class SystemFontLoader {
   /// Reads the faces through [open], which reads a face of a collection
   /// without the rest of the file, or through [read], which reads files
-  /// whole.
+  /// whole. A face [open] reads goes into a buffer of [buffers] when they
+  /// give one, handed back as soon as [register] returns: the text engine
+  /// copies a font as it takes it, so nothing is left of the face beside
+  /// the engine's copy.
   SystemFontLoader({
     FontFileReader? read,
     FontFileOpener? open,
     FontRegistrar? register,
+    FontBuffers? buffers,
   }) : _read = read,
        _open = open,
-       _register = register ?? _registerWithEngine;
+       _register = register ?? _registerWithEngine,
+       _buffers = buffers;
 
   final FontFileReader? _read;
   final FontFileOpener? _open;
   final FontRegistrar _register;
+  final FontBuffers? _buffers;
   final Set<String> _loaded = {};
   final Set<String> _failed = {};
   final Map<String, double> _xHeights = {};
@@ -62,11 +69,21 @@ final class SystemFontLoader {
     final key = _keyOf(face);
     if (_loaded.contains(key)) return true;
     if (_failed.contains(key)) return false;
-    final bytes = _faceBytes(face);
+    final (bytes, buffered) = _faceBytes(face);
     if (bytes == null) {
       _failed.add(key);
       return false;
     }
+    try {
+      _take(face, bytes);
+    } finally {
+      if (buffered) _buffers?.release(bytes);
+    }
+    return true;
+  }
+
+  void _take(SystemFontFace face, Uint8List bytes) {
+    final key = _keyOf(face);
     _register(bytes, face.engineFamily);
     _loaded.add(key);
     _loadedBytes += bytes.length;
@@ -83,7 +100,6 @@ final class SystemFontLoader {
         _charWidths[family] = widths;
       }
     }
-    return true;
   }
 
   /// The x-height, in ems, read from the loaded face of [family].
@@ -98,19 +114,20 @@ final class SystemFontLoader {
   CharWidths? charWidthsOf(String family) =>
       _charWidths[FontCharWidths.keyOf(family)];
 
-  Uint8List? _faceBytes(SystemFontFace face) {
+  /// The bytes of [face], and whether they are in a buffer of [_buffers].
+  (Uint8List?, bool) _faceBytes(SystemFontFace face) {
     if (_open case final open?) {
       final file = open(face.path);
-      if (file == null) return null;
+      if (file == null) return (null, false);
       try {
-        return SfntCollection.read(file, face.index);
+        return (SfntCollection.read(file, face.index, buffers: _buffers), true);
       } finally {
         file.close();
       }
     }
     return switch (_read?.call(face.path)) {
-      null => null,
-      final file => SfntCollection.face(file, face.index),
+      null => (null, false),
+      final file => (SfntCollection.face(file, face.index), false),
     };
   }
 

@@ -41,9 +41,12 @@ Uint8List _collection() {
 
 /// A font file that counts the bytes read from it.
 final class _CountingFile implements FontFile {
-  _CountingFile(this.bytes);
+  _CountingFile(this.bytes, {this.failsFrom});
 
   final Uint8List bytes;
+
+  /// Where reads start to fail, as of a file cut short on disk.
+  final int? failsFrom;
   final List<(int, int)> reads = [];
   var closed = false;
 
@@ -53,6 +56,7 @@ final class _CountingFile implements FontFile {
   @override
   bool readInto(int offset, Uint8List target, int start, int end) {
     reads.add((offset, end - start));
+    if (failsFrom case final cut? when offset >= cut) return false;
     target.setRange(start, end, bytes, offset);
     return true;
   }
@@ -61,7 +65,64 @@ final class _CountingFile implements FontFile {
   void close() => closed = true;
 }
 
+/// Buffers that start full of stray bytes, as memory of the C library may,
+/// and count what was given out and handed back.
+final class _DirtyBuffers implements FontBuffers {
+  final List<Uint8List> given = [];
+  final List<Uint8List> released = [];
+
+  @override
+  Uint8List? allocate(int length) {
+    final buffer = Uint8List(length)..fillRange(0, length, 0xAA);
+    given.add(buffer);
+    return buffer;
+  }
+
+  @override
+  void release(Uint8List buffer) => released.add(buffer);
+}
+
 void main() {
+  test('a face is read straight into a buffer the host gives', () {
+    final bytes = _collection();
+    final buffers = _DirtyBuffers();
+    final face = SfntCollection.read(_CountingFile(bytes), 1, buffers: buffers);
+    expect(buffers.given, hasLength(1));
+    expect(identical(face, buffers.given.single), isTrue);
+    // The padding after a table is zero, whatever the buffer held.
+    expect(face, SfntCollection.face(bytes, 1));
+    expect(buffers.released, isEmpty);
+  });
+
+  test('a buffer a face could not be read into is handed back', () {
+    final bytes = _collection();
+    final buffers = _DirtyBuffers();
+    final damaged = _CountingFile(bytes, failsFrom: 20 + 28 + 28);
+    expect(SfntCollection.read(damaged, 1, buffers: buffers), isNull);
+    expect(buffers.released, buffers.given);
+  });
+
+  test('a loaded face is handed back once the text engine has it', () {
+    final bytes = _collection();
+    final buffers = _DirtyBuffers();
+    final registered = <int>[];
+    final loader = SystemFontLoader(
+      open: (path) => _CountingFile(bytes),
+      buffers: buffers,
+      register: (face, family) => registered.add(face.length),
+    );
+    final face = SystemFontFace(
+      path: '/f/pair.ttc',
+      index: 1,
+      families: ['Pair'],
+      coverage: CodepointCoverage('20-7e'),
+    );
+    expect(loader.load(face), isTrue);
+    expect(registered, [buffers.given.single.length]);
+    expect(buffers.released, buffers.given);
+    expect(loader.loadedBytes, registered.single);
+  });
+
   test('a face of a collection is read without the rest of the file', () {
     final bytes = _collection();
     final file = _CountingFile(bytes);

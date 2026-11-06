@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:fluffy_render/src/text/system_fonts/font_buffers.dart';
 import 'package:fluffy_render/src/text/system_fonts/font_file.dart';
 
 /// Takes one face out of a TrueType or OpenType collection (`.ttc`), as a
@@ -25,16 +26,17 @@ abstract final class SfntCollection {
   /// The font file of face [index] of [file], read table by table: a face
   /// of a CJK collection is some 17 MB of a 20 MB file, so the file is
   /// never held whole beside it. A plain font file is read whole; `null`
-  /// when the file has no such face or is damaged.
-  static Uint8List? read(FontFile file, int index) {
+  /// when the file has no such face or is damaged. The face is read
+  /// straight into a buffer of [buffers] when they give one.
+  static Uint8List? read(FontFile file, int index, {FontBuffers? buffers}) {
     final length = file.length;
     if (length < 12) return null;
     final header = Uint8List(12);
     if (!file.readInto(0, header, 0, 12)) return null;
     if (!isCollection(header)) {
-      final whole = Uint8List(length);
-      if (!file.readInto(0, whole, 0, length)) return null;
-      return whole;
+      return _filled(length, buffers, (whole) {
+        return file.readInto(0, whole, 0, length);
+      });
     }
     final count = ByteData.sublistView(header).getUint32(8);
     if (index < 0 || index >= count || 12 + 4 * count > length) return null;
@@ -58,18 +60,39 @@ abstract final class SfntCollection {
       if (offset + tableLength > length) return null;
       size += (tableLength + 3) & ~3;
     }
-    final out = Uint8List(size);
-    final view = ByteData.sublistView(out);
-    out.setRange(0, directorySize, directory);
-    var at = directorySize;
-    for (var table = 0; table < tables; table++) {
-      final record = 12 + 16 * table;
-      final offset = records.getUint32(record + 8);
-      final tableLength = records.getUint32(record + 12);
-      view.setUint32(record + 8, at);
-      if (!file.readInto(offset, out, at, at + tableLength)) return null;
-      at += (tableLength + 3) & ~3;
+    return _filled(size, buffers, (out) {
+      final view = ByteData.sublistView(out);
+      out.setRange(0, directorySize, directory);
+      var at = directorySize;
+      for (var table = 0; table < tables; table++) {
+        final record = 12 + 16 * table;
+        final offset = records.getUint32(record + 8);
+        final tableLength = records.getUint32(record + 12);
+        view.setUint32(record + 8, at);
+        // Tables are padded to four bytes; the padding is zero.
+        out.fillRange(at + tableLength, at + ((tableLength + 3) & ~3), 0);
+        if (!file.readInto(offset, out, at, at + tableLength)) return false;
+        at += (tableLength + 3) & ~3;
+      }
+      return true;
+    });
+  }
+
+  /// A buffer of [length] bytes, from [buffers] when they give one, that
+  /// [fill] filled; `null`, the buffer handed back, when it could not.
+  static Uint8List? _filled(
+    int length,
+    FontBuffers? buffers,
+    bool Function(Uint8List buffer) fill,
+  ) {
+    final buffer = buffers?.allocate(length);
+    if (buffer == null) {
+      final heap = Uint8List(length);
+      if (!fill(heap)) return null;
+      return heap;
     }
-    return out;
+    if (fill(buffer)) return buffer;
+    buffers?.release(buffer);
+    return null;
   }
 }
