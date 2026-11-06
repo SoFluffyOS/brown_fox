@@ -9,6 +9,7 @@ import 'package:fluffy_render/src/document_view/document_range.dart';
 import 'package:fluffy_render/src/document_view/document_selection_delegate.dart';
 import 'package:fluffy_render/src/document_view/document_source.dart';
 import 'package:fluffy_render/src/document_view/document_text.dart';
+import 'package:fluffy_render/src/document_view/highlight_style.dart';
 import 'package:fluffy_render/src/document_view/html_slot.dart';
 import 'package:fluffy_render/src/document_view/slot_sizes.dart';
 import 'package:fluffy_render/src/document_view/text_piece.dart';
@@ -605,6 +606,17 @@ class RenderHtmlDocument extends RenderBox
   BoxModelBoxes? _highlightBoxes;
   var _highlightMeasured = false;
 
+  HighlightStyle _highlightStyle = const HighlightStyle.boxModel();
+
+  /// How the highlight is drawn.
+  HighlightStyle get highlightStyle => _highlightStyle;
+
+  set highlightStyle(HighlightStyle value) {
+    if (value == _highlightStyle) return;
+    _highlightStyle = value;
+    markNeedsPaint();
+  }
+
   /// The element outlined over the page, as an inspector outlines it.
   DocumentHighlight? get highlight => _highlight;
 
@@ -632,7 +644,11 @@ class RenderHtmlDocument extends RenderBox
     _measureHighlight();
     final boxes = _highlightBoxes;
     if (boxes == null) return;
-    showOnScreen(rect: boxes.margin.expandToInclude(boxes.border));
+    final shown = switch (_highlightStyle) {
+      BoxModelHighlightStyle() => boxes.margin.expandToInclude(boxes.border),
+      LineIndicatorHighlightStyle() => boxes.border,
+    };
+    showOnScreen(rect: shown);
   }
 
   void _measureHighlight() {
@@ -660,7 +676,12 @@ class RenderHtmlDocument extends RenderBox
     canvas
       ..save()
       ..translate(offset.dx, offset.dy);
-    _highlightOverlay.paintBoxes(canvas, boxes, Offset.zero & size);
+    switch (_highlightStyle) {
+      case BoxModelHighlightStyle():
+        _highlightOverlay.paintBoxes(canvas, boxes, Offset.zero & size);
+      case final LineIndicatorHighlightStyle indicator:
+        indicator.paint(canvas, boxes.border, size.width);
+    }
     canvas.restore();
   }
 

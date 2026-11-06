@@ -4,6 +4,7 @@ import 'package:fluffy_html/fluffy_html.dart';
 import 'package:fluffy_render/src/document_view/document_highlight.dart';
 import 'package:fluffy_render/src/document_view/document_selection_delegate.dart';
 import 'package:fluffy_render/src/document_view/document_source.dart';
+import 'package:fluffy_render/src/document_view/highlight_style.dart';
 import 'package:fluffy_render/src/document_view/html_document_controller.dart';
 import 'package:fluffy_render/src/document_view/html_slot.dart';
 import 'package:fluffy_render/src/document_view/html_slot_element.dart';
@@ -35,6 +36,7 @@ class HtmlDocumentView extends StatefulWidget {
     this.format,
     this.controller,
     this.highlight,
+    this.highlightStyle = const HighlightStyle.boxModel(),
     super.key,
   });
 
@@ -55,6 +57,9 @@ class HtmlDocumentView extends StatefulWidget {
   /// The element outlined over the page, found again in each document the
   /// view makes; [controller] reveals it.
   final DocumentHighlight? highlight;
+
+  /// How [highlight] is drawn.
+  final HighlightStyle highlightStyle;
 
   /// The host's CSS, after the user agent's and the text style's.
   final String styleSheet;
@@ -262,6 +267,7 @@ class _HtmlDocumentViewState extends State<HtmlDocumentView> {
       selectionColor: selectionColor,
       controller: widget.controller,
       highlight: widget.highlight,
+      highlightStyle: widget.highlightStyle,
       children: [
         for (final (:node, :slot) in _slots)
           _SlotData(
@@ -285,6 +291,7 @@ class _DocumentRender extends MultiChildRenderObjectWidget {
     required this.selectionColor,
     required this.controller,
     required this.highlight,
+    required this.highlightStyle,
     super.children,
   });
 
@@ -294,6 +301,7 @@ class _DocumentRender extends MultiChildRenderObjectWidget {
   final Color selectionColor;
   final HtmlDocumentController? controller;
   final DocumentHighlight? highlight;
+  final HighlightStyle highlightStyle;
 
   SelectionRegistrar? _registrarOf(BuildContext context) =>
       switch (selectionDelegate) {
@@ -313,7 +321,8 @@ class _DocumentRender extends MultiChildRenderObjectWidget {
             viewportHeight: MediaQuery.maybeSizeOf(context)?.height ?? 600,
           )
           ..textDirection = Directionality.maybeOf(context) ?? TextDirection.ltr
-          ..highlight = highlight;
+          ..highlight = highlight
+          ..highlightStyle = highlightStyle;
     controller?.attach(render);
     return render;
   }
@@ -336,7 +345,8 @@ class _DocumentRender extends MultiChildRenderObjectWidget {
       ..selectionColor = selectionColor
       ..viewportHeight = MediaQuery.maybeSizeOf(context)?.height ?? 600
       ..textDirection = Directionality.maybeOf(context) ?? TextDirection.ltr
-      ..highlight = highlight;
+      ..highlight = highlight
+      ..highlightStyle = highlightStyle;
     controller?.attach(renderObject);
   }
 }

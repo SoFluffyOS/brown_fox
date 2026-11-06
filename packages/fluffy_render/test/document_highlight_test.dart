@@ -35,6 +35,7 @@ Widget _host({
   required HtmlDocumentController controller,
   required ScrollController scroll,
   DocumentHighlight? highlight,
+  HighlightStyle highlightStyle = const HighlightStyle.boxModel(),
   HtmlSlotBuilder? slotBuilder,
 }) => Directionality(
   textDirection: TextDirection.ltr,
@@ -55,6 +56,7 @@ Widget _host({
               styleSheet: 'p { margin: 0 0 10px }',
               controller: controller,
               highlight: highlight,
+              highlightStyle: highlightStyle,
               slotBuilder: slotBuilder,
             ),
           ),
@@ -203,5 +205,126 @@ void main() {
         ..rect(color: const Color(0xFF00FF00))
         ..rect(color: BoxModelOverlay().contentColor),
     );
+  });
+
+  group('as a line indicator', () {
+    const bar = Color(0x99336699);
+    const tint = Color(0x0A112233);
+    const style = HighlightStyle.indicator(barColor: bar, tintColor: tint);
+
+    testWidgets('draws a tint over the block and a bar in the gutter, not the '
+        'box model', (tester) async {
+      final controller = HtmlDocumentController();
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      await tester.pumpWidget(
+        _host(
+          markdown: _markdown,
+          controller: controller,
+          scroll: scroll,
+          highlight: _BlockAt(_markdown.indexOf('Paragraph 2.')),
+          highlightStyle: style,
+        ),
+      );
+      final render = tester.renderObject<RenderHtmlDocument>(
+        find.byType(HtmlDocumentView),
+      );
+      final rect = controller.highlightRect ?? Rect.zero;
+      expect(rect.height, greaterThan(0));
+      expect(
+        render,
+        paints
+          ..rrect(color: tint)
+          ..rrect(color: bar),
+      );
+      expect(
+        render,
+        isNot(paints..rect(color: BoxModelOverlay().contentColor)),
+      );
+    });
+
+    testWidgets('puts the bar left of the page and as tall as the block', (
+      tester,
+    ) async {
+      final controller = HtmlDocumentController();
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      await tester.pumpWidget(
+        _host(
+          markdown: _markdown,
+          controller: controller,
+          scroll: scroll,
+          highlight: _BlockAt(_markdown.indexOf('Paragraph 2.')),
+          highlightStyle: style,
+        ),
+      );
+      final render = tester.renderObject<RenderHtmlDocument>(
+        find.byType(HtmlDocumentView),
+      );
+      final rect = controller.highlightRect ?? Rect.zero;
+      final bars = <RRect>[];
+      expect(
+        render,
+        paints..something((name, arguments) {
+          if (name != #drawRRect) return false;
+          final paint = arguments[1] as Paint;
+          if (paint.color.toARGB32() != bar.toARGB32()) return false;
+          bars.add(arguments[0] as RRect);
+          return true;
+        }),
+      );
+      expect(bars, hasLength(1));
+      expect(bars.single.right, lessThanOrEqualTo(0));
+      expect(bars.single.width, 2);
+      expect(bars.single.top, closeTo(rect.top, 0.5));
+      expect(bars.single.bottom, closeTo(rect.bottom, 0.5));
+    });
+
+    testWidgets('reveals the block only when it is off screen, and none '
+        'without a highlight', (tester) async {
+      final controller = HtmlDocumentController();
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      await tester.pumpWidget(
+        _host(
+          markdown: _markdown,
+          controller: controller,
+          scroll: scroll,
+          highlight: _BlockAt(_markdown.indexOf('Paragraph 1.')),
+          highlightStyle: style,
+        ),
+      );
+      controller.revealHighlight();
+      await tester.pump();
+      expect(scroll.offset, 0);
+
+      await tester.pumpWidget(
+        _host(
+          markdown: _markdown,
+          controller: controller,
+          scroll: scroll,
+          highlight: _BlockAt(_markdown.indexOf('Paragraph 50.')),
+          highlightStyle: style,
+        ),
+      );
+      controller.revealHighlight();
+      await tester.pump();
+      final rect = controller.highlightRect ?? Rect.zero;
+      expect(scroll.offset, greaterThan(0));
+      expect(rect.bottom, lessThanOrEqualTo(scroll.offset + 300));
+
+      await tester.pumpWidget(
+        _host(
+          markdown: _markdown,
+          controller: controller,
+          scroll: scroll,
+          highlightStyle: style,
+        ),
+      );
+      final render = tester.renderObject<RenderHtmlDocument>(
+        find.byType(HtmlDocumentView),
+      );
+      expect(render, isNot(paints..rrect(color: tint)));
+    });
   });
 }

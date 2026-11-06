@@ -3,6 +3,7 @@ export 'package:fluffy_render/src/document_view/document_range.dart';
 export 'package:fluffy_render/src/document_view/document_selection_delegate.dart';
 export 'package:fluffy_render/src/document_view/document_source.dart';
 export 'package:fluffy_render/src/document_view/document_text.dart';
+export 'package:fluffy_render/src/document_view/highlight_style.dart';
 export 'package:fluffy_render/src/document_view/html_document_controller.dart';
 export 'package:fluffy_render/src/document_view/html_document_view.dart';
 export 'package:fluffy_render/src/document_view/html_slot.dart';
