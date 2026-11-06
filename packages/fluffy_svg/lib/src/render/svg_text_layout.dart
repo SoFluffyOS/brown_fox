@@ -536,7 +536,7 @@ final class SvgTextLayout {
         inline += glyph.advance;
       }
     }
-    _place(units);
+    _place(units, vertical: vertical);
     _applyTextLengths(node, glyphs, owners);
     final runs = [
       for (final unit in units)
@@ -1421,8 +1421,10 @@ final class SvgTextLayout {
 
   /// Puts each unit after the one before, at its own `x` and `y` when it
   /// has them, and each of its characters where its paragraph sets it,
-  /// moved by the `dx` and `dy` of every character up to it.
-  void _place(List<_Unit> units) {
+  /// moved by the `dx` and `dy` of every character up to it. What follows
+  /// a `<textPath>` goes on from the end of its path, as in Chrome; down a
+  /// [vertical] line, the line's `x` and `y` are swapped.
+  void _place(List<_Unit> units, {required bool vertical}) {
     var pen = 0.0;
     var shift = 0.0;
     var y = 0.0;
@@ -1435,6 +1437,7 @@ final class SvgTextLayout {
       // A path's characters start a chunk at its start; across it, `x`
       // is the distance along it and `y` the distance off it.
       if (first.path != path) {
+        final left = path;
         path = first.path;
         if (path != DocumentArena.noNode) {
           lineShift += pen + shift;
@@ -1442,6 +1445,15 @@ final class SvgTextLayout {
           shift = 0;
           first.startsChunk = true;
           _pathBaselines[path] = y;
+        } else if (_endOf(left) case final end?) {
+          final before = pen;
+          (pen, y) = switch (vertical) {
+            true => (end.dy, end.dx),
+            false => (end.dx, end.dy),
+          };
+          lineShift += before + shift - pen;
+          shift = 0;
+          first.startsChunk = true;
         }
       }
       if (first.x case final absolute?) {
@@ -1465,6 +1477,15 @@ final class SvgTextLayout {
       }
       pen += unit.width;
     }
+  }
+
+  /// The point the path of [textPath] ends at, if it has one.
+  ui.Offset? _endOf(int textPath) {
+    if (textPath == DocumentArena.noNode) return null;
+    final segments = host.textPathOf(textPath)?.computeMetrics().toList();
+    if (segments == null || segments.isEmpty) return null;
+    final last = segments.last;
+    return last.getTangentForOffset(last.length)?.position;
   }
 
   /// The `y` each `<textPath>` started at, which the distance of its

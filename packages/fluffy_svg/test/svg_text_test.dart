@@ -297,6 +297,21 @@ void main() {
       expect(px.at(55, 3), white);
     });
 
+    test('text after a textPath goes on from the end of the path, as in '
+        'Chrome', () async {
+      final px = await renderSvg(
+        svg(
+          '<path id="p" d="M10 30H40"/><text x="0" y="10" font-size="10">'
+          '<textPath href="#p">a</textPath>b</text>',
+        ),
+        height: 40,
+      );
+      expect(px.at(15, 27), black);
+      expect(px.at(45, 27), black);
+      expect(px.at(15, 7), white);
+      expect(px.at(25, 27), white);
+    });
+
     test('vertical text runs down the line, Latin turned on its side on '
         'its central baseline', () async {
       final px = await renderSvg(
