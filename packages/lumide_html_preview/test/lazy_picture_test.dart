@@ -62,4 +62,35 @@ void main() {
     );
     expect(fetcher.requested, contains('https://site.example/far.png'));
   });
+
+  // Chrome loads a lazy picture at once when another picture is loading
+  // its address already: it is in the memory cache.
+  testWidgets('a lazy picture far from the view whose address another '
+      'picture loads loads with it', (tester) async {
+    final fetcher = _Fetcher();
+    final session = PreviewSession(
+      sources: FileSystemSources(),
+      host: RecordingPreviewHost(),
+      entryPath: 'https://site.example/',
+      fonts: FontResolver(sansSerif: 'Ahem', monospace: 'Ahem', serif: 'Ahem'),
+      remote: fetcher,
+      sharedImages: SharedImages(),
+    );
+    addTearDown(session.dispose);
+    session.reload(
+      '<!DOCTYPE html><body style="margin:0">'
+      '<img id="near" width="300" height="100" alt="Alt text"'
+      ' src="shared.png"><div style="height:3000px"></div>'
+      '<img id="far" loading="lazy" width="300" height="100" alt="Alt text"'
+      ' src="shared.png"></body>',
+    );
+    final document = session.document..pump(800, 800);
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 150)),
+    );
+    document.pump(800, 800);
+    expect(fetcher.requested, ['https://site.example/shared.png']);
+    expect(document.layout.width(document.byId('near')), lessThan(300));
+    expect(document.layout.width(document.byId('far')), lessThan(300));
+  });
 }

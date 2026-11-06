@@ -196,7 +196,8 @@ final class PreviewImages extends ReplacedSizes {
   FluffyDocument? _lazyOf;
 
   /// Whether the picture [node] has `loading="lazy"` and has not neared the
-  /// view yet: Chrome loads such a picture only once it stands within
+  /// view yet, nor shares its address with a picture loading: Chrome loads
+  /// such a picture only once it stands within
   /// [FluffyDocument.lazyPictureMargin] of the view, and leaves it the box
   /// its attributes give meanwhile.
   bool _waitsForView(int node) {
@@ -211,6 +212,14 @@ final class PreviewImages extends ReplacedSizes {
     final arena = current.arena;
     final loading = arena.attribute(node, arena.atoms.intern('loading'));
     if (loading?.trim().toLowerCase() != 'lazy') return false;
+    // A picture whose address another is loading already loads with it, as
+    // Chrome finds it in its memory cache.
+    final source = _sourceOf(node);
+    final started = source != null && _loads.containsKey(source);
+    if (started) {
+      _lazyLet.add(node);
+      return false;
+    }
     _lazyWaiting.add(node);
     return true;
   }
