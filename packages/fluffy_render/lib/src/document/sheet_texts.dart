@@ -24,7 +24,7 @@ final class SheetTexts {
     if (_known(css, source, medias) case final known?) {
       return known.importsOthers;
     }
-    final imports = css.contains('@import');
+    final imports = hasImport(css);
     _scanned = (css, imports);
     return imports;
   }
@@ -46,7 +46,7 @@ final class SheetTexts {
     }
     final imports = switch (_scanned) {
       (final scanned, final answer) when identical(scanned, css) => answer,
-      _ => css.contains('@import'),
+      _ => hasImport(css),
     };
     _scanned = null;
     final prepared = build();
@@ -56,6 +56,20 @@ final class SheetTexts {
   }
 
   void clear() => _texts.clear();
+
+  /// Whether [css] holds `@import`, as `css.contains('@import')` answers,
+  /// looking at whole words only where an `@` is: the generic search tried
+  /// the pattern at every place in megabytes of github.com's sheets, 12 ms
+  /// of its first frame.
+  static bool hasImport(String css) {
+    const at = 0x40;
+    final last = css.length - '@import'.length;
+    for (var index = 0; index <= last; index++) {
+      if (css.codeUnitAt(index) != at) continue;
+      if (css.startsWith('@import', index)) return true;
+    }
+    return false;
+  }
 
   _SheetText? _known(String css, String? source, List<String> medias) {
     final known = _texts[_keyOf(css, source, medias)];

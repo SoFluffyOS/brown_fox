@@ -718,7 +718,7 @@ final class FluffyDocument extends ChangeNotifier {
       return urls;
     }
     final urls = <String>[
-      if (css.contains('@import'))
+      if (SheetTexts.hasImport(css))
         for (final match in _importRule.allMatches(css))
           if ((match.group(1) ?? match.group(2) ?? match.group(3) ?? '').trim()
               case final url when url.isNotEmpty)
