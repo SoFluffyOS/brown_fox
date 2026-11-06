@@ -217,6 +217,10 @@ final class SvgTextLayout {
   late final int _textPathAtom = _atoms.intern('textpath');
   late final int _startOffset = _atoms.intern('startoffset');
 
+  static final RegExp _breaksAndTabs = RegExp('[\n\r\t]');
+  static final RegExp _breaks = RegExp('[\n\r]');
+  static final RegExp _listSeparator = RegExp(r'[\s,]+');
+
   /// Draws the `<text>` element [node] in [style]; with [solid], filled
   /// with it alone, as a clip path covers.
   void draw(
@@ -910,8 +914,8 @@ final class SvgTextLayout {
     required int path,
   }) {
     final text = switch (preserve) {
-      true => raw.replaceAll(RegExp('[\n\r\t]'), ' '),
-      false => raw.replaceAll(RegExp('[\n\r]'), '').replaceAll('\t', ' '),
+      true => raw.replaceAll(_breaksAndTabs, ' '),
+      false => raw.replaceAll(_breaks, '').replaceAll('\t', ' '),
     };
     for (final rune in text.runes) {
       final char = String.fromCharCode(rune);
@@ -939,7 +943,7 @@ final class SvgTextLayout {
     final raw = _arena.attribute(element, _rotate);
     if (raw == null) return null;
     final values = <double>[];
-    for (final part in raw.trim().split(RegExp(r'[\s,]+'))) {
+    for (final part in raw.trim().split(_listSeparator)) {
       if (part.isEmpty) continue;
       final value = double.tryParse(part);
       if (value == null || !value.isFinite) return null;
@@ -955,7 +959,7 @@ final class SvgTextLayout {
     final raw = _arena.attribute(element, attribute);
     if (raw == null) return null;
     final values = [
-      for (final part in raw.trim().split(RegExp(r'[\s,]+')))
+      for (final part in raw.trim().split(_listSeparator))
         if (part.isNotEmpty) host.lengthIn(part, basis, element),
     ];
     return switch (values.isEmpty) {

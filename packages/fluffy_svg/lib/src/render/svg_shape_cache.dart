@@ -25,24 +25,31 @@ final class SvgShapeCache {
   static const int maxShapes = 512;
   static const int maxParagraphs = 128;
 
-  static final LinkedHashMap<(String, ui.TextStyle), SvgShape> _shapes =
-      LinkedHashMap();
-  static final LinkedHashMap<(String, ui.TextStyle, SvgInkKey), ui.Paragraph>
+  static final LinkedHashMap<(String, int), SvgShape> _shapes = LinkedHashMap();
+  static final LinkedHashMap<(String, int, SvgInkKey), ui.Paragraph>
   _paragraphs = LinkedHashMap();
+
+  /// A number for each text style, alike styles alike: kept on the style
+  /// object, so a style a styler keeps is hashed once, not at every look-up.
+  static final Expando<int> _ids = Expando();
+  static final Map<ui.TextStyle, int> _idsByStyle = {};
+
+  static int _idOf(ui.TextStyle style) =>
+      _ids[style] ??= _idsByStyle.putIfAbsent(style, () => _idsByStyle.length);
 
   /// How many paragraphs are kept, for tests.
   static int get keptParagraphs => _paragraphs.length;
 
   /// The shape of [text] in [style], if kept.
   static SvgShape? shapeOf(String text, ui.TextStyle style) {
-    final key = (text, style);
+    final key = (text, _idOf(style));
     final known = _shapes.remove(key);
     if (known != null) _shapes[key] = known;
     return known;
   }
 
   static void keepShape(String text, ui.TextStyle style, SvgShape shape) {
-    _shapes[(text, style)] = shape;
+    _shapes[(text, _idOf(style))] = shape;
     if (_shapes.length > maxShapes) _shapes.remove(_shapes.keys.first);
   }
 
@@ -53,7 +60,7 @@ final class SvgShapeCache {
     ui.TextStyle style,
     SvgInkKey ink,
   ) {
-    final key = (text, style, ink);
+    final key = (text, _idOf(style), ink);
     final known = _paragraphs.remove(key);
     if (known != null) _paragraphs[key] = known;
     return known;
@@ -65,7 +72,7 @@ final class SvgShapeCache {
     SvgInkKey ink,
     ui.Paragraph paragraph,
   ) {
-    _paragraphs[(text, style, ink)] = paragraph;
+    _paragraphs[(text, _idOf(style), ink)] = paragraph;
     if (_paragraphs.length <= maxParagraphs) return;
     final oldest = _paragraphs.keys.first;
     _paragraphs.remove(oldest)?.dispose();

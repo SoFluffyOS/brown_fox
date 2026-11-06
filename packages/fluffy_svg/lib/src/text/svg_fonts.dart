@@ -62,6 +62,9 @@ final class PlatformSvgFonts implements SvgFonts {
   final String serif;
   final String monospace;
 
+  /// Text styles made since the process started; for tests.
+  static int stylesMade = 0;
+
   @override
   SvgTextStyler stylerFor(AtomTable atoms) => _PlatformStyler(atoms, this);
 }
@@ -93,8 +96,22 @@ final class _PlatformStyler implements SvgSettledStyler {
   @override
   List<SvgFaceStretch> faces(String text, ComputedStyle style) => const [];
 
+  /// The black text styles of computed styles, which text is shaped and
+  /// measured with, kept for every picture over the same atoms.
+  static final Expando<Map<PlatformSvgFonts, Expando<ui.TextStyle>>>
+  _blackByAtoms = Expando();
+
+  late final Expando<ui.TextStyle> _black =
+      (_blackByAtoms[atoms] ??= {})[fonts] ??= Expando();
+
   @override
   ui.TextStyle textStyle(ComputedStyle style, {required int color}) {
+    if (color != 0xFF000000) return _made(style, color);
+    return _black[style] ??= _made(style, color);
+  }
+
+  ui.TextStyle _made(ComputedStyle style, int color) {
+    PlatformSvgFonts.stylesMade++;
     final (family, fallback) = _familiesOf(style.fontFamilyAtom);
     return ui.TextStyle(
       color: ui.Color(color),

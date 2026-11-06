@@ -640,5 +640,17 @@ void main() {
       // The line-through, stroked green, a third of the way up.
       expect(px.near(25, 32, 0xFF008000, tolerance: 40), isTrue);
     });
+
+    test('the text style text is shaped in is made once for each style, for '
+        'every picture set in the same fonts', () async {
+      const source =
+          '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="40">'
+          '<text x="5" y="20" font-size="10">passing</text>'
+          '<text x="5" y="30" font-size="10" dx="1 1">passing</text></svg>';
+      await renderSvg(source);
+      final before = PlatformSvgFonts.stylesMade;
+      await renderSvg(source);
+      expect(PlatformSvgFonts.stylesMade, before);
+    });
   });
 }
