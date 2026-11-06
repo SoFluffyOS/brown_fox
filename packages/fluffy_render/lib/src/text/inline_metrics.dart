@@ -222,6 +222,11 @@ final class InlineMetrics {
         _ => _normal(font(style)),
       };
 
+  /// The normal line height of the font of [style], read without keeping
+  /// it, so a style still being built may be asked: what `lh` stands for
+  /// under `line-height: normal`.
+  double normalLineHeight(ComputedStyle style) => _normal(_inCss(style));
+
   static double _normal(RoundedFont font) =>
       font.ascent + font.descent + font.lineGap;
 

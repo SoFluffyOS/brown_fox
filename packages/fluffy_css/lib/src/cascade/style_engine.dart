@@ -396,6 +396,13 @@ final class StyleEngine implements StyleInvalidation {
   MediaEnvironment _environment;
   var _rootFontSize = _defaultRootFontSize;
 
+  /// The style of the root element, whose line height `rlh` stands for;
+  /// `null` before the root is styled.
+  ComputedStyle? _rootStyle;
+
+  /// Whether the element being styled is the root.
+  var _stylingRoot = false;
+
   /// The colour scheme each element is in, for the system colors and
   /// `light-dark()` colors it uses.
   late final ColorSchemes colorSchemes = ColorSchemes(
@@ -1736,6 +1743,12 @@ final class StyleEngine implements StyleInvalidation {
   /// element being styled. Without one, `1ch` is [defaultChEms] of the
   /// font size.
   double Function(ComputedStyle font)? zeroAdvance;
+
+  /// The normal line height of the font of a style, in pixels, which `lh`
+  /// resolves against when the line height is `normal`; read at once as
+  /// [zeroAdvance] is, and restyled with it when the fonts change. Without
+  /// one it is [defaultLineHeightEms] of the font size.
+  double Function(ComputedStyle font)? normalLineHeight;
 
   /// Whether a style read [zeroAdvance], so a change of the page's fonts
   /// restyles it.
@@ -3764,6 +3777,7 @@ final class StyleEngine implements StyleInvalidation {
       _second[prop] = parent.pxOf(prop);
     }
     _styledNode = node;
+    _stylingRoot = isRoot;
     _usedContainerUnits = false;
     _readZeroAdvance = false;
     _tookFromParent = false;
@@ -3773,8 +3787,10 @@ final class StyleEngine implements StyleInvalidation {
       false => _rootFontSize,
     };
     final parentFont = parent.fontSize;
+    var lineAt = -1;
     for (var index = 0; index < _assignedProps.length; index++) {
       final prop = _assignedProps[index];
+      if (prop == Prop.lineHeight) lineAt = index;
       if (!_isFirstAssigned(prop)) continue;
       _assign(prop, _assignedValues[index], parent, parentFont, rootFont);
     }
@@ -3788,9 +3804,20 @@ final class StyleEngine implements StyleInvalidation {
       ),
     );
     final fontSize = _second[Prop.fontSize];
+    // The line height comes before what `lh` in the rest reads; the last
+    // one set is the one that holds.
+    if (lineAt >= 0) {
+      _assign(
+        Prop.lineHeight,
+        _assignedValues[lineAt],
+        parent,
+        fontSize,
+        rootFont,
+      );
+    }
     for (var index = 0; index < _assignedProps.length; index++) {
       final prop = _assignedProps[index];
-      if (_isFirstAssigned(prop)) continue;
+      if (_isFirstAssigned(prop) || prop == Prop.lineHeight) continue;
       _assign(
         _assignedProps[index],
         _assignedValues[index],
@@ -3807,9 +3834,15 @@ final class StyleEngine implements StyleInvalidation {
     }
     final id = pool.intern(_kinds, _first, _second);
     if (isRoot) {
-      final fontSize = pool[id].fontSize;
-      if (fontSize != _rootFontSize) _shareCache.clear();
+      final root = pool[id];
+      final fontSize = root.fontSize;
+      final lineMoved = switch (_rootStyle) {
+        final before? => !_sameLineHeight(before, root),
+        null => false,
+      };
+      if (fontSize != _rootFontSize || lineMoved) _shareCache.clear();
       _rootFontSize = fontSize;
+      _rootStyle = root;
     }
     // A style that measured `ch` is not shared: its element is restyled
     // alone when the fonts change.
@@ -4114,7 +4147,12 @@ final class StyleEngine implements StyleInvalidation {
     double fontSize,
     double rootFont, {
     double? chWidth,
+    ComputedStyle? parent,
   }) {
+    final (lineHeight, rootLineHeight) = switch ((math.usesLh, parent)) {
+      (true, final from?) => _lineHeights(prop, from),
+      _ => (null, null),
+    };
     final (containerWidth, containerHeight) = switch (math.usesContainerUnits) {
       true => _containerBasis(),
       false => (0.0, 0.0),
@@ -4127,6 +4165,8 @@ final class StyleEngine implements StyleInvalidation {
       containerWidth: containerWidth,
       containerHeight: containerHeight,
       chWidth: chWidth,
+      lineHeight: lineHeight,
+      rootLineHeight: rootLineHeight,
     );
     _kinds[prop] = ValueKind.length;
     if (!resolved.hasPercent || prop == Prop.fontSize) {
@@ -4150,6 +4190,45 @@ final class StyleEngine implements StyleInvalidation {
       true => measure(parent),
       false => measure(_styling),
     };
+  }
+
+  /// What `lh` and `rlh` in [prop] of the element being styled stand for:
+  /// the parent's line height for `font-size` and `line-height`, its own
+  /// otherwise, and the root's, its own on the root.
+  (double, double) _lineHeights(int prop, ComputedStyle parent) {
+    final ofParent = prop == Prop.fontSize || prop == Prop.lineHeight;
+    final own = switch (ofParent) {
+      true => _lineHeightOf(parent),
+      false => _lineHeightOf(_styling),
+    };
+    final root = switch ((_stylingRoot, _rootStyle)) {
+      (true, _) => own,
+      (false, final style?) => _lineHeightOf(style),
+      (false, null) => defaultLineHeightEms * _rootFontSize,
+    };
+    return (own, root);
+  }
+
+  static bool _sameLineHeight(ComputedStyle one, ComputedStyle other) =>
+      one.kindOf(Prop.lineHeight) == other.kindOf(Prop.lineHeight) &&
+      one.numberOf(Prop.lineHeight) == other.numberOf(Prop.lineHeight) &&
+      one.pxOf(Prop.lineHeight) == other.pxOf(Prop.lineHeight) &&
+      one.fontSize == other.fontSize;
+
+  /// The computed line height of [style] in pixels, the font's own for
+  /// `normal`, as Chrome resolves `lh` against it.
+  double _lineHeightOf(ComputedStyle style) {
+    switch (style.kindOf(Prop.lineHeight)) {
+      case ValueKind.number:
+        return style.numberOf(Prop.lineHeight) * style.fontSize;
+      case ValueKind.length:
+        return style.pxOf(Prop.lineHeight);
+    }
+    final measure = normalLineHeight;
+    if (measure == null) return defaultLineHeightEms * style.fontSize;
+    _readZeroAdvance = true;
+    if (_styledNode >= 0) _zeroReaders.add(_styledNode);
+    return measure(style);
   }
 
   /// What container query units of the element being styled measure
@@ -4239,7 +4318,14 @@ final class StyleEngine implements StyleInvalidation {
           false => null,
         };
         if (value.math case final math?) {
-          _assignMath(prop, math, fontSize, rootFont, chWidth: chWidth);
+          _assignMath(
+            prop,
+            math,
+            fontSize,
+            rootFont,
+            chWidth: chWidth,
+            parent: parent,
+          );
           if (prop == Prop.fontSize) _first[prop] = FontSizes.absolute;
           return;
         }

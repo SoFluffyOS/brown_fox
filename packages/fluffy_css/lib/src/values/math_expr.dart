@@ -16,6 +16,8 @@ sealed class MathExpr {
     double containerWidth = 0,
     double containerHeight = 0,
     double? chWidth,
+    double? lineHeight,
+    double? rootLineHeight,
   });
 
   /// The value against a percentage [basis]; leaves must be resolved.
@@ -30,7 +32,15 @@ sealed class MathExpr {
   /// Whether a `ch` appears anywhere in the expression, which the width of
   /// the element's font resolves.
   bool get usesCh;
+
+  /// Whether an `lh` or `rlh` appears anywhere in the expression, which the
+  /// line heights of the element and the root resolve.
+  bool get usesLh;
 }
+
+/// What `1lh` is taken to be without the element's font: the normal line
+/// height, in ems.
+const double defaultLineHeightEms = 1.2;
 
 /// What `1ch` is taken to be without the element's font: the advance of
 /// `0` in the default sans-serif font, in ems.
@@ -48,6 +58,8 @@ final class MathLinear extends MathExpr {
     this.cqw = 0,
     this.cqh = 0,
     this.ch = 0,
+    this.lh = 0,
+    this.rlh = 0,
   });
 
   final double percent;
@@ -62,6 +74,10 @@ final class MathLinear extends MathExpr {
   /// How many advances of `0` in the element's font.
   final double ch;
 
+  /// How many line heights of the element and of the root: `lh`, `rlh`.
+  final double lh;
+  final double rlh;
+
   @override
   MathExpr resolved(
     double fontSize,
@@ -71,6 +87,8 @@ final class MathLinear extends MathExpr {
     double containerWidth = 0,
     double containerHeight = 0,
     double? chWidth,
+    double? lineHeight,
+    double? rootLineHeight,
   }) => MathLinear(
     percent: percent,
     px:
@@ -81,7 +99,9 @@ final class MathLinear extends MathExpr {
         vh * viewportHeight / 100 +
         cqw * containerWidth / 100 +
         cqh * containerHeight / 100 +
-        ch * (chWidth ?? defaultChEms * fontSize),
+        ch * (chWidth ?? defaultChEms * fontSize) +
+        lh * (lineHeight ?? defaultLineHeightEms * fontSize) +
+        rlh * (rootLineHeight ?? defaultLineHeightEms * rootFontSize),
   );
 
   @override
@@ -89,6 +109,9 @@ final class MathLinear extends MathExpr {
 
   @override
   bool get usesCh => ch != 0;
+
+  @override
+  bool get usesLh => lh != 0 || rlh != 0;
 
   @override
   double evaluate(double basis) => percent * basis / 100 + px;
@@ -117,6 +140,8 @@ final class MathSum extends MathExpr {
     double containerWidth = 0,
     double containerHeight = 0,
     double? chWidth,
+    double? lineHeight,
+    double? rootLineHeight,
   }) => MathSum(
     first.resolved(
       fontSize,
@@ -126,6 +151,8 @@ final class MathSum extends MathExpr {
       containerWidth: containerWidth,
       containerHeight: containerHeight,
       chWidth: chWidth,
+      lineHeight: lineHeight,
+      rootLineHeight: rootLineHeight,
     ),
     second.resolved(
       fontSize,
@@ -135,6 +162,8 @@ final class MathSum extends MathExpr {
       containerWidth: containerWidth,
       containerHeight: containerHeight,
       chWidth: chWidth,
+      lineHeight: lineHeight,
+      rootLineHeight: rootLineHeight,
     ),
     sign,
   );
@@ -152,6 +181,9 @@ final class MathSum extends MathExpr {
 
   @override
   bool get usesCh => first.usesCh || second.usesCh;
+
+  @override
+  bool get usesLh => first.usesLh || second.usesLh;
 
   @override
   String toString() => '($first ${sign > 0 ? '+' : '-'} $second)';
@@ -173,6 +205,8 @@ final class MathScale extends MathExpr {
     double containerWidth = 0,
     double containerHeight = 0,
     double? chWidth,
+    double? lineHeight,
+    double? rootLineHeight,
   }) => MathScale(
     inner.resolved(
       fontSize,
@@ -182,6 +216,8 @@ final class MathScale extends MathExpr {
       containerWidth: containerWidth,
       containerHeight: containerHeight,
       chWidth: chWidth,
+      lineHeight: lineHeight,
+      rootLineHeight: rootLineHeight,
     ),
     factor,
   );
@@ -197,6 +233,9 @@ final class MathScale extends MathExpr {
 
   @override
   bool get usesCh => inner.usesCh;
+
+  @override
+  bool get usesLh => inner.usesLh;
 
   @override
   String toString() => '($inner * $factor)';
@@ -221,6 +260,8 @@ final class MathFunction extends MathExpr {
     double containerWidth = 0,
     double containerHeight = 0,
     double? chWidth,
+    double? lineHeight,
+    double? rootLineHeight,
   }) => MathFunction(name, [
     for (final argument in arguments)
       argument.resolved(
@@ -231,6 +272,8 @@ final class MathFunction extends MathExpr {
         containerWidth: containerWidth,
         containerHeight: containerHeight,
         chWidth: chWidth,
+        lineHeight: lineHeight,
+        rootLineHeight: rootLineHeight,
       ),
   ]);
 
@@ -286,6 +329,9 @@ final class MathFunction extends MathExpr {
 
   @override
   bool get usesCh => arguments.any((argument) => argument.usesCh);
+
+  @override
+  bool get usesLh => arguments.any((argument) => argument.usesLh);
 
   @override
   String toString() => '$name(${arguments.join(', ')})';

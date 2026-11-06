@@ -98,6 +98,9 @@ final class CssValue {
   /// Whether the value needs the width of `0` in the element's font.
   bool get usesCh => ch != 0 || (math?.usesCh ?? false);
 
+  /// Whether the value needs the line height of the element or the root.
+  bool get usesLh => math?.usesLh ?? false;
+
   /// Whether the value needs the size of the element's container.
   bool get usesContainerUnits =>
       cqw != 0 || cqh != 0 || (math?.usesContainerUnits ?? false);

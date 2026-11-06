@@ -281,6 +281,7 @@ stylev.lineClamp.values
 stylev.boxOrient.values
 stylev.display.webkitBox
 layout.lineClamp.heights
+gcs.lhUnit
 gcs.sheet
 gcs.class
 gcs.getPropertyValue

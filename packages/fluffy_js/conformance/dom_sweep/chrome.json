@@ -281,6 +281,7 @@
   "stylev.boxOrient.values": "[\"vertical vertical\",\"horizontal horizontal\",\"inline-axis horizontal\",\"block-axis vertical\",\" horizontal\"]",
   "stylev.display.webkitBox": "[\"-webkit-box -webkit-box\",\"-webkit-inline-box -webkit-inline-box\"]",
   "layout.lineClamp.heights": "[[40,40],[60,60],[48,48]]",
+  "gcs.lhUnit": "[\"20px 21px 14px 20px\",\"45px 0px 15px 22.5px\",\"19.5px 0px 13px 19.5px\",\"36px 0px 18px 36px\",\"30px 0px 16px 18px\"]",
   "gcs.sheet": "\"1px\"",
   "gcs.class": "\"rgb(255, 0, 0)\"",
   "gcs.getPropertyValue": "[\"3px\",\"3px\"]",

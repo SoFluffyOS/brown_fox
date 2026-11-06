@@ -199,10 +199,12 @@ abstract final class ValueParser {
         MathLinear(cqh: value),
       ]),
     ),
-    // A line height and cap height without the font: the normal line
-    // height and the cap height of the default sans-serif font.
-    'lh' => CssValue(ValueKind.length, em: value * 1.2),
-    'rlh' => CssValue(ValueKind.length, rem: value * 1.2),
+    // Line heights are known once the element's is: kept as expressions
+    // the cascade resolves.
+    'lh' => CssValue(ValueKind.length, math: MathLinear(lh: value)),
+    'rlh' => CssValue(ValueKind.length, math: MathLinear(rlh: value)),
+    // A cap height without the font: the cap height of the default
+    // sans-serif font.
     'cap' => CssValue(ValueKind.length, em: value * 0.7),
     'rcap' => CssValue(ValueKind.length, rem: value * 0.7),
     'ic' => CssValue(ValueKind.length, em: value),

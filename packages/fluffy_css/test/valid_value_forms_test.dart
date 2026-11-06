@@ -20,8 +20,16 @@ void main() {
 
   test('newer length units', () {
     expect(value('width', '10Q', Prop.width).px, closeTo(9.449, 0.001));
-    expect(value('width', '10lh', Prop.width).em, closeTo(12, 0.001));
-    expect(value('width', '2rlh', Prop.width).rem, closeTo(2.4, 0.001));
+    // Line heights are resolved by the cascade, 1.2em and 1.2rem without
+    // one.
+    final lines = value('width', '10lh', Prop.width);
+    expect(lines.usesLh, isTrue);
+    expect(lines.math?.resolved(10, 20, 0, 0).evaluate(0), closeTo(120, 1e-9));
+    final rootLines = value('width', '2rlh', Prop.width);
+    expect(
+      rootLines.math?.resolved(10, 20, 0, 0).evaluate(0),
+      closeTo(48, 1e-9),
+    );
     expect(value('width', '3cap', Prop.width).em, closeTo(2.1, 0.001));
     expect(value('width', '4ic', Prop.width).em, 4);
   });

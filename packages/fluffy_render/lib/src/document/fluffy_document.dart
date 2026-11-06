@@ -189,7 +189,10 @@ final class FluffyDocument extends ChangeNotifier {
           // view lays out again once the frame is done.
           ..onLayoutStale = () => scheduleMicrotask(notifyChanged);
     layout.onScrolled = _timelinesScrolled;
-    styles.zeroAdvance = layout.text.zeroAdvance;
+    styles
+      ..zeroAdvance = layout.text.zeroAdvance
+      ..normalLineHeight = (style) =>
+          layout.text.freshBoxes.normalLineHeight(style);
     _chFonts = fonts.version;
   }
 
