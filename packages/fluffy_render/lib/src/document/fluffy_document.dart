@@ -201,7 +201,7 @@ final class FluffyDocument extends ChangeNotifier {
   void _remeasureCh() {
     if (_chFonts == fonts.version) return;
     _chFonts = fonts.version;
-    if (styles.readsZeroAdvance) styles.flagAll();
+    styles.remeasureZeroAdvance();
   }
 
   /// A scroll moved what animations on scroll timelines show: values only

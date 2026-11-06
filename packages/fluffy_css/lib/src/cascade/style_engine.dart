@@ -1674,7 +1674,22 @@ final class StyleEngine implements StyleInvalidation {
 
   /// Whether a style read [zeroAdvance], so a change of the page's fonts
   /// restyles it.
-  bool readsZeroAdvance = false;
+  bool get readsZeroAdvance => _zeroReaders.isNotEmpty;
+
+  /// The elements whose styles read [zeroAdvance].
+  final Set<int> _zeroReaders = {};
+
+  /// Whether the element being styled read [zeroAdvance].
+  var _readZeroAdvance = false;
+
+  /// Flags the elements whose styles measured `ch` to be restyled, for when
+  /// the page's fonts changed and `0` may have another width.
+  void remeasureZeroAdvance() {
+    for (final node in _zeroReaders) {
+      if (node >= arena.length || !arena.isElement(node)) continue;
+      arena.markDirty(node, DirtyFlags.style);
+    }
+  }
 
   /// Whether any element writes in vertical lines, so layout must look for
   /// boxes whose lines run across their parent's.
@@ -3685,6 +3700,7 @@ final class StyleEngine implements StyleInvalidation {
     }
     _styledNode = node;
     _usedContainerUnits = false;
+    _readZeroAdvance = false;
     _tookFromParent = false;
     _sawAnchorFunction = false;
     final rootFont = switch (isRoot) {
@@ -3730,7 +3746,9 @@ final class StyleEngine implements StyleInvalidation {
       if (fontSize != _rootFontSize) _shareCache.clear();
       _rootFontSize = fontSize;
     }
-    if (shareable && !_usedContainerUnits) {
+    // A style that measured `ch` is not shared: its element is restyled
+    // alone when the fonts change.
+    if (shareable && !_usedContainerUnits && !_readZeroAdvance) {
       if (_shareCache.length >= _maxShared) _shareCache.clear();
       _shareCache[shareKey] = _SharedStyle(
         parentStyleId,
@@ -4040,7 +4058,8 @@ final class StyleEngine implements StyleInvalidation {
   double? _chWidth(int prop, ComputedStyle parent) {
     final measure = zeroAdvance;
     if (measure == null) return null;
-    readsZeroAdvance = true;
+    _readZeroAdvance = true;
+    if (_styledNode >= 0) _zeroReaders.add(_styledNode);
     return switch (prop == Prop.fontSize) {
       true => measure(parent),
       false => measure(_styling),

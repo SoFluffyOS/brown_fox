@@ -41,4 +41,21 @@ void main() {
     expect(doc.boxOf('a').width, 100);
     expect(doc.boxOf('b').width, 30);
   });
+
+  test('ch is measured again when the page\'s fonts change', () {
+    // nextjs sized max-width: 32ch in the fallback font its web font
+    // stood in for until it arrived, and kept that: the elements that
+    // measured ch were not restyled, and their siblings shared the style.
+    final doc = layoutHtml(
+      '<!DOCTYPE html><body style="margin:0;font:10px/1 Ahem">'
+      '<div id="a" style="width:2ch;height:1px"></div>'
+      '<div id="b" style="width:2ch;height:1px"></div>',
+    );
+    expect(doc.boxOf('a').width, 20);
+    doc.styles.zeroAdvance = (font) => 15;
+    doc.fonts.alias('Arrived', 'Ahem');
+    doc.pump(400, 600);
+    expect(doc.boxOf('a').width, 30);
+    expect(doc.boxOf('b').width, 30);
+  });
 }
