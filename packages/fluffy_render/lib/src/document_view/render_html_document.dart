@@ -929,8 +929,10 @@ class RenderHtmlDocument extends RenderBox
 
   void _scheduleRelease() {
     if (_editable) return;
-    if (!_source.releasable || !_source.isLoaded || _release != null) return;
-    final wait = switch (_slots.isEmpty && !_source.streaming) {
+    if (!_source.isLoaded || _release != null) return;
+    final wait = switch (_slots.isEmpty &&
+        !_source.streaming &&
+        _source.releasable) {
       true => Duration.zero,
       false => settleTime,
     };
@@ -949,6 +951,14 @@ class RenderHtmlDocument extends RenderBox
     final selecting = _pieces.any((piece) => piece?.range != null);
     if (selecting) return;
     final document = _source.document;
+    if (!_source.releasable) {
+      // A page too long to make again keeps its document, but not the
+      // paragraphs its picture was drawn from: tens of kilobytes of native
+      // memory each, up to the pool's bound for every such view, made again
+      // only if the page is read or drawn anew.
+      document.layout.paragraphs.clear();
+      return;
+    }
     _shownTextAtRest = shownText;
     _linksAtRest = _readLinks(document);
     _tablesAtRest = DocumentTables.read(document);
