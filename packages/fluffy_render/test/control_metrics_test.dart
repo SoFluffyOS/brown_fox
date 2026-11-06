@@ -97,6 +97,39 @@ void main() {
     expect(document.boxOf('c').height, 20);
   });
 
+  test('a select drawn with appearance none and a normal line height is '
+      'its font\'s ascent and descent tall, without the line gap, as Chrome '
+      'draws it', () async {
+    const liberation =
+        '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf';
+    if (!File(liberation).existsSync()) {
+      markTestSkipped('Liberation Sans is not installed');
+      return;
+    }
+    final loader = FontLoader('LiberationSans')
+      ..addFont(
+        Future.value(ByteData.sublistView(File(liberation).readAsBytesSync())),
+      );
+    await loader.load();
+    final document = FluffyDocument(
+      fonts: FontResolver(
+        sansSerif: 'LiberationSans',
+        serif: 'LiberationSans',
+        monospace: 'LiberationSans',
+      ),
+    );
+    const select = 'appearance:none;padding:0;border:0;font:sans-serif';
+    document.loadString(
+      '<select id="a" style="$select;font-size:16px"><option>x</option>'
+      '</select><select id="b" style="$select;font-size:24px"><option>x'
+      '</option></select>',
+    );
+    document.pump(800, 600);
+    // Chrome 155: 14 and 3, 22 and 5, where the normal line is 18 and 28.
+    expect(document.boxOf('a').height, 17);
+    expect(document.boxOf('b').height, 27);
+  });
+
   test('an input button with its native look ignores line-height', () {
     final document = layoutHtml(
       '<input id="a" type="submit" value="x" style="line-height:60px">'

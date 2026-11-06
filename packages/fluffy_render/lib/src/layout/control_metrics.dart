@@ -120,11 +120,19 @@ final class ControlMetrics {
     final metrics = _metrics();
     final font = metrics.font(style);
     // Drawn by the page with `appearance: none`, it is its text alone: no
-    // room for an arrow, on the line height the page gives it.
+    // room for an arrow, on the line height the page gives it, or with a
+    // normal one its font's ascent and descent without the line gap.
     if (style.keywordOf(Prop.appearance) == Kw.none) {
+      final normal = switch (style.kindOf(Prop.lineHeight)) {
+        ValueKind.number || ValueKind.length => false,
+        _ => true,
+      };
       return (
         width: metrics.units.ceilWhole(widestOption),
-        height: metrics.lineHeight(style),
+        height: switch (normal) {
+          true => font.ascent + font.descent,
+          false => metrics.lineHeight(style),
+        },
         ratio: false,
       );
     }
