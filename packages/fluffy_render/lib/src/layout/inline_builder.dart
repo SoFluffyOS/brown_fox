@@ -1717,7 +1717,7 @@ final class InlineBuilder {
     }
     var text = out.toString();
     if (text.isEmpty) return;
-    text = _transform(text, style.textTransform);
+    text = _transform(text, style.textTransform, node);
     text = _detachedSelector(text);
     // A space the text before ends in, before a mark a line wraps before
     // in Chrome, lets the line wrap as one within the text does
@@ -1938,7 +1938,7 @@ final class InlineBuilder {
           preserveSpaces: true,
         );
         final text = _withBreaks(
-          _transform(out.toString(), style.textTransform),
+          _transform(out.toString(), style.textTransform, node),
           style,
         );
         script.addText(text);
@@ -2416,12 +2416,12 @@ final class InlineBuilder {
         text.substring(cut);
   }
 
-  String _transform(String text, int transform) {
+  String _transform(String text, int transform, int node) {
     switch (transform) {
       case Kw.uppercase:
-        return text.toUpperCase();
+        return TextTransform.upper(text, turkic: _isTurkic(node, text));
       case Kw.lowercase:
-        return text.toLowerCase();
+        return TextTransform.lower(text, turkic: _isTurkic(node, text));
       case Kw.capitalize:
         final out = StringBuffer();
         for (var index = 0; index < text.length; index++) {
@@ -2436,6 +2436,24 @@ final class InlineBuilder {
         return out.toString();
     }
     return text;
+  }
+
+  /// Whether [text] of [node] holds an i its language, Turkish or
+  /// Azerbaijani, cases with or without a dot of its own.
+  bool _isTurkic(int node, String text) {
+    if (!TextTransform.hasDottedI(text)) return false;
+    final arena = engine.arena;
+    final langAtom = arena.atoms.intern('lang');
+    for (
+      var cursor = node;
+      cursor != DocumentArena.noNode;
+      cursor = arena.flatParent(cursor)
+    ) {
+      if (arena.attribute(cursor, langAtom) case final declared?) {
+        return TextTransform.isTurkic(declared);
+      }
+    }
+    return false;
   }
 
   /// Ends the paragraph, resolving trailing breaks, and returns its script.

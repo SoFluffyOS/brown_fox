@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>special casing in text-transform</title>
+<style>
+body { margin: 0; padding: 8px; width: 784px; font-family: 'Liberation Sans'; font-size: 16px; }
+p { margin: 0 0 6px; }
+.u { text-transform: uppercase; } .c { text-transform: capitalize; } .l { text-transform: lowercase; }
+</style></head><body>
+<p><span class="u" id="a1">Straße groß</span><span id="a2">x</span></p>
+<p><span class="u" id="b1">ﬁne ﬂow eﬀort ﬃx ﬆop</span><span id="b2">x</span></p>
+<p><span class="c" id="c1">ßa ﬁne ﬂat</span><span id="c2">x</span></p>
+<p><span class="l" id="d1">İSTANBUL</span><span id="d2">x</span></p>
+<p style="width:120px"><span class="u" id="e1">straße straße straße straße straße</span><span id="e2">x</span></p>
+<p><span class="u" id="f1" style="white-space:pre">groß  maß</span><span id="f2">x</span></p>
+<p lang="tr"><span class="u" id="g1">istanbul iyi</span><span id="g2">x</span></p>
+<p lang="az-Latn"><span class="l" id="h1">IŞIQ İLDIZ</span><span id="h2">x</span></p>
+<p lang="en"><span class="u" id="i1">istanbul iyi</span><span id="i2">x</span></p>
+</body></html>

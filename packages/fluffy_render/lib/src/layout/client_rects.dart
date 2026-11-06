@@ -10,6 +10,7 @@ import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
 import 'package:fluffy_render/src/layout/line_break_rules.dart';
 import 'package:fluffy_render/src/layout/preserved_space.dart';
+import 'package:fluffy_render/src/layout/text_transform.dart';
 import 'package:fluffy_render/src/layout/three_d_space.dart';
 import 'package:fluffy_render/src/layout/transform_list.dart';
 import 'package:fluffy_render/src/layout/transform_matrix.dart';
@@ -1015,6 +1016,7 @@ final class ClientRects {
     final marksSpaces =
         !breaksAll && engine.style(node).whiteSpace == Kw.normal;
     var seenWord = false;
+    final transform = engine.style(node).textTransform;
     // The character before, as the paragraph holds it, for the marks of
     // LineBreakRules.markPairs; none before a space that starts the text.
     var previous = -1;
@@ -1053,6 +1055,7 @@ final class ClientRects {
         true => 2,
         false => 1,
       };
+      shown += _casedExtra(transform, unit);
       if (marksWraps && WrapMarks.follows(raw, index)) shown++;
       final paired =
           !breaksAll &&
@@ -1076,6 +1079,26 @@ final class ClientRects {
   /// The offset into the text the paragraph shows for [node] of the preserved
   /// text before data offset [offset]: one unit for each character, but
   /// where a space is written as several, or a tab as eight spaces.
+  /// The code units more than one that `text-transform` writes [unit] in:
+  /// a capital `ß` is `SS`.
+  static int _casedExtra(int transform, int unit) => switch (transform) {
+    Kw.uppercase => TextTransform.upperExtra(unit),
+    Kw.lowercase => TextTransform.lowerExtra(unit),
+    _ => 0,
+  };
+
+  int _casedExtraBefore(int node, int offset) {
+    final transform = engine.style(node).textTransform;
+    if (transform != Kw.uppercase && transform != Kw.lowercase) return 0;
+    final raw = _arena.textOf(node);
+    final end = math.min(offset, raw.length);
+    var extra = 0;
+    for (var index = 0; index < end; index++) {
+      extra += _casedExtra(transform, raw.codeUnitAt(index));
+    }
+    return extra;
+  }
+
   int _preservedOffset(
     int node,
     int offset,
@@ -1097,7 +1120,8 @@ final class ClientRects {
     }
     if (whiteSpace != Kw.breakSpaces) {
       final joiners = _joinersBefore(node, offset);
-      return (offset + _blankLinesBefore(node, offset) + joiners).clamp(
+      final cased = _casedExtraBefore(node, offset);
+      return (offset + _blankLinesBefore(node, offset) + joiners + cased).clamp(
         0,
         length,
       );
