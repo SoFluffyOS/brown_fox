@@ -9,6 +9,7 @@ import 'package:fluffy_render/src/document_view/document_highlight.dart';
 import 'package:fluffy_render/src/document_view/document_range.dart';
 import 'package:fluffy_render/src/document_view/document_selection_delegate.dart';
 import 'package:fluffy_render/src/document_view/document_source.dart';
+import 'package:fluffy_render/src/document_view/document_table.dart';
 import 'package:fluffy_render/src/document_view/document_text.dart';
 import 'package:fluffy_render/src/document_view/editing/editing.dart';
 import 'package:fluffy_render/src/document_view/highlight_style.dart';
@@ -20,6 +21,7 @@ import 'package:fluffy_render/src/layout/layout.dart';
 import 'package:fluffy_render/src/paint/paint.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 /// Where a widget standing in for an element is, and how it was laid out.
@@ -354,6 +356,7 @@ class RenderHtmlDocument extends RenderBox
     _highlightMeasured = false;
     if (_highlight != null) _measureHighlight();
     markNeedsPaint();
+    _signalLayout();
     _readText(keptBefore: keptBefore);
     // A small page of text alone is drawn and let go of at once, so a frame
     // that lays out many, as a chat does as it opens, holds one document at
@@ -904,6 +907,7 @@ class RenderHtmlDocument extends RenderBox
   /// its links are.
   String? _shownTextAtRest;
   List<(Rect, String)> _linksAtRest = const [];
+  List<DocumentTable> _tablesAtRest = const [];
 
   /// How long a page with widgets keeps its document after it last laid
   /// out.
@@ -933,6 +937,7 @@ class RenderHtmlDocument extends RenderBox
     final document = _source.document;
     _shownTextAtRest = shownText;
     _linksAtRest = _readLinks(document);
+    _tablesAtRest = DocumentTables.read(document);
     for (final piece in _pieces) {
       piece?.rest();
     }
@@ -1009,6 +1014,43 @@ class RenderHtmlDocument extends RenderBox
       node = arena.parentIdx[node];
     }
     return null;
+  }
+
+  /// The innermost table at [position], in this box's coordinates, or
+  /// `null`. A page let go of at rest answers from the tables it recorded.
+  DocumentTable? tableAt(Offset position) {
+    if (!hasSize || !_laidOut) return null;
+    if (!_source.isLoaded) {
+      return DocumentTables.within(_tablesAtRest, position);
+    }
+    final laidOut = _laidOutDocument();
+    if (laidOut == null) return null;
+    return DocumentTables.at(laidOut, position);
+  }
+
+  /// The rows and cells of the table [node] of the document shown, or
+  /// `null` when [node] is not a table of it.
+  TableContent? tableContent(int node) {
+    final wasLoaded = _source.isLoaded;
+    final laidOut = _laidOutDocument();
+    if (laidOut == null) return null;
+    final content = TableContent.read(laidOut.arena, node);
+    if (!wasLoaded) _scheduleRelease();
+    return content;
+  }
+
+  /// Called after the frame in which the page was laid out again, so a
+  /// control anchored to a table or another box can find where it moved to.
+  VoidCallback? onLaidOut;
+  var _layoutSignalPending = false;
+
+  void _signalLayout() {
+    if (_layoutSignalPending || onLaidOut == null) return;
+    _layoutSignalPending = true;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      _layoutSignalPending = false;
+      if (attached) onLaidOut?.call();
+    });
   }
 
   String? _pressedLink;

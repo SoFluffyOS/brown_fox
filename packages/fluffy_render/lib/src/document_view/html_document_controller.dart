@@ -2,8 +2,10 @@ import 'dart:ui';
 
 import 'package:fluffy_html/fluffy_html.dart';
 import 'package:fluffy_render/src/document_view/document_range.dart';
+import 'package:fluffy_render/src/document_view/document_table.dart';
 import 'package:fluffy_render/src/document_view/editing/source_editor_handle.dart';
 import 'package:fluffy_render/src/document_view/render_html_document.dart';
+import 'package:flutter/foundation.dart' show ChangeNotifier, Listenable;
 
 /// Reads what an `HtmlDocumentView` given it shows, when its host asks:
 /// the builder of a document made from another format and what the
@@ -23,6 +25,20 @@ class HtmlDocumentController {
   /// The border box of the view's highlight in the view's coordinates, or
   /// `null` when it outlines nothing.
   Rect? get highlightRect => _render?.highlightRect;
+
+  /// The innermost table at [position] in the view's coordinates, or
+  /// `null`.
+  DocumentTable? tableAt(Offset position) => _render?.tableAt(position);
+
+  /// The rows and cells of [table], as it was found, or `null` when the
+  /// page changed so that it is no longer a table.
+  TableContent? tableContentOf(DocumentTable table) =>
+      _render?.tableContent(table.node);
+
+  /// Tells, after the frame, that the view was laid out again, as its
+  /// tables may then stand elsewhere.
+  Listenable get layouts => _layouts;
+  final _layouts = _LayoutSignal();
 
   /// Scrolls what holds the view until its highlight shows, when it does
   /// not already.
@@ -52,10 +68,18 @@ class HtmlDocumentController {
   void attachEditor(SourceEditorHandle? editor) => _editor = editor;
 
   /// The document view this controller reads, from its render object.
-  void attach(RenderHtmlDocument render) => _render = render;
+  void attach(RenderHtmlDocument render) {
+    _render = render..onLaidOut = _layouts.notify;
+  }
 
   /// Forgets [render] when it is the one read.
   void detach(RenderHtmlDocument render) {
-    if (identical(_render, render)) _render = null;
+    if (!identical(_render, render)) return;
+    render.onLaidOut = null;
+    _render = null;
   }
+}
+
+final class _LayoutSignal extends ChangeNotifier {
+  void notify() => notifyListeners();
 }

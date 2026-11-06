@@ -2,6 +2,8 @@ export 'package:fluffy_render/src/document_view/document_highlight.dart';
 export 'package:fluffy_render/src/document_view/document_range.dart';
 export 'package:fluffy_render/src/document_view/document_selection_delegate.dart';
 export 'package:fluffy_render/src/document_view/document_source.dart';
+export 'package:fluffy_render/src/document_view/document_table.dart'
+    show DocumentTable;
 export 'package:fluffy_render/src/document_view/document_text.dart';
 export 'package:fluffy_render/src/document_view/document_warm_up.dart';
 export 'package:fluffy_render/src/document_view/editing/editing.dart';
