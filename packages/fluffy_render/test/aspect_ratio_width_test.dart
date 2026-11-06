@@ -35,6 +35,17 @@ void main() {
     expect(doc.boxOf('f').width, closeTo(50 * 16 / 9, 0.01));
   });
 
+  test('a picture in a narrow row shrinks no narrower than its height and '
+      'ratio give it, its automatic minimum', () {
+    final doc = layoutHtml(
+      '<div style="display:flex;width:20px">'
+      '<svg id="s" viewBox="0 0 200 30" '
+      'style="height:15px;width:auto;overflow:visible">'
+      '</svg></div>',
+    );
+    expect(doc.boxOf('s').width, closeTo(100, 0.01));
+  });
+
   test('the ratio sizes a flex item that does not shrink', () {
     final doc = layoutHtml(
       '<div style="display:flex;width:300px">'

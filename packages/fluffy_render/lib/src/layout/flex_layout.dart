@@ -530,7 +530,11 @@ final class FlexLayouter {
     final contentMin = !hasMin && isRow && !isText && !style.clipsContent;
     if (hasMin) minimum = toBorderBox(style.lengthOf(minProp, basisBasis));
     if (contentMin) {
-      final content = engine.intrinsic.contentMinContent(item.node);
+      // A picture's content size comes through its ratio from a height it
+      // is given, as the spec's transferred size suggestion has it.
+      final content =
+          _widthFromHeight(item, percentHeight) ??
+          engine.intrinsic.contentMinContent(item.node);
       final specified = switch (style.kindOf(sizeProp) == ValueKind.length) {
         true => toBorderBox(style.lengthOf(sizeProp, basisBasis)),
         false => double.infinity,
