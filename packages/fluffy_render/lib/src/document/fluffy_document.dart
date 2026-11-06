@@ -1286,11 +1286,13 @@ final class FluffyDocument extends ChangeNotifier {
     if (animations.afterStyle()) _restyle(reach);
     animations.styledAFrame = true;
     styleMicros += styleClock.elapsedMicroseconds;
+    // The width of a box in a line is its fragments', which only a layout
+    // of what places it gives.
+    if (!_widthFollowsFromAbove(node)) return false;
     final waiting = arena.pipelineDirtyMask & DirtyFlags.layout != 0;
     final deferral = layout.deferral;
     final settled = deferral.isExact(node) || deferral.widthSettled(node);
     if (!waiting && settled) return true;
-    if (!_widthFollowsFromAbove(node)) return false;
     final clock = Stopwatch()..start();
     final mark = _layoutMark;
     deferral.widthOnly = true;

@@ -107,6 +107,23 @@ void main() {
     expect(doc.widthReads, 0);
   });
 
+  test('a box in a line already laid out is still left to a layout of '
+      'what places it: its width is its fragments\'', () {
+    final doc =
+        layoutHtml(
+            '<div><span id="inline" style="padding:1px">'
+            '<i style="display:inline-block;width:30px;height:10px"></i>'
+            '</span></div>',
+            css: _css,
+          )
+          ..pump(400, 600, visibleBottom: 600)
+          ..markPainted()
+          ..restyleSlice = const Duration(milliseconds: 8);
+    expect(doc.layout.deferral.isExact(doc.byId('inline')), isTrue);
+    expect(doc.layoutWidthFor(doc.byId('inline')), isFalse);
+    expect(doc.widthReads, 0);
+  });
+
   test('a box placed out of the flow is read at its own width', () {
     final doc = _grown(
       main:
