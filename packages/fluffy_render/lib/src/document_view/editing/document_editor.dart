@@ -396,9 +396,29 @@ class _DocumentEditorState extends State<DocumentEditor>
       _ => null,
     };
     if (down == null) return false;
-    final slot = layout.slotPassed(_extent, target, down: down);
+    final slot = layout.slotPassed(
+      _extent,
+      switch (_goesOn(layout, move, target)) {
+        true => target,
+        false => null,
+      },
+      down: down,
+    );
     if (slot == null) return false;
     return enter(slot, down: down);
+  }
+
+  /// Whether a caret moving to [target] goes on along the page: at the
+  /// first or last line of the page it stays where it is, or on its line,
+  /// and a block widget past it that way is the next place.
+  bool _goesOn(EditGeometry layout, CaretMove move, int? target) {
+    if (target == null || target == _extent) return false;
+    final vertical = move == CaretMove.lineUp || move == CaretMove.lineDown;
+    if (!vertical) return true;
+    final from = layout.caretRect(_extent);
+    final to = layout.caretRect(target);
+    if (from == null || to == null) return true;
+    return (to.top - from.top).abs() >= 1;
   }
 
   bool _delete(DeleteKey key) {

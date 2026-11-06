@@ -624,6 +624,40 @@ void main() {
     expect(entered, hasLength(2));
   });
 
+  testWidgets('arrows give the caret to a block widget first or last on the '
+      'page', (tester) async {
+    for (final (markdown, caret, key, down) in [
+      ('abc\n\n```\nx\n```', 1, LogicalKeyboardKey.arrowDown, true),
+      ('abc\n\n```\nx\n```', 3, LogicalKeyboardKey.arrowRight, true),
+      ('```\nx\n```\n\nabc', 12, LogicalKeyboardKey.arrowUp, false),
+      ('```\nx\n```\n\nabc', 10, LogicalKeyboardKey.arrowLeft, false),
+    ]) {
+      final controller = HtmlDocumentController();
+      final entered = <bool>[];
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(
+        _Host(
+          markdown,
+          controller: controller,
+          slotBuilder: (element) => switch (element.tag) {
+            'pre' => const HtmlSlot.block(SizedBox(height: 40)),
+            _ => null,
+          },
+          enterSlot: (node, {required down}) {
+            entered.add(down);
+            return true;
+          },
+        ),
+      );
+      controller
+        ..focusEditor()
+        ..selectSource((base: caret, extent: caret));
+      await tester.pump();
+      await _key(tester, key);
+      expect(entered, [down], reason: '$key in $markdown');
+    }
+  });
+
   testWidgets('keys pressed in a widget standing for an element are its own', (
     tester,
   ) async {
