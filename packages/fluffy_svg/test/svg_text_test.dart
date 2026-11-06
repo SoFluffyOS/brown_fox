@@ -331,6 +331,21 @@ void main() {
       expect(px.at(36, 20), white);
     });
 
+    test('a character turned by rotate down a vertical line turns about '
+        'where its em would start across a line, as in Chrome', () async {
+      final px = await renderSvg(
+        svg(
+          '<text x="50" y="10" writing-mode="tb" rotate="-90" '
+          'font-size="10">\u672C</text>',
+        ),
+        height: 40,
+      );
+      // The upright box, 45 to 55 across and 10.8 to 20.8 down, turned a
+      // quarter back about (45, 18.8): 37 to 47 across, 8.8 to 18.8 down.
+      expect(px.at(42, 14), black);
+      expect(px.at(57, 12), white);
+    });
+
     test('right-to-left characters down a vertical line are set as across '
         'one, in their order there, each turned by its own rotate', () async {
       final px = await renderSvg(

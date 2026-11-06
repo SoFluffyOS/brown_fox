@@ -2028,7 +2028,7 @@ final class SvgTextLayout {
     double drop,
   ) {
     final matrix = SvgAffine.translation(glyph.left, glyph.top);
-    if (glyph.rotate != 0) matrix.rotate(glyph.rotate * math.pi / 180);
+    if (glyph.rotate != 0) _turnDown(matrix, glyph, style);
     final metrics = paragraph.computeLineMetrics();
     final ascent = switch (metrics.isEmpty) {
       true => style.fontSize * 0.8,
@@ -2119,7 +2119,7 @@ final class SvgTextLayout {
         },
       };
       return (
-        matrix: _lineFrame(first),
+        matrix: _lineFrame(first, style),
         left: 0,
         right: first.advance,
         baseline: (ascent - descent) / 2 - first.shift,
@@ -2147,7 +2147,7 @@ final class SvgTextLayout {
     return (
       // Down a vertical line they run along it, characters turned or not.
       matrix: switch (first.vertical) {
-        true => _lineFrame(first),
+        true => _lineFrame(first, style),
         false => placed.matrix,
       },
       left: left,
@@ -2158,11 +2158,29 @@ final class SvgTextLayout {
     );
   }
 
+  /// Turns [matrix], at the place of [glyph] down a vertical line, by the
+  /// glyph's `rotate`: along a path about its place, otherwise, as Chrome
+  /// turns it, about where its em would start across a line, half an em
+  /// before the line and 0.88 em down it.
+  static void _turnDown(SvgAffine matrix, _Glyph glyph, ComputedStyle style) {
+    final angle = glyph.rotate * math.pi / 180;
+    if (glyph.path != DocumentArena.noNode) {
+      matrix.rotate(angle);
+      return;
+    }
+    final (x, y) = (-style.fontSize / 2, style.fontSize * 0.88);
+    matrix
+      ..translate(x, y)
+      ..rotate(angle)
+      ..translate(-x, -y);
+  }
+
   /// The space of the vertical line [glyph] stands on, turned so the line
   /// runs across it, from the glyph's place.
-  static Float64List _lineFrame(_Glyph glyph) {
-    final frame = SvgAffine.translation(glyph.left, glyph.top)
-      ..rotate(glyph.rotate * math.pi / 180 + math.pi / 2);
+  static Float64List _lineFrame(_Glyph glyph, ComputedStyle style) {
+    final frame = SvgAffine.translation(glyph.left, glyph.top);
+    if (glyph.rotate != 0) _turnDown(frame, glyph, style);
+    frame.rotate(math.pi / 2);
     if (glyph.scale != 1) frame.scale(glyph.scale, 1);
     return frame.storage;
   }
