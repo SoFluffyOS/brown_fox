@@ -390,6 +390,7 @@ final class BlockLayouter {
       }
     }
     var flexReadsHeight = true;
+    double? flexNatural;
     if (replaced == null && isFlex) {
       final (minimumHeight, maximumHeight) = switch (definiteHeight) {
         null => _heightRange(style, containingHeight, extraHeight, borderBox),
@@ -404,6 +405,7 @@ final class BlockLayouter {
         maxHeight: maximumHeight,
       );
       flexReadsHeight = engine.flex.readsOwnHeight;
+      flexNatural = engine.flex.naturalHeight;
     }
     if (replaced == null && isGrid) {
       contentHeight = engine.grid.layout(
@@ -501,7 +503,12 @@ final class BlockLayouter {
         };
       }
     }
-    store.flowHeight[node] = contentHeight;
+    // A flex container set to a height still records what its items take,
+    // which its own automatic minimum as a column item reads.
+    store.flowHeight[node] = switch ((flexNatural, definiteHeight)) {
+      (final natural?, _?) => natural,
+      _ => contentHeight,
+    };
     var finalContentHeight = definiteHeight ?? contentHeight;
     // A table's height is the least it takes: its rows grow it, here the
     // anonymous one around content that is no table part.

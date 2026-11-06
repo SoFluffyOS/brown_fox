@@ -35,6 +35,10 @@ final class _Item {
   /// The border-box height its content gives it, once measured.
   double content = double.nan;
 
+  /// The border-box height its content takes without its own set height:
+  /// a column item's automatic minimum is the smaller of the two.
+  double contentSuggestion = double.nan;
+
   double mainMarginStart = 0;
   double mainMarginEnd = 0;
   double crossMarginStart = 0;
@@ -61,6 +65,15 @@ final class _Item {
       hypothetical + mainMarginStart + mainMarginEnd;
   double get outerTarget => target + mainMarginStart + mainMarginEnd;
   double get outerCross => cross + crossMarginStart + crossMarginEnd;
+
+  /// The cross size its content takes, where a row stretched it ahead of
+  /// sizing its line.
+  double contentCross = double.nan;
+
+  double get outerContentCross => switch (contentCross.isNaN) {
+    true => outerCross,
+    false => contentCross + crossMarginStart + crossMarginEnd,
+  };
 }
 
 final class _Line {
@@ -217,7 +230,7 @@ final class FlexLayouter {
         }
     }
     deferral.flowY = flowY;
-    _lineCrossSizes(lines, containerCross, wraps);
+    final naturalCross = _lineCrossSizes(lines, containerCross, wraps);
     _alignContent(lines, containerCross, crossGap, style, wrapReverse);
     for (final line in lines) {
       _stretch(line, contentWidth, isRow);
@@ -283,6 +296,11 @@ final class FlexLayouter {
           (item) => item.grow == 0 && !item.autoMainStart && !item.autoMainEnd,
         );
     readsOwnHeight = !keepsItems;
+    naturalHeight = switch (isRow) {
+      true when !naturalCross.isNaN => naturalCross,
+      true => crossTotal,
+      false => mainTotal,
+    };
     return switch (isRow) {
       true => definiteHeight ?? crossTotal,
       false => definiteHeight ?? mainTotal,
@@ -293,6 +311,10 @@ final class FlexLayouter {
   /// height beyond holding them: set as the last thing [layout] does, so the
   /// caller reads its own container's answer right after the call.
   bool readsOwnHeight = true;
+
+  /// The height the items of the container last laid out take, whatever
+  /// height it is set to: read right after [layout], as [readsOwnHeight].
+  double naturalHeight = 0;
 
   static bool _startsItems(int justify) =>
       justify != Kw.flexEnd &&
@@ -984,6 +1006,10 @@ final class FlexLayouter {
         bfcRoot: true,
       );
       item.cross = engine.height(node);
+      item.contentCross = switch (forcedHeight) {
+        null => double.nan,
+        _ => engine.store.flowHeight[node] + item.metrics.extraHeight,
+      };
       item.baseline = engine.store.baseline[node];
       return;
     }
@@ -1096,14 +1122,20 @@ final class FlexLayouter {
       bfcRoot: true,
     );
     item.content = engine.height(item.node);
+    item.contentSuggestion =
+        engine.store.flowHeight[item.node] + item.metrics.extraHeight;
   }
 
   void _applyContent(_Item item) {
     if (item.basis.isNaN) item.basis = item.content;
     if (item.autoMinimum) {
+      final suggestion = switch (item.contentSuggestion.isNaN) {
+        true => item.content,
+        false => math.min(item.content, item.contentSuggestion),
+      };
       item.minMain = math.max(
         item.minMain,
-        math.min(item.content, item.maxMain),
+        math.min(suggestion, item.maxMain),
       );
     }
     item.hypothetical = math.min(
@@ -1133,7 +1165,13 @@ final class FlexLayouter {
     return alignment;
   }
 
-  void _lineCrossSizes(List<_Line> lines, double? containerCross, bool wraps) {
+  /// Sizes each line across and returns the lines' natural cross size, what
+  /// they take before a single line takes the container's own.
+  double _lineCrossSizes(
+    List<_Line> lines,
+    double? containerCross,
+    bool wraps,
+  ) {
     for (final line in lines) {
       var cross = 0.0;
       var ascent = 0.0;
@@ -1156,8 +1194,16 @@ final class FlexLayouter {
       line.cross = cross;
     }
     if (!wraps && lines.length == 1 && containerCross != null) {
-      lines.first.cross = containerCross;
+      final line = lines.first;
+      var natural = 0.0;
+      for (final item in line.items) {
+        natural = math.max(natural, item.outerContentCross);
+      }
+      natural = math.min(natural, line.cross);
+      line.cross = containerCross;
+      return natural;
     }
+    return double.nan;
   }
 
   void _alignContent(
