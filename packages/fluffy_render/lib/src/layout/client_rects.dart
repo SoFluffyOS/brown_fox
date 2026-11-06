@@ -640,10 +640,15 @@ final class ClientRects {
     final from = span.paragraphAt(
       _shown(node, span, start, text, marked: marked, indented: indented),
     );
-    final to = span.paragraphAt(
+    final shownEnd = span.paragraphAt(
       _shown(node, span, end, text, marked: marked, indented: indented),
       end: true,
     );
+    // The joiner after the span is one cluster with its last letter.
+    final to = switch (span.joinedAfter && shownEnd == span.end) {
+      true => shownEnd + 1,
+      false => shownEnd,
+    };
     final raised = _moved(parent, block);
     ui.Rect place(ui.Rect rect) => switch (transform) {
       true => _transformed(_inDocument(block, run, rect), parent),

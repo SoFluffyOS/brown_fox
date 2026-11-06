@@ -163,11 +163,17 @@ final class InlineSpan {
     this.end, {
     this.text = '',
     this.rooms = const [],
+    this.joinedAfter = false,
   });
 
   final int node;
   final int start;
   final int end;
+
+  /// Whether a zero-width joiner the paragraph holds right after [end]
+  /// keeps the span's last letter joined to the text after it: the text
+  /// engine shapes the two as one cluster, which the span's boxes take in.
+  final bool joinedAfter;
 
   /// What the paragraph holds for this span, whitespace collapsed, for text
   /// search. Empty when the span's text is not kept.

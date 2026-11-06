@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/layout/arabic_joining.dart';
 import 'package:fluffy_render/src/layout/baseline_shift.dart';
 import 'package:fluffy_render/src/layout/bidi_controls.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
@@ -1756,6 +1757,13 @@ final class InlineBuilder {
         _length++;
       }
     }
+    if (_joinPending) {
+      // The text before ended in a joiner for this text's first letter;
+      // one stands before that letter in this text's run too.
+      script.addText(String.fromCharCode(ArabicJoining.zeroWidthJoiner));
+      _length++;
+      _joinPending = false;
+    }
     final begin = _length;
     switch (caps == Kw.normal) {
       case true:
@@ -1786,6 +1794,7 @@ final class InlineBuilder {
       true => text,
       false => '',
     };
+    final joins = caps == Kw.normal && _joinsAcross(node, text);
     spans.add(
       InlineSpan(
         node,
@@ -1793,9 +1802,79 @@ final class InlineBuilder {
         _length,
         text: shown,
         rooms: cloned.roomsSince(begin),
+        joinedAfter: joins,
       ),
     );
     hasContent = true;
+    if (joins) {
+      script.addText(String.fromCharCode(ArabicJoining.zeroWidthJoiner));
+      _length++;
+      _joinPending = true;
+    }
+  }
+
+  /// Whether a joiner ends the text written last, for the first letter of
+  /// the text after it.
+  var _joinPending = false;
+
+  /// Whether [text], the text of [node] just written, ends in an Arabic
+  /// letter that joins the first letter of the next text, in an inline
+  /// element with no edges between them: the text engine shapes each font
+  /// run alone, so a joiner on either side of the edge keeps the two
+  /// letters joined, as Chrome shapes them with the text around them.
+  bool _joinsAcross(int node, String text) {
+    if (_pendingSpace || _pendingBreaks > 0 || _writesVertically) return false;
+    if (!ArabicJoining.joinsNext(text)) return false;
+    final arena = engine.arena;
+    var cursor = node;
+    for (var step = 0; step < 8; step++) {
+      // Leaving an element with edges of its own stops the join.
+      var next = _nextInside(cursor, blockNode);
+      if (next == DocumentArena.noNode) return false;
+      var up = arena.flatParent(cursor);
+      while (up != DocumentArena.noNode && up != blockNode) {
+        if (_isAncestor(up, next)) break;
+        if (!_isPlainInline(up)) return false;
+        up = arena.flatParent(up);
+      }
+      if (arena.tagAtom[next] == Atoms.text) {
+        final after = engine.laidText(next);
+        if (after.isEmpty) {
+          cursor = next;
+          continue;
+        }
+        return ArabicJoining.joinsPrevious(after) &&
+            _shapedApart(engine.style(node), engine.style(next));
+      }
+      if (!arena.isElement(next) || !_isPlainInline(next)) return false;
+      cursor = next;
+    }
+    return false;
+  }
+
+  /// Whether texts in [one] and [other] are shaped apart, in fonts or
+  /// spacings that differ: the text engine shapes texts that agree in them
+  /// as one, their letters joined already.
+  static bool _shapedApart(ComputedStyle one, ComputedStyle other) =>
+      one.fontFamilyAtom != other.fontFamilyAtom ||
+      one.fontSize != other.fontSize ||
+      one.fontWeight != other.fontWeight ||
+      one.isItalic != other.isItalic ||
+      one.letterSpacing != other.letterSpacing ||
+      one.wordSpacing != other.wordSpacing ||
+      one.rawAtom(Prop.fontFeatureSettings) !=
+          other.rawAtom(Prop.fontFeatureSettings) ||
+      one.rawAtom(Prop.fontVariationSettings) !=
+          other.rawAtom(Prop.fontVariationSettings);
+
+  /// Whether [node] is an inline element with no padding, border or margin
+  /// across, which shows no edge between the texts it holds and those
+  /// around it.
+  bool _isPlainInline(int node) {
+    final style = engine.style(node);
+    if (style.display != Kw.inline) return false;
+    final metrics = BoxMetrics(style, width, engine.units);
+    return metrics.extraWidth == 0 && metrics.marginWidth == 0;
   }
 
   /// Writes preserved [text] with the `text-indent` of `each-line` before
