@@ -100,15 +100,25 @@ final class RuleSet {
     _everything.addEntry(entry);
   }
 
-  /// Re-evaluates media conditions; returns whether any rule switched.
-  bool applyEnvironment(MediaEnvironment environment) {
+  /// Re-evaluates media conditions; returns whether any rule switched, and
+  /// adds those that did to [switched].
+  bool applyEnvironment(
+    MediaEnvironment environment, {
+    List<IndexedRule>? switched,
+  }) {
     final borrowed = _own != null;
     final switches =
         _stable.wouldSwitch(environment) || _volatile.wouldSwitch(environment);
     if (borrowed && !switches) return false;
     _ownIndexes();
-    final stableChanged = _stable.applyEnvironment(environment);
-    final volatileChanged = _volatile.applyEnvironment(environment);
+    final stableChanged = _stable.applyEnvironment(
+      environment,
+      switched: switched,
+    );
+    final volatileChanged = _volatile.applyEnvironment(
+      environment,
+      switched: switched,
+    );
     if (!stableChanged && !volatileChanged) return false;
     forgetChains();
     return true;

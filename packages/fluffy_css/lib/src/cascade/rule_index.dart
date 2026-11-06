@@ -401,8 +401,11 @@ final class RuleIndex {
   }
 
   /// Re-evaluates every rule's media conditions and returns whether any rule
-  /// switched on or off.
-  bool applyEnvironment(MediaEnvironment environment) {
+  /// switched on or off; those that did are added to [switched].
+  bool applyEnvironment(
+    MediaEnvironment environment, {
+    List<IndexedRule>? switched,
+  }) {
     var changed = false;
     for (final entry in _withMedia) {
       final active = entry.rule.media.every(
@@ -411,6 +414,7 @@ final class RuleIndex {
       if (active == entry.active) continue;
       entry.active = active;
       changed = true;
+      switched?.add(entry);
     }
     return changed;
   }

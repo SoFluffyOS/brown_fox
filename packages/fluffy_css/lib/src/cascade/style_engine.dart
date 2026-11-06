@@ -28,6 +28,7 @@ import 'package:fluffy_css/src/cascade/stable_rules.dart';
 import 'package:fluffy_css/src/cascade/style_attribute_gate.dart';
 import 'package:fluffy_css/src/cascade/style_pool.dart';
 import 'package:fluffy_css/src/cascade/style_stats.dart';
+import 'package:fluffy_css/src/cascade/switched_subjects.dart';
 import 'package:fluffy_css/src/cascade/user_agent_stylesheet.dart';
 import 'package:fluffy_css/src/parsing/parsing.dart';
 import 'package:fluffy_css/src/selectors/selectors.dart';
@@ -1701,9 +1702,10 @@ final class StyleEngine implements StyleInvalidation {
       applyEnvironment(environment) != EnvironmentChange.none;
 
   /// Changes what media queries and viewport units see and says what that
-  /// changes. When only values computed from viewport units move, the
-  /// elements holding them are flagged and [resolveDirty] restyles them and
-  /// what inherits from them; otherwise [resolveAll] is needed.
+  /// changes. When values computed from viewport units move, or rules whose
+  /// subject names a tag, id or class switch on or off, the elements those
+  /// may restyle are flagged and [resolveDirty] restyles them and what
+  /// inherits from them; otherwise [resolveAll] is needed.
   EnvironmentChange applyEnvironment(MediaEnvironment environment) {
     if (environment == _environment) return EnvironmentChange.none;
     final before = _environment;
@@ -1711,24 +1713,46 @@ final class StyleEngine implements StyleInvalidation {
         environment.width != _environment.width ||
         environment.height != _environment.height;
     _environment = environment;
-    var rulesChanged = _index.applyEnvironment(environment);
-    if (_beforeIndex.applyEnvironment(environment)) rulesChanged = true;
-    if (_afterIndex.applyEnvironment(environment)) rulesChanged = true;
-    _beforeContent.applyEnvironment(environment);
-    _afterContent.applyEnvironment(environment);
+    final switched = <IndexedRule>[];
+    var rulesChanged = _index.applyEnvironment(
+      environment,
+      switched: switched,
+    );
+    for (final set in [_beforeIndex, _afterIndex]) {
+      if (set.applyEnvironment(environment, switched: switched)) {
+        rulesChanged = true;
+      }
+    }
+    for (final set in [_beforeContent, _afterContent]) {
+      set.applyEnvironment(environment, switched: switched);
+    }
     final schemeChanged = colorSchemes.environmentChanged(before, _rootNode());
     final unitsChanged = resized && _usesViewportUnits;
     if (!rulesChanged && !unitsChanged && !schemeChanged) {
       return EnvironmentChange.none;
     }
     _shareCache.clear();
-    final onlyUnits = !rulesChanged && !schemeChanged && !_viewportReadOutside;
-    if (!onlyUnits) return EnvironmentChange.all;
-    for (final node in _viewportNodes) {
-      if (node >= arena.length || !arena.isElement(node)) continue;
-      arena.markDirty(node, DirtyFlags.ownStyle);
+    final unitsFlagged = !unitsChanged || !_viewportReadOutside;
+    final subjects = switch (schemeChanged || !unitsFlagged) {
+      true => null,
+      false => SwitchedSubjects.of(switched),
+    };
+    if (subjects == null) return EnvironmentChange.all;
+    if (unitsChanged) {
+      for (final node in _viewportNodes) {
+        if (node >= arena.length || !arena.isElement(node)) continue;
+        arena.markDirty(node, DirtyFlags.ownStyle);
+      }
     }
-    return EnvironmentChange.viewportUnits;
+    if (!subjects.isEmpty) {
+      for (var node = 0; node < arena.length; node++) {
+        if (!arena.isElement(node) || !subjects.mayMatch(arena, node)) {
+          continue;
+        }
+        arena.markDirty(node, DirtyFlags.ownStyle);
+      }
+    }
+    return EnvironmentChange.flagged;
   }
 
   /// Tells the engine layout has run. Containers whose settled size changes

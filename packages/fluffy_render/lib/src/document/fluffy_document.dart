@@ -807,7 +807,7 @@ final class FluffyDocument extends ChangeNotifier {
     switch (styles.applyEnvironment(environment)) {
       case EnvironmentChange.none:
         return;
-      case EnvironmentChange.viewportUnits:
+      case EnvironmentChange.flagged:
         styles.resolveDirty();
       case EnvironmentChange.all:
         styles.resolveAll();
