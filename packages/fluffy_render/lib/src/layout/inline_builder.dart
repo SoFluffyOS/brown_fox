@@ -86,6 +86,7 @@ final class InlineBuilder {
       blockStyle,
       ellipsis: clips,
       clampLines: clampLines,
+      lineWidth: width,
       strut: strut,
       quirks: engine.styles.quirksMode,
       firstLine: firstLine,

@@ -81,8 +81,12 @@ final class LongWordLines {
     final breaks = <int, int>{};
     var settled = false;
     for (var pass = 0; pass < _passes && !settled; pass++) {
-      final trial = script.build(rewritten: changes, emptied: emptied)
-        ..layout(ui.ParagraphConstraints(width: width));
+      // Every line is read, past those a line clamp keeps.
+      final trial = script.build(
+        rewritten: changes,
+        emptied: emptied,
+        clamped: false,
+      )..layout(ui.ParagraphConstraints(width: width));
       final word = _brokenWord(trial, units);
       if (word == null) {
         // The text is laid out wider, so every line ends where it does here.

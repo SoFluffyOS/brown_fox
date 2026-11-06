@@ -70,6 +70,7 @@ final class ParagraphScript {
     required this.ellipsis,
     required this.strut,
     this.clampLines = 0,
+    this.lineWidth = double.infinity,
     this.quirks = false,
     FirstLine? firstLine,
   }) : _firstLine = firstLine {
@@ -157,6 +158,10 @@ final class ParagraphScript {
   /// in the [ellipsis] when text follows; 0 for one line cut by
   /// `text-overflow`, or none.
   final int clampLines;
+
+  /// The width of the line box the lines stand in, which the paragraph is
+  /// laid out wider than when a word overflows it.
+  final double lineWidth;
 
   /// Whether the document is in quirks mode, where the block's strut only
   /// counts on a line through text of the block's own.
@@ -256,8 +261,12 @@ final class ParagraphScript {
             _styles.cachedTextStyle(blockStyle, decorated: false),
           )
           ..addText('\u2026');
-    return builder.build()
+    final ellipsis = builder.build()
       ..layout(const ui.ParagraphConstraints(width: double.infinity));
+    // Laid out as wide as it is, so the block's alignment leaves it where it
+    // is drawn.
+    return ellipsis
+      ..layout(ui.ParagraphConstraints(width: ellipsis.maxIntrinsicWidth));
   }
 
   static const int _space = 0x20;

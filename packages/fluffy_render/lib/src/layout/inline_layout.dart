@@ -204,21 +204,6 @@ final class InlineLayouter {
           boxesKept: false,
           beside: beside,
         );
-        // A line with no room for the ellipsis after it is cut by the text
-        // engine, which fills it with what fits before the ellipsis.
-        if (!_ellipsisFits(script, shaped.paragraph, width)) {
-          shaped.paragraph?.dispose();
-          clampEnd = -1;
-          script = build().finish();
-          shaped = _shape(
-            script,
-            null,
-            width,
-            noWrap,
-            boxesKept: false,
-            beside: beside,
-          );
-        }
       }
     }
     // The first line is written in its `::first-line` styles: laid out in
@@ -896,28 +881,6 @@ final class InlineLayouter {
     return end;
   }
 
-  /// Whether the ellipsis [script] ends its clamped last line in fits after
-  /// it on that line of [paragraph], [width] wide.
-  static bool _ellipsisFits(
-    ParagraphScript script,
-    ui.Paragraph? paragraph,
-    double width,
-  ) {
-    if (!script.endsClamped || paragraph == null) return true;
-    final line = math.min(script.clampLines, paragraph.numberOfLines) - 1;
-    final metrics = paragraph.getLineMetricsAt(line);
-    if (metrics == null) return true;
-    final ellipsis = script.buildEllipsis();
-    // Aligned as if the ellipsis were not there, as Chrome aligns it, it may
-    // stand past the end of the line.
-    final room = width - metrics.width;
-    final fits = ellipsis.maxIntrinsicWidth <= room + _ellipsisSlack;
-    ellipsis.dispose();
-    return fits;
-  }
-
-  static const double _ellipsisSlack = 0.01;
-
   InlineBuilder _build(
     int block,
     List<int> items,
@@ -1010,18 +973,28 @@ final class InlineLayouter {
     paragraph.layout(
       const ui.ParagraphConstraints(width: IntrinsicSizer.unbounded),
     );
+    // A clamped paragraph is measured whole: cut to its lines, the text
+    // engine counts the words it leaves out as one.
+    final whole = switch (script.clampLines > 0) {
+      true =>
+        script.build(clamped: false)..layout(
+          const ui.ParagraphConstraints(width: IntrinsicSizer.unbounded),
+        ),
+      false => paragraph,
+    };
     final widest = switch ((noWrap, style.whiteSpace == Kw.breakSpaces)) {
-      (true, _) => LayoutUnit.ceil(paragraph.maxIntrinsicWidth),
+      (true, _) => LayoutUnit.ceil(whole.maxIntrinsicWidth),
       (false, true) => LayoutUnit.ceil(
-        IntrinsicSizer.widestPiece(paragraph, script.plainText),
+        IntrinsicSizer.widestPiece(whole, script.plainText),
       ),
       (false, false) => LayoutUnit.ceil(
         math.max(
-          paragraph.minIntrinsicWidth,
-          LongWordLines.widestGlued(script, paragraph),
+          whole.minIntrinsicWidth,
+          LongWordLines.widestGlued(script, whole),
         ),
       ),
     };
+    if (!identical(whole, paragraph)) whole.dispose();
     final target = math.max(width, widest);
     // Boxes too wide for the line overflow it on lines of their own, which
     // the text engine gives them at the line's width: only a word too wide

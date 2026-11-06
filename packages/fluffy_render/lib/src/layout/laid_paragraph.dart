@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:fluffy_css/fluffy_css.dart';
 
 import 'package:fluffy_render/src/layout/bidi_line_order.dart';
+import 'package:fluffy_render/src/layout/ellipsis_cut.dart';
 import 'package:fluffy_render/src/layout/line_geometry.dart';
 import 'package:fluffy_render/src/layout/line_seams.dart';
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
@@ -255,6 +256,11 @@ final class LaidParagraph implements ui.Paragraph {
         null => null,
       },
     );
+    final cut = switch (script.endsClamped) {
+      true => _ellipsisCut,
+      false => null,
+    };
+    if (cut != null) _clipToCut(canvas, left, top, cut);
     decorations?.paintUnder(
       canvas,
       (onto) => _paintText(onto, left, top),
@@ -264,23 +270,57 @@ final class LaidParagraph implements ui.Paragraph {
       UprightGlyphs.paint(canvas, this, script, left, top);
     }
     decorations?.paintThrough(canvas);
+    if (cut != null) canvas.restore();
     if (script.endsClamped && script.shadowPass == null) {
-      _paintEllipsis(canvas, left, top);
+      _paintEllipsis(canvas, left, top, cut);
     }
   }
 
   /// The ellipsis drawn after the last line a line clamp keeps.
   ui.Paragraph? _ellipsis;
 
-  void _paintEllipsis(ui.Canvas canvas, double left, double top) {
-    final line = math.min(script.clampLines, native.numberOfLines) - 1;
+  int get _clampedLine => math.min(script.clampLines, native.numberOfLines) - 1;
+
+  /// Where the clamped last line is cut for its ellipsis, read once.
+  late final double? _ellipsisCut = switch (script.blockStyle.keywordOf(
+    Prop.direction,
+  )) {
+    Kw.rtl => null,
+    _ => EllipsisCut.of(
+      native,
+      _clampedLine,
+      script.lineWidth,
+      (_ellipsis ??= script.buildEllipsis()).maxIntrinsicWidth,
+    ),
+  };
+
+  /// Clips what is drawn of the clamped last line to before [cut], the
+  /// lines above it whole.
+  void _clipToCut(ui.Canvas canvas, double left, double top, double cut) {
+    final bounds = canvas.getLocalClipBounds();
+    final lineTop = top + lines.topOf(_clampedLine);
+    canvas
+      ..save()
+      ..clipPath(
+        ui.Path()
+          ..addRect(
+            ui.Rect.fromLTRB(bounds.left, bounds.top, bounds.right, lineTop),
+          )
+          ..addRect(
+            ui.Rect.fromLTRB(bounds.left, lineTop, left + cut, bounds.bottom),
+          ),
+      );
+  }
+
+  void _paintEllipsis(ui.Canvas canvas, double left, double top, double? cut) {
+    final line = _clampedLine;
     final metrics = native.getLineMetricsAt(line);
     if (metrics == null) return;
     final ellipsis = _ellipsis ??= script.buildEllipsis();
     canvas.drawParagraph(
       ellipsis,
       ui.Offset(
-        left + metrics.left + metrics.width,
+        left + (cut ?? metrics.left + metrics.width),
         top + lines.baselineOf(line) - ellipsis.alphabeticBaseline,
       ),
     );
