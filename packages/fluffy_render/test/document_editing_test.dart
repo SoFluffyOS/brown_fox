@@ -19,6 +19,7 @@ class _Host extends StatefulWidget {
     this.format = const MarkdownFormat(),
     this.commandOf,
     this.enterSlot,
+    this.clipboard,
   });
 
   final String markdown;
@@ -28,6 +29,7 @@ class _Host extends StatefulWidget {
   final MarkdownFormat format;
   final EditCommand? Function(KeyEvent event)? commandOf;
   final bool Function(int node, {required bool down})? enterSlot;
+  final PageClipboard? clipboard;
 
   @override
   State<_Host> createState() => _HostState();
@@ -43,6 +45,7 @@ class _HostState extends State<_Host> {
     blinks: false,
     commandOf: widget.commandOf,
     enterSlot: widget.enterSlot,
+    clipboard: widget.clipboard,
   );
 
   void _changed(SourceChange change) {
@@ -81,6 +84,19 @@ class _HostState extends State<_Host> {
       ),
     ),
   );
+}
+
+/// A clipboard that keeps what it is given.
+class _RecordingClipboard implements PageClipboard {
+  _RecordingClipboard({this.acceptsHtml = true});
+
+  @override
+  final bool acceptsHtml;
+  final writes = <(String, String?)>[];
+
+  @override
+  Future<void> write(String text, {String? html}) async =>
+      writes.add((text, html));
 }
 
 /// A host that makes each change the view reports a while later, in order,
@@ -583,6 +599,55 @@ void main() {
     expect(copied, isNull);
     await withControl(LogicalKeyboardKey.insert);
     expect(copied, 'abc def');
+  });
+
+  testWidgets('copy and cut give a clipboard the Markdown and its HTML', (
+    tester,
+  ) async {
+    final clipboard = _RecordingClipboard();
+    final controller = HtmlDocumentController();
+    await tester.pumpWidget(
+      _Host(
+        '# Title\n\nsome *text* here',
+        controller: controller,
+        clipboard: clipboard,
+      ),
+    );
+    await _tapAt(tester, 1);
+    controller.selectSource((base: 2, extent: 20));
+    await tester.pump();
+    Future<void> withControl(LogicalKeyboardKey key) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(key);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+    }
+
+    await withControl(LogicalKeyboardKey.keyC);
+    expect(clipboard.writes, [
+      ('Title\n\nsome *text*', '<h1>Title</h1><p>some <em>text</em></p>'),
+    ]);
+    expect(_markdown(tester), '# Title\n\nsome *text* here');
+
+    await withControl(LogicalKeyboardKey.keyX);
+    expect(clipboard.writes.last.$1, 'Title\n\nsome *text*');
+    expect(clipboard.writes.last.$2, contains('<em>text</em>'));
+    expect(_markdown(tester), '#  here');
+  });
+
+  testWidgets('a clipboard that takes no HTML is given none', (tester) async {
+    final clipboard = _RecordingClipboard(acceptsHtml: false);
+    final controller = HtmlDocumentController();
+    await tester.pumpWidget(
+      _Host('abc *def*', controller: controller, clipboard: clipboard),
+    );
+    await _tapAt(tester, 1);
+    controller.selectSource((base: 0, extent: 9));
+    await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    expect(clipboard.writes, [('abc *def*', null)]);
   });
 
   testWidgets('arrows give the caret to a block widget that takes it', (

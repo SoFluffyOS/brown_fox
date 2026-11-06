@@ -1,5 +1,6 @@
 import 'package:fluffy_html/fluffy_html.dart';
 import 'package:fluffy_render/src/document_view/editing/editor_keys.dart';
+import 'package:fluffy_render/src/widgets/page_clipboard.dart';
 import 'package:flutter/widgets.dart';
 
 /// Makes an `HtmlDocumentView` of a document built from another format,
@@ -20,6 +21,7 @@ class DocumentEditing {
     this.blinks = true,
     this.commandOf,
     this.enterSlot,
+    this.clipboard,
   });
 
   /// Called with each change to make in the text.
@@ -56,6 +58,11 @@ class DocumentEditing {
   /// `HtmlDocumentController.leaveSlot`. The caret steps over it otherwise.
   final bool Function(int node, {required bool down})? enterSlot;
 
+  /// Where copy and cut put the selected text, with the HTML of what it
+  /// shows when [PageClipboard.acceptsHtml]; Flutter's clipboard, which
+  /// keeps the text alone, when unset.
+  final PageClipboard? clipboard;
+
   @override
   bool operator ==(Object other) =>
       other is DocumentEditing &&
@@ -67,7 +74,8 @@ class DocumentEditing {
       other.selectionColor == selectionColor &&
       other.blinks == blinks &&
       other.commandOf == commandOf &&
-      other.enterSlot == enterSlot;
+      other.enterSlot == enterSlot &&
+      other.clipboard == clipboard;
 
   @override
   int get hashCode => Object.hash(
@@ -80,5 +88,6 @@ class DocumentEditing {
     blinks,
     commandOf,
     enterSlot,
+    clipboard,
   );
 }

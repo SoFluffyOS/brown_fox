@@ -447,7 +447,24 @@ class _DocumentEditorState extends State<DocumentEditor>
   bool _copy({required bool cut}) {
     if (!_placed || _base == _extent) return true;
     final copied = _text.substring(_start, _end);
-    unawaited(Clipboard.setData(ClipboardData(text: copied)));
+    final clipboard = widget.editing.clipboard;
+    if (clipboard == null) {
+      unawaited(Clipboard.setData(ClipboardData(text: copied)));
+    } else {
+      final html = switch ((clipboard.acceptsHtml, _source)) {
+        (true, final source?) => source.htmlOfSource(_start, _end),
+        _ => '',
+      };
+      unawaited(
+        clipboard.write(
+          copied,
+          html: switch (html.isEmpty) {
+            true => null,
+            false => html,
+          },
+        ),
+      );
+    }
     if (cut) _intent(ReplaceText(_start, _end, ''));
     return true;
   }
