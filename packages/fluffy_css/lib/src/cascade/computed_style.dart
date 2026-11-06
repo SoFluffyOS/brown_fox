@@ -69,13 +69,13 @@ final class ComputedStyle {
 
   /// The display layout lays the box out by: a table row group is laid out
   /// as `contents`, its rows sit in the table, and a `-webkit-box` as a
-  /// block.
+  /// flex container.
   int get display => switch (keywordOf(Prop.display)) {
     Kw.tableRowGroup ||
     Kw.tableHeaderGroup ||
     Kw.tableFooterGroup => Kw.contents,
-    Kw.webkitBox => Kw.block,
-    Kw.webkitInlineBox => Kw.inlineBlock,
+    Kw.webkitBox => Kw.flex,
+    Kw.webkitInlineBox => Kw.inlineFlex,
     final other => other,
   };
 

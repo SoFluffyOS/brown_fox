@@ -1408,7 +1408,18 @@ final class LayoutEngine {
   /// as Chrome joins them.
   bool joinsAnonymousItem(int node) {
     final tag = arena.tagAtom[node];
-    return tag == Atoms.text || tag == Atoms.br;
+    if (tag == Atoms.text || tag == Atoms.br) return true;
+    // Only an old flexible box (`-webkit-box`) keeps inline children
+    // inline: they run on in its anonymous boxes.
+    if (!arena.isElement(node)) return false;
+    return switch (style(node).display) {
+      Kw.inline ||
+      Kw.inlineBlock ||
+      Kw.inlineFlex ||
+      Kw.inlineGrid ||
+      Kw.inlineTable => true,
+      _ => false,
+    };
   }
 
   /// The in-flow items of the flex or grid container [node]: an element

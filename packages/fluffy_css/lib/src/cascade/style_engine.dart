@@ -4056,7 +4056,21 @@ final class StyleEngine implements StyleInvalidation {
     if (_kinds[Prop.anchorName] == ValueKind.atom) usesAnchors = true;
     // A flex or grid item is a block box whatever it says, as an absolutely
     // positioned or floated box is.
+    // The boxes of an old flexible box keep their size, as its
+    // `-webkit-box-flex` is 0 unless set, and its inline ones stay inline,
+    // run into anonymous boxes.
+    final oldBox = switch (parent.specifiedDisplay) {
+      Kw.webkitBox || Kw.webkitInlineBox => true,
+      _ => false,
+    };
+    if (oldBox) {
+      _kinds[Prop.flexGrow] = ValueKind.number;
+      _first[Prop.flexGrow] = 0;
+      _kinds[Prop.flexShrink] = ValueKind.number;
+      _first[Prop.flexShrink] = 0;
+    }
     final item = switch (parent.display) {
+      _ when oldBox => false,
       Kw.flex || Kw.inlineFlex || Kw.grid || Kw.inlineGrid => true,
       // The children of a `contents` box stand in its parent's place.
       Kw.contents => parent.numberOf(Prop.contentsItems) == 1,
@@ -4102,6 +4116,17 @@ final class StyleEngine implements StyleInvalidation {
         box &&
         _kinds[Prop.webkitLineClamp] == ValueKind.number &&
         _first[Prop.webkitBoxOrient].toInt() == Kw.vertical;
+    if (box && !clamps) {
+      // Otherwise it is Chrome's old flexible box: a flex container down
+      // its orientation, on one line.
+      _first[Prop.flexDirection] = switch (_first[Prop.webkitBoxOrient]
+          .toInt()) {
+        Kw.vertical => Kw.column * 1.0,
+        _ => Kw.row * 1.0,
+      };
+      _first[Prop.flexWrap] = Kw.nowrap * 1.0;
+      return;
+    }
     if (!clamps) return;
     _first[Prop.lineClamp] = _first[Prop.webkitLineClamp];
     _first[Prop.display] = switch (display) {

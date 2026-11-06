@@ -22,7 +22,7 @@ void main() {
     expect(inline.lineClamp, 2);
     final horizontal = doc.styleOfId('h');
     expect(horizontal.keywordOf(Prop.display), Kw.webkitBox);
-    expect(horizontal.display, Kw.block);
+    expect(horizontal.display, Kw.flex);
     expect(horizontal.lineClamp, 0);
     expect(doc.styleOfId('b').lineClamp, 0);
     expect(doc.styleOfId('b').numberOf(Prop.webkitLineClamp), 2);
