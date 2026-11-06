@@ -490,9 +490,10 @@ final class FlexLayouter {
         style.kindOf(Prop.flexBasis) == ValueKind.auto &&
         style.kindOf(Prop.width) == ValueKind.auto;
     if (autoBasis) {
-      if (_widthFromHeight(item, percentHeight) case final width?) {
-        basis = width;
-      }
+      final transferred =
+          _widthFromHeight(item, percentHeight) ??
+          _widthFromStretch(item, percentHeight, containerStyle);
+      if (transferred != null) basis = transferred;
     }
     if (basis.isNaN) {
       basis = switch (isRow) {
@@ -591,6 +592,38 @@ final class FlexLayouter {
     }
     final width = math.max(0.0, height) * replaced.width / replaced.height;
     return width + metrics.extraWidth;
+  }
+
+  /// The border-box width a picture of auto height in a row of one line
+  /// takes through its ratio from the height it is stretched to, the row's
+  /// definite [percentHeight], as Chrome sizes an svg stretched in an
+  /// inline-flex link of set height.
+  double? _widthFromStretch(
+    _Item item,
+    double? percentHeight,
+    ComputedStyle containerStyle,
+  ) {
+    final style = item.style;
+    if (percentHeight == null || !style.isAuto(Prop.height)) return null;
+    if (containerStyle.keywordOf(Prop.flexWrap) != Kw.nowrap) return null;
+    if (_align(item, containerStyle) != Kw.stretch) return null;
+    if (item.autoCrossStart || item.autoCrossEnd) return null;
+    final replaced = engine.measureReplaced(item.node, style);
+    if (replaced == null || !replaced.ratio || replaced.height <= 0) {
+      return null;
+    }
+    final metrics = item.metrics;
+    final stretched = BoxMetrics.clampHeight(
+      style,
+      math.max(
+        0.0,
+        percentHeight - item.crossMarginStart - item.crossMarginEnd,
+      ),
+      percentHeight,
+      engine.units,
+    );
+    final height = math.max(0.0, stretched - metrics.extraHeight);
+    return height * replaced.width / replaced.height + metrics.extraWidth;
   }
 
   double _contentMain(_Item item, double contentWidth) {
