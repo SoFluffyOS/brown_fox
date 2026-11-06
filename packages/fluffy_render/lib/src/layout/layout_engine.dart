@@ -30,6 +30,7 @@ import 'package:fluffy_render/src/layout/script_cache.dart';
 import 'package:fluffy_render/src/layout/scroll_anchoring.dart';
 import 'package:fluffy_render/src/layout/scrollbar_gutter.dart';
 import 'package:fluffy_render/src/layout/table_layout.dart';
+import 'package:fluffy_render/src/layout/text_transform.dart';
 import 'package:fluffy_render/src/layout/viewport_deferral.dart';
 import 'package:fluffy_render/src/layout/writing_mode.dart';
 import 'package:fluffy_render/src/text/text.dart';
@@ -383,7 +384,8 @@ final class LayoutEngine {
   }
 
   /// The width [label] takes in the font of [node], shaped once per style.
-  double _labelWidth(String label, int node, ComputedStyle style) {
+  double _labelWidth(String raw, int node, ComputedStyle style) {
+    final label = TextTransform.apply(raw, style.textTransform);
     final key = (label, arena.styleId[node]);
     if (_labelWidths[key] case final known?) return known;
     text.prepareText(label, style);
