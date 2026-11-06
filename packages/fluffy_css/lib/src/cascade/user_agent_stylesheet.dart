@@ -76,6 +76,7 @@ input::placeholder, textarea::placeholder { color: #757575; pointer-events: none
 :popover-open::backdrop { pointer-events: none !important; background-color: transparent; }
 img { display: inline; }
 svg, canvas, video, audio, iframe { display: inline-block; }
+svg:not(:root) { overflow: hidden; }
 button, input, select, textarea {
   display: inline-block;
   font-family: sans-serif;
