@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
@@ -591,6 +592,13 @@ final class GridLayouter {
       (true, final font?) => engine.text.zeroAdvance(font),
       _ => null,
     };
+    final (
+      containerWidth,
+      containerHeight,
+    ) = switch (value.usesContainerUnits && _grid != DocumentArena.noNode) {
+      true => engine.styles.containerUnitBasis(_grid),
+      false => (0.0, 0.0),
+    };
     if (value.math case final math?) {
       return math
           .resolved(
@@ -598,6 +606,8 @@ final class GridLayouter {
             engine.rootFontSize,
             engine.viewportWidth,
             engine.viewportHeight,
+            containerWidth: containerWidth,
+            containerHeight: containerHeight,
             chWidth: chWidth,
           )
           .evaluate(percentBasis);
@@ -608,6 +618,8 @@ final class GridLayouter {
           rootFontSize: engine.rootFontSize,
           viewportWidth: engine.viewportWidth,
           viewportHeight: engine.viewportHeight,
+          containerWidth: containerWidth,
+          containerHeight: containerHeight,
           chWidth: chWidth,
         );
   }
@@ -1450,6 +1462,10 @@ final class GridLayouter {
   /// in between and puts it back.
   ComputedStyle? _font;
 
+  /// The grid container whose tracks are being sized, whose container its
+  /// container query units measure.
+  int _grid = DocumentArena.noNode;
+
   /// Lays out the children of the grid container [node] and returns the
   /// content height.
   double layout(
@@ -1459,11 +1475,14 @@ final class GridLayouter {
     BoxMetrics metrics,
   ) {
     final outer = _font;
+    final outerGrid = _grid;
     _font = engine.style(node);
+    _grid = node;
     try {
       return _layout(node, contentWidth, definiteHeight, metrics);
     } finally {
       _font = outer;
+      _grid = outerGrid;
     }
   }
 
@@ -2018,11 +2037,14 @@ final class GridLayouter {
   /// Min-content and max-content widths of the grid container [node].
   (double, double) intrinsic(int node) {
     final outer = _font;
+    final outerGrid = _grid;
     _font = engine.style(node);
+    _grid = node;
     try {
       return _intrinsic(node);
     } finally {
       _font = outer;
+      _grid = outerGrid;
     }
   }
 

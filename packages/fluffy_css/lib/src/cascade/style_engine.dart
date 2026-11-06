@@ -4291,7 +4291,14 @@ final class StyleEngine implements StyleInvalidation {
   /// against: its container's content box, or the viewport without one.
   (double, double) _containerBasis() {
     _usedContainerUnits = true;
-    final size = _containers.sizeForUnits(_styledNode);
+    return containerUnitBasis(_styledNode);
+  }
+
+  /// What container query units in a value of [node] measure against, such
+  /// as a grid track size layout reads: its container's content box, or the
+  /// viewport without one. The container is restyled when it resizes.
+  (double, double) containerUnitBasis(int node) {
+    final size = _containers.sizeForUnits(node);
     if (size == null) return (_environment.width, _environment.height);
     final (width, height) = size;
     return (
