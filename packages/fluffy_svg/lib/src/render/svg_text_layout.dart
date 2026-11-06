@@ -87,6 +87,10 @@ final class _Glyph {
   /// Whether it starts a text chunk, which `text-anchor` aligns.
   bool startsChunk = false;
 
+  /// How far its place on the one line the text is set on before `x` and
+  /// paths place its chunks lies past [left]: `textLength` measures there.
+  double lineShift = 0;
+
   /// How far `baseline-shift` raises it.
   double shift = 0;
 
@@ -132,6 +136,7 @@ final class _Glyph {
     ..spacing = spacing
     ..scale = scale
     ..startsChunk = startsChunk
+    ..lineShift = lineShift
     ..shift = shift
     ..path = path
     ..hidden = hidden
@@ -1143,9 +1148,14 @@ final class SvgTextLayout {
           glyph.upright ||
           (current != null && current.last.upright);
       final afterTurned = current != null && current.last.rotate != 0;
+      // A run is drawn with one spacing between its characters, which
+      // `textLength` on elements inside others may make uneven.
+      final uneven =
+          current != null && current.last.spacing != current.first.spacing;
       final placed =
           glyph.x != null ||
           glyph.y != null ||
+          uneven ||
           (shifts && (shifted || alone || afterTurned));
       final breaks = current == null || placed || glyph.element != element;
       if (breaks) {
@@ -1417,6 +1427,8 @@ final class SvgTextLayout {
     var shift = 0.0;
     var y = 0.0;
     var path = DocumentArena.noNode;
+    // How far the line the text would be set on runs past the pen.
+    var lineShift = 0.0;
     _pathBaselines.clear();
     for (final unit in units) {
       final first = unit.glyphs.first;
@@ -1425,6 +1437,7 @@ final class SvgTextLayout {
       if (first.path != path) {
         path = first.path;
         if (path != DocumentArena.noNode) {
+          lineShift += pen + shift;
           pen = 0;
           shift = 0;
           first.startsChunk = true;
@@ -1432,6 +1445,7 @@ final class SvgTextLayout {
         }
       }
       if (first.x case final absolute?) {
+        lineShift += pen + shift - absolute;
         pen = absolute;
         shift = 0;
         first.startsChunk = true;
@@ -1445,7 +1459,8 @@ final class SvgTextLayout {
         y += glyph.dy;
         glyph
           ..left = pen + glyph.inkLeft + shift
-          ..top = y;
+          ..top = y
+          ..lineShift = lineShift;
         if (glyph == first) first.anchor = pen + shift;
       }
       pen += unit.width;
@@ -1536,26 +1551,42 @@ final class SvgTextLayout {
 
   /// Stretches or squeezes the characters of each element with a
   /// `textLength` to that length, by the room between them or, with
-  /// `lengthAdjust="spacingAndGlyphs"`, by scaling them too.
+  /// `lengthAdjust="spacingAndGlyphs"`, by scaling them too. As in Chrome,
+  /// which follows SVG 2's algorithm, inner elements come first, the text
+  /// is spread as one line, before `x` and `y` place each chunk, and an
+  /// inner element with a length of its own moves as one character.
   void _applyTextLengths(
     int root,
     List<_Glyph> glyphs,
     List<(int, int, int)> owners,
   ) {
+    // The ranges spread so far, in post-order: each is the resolved
+    // descendant of the next range that holds it.
+    final spread = <(int, int)>[];
     for (final (element, start, end) in owners) {
       final raw = _arena.attribute(element, _textLength);
       if (raw == null || end <= start) continue;
       final length = host.lengthIn(raw, host.viewportWidth, element);
       // Chrome lays out a text of no length as it would be without.
       if (length <= 0) continue;
+      final inner = [
+        for (final range in spread)
+          if (start <= range.$1 && range.$2 <= end && range != (start, end))
+            range,
+      ];
+      spread
+        ..removeWhere(inner.contains)
+        ..add((start, end));
+      final line = _lineOf(glyphs, start, end);
       // The extent of its characters, wherever right-to-left text and
       // `dx` put them.
       var low = double.infinity;
       var high = double.negativeInfinity;
       for (var index = start; index < end; index++) {
         final glyph = glyphs[index];
-        low = math.min(low, glyph.left);
-        high = math.max(high, glyph.left + glyph.advance + glyph.spacing);
+        final at = line[index - start];
+        low = math.min(low, at);
+        high = math.max(high, at + glyph.advance + glyph.spacing);
       }
       final natural = high - low;
       if (natural <= 0) continue;
@@ -1573,28 +1604,91 @@ final class SvgTextLayout {
             ..advance = glyph.advance * scale
             ..spacing = glyph.spacing * scale;
         }
-      } else {
-        final count = end - start;
-        final step = switch (count > 1) {
-          true => delta / (count - 1),
-          false => 0.0,
-        };
-        for (var index = start; index < end; index++) {
-          final glyph = glyphs[index];
-          // Right to left, each character is spread further left.
-          final along = switch (glyph.rtl) {
-            true => -step,
-            false => step,
-          };
-          glyph.left += along * (index - start);
-          if (index < end - 1) glyph.spacing += step;
-        }
+        _moveFollowing(glyphs, end, delta);
+        continue;
       }
-      // What follows in the same chunk moves along by the change.
-      for (var index = end; index < glyphs.length; index++) {
-        if (glyphs[index].startsChunk) break;
-        glyphs[index].left += delta;
+      // Whether the character at [index] takes a step after it: one of
+      // this element's own, or the first of an inner element.
+      bool steps(int index) => switch (_rangeAt(inner, index)) {
+        (final from, _) => index == from,
+        null => true,
+      };
+      var count = 0;
+      for (var index = start; index < end; index++) {
+        if (steps(index)) count++;
       }
+      final step = switch (count > 1) {
+        true => delta / (count - 1),
+        false => 0.0,
+      };
+      var shift = 0.0;
+      final shifts = List<double>.filled(end - start, 0);
+      for (var index = start; index < end; index++) {
+        final glyph = glyphs[index];
+        shifts[index - start] = shift;
+        if (!steps(index)) continue;
+        if (index < end - 1) glyph.spacing += step;
+        shift += step;
+      }
+      _placeOnLine(glyphs, start, end, line, shifts);
+      // What follows in the same chunk goes on a step after the last.
+      _moveFollowing(glyphs, end, shift);
+    }
+  }
+
+  /// The range of [ranges] that holds [index], if any.
+  static (int, int)? _rangeAt(List<(int, int)> ranges, int index) {
+    for (final range in ranges) {
+      if (range.$1 <= index && index < range.$2) return range;
+    }
+    return null;
+  }
+
+  /// Where the characters from [start] to [end] stand on the one line the
+  /// text is set on before `x` and paths place its chunks, each chunk going
+  /// on from the end of the one before.
+  static List<double> _lineOf(List<_Glyph> glyphs, int start, int end) => [
+    for (var index = start; index < end; index++)
+      glyphs[index].left + glyphs[index].lineShift,
+  ];
+
+  /// Moves the characters from [start] to [end] by [shifts] along the line
+  /// [line] holds them on, each chunk staying where `x` puts its start.
+  void _placeOnLine(
+    List<_Glyph> glyphs,
+    int start,
+    int end,
+    List<double> line,
+    List<double> shifts,
+  ) {
+    var chunkLine = 0.0;
+    var chunkLeft = 0.0;
+    var chunked = false;
+    for (var index = start; index < end; index++) {
+      final glyph = glyphs[index];
+      final at = index - start;
+      // Right to left, each character is spread further left.
+      final along = switch (glyph.rtl) {
+        true => -shifts[at],
+        false => shifts[at],
+      };
+      if (index > start && glyph.startsChunk) {
+        chunked = true;
+        chunkLine = line[at] + along;
+        chunkLeft = glyph.left;
+      }
+      glyph.left = switch (chunked) {
+        true => chunkLeft + line[at] + along - chunkLine,
+        false => glyph.left + along,
+      };
+    }
+  }
+
+  /// Moves what follows [end] in the same chunk along by [delta].
+  static void _moveFollowing(List<_Glyph> glyphs, int end, double delta) {
+    for (var index = end; index < glyphs.length; index++) {
+      if (glyphs[index].startsChunk) break;
+      glyphs[index].left += delta;
     }
   }
 

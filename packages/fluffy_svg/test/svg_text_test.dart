@@ -407,6 +407,32 @@ void main() {
       expect(px.at(95, 17), black);
     });
 
+    test('textLength on a text and its tspans spreads the text as one line '
+        'before x places each chunk, a tspan with its own length moving as '
+        'one character, as in Chrome', () async {
+      // On one line the six letters and the space stand 10 apart, 70
+      // long; the text's 20 more go after a, the space and d, the other
+      // letters of a tspan moving with its first, before x puts a and d at
+      // 5.
+      final px = await renderSvg(
+        svg(
+          '<text font-size="10" textLength="90"><tspan x="5" y="15" '
+          'textLength="30">abc</tspan> <tspan x="5" y="35" textLength="30">'
+          'def</tspan></text>',
+        ),
+        height: 40,
+      );
+      for (final y in [10, 30]) {
+        expect(
+          [
+            for (final x in [10, 20, 30, 34, 36, 40, 50]) px.at(x, y),
+          ],
+          [black, white, black, black, black, black, white],
+          reason: 'line at $y',
+        );
+      }
+    });
+
     test('lengthAdjust spacingAndGlyphs stretches the glyphs too', () async {
       final px = await renderSvg(
         svg(
