@@ -420,6 +420,11 @@ final class InlineBuilder {
     if (_alignsAsBox(node, style)) {
       _addAtomic(node, style, inlineBox: true, glued: true);
       _setApart(node, style);
+      // The space it ends in stays in it, and the spaces after it collapse
+      // into that one.
+      if (_endsInSpace(node, style) && _followedByContent(node)) {
+        _afterSpace = true;
+      }
       return;
     }
     _laidOut(node);
@@ -906,6 +911,47 @@ final class InlineBuilder {
         next = _arena.flatNextSibling(next);
       }
       cursor = _arena.flatParent(cursor);
+    }
+    return false;
+  }
+
+  /// Whether the text of the inline element [node] ends in a space that
+  /// collapses.
+  bool _endsInSpace(int node, ComputedStyle style) {
+    final collapses = switch (style.whiteSpace) {
+      Kw.normal || Kw.nowrap => true,
+      _ => false,
+    };
+    if (!collapses) return false;
+    final text = _arena.textContent(node);
+    return text.isNotEmpty &&
+        _isCollapsibleSpace(text.codeUnitAt(text.length - 1));
+  }
+
+  /// Whether [blockNode] is an inline element laid out as a box of its own
+  /// and the line it stands on holds more after it.
+  bool _lineGoesOnAfterBlock() {
+    if (_blockStyle.display != Kw.inline) return false;
+    var cursor = blockNode;
+    while (cursor != DocumentArena.noNode) {
+      var next = _arena.flatNextSibling(cursor);
+      while (next != DocumentArena.noNode) {
+        if (_arena.isElement(next)) {
+          if (_arena.tagAtom[next] == Atoms.br) return false;
+          final style = engine.style(next);
+          final skipped =
+              style.isDisplayNone || style.isOutOfFlow || style.isFloat;
+          if (!skipped) return _flowsInLine(style.display);
+        } else if (_arena.tagAtom[next] == Atoms.text &&
+            _arena.textOf(next).trim().isNotEmpty) {
+          return true;
+        }
+        next = _arena.flatNextSibling(next);
+      }
+      cursor = _arena.flatParent(cursor);
+      if (cursor == DocumentArena.noNode) return false;
+      final display = engine.style(cursor).display;
+      if (display != Kw.inline && display != Kw.contents) return false;
     }
     return false;
   }
@@ -2479,6 +2525,12 @@ final class InlineBuilder {
 
   /// Ends the paragraph, resolving trailing breaks, and returns its script.
   ParagraphScript finish() {
+    // An inline element laid out as a box of its own keeps the space it
+    // ends in when its line goes on after it, as Chrome keeps it in the
+    // element.
+    final keepsSpace =
+        _pendingSpace && _pendingBreaks == 0 && _lineGoesOnAfterBlock();
+    if (keepsSpace) _flushPending();
     if (_collapsed && tailPlaceholder < 0) {
       // One box on a line of its own, as tall as the lines of the boxes it
       // stands for.
