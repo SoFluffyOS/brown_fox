@@ -776,6 +776,15 @@ final class SvgRenderer
       };
     }
     {
+      // A path is boxed by the extremes its curves reach, not by their
+      // control points.
+      if (name == 'path') {
+        final data = arena.attribute(node, _d) ?? '';
+        return switch (SvgPathBounds.of(data)) {
+          final box? => _mapped(box, matrix),
+          null => _mapped(ui.Rect.zero, matrix),
+        };
+      }
       final shape = switch (name) {
         'line' => _line(node),
         _ => _shapePath(node),
