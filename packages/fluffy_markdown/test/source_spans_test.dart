@@ -59,7 +59,7 @@ void main() {
     final texts = _texts(arena);
     expect(
       [for (final node in texts) arena.textOf(node)].join('|'),
-      'AT&T ö * &#123456789; |&amp;',
+      'AT&T ö |* &#123456789; |&amp;',
     );
     final code = _element(arena, Atoms.code);
     expect(arena.textOverrides.containsKey(arena.firstChildIdx[code]), isTrue);

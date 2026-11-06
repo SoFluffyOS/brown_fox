@@ -1,5 +1,6 @@
-/// The named character references of HTML, by name without `&` and `;`,
-/// as Markdown reads them: only with their semicolon.
+/// The named character references of HTML, by name without `&` and `;`.
+/// Each is written with its semicolon; the few of [legacyEntities] are also
+/// read without it.
 const Map<String, String> namedEntities = {
   'AElig': '\u00C6',
   'AMP': '&',
@@ -2126,4 +2127,23 @@ const Map<String, String> namedEntities = {
   'zscr': '\u{1D4CF}',
   'zwj': '\u200D',
   'zwnj': '\u200C',
+};
+
+/// The named references the HTML tokenizer also reads without a semicolon,
+/// as older pages write them: `&copy 2024`.
+const Set<String> legacyEntities = {
+  'AElig', 'AMP', 'Aacute', 'Acirc', 'Agrave', 'Aring', 'Atilde', 'Auml', //
+  'COPY', 'Ccedil', 'ETH', 'Eacute', 'Ecirc', 'Egrave', 'Euml', 'GT', //
+  'Iacute', 'Icirc', 'Igrave', 'Iuml', 'LT', 'Ntilde', 'Oacute', 'Ocirc', //
+  'Ograve', 'Oslash', 'Otilde', 'Ouml', 'QUOT', 'REG', 'THORN', 'Uacute', //
+  'Ucirc', 'Ugrave', 'Uuml', 'Yacute', 'aacute', 'acirc', 'acute', 'aelig', //
+  'agrave', 'amp', 'aring', 'atilde', 'auml', 'brvbar', 'ccedil', 'cedil', //
+  'cent', 'copy', 'curren', 'deg', 'divide', 'eacute', 'ecirc', 'egrave', //
+  'eth', 'euml', 'frac12', 'frac14', 'frac34', 'gt', 'iacute', 'icirc', //
+  'iexcl', 'igrave', 'iquest', 'iuml', 'laquo', 'lt', 'macr', 'micro', //
+  'middot', 'nbsp', 'not', 'ntilde', 'oacute', 'ocirc', 'ograve', 'ordf', //
+  'ordm', 'oslash', 'otilde', 'ouml', 'para', 'plusmn', 'pound', 'quot', //
+  'raquo', 'reg', 'sect', 'shy', 'sup1', 'sup2', 'sup3', 'szlig', 'thorn', //
+  'times', 'uacute', 'ucirc', 'ugrave', 'uml', 'uuml', 'yacute', 'yen', //
+  'yuml', //
 };

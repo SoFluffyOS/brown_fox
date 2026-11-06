@@ -639,7 +639,10 @@ final class DocumentArena {
     final source = sourceOf(attrBuffer[slot]);
     if (source == null) return '';
     final start = attrStart[slot];
-    return decodeHtmlEntities(source.slice(start, start + attrLength[slot]));
+    return decodeHtmlEntities(
+      source.slice(start, start + attrLength[slot]),
+      inAttribute: true,
+    );
   }
 
   /// Told about changes scripts can observe, after they happen: the kind

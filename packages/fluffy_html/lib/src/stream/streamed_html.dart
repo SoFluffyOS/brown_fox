@@ -146,6 +146,7 @@ final class StreamedHtml {
     final start = nodes.attrStart[local];
     return decodeHtmlEntities(
       source.slice(start, start + nodes.attrLength[local]),
+      inAttribute: true,
     );
   }
 

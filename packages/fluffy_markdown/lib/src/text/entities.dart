@@ -1,4 +1,4 @@
-import 'package:fluffy_markdown/src/inline/inline.dart';
+import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_markdown/src/text/text.dart';
 
 /// Reads entity and numeric character references, and backslash escapes,
