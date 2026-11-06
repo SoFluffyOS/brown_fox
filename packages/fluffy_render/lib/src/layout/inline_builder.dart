@@ -297,15 +297,96 @@ final class InlineBuilder {
         continue;
       }
       // Text of an inline split around a block still takes that inline's
-      // decoration, as the pieces of a split inline do in a browser.
+      // decoration, as the pieces of a split inline do in a browser, and
+      // the piece before the block opens with its start edge, the one after
+      // it closes with its end edge.
       for (final inline in split.reversed) {
-        script.pushStyle(engine.style(inline), node: inline);
+        final style = engine.style(inline);
+        script.pushStyle(style, node: inline);
+        if (_firstFlowItem(inline) == node) _splitEdge(inline, style, true);
       }
       add(node);
-      for (var index = 0; index < split.length; index++) {
+      for (final inline in split) {
+        if (_lastFlowItem(inline) == node) {
+          _splitEdge(inline, engine.style(inline), false);
+        }
         script.pop();
       }
     }
+  }
+
+  /// Writes the start or the end edge of the inline [inline], split around
+  /// a block, as its margin, border and padding there take room on the line.
+  void _splitEdge(int inline, ComputedStyle style, bool start) {
+    final metrics = BoxMetrics(style, width, engine.units);
+    final left = metrics.marginLeft + metrics.borderLeft + metrics.paddingLeft;
+    final right =
+        metrics.marginRight + metrics.borderRight + metrics.paddingRight;
+    final reads = style.keywordOf(Prop.direction) == Kw.rtl;
+    final edge = switch (start == reads) {
+      true => right,
+      false => left,
+    };
+    if (edge <= 0) return;
+    _edge(
+      edge,
+      style,
+      glued: script.canRoom(style, edge),
+      closes: switch (start) {
+        true => DocumentArena.noNode,
+        false => inline,
+      },
+    );
+  }
+
+  /// The first node block flow takes from the inline [inline] split around
+  /// a block, as LayoutEngine.flowChildren collects it.
+  int _firstFlowItem(int inline) {
+    var node = inline;
+    while (true) {
+      final before = switch (_arena.pseudoNodes.isEmpty) {
+        true => DocumentArena.noNode,
+        false => _arena.pseudoOf(node, before: true),
+      };
+      if (before != DocumentArena.noNode) return before;
+      final child = _arena.flatFirstChild(node);
+      if (child == DocumentArena.noNode || !_takenApart(child)) return child;
+      node = child;
+    }
+  }
+
+  /// The last node block flow takes from the inline [inline] split around a
+  /// block.
+  int _lastFlowItem(int inline) {
+    var node = inline;
+    while (true) {
+      final after = switch (_arena.pseudoNodes.isEmpty) {
+        true => DocumentArena.noNode,
+        false => _arena.pseudoOf(node, before: false),
+      };
+      if (after != DocumentArena.noNode) return after;
+      final child = _lastChild(node);
+      if (child == DocumentArena.noNode || !_takenApart(child)) return child;
+      node = child;
+    }
+  }
+
+  int _lastChild(int node) {
+    var last = DocumentArena.noNode;
+    var child = _arena.flatFirstChild(node);
+    while (child != DocumentArena.noNode) {
+      last = child;
+      child = _arena.flatNextSibling(child);
+    }
+    return last;
+  }
+
+  /// Whether block flow takes the children of [node] in its place: a
+  /// `contents` box, or an inline split around a block of its own.
+  bool _takenApart(int node) {
+    if (!_arena.isElement(node)) return false;
+    final display = engine.style(node).display;
+    return display == Kw.contents || engine.splitsAroundBlock(node);
   }
 
   /// The inline elements between [node] and the block, innermost first,
