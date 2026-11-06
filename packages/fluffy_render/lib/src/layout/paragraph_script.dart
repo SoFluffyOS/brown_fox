@@ -379,14 +379,19 @@ final class ParagraphScript {
           if (arg.isEmpty || open.isEmpty) continue;
           final (style, decorated) = open.last;
           final drawsLines = decorated && style.decorationLine != 0;
+          final extra = switch (_isLoneSpaces(index, arg)) {
+            true => _styles.loneSpaceExtra(style),
+            false => 0.0,
+          };
+          if (extra != 0) spacesGlyphs = true;
           stretches.add(
             _SpacedText(
               start,
               arg,
-              style.letterSpacing,
+              style.letterSpacing + extra,
               switch (drawsLines) {
-                true => style.letterSpacing + style.wordSpacing,
-                false => style.letterSpacing,
+                true => style.letterSpacing + extra + style.wordSpacing,
+                false => style.letterSpacing + extra,
               },
             ),
           );
@@ -910,6 +915,19 @@ final class ParagraphScript {
       }
     }
     return found;
+  }
+
+  /// Whether the text op at [index], [text], is spaces alone between the
+  /// push and the pop of its style: a run the text engine shapes in no
+  /// script (see [TextStyleBuilder.loneSpaceExtra]).
+  bool _isLoneSpaces(int index, String text) {
+    if (text.isEmpty || index == 0 || index + 1 >= _ops.length) return false;
+    if (_ops[index - 1] != _push || _ops[index + 1] != _pop) return false;
+    for (var at = 0; at < text.length; at++) {
+      final unit = text.codeUnitAt(at);
+      if (unit != 0x20 && unit != 0xA0) return false;
+    }
+    return true;
   }
 
   /// The offsets of the stretches of [hintedFaces] that start with a
@@ -1779,7 +1797,22 @@ final class ParagraphScript {
           at += arg.length;
           if (skipped == shown.length && shown.isNotEmpty) break;
           final added = shown.substring(skipped);
+          final extra = switch (inside) {
+            (final style, _) when _isLoneSpaces(index, added) =>
+              _styles.loneSpaceExtra(style),
+            _ => 0.0,
+          };
+          if (extra != 0 && inside != null) {
+            builder.pushStyle(
+              ui.TextStyle(
+                letterSpacing: NativeNumber.finite(
+                  inside.$1.letterSpacing + extra,
+                ),
+              ),
+            );
+          }
           _addFaced(builder, added, start, inside, halves, stretches);
+          if (extra != 0 && inside != null) builder.pop();
         case _placeholder when arg is _Placeholder:
           at++;
           if (at <= from) break;

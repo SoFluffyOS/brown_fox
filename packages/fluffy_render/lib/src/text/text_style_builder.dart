@@ -140,6 +140,49 @@ final class TextStyleBuilder {
   final Map<ComputedStyle, Map<String, ui.TextStyle>> _leadingFaced =
       HashMap.identity();
 
+  /// How much wider Chrome draws a space of [style] that is all of its run
+  /// in a document in Chinese, Japanese or Korean: it shapes the run in
+  /// the script of the document's language, so a CJK font's own space for
+  /// the language is taken (0.28em in Korean where Noto Sans CJK's is
+  /// 0.224em), where the text engine shapes a run of spaces in no script
+  /// and takes the font's common one.
+  double loneSpaceExtra(ComputedStyle style) {
+    _dropStaleStyles();
+    return _loneSpaces[style] ??= _loneSpaceExtra(style);
+  }
+
+  final Map<ComputedStyle, double> _loneSpaces = HashMap.identity();
+
+  double _loneSpaceExtra(ComputedStyle style) {
+    final sample = switch (fonts.documentLocale?.languageCode) {
+      'ko' => '\uD55C',
+      'ja' => '\u3042',
+      'zh' => '\u4E2D',
+      _ => null,
+    };
+    if (sample == null || style.fontSize <= 0) return 0;
+    final text = cachedTextStyle(style, decorated: false);
+    double width(String content) {
+      final paragraph =
+          (ui.ParagraphBuilder(
+                  ui.ParagraphStyle(textDirection: ui.TextDirection.ltr),
+                )
+                ..pushStyle(text)
+                ..addText(content))
+              .build()
+            ..layout(const ui.ParagraphConstraints(width: double.infinity));
+      final measured = paragraph.maxIntrinsicWidth;
+      paragraph.dispose();
+      return measured;
+    }
+
+    final extra = width('$sample ') - width(sample) - width(' ');
+    return switch (extra.abs() < 0.01) {
+      true => 0,
+      false => extra,
+    };
+  }
+
   /// The style emoji in [style] are pushed in, over the style of their
   /// text: only the font list changes, the color emoji font moved ahead of
   /// the fonts other text falls back to. `null` while no emoji fell back.
@@ -384,6 +427,7 @@ final class TextStyleBuilder {
     _emoji.clear();
     _faced.clear();
     _leadingFaced.clear();
+    _loneSpaces.clear();
     _spacing.clear();
     upright.clear();
     combined.clear();

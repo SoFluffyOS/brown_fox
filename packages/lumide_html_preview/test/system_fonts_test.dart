@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:fluffy_render/fluffy_render.dart';
+import 'package:fluffy_render/testing/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumide_html_preview/lumide_html_preview.dart';
 
@@ -120,6 +121,31 @@ void main() {
       final together = _width('한국', font, size: 100, locale: locale);
       // Chrome: 0.28em, where the font's own space is 0.224em.
       expect(apart - together, closeTo(28, 0.02));
+    });
+
+    test('a run of spaces alone on a Korean page takes the Korean space', () {
+      final platform = fonts;
+      if (platform == null || !has('Noto Sans CJK KR')) {
+        markTestSkipped('no fontconfig or no Noto Sans CJK here');
+        return;
+      }
+      final document = FluffyDocument(
+        fonts: FontResolver()
+          ..usePlatformFonts(platform)
+          ..documentLang = 'ko',
+      );
+      document.loadString(
+        '<!DOCTYPE html><html lang="ko"><body style="margin:0">'
+        '<p style="font:100px \'Noto Sans CJK KR\';white-space:pre">'
+        '<span id="one" style="display:inline-block"><b> </b></span>'
+        '<span id="two" style="display:inline-block"><span>  </span></span>'
+        '</p>',
+      );
+      document.pump(800, 600);
+      // Chrome shapes the spaces in the page's script: 0.28em each, where
+      // the text engine shaped them in none, 0.224em.
+      expect(document.boxOf('one').width, closeTo(28, 0.02));
+      expect(document.boxOf('two').width, closeTo(56, 0.02));
     });
 
     test('sets symbols as wide as Chrome does', () {
