@@ -660,9 +660,9 @@ final class MarkdownBuilder {
     _html.closeElement(tag, end: end);
   }
 
-  /// Where the line after a paragraph's last starts, when the paragraph
-  /// is built for editing and ends with a line break written before it,
-  /// which shows that line; -1 otherwise. The elements around the
+  /// Where the line after a paragraph's last ends, when the paragraph is
+  /// built for editing and ends with a line break written before it, which
+  /// shows that line; -1 otherwise. The elements around the
   /// paragraph end there.
   var _pendingBreakLine = -1;
 
@@ -674,7 +674,7 @@ final class MarkdownBuilder {
     _subject.readLines(_text, blocks, blocks.firstLine[block], count);
     if (_subject.end <= _subject.start) return;
     final pending = switch (forEditing && paragraph) {
-      true => _pendingBreak(),
+      true => _pendingBreak(block),
       false => null,
     };
     if (pending != null) _subject.end--;
@@ -689,11 +689,14 @@ final class MarkdownBuilder {
     }
   }
 
-  /// The backslash a paragraph's text ends with and the start of the blank
+  /// The backslash a paragraph's text ends with and the end of the blank
   /// or last line after it, when the backslash is not escaped: a line break
-  /// typed at the end of the paragraph, before what follows it is. Markdown
-  /// shows the backslash; a document built for editing shows the break.
-  (int, int)? _pendingBreak() {
+  /// typed at the end of the paragraph, before what follows it is. Inside
+  /// quotes, the line is blank past their markers, as the line a new one in
+  /// them starts with. Markdown shows the backslash; a document built for
+  /// editing shows the break, and text typed on its line goes after the
+  /// markers.
+  (int, int)? _pendingBreak(int block) {
     final subject = _subject;
     final last = subject.end - 1;
     var slashes = 0;
@@ -707,12 +710,29 @@ final class MarkdownBuilder {
     if (lineEnd >= _text.length) return null;
     if (!Chars.isLineEnd(_text.codeUnitAt(lineEnd))) return null;
     final line = _lineAfter(lineEnd);
-    final lineStop = math.min(_lineAfter(line), _text.length);
-    for (var cursor = line; cursor < lineStop; cursor++) {
+    var quotes = _quotesAround(block);
+    var cursor = line;
+    while (cursor < _text.length) {
       final unit = _text.codeUnitAt(cursor);
-      if (!Chars.isSpaceOrTab(unit) && !Chars.isLineEnd(unit)) return null;
+      if (Chars.isLineEnd(unit)) break;
+      final quoteMarker = unit == Chars.greaterThan && quotes > 0;
+      if (!Chars.isSpaceOrTab(unit) && !quoteMarker) return null;
+      if (quoteMarker) quotes--;
+      cursor++;
     }
-    return (backslash, line);
+    return (backslash, cursor);
+  }
+
+  int _quotesAround(int block) {
+    var quotes = 0;
+    for (
+      var cursor = blocks.parent[block];
+      cursor != BlockTable.none;
+      cursor = blocks.parent[cursor]
+    ) {
+      if (blocks.kind[cursor] == BlockKind.blockQuote) quotes++;
+    }
+    return quotes;
   }
 
   // The text run being gathered: pieces of the source read as written,

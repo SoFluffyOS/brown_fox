@@ -135,32 +135,76 @@ void main() {
       );
       expect(_enter('abc\\\n‸'), 'abc\\\n\n\n‸');
     });
+
+    test('inside a quote and a list item, on its prefixed line', () {
+      expect(_body('> ab\\\n> '), '<blockquote><p>ab<br>​</p></blockquote>');
+      expect(_body('> ab\\\n>'), '<blockquote><p>ab<br>​</p></blockquote>');
+      expect(
+        _body('> ab\\\n> \n> c'),
+        '<blockquote><p>ab<br>​</p><p>c</p></blockquote>',
+      );
+      expect(
+        _body('> - ab\\\n>   '),
+        '<blockquote><ul><li>ab<br>​</li></ul></blockquote>',
+      );
+      expect(_body('ab\\\n>'), '<p>ab\\</p><blockquote></blockquote>');
+    });
+
+    test('inside a quote and a list item, takes the caret after the '
+        'prefix', () {
+      for (final marked in ['> ab‸', '- ab‸', '> - ab‸', '1. ab‸']) {
+        final broken = _edit(marked, (at) => BreakLine(at, at));
+        final markdown = broken.replaceAll(_caret, '');
+        final at = broken.indexOf(_caret);
+        expect(at, markdown.length, reason: marked);
+        final arena = DocumentArena(AtomTable(), capacity: 64);
+        final document = MarkdownDocument(forEditing: true)
+          ..build(arena, markdown);
+        final caret = document.caretAt(at);
+        expect(caret, isA<TextCaret>(), reason: marked);
+        final node = (caret as TextCaret).node;
+        expect(arena.textOf(node), '​', reason: marked);
+        expect(document.caretOffset(node, 0), at, reason: marked);
+        expect(
+          document.atomNextTo(at, backward: true),
+          (markdown.indexOf('\\'), at),
+          reason: marked,
+        );
+        expect(_type(broken, 'd'), '${markdown}d‸', reason: marked);
+      }
+    });
   });
 
   test('edits in place and updates keep the tree a whole build makes', () {
-    final random = Random(5);
-    const pieces = ['x', '\n', '\n', ' ', '-', '`', '\\'];
-    var text = 'a\n\n\n\nb\n\n';
-    final arena = DocumentArena(AtomTable(), capacity: 64);
-    final document = MarkdownDocument(forEditing: true)..build(arena, text);
-    for (var step = 0; step < 300; step++) {
-      final at = random.nextInt(text.length + 1);
-      final removes = random.nextInt(3) == 0 && at < text.length;
-      text = switch (removes) {
-        true => text.substring(0, at) + text.substring(at + 1),
-        false =>
-          text.substring(0, at) +
-              pieces[random.nextInt(pieces.length)] +
-              text.substring(at),
-      };
-      if (document.patch(arena, text) == null) document.update(arena, text);
-      final whole = DocumentArena(AtomTable(), capacity: 64);
-      MarkdownDocument(forEditing: true).build(whole, text);
-      expect(
-        normalizedHtml(arena, 0),
-        normalizedHtml(whole, 0),
-        reason: 'step $step: ${text.replaceAll('\n', r'\n')}',
-      );
-    }
+    _editsKeepTheTree(Random(5), ['x', '\n', '\n', ' ', '-', '`', '\\']);
   });
+
+  test('in quotes too', () {
+    _editsKeepTheTree(Random(7), ['x', '\n', '\n', ' ', '>', '-', '\\']);
+  });
+}
+
+void _editsKeepTheTree(Random random, List<String> pieces) {
+  var text = 'a\n\n\n\nb\n\n';
+  final arena = DocumentArena(AtomTable(), capacity: 64);
+  final document = MarkdownDocument(forEditing: true)..build(arena, text);
+  for (var step = 0; step < 300; step++) {
+    final at = random.nextInt(text.length + 1);
+    final removes = random.nextInt(3) == 0 && at < text.length;
+    text = switch (removes) {
+      true => text.substring(0, at) + text.substring(at + 1),
+      false =>
+        text.substring(0, at) +
+            pieces[random.nextInt(pieces.length)] +
+            text.substring(at),
+    };
+    if (document.patch(arena, text) == null) document.update(arena, text);
+    final whole = DocumentArena(AtomTable(), capacity: 64);
+    MarkdownDocument(forEditing: true).build(whole, text);
+    expect(
+      normalizedHtml(arena, 0),
+      normalizedHtml(whole, 0),
+      reason: 'step $step: ${text.replaceAll('\n', r'\n')}',
+    );
+  }
 }
