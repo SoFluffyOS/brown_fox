@@ -122,6 +122,10 @@ final class InlineRun {
   /// Atomic inline boxes (inline-block, replaced) in placeholder order.
   final List<int> atomics = [];
 
+  /// Where in the paragraph each atomic box stands, by node, for the
+  /// pieces of an inline split around a block that hold boxes alone.
+  Map<int, int> atomicAt = const {};
+
   /// Left and top of each atomic box's margin box inside the run.
   final List<double> atomicOffsets = [];
 

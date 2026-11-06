@@ -1341,6 +1341,11 @@ final class ClientRects {
     for (final box in run.boxes) {
       if (_isInside(box.node, node, block)) first = math.min(first, box.node);
     }
+    for (final box in run.atomicAt.keys) {
+      if (box != node && _isInside(box, node, block)) {
+        first = math.min(first, box);
+      }
+    }
     return first;
   }
 
@@ -1349,6 +1354,7 @@ final class ClientRects {
   /// pieces of a split inline.
   List<ui.Rect> _withBlocks(int node, List<ui.Rect> fragments, List<int> keys) {
     final blocks = <(int, ui.Rect)>[];
+    final blockNodes = <int>[];
     // A generated box that is a block splits the inline as an element does:
     // `::before` ahead of what the inline holds, `::after` past it.
     void generated(int parent, {required bool before}) {
@@ -1367,6 +1373,7 @@ final class ClientRects {
         false => 1 << 30,
       };
       blocks.add((key, engine.borderBoxInDocument(pseudo)));
+      blockNodes.add(pseudo);
     }
 
     void collect(int parent) {
@@ -1388,6 +1395,7 @@ final class ClientRects {
             default:
               if (!engine.style(child).isOutOfFlow) {
                 blocks.add((child, engine.borderBoxInDocument(child)));
+                blockNodes.add(child);
               }
           }
         }
@@ -1402,15 +1410,81 @@ final class ClientRects {
     final keyed =
         [
           for (var index = 0; index < fragments.length; index++)
-            (keys[index], index, fragments[index]),
-          for (final (key, rect) in blocks) (key, 0, rect),
+            (keys[index], index, fragments[index], DocumentArena.noNode),
+          for (var index = 0; index < blocks.length; index++)
+            (blocks[index].$1, 0, blocks[index].$2, blockNodes[index]),
         ]..sort(
           (a, b) => switch (a.$1.compareTo(b.$1)) {
             0 => a.$2.compareTo(b.$2),
             final order => order,
           },
         );
-    return [for (final (_, _, rect) in keyed) rect];
+    final rects = [for (final (_, _, rect, _) in keyed) rect];
+    // A piece that ends at a block or starts at one has an empty piece past
+    // it, as Chrome lists the box the inline goes on in: on the next line
+    // when text follows, as tall as the inline's text there.
+    final (_, _, _, lastBlock) = keyed.last;
+    if (lastBlock != DocumentArena.noNode) {
+      final (left, _, _) = _contentAcross(node);
+      final end =
+          rects.last.bottom + _finite(engine.store.marginBottom[lastBlock]);
+      final height = switch (_flowsAround(node, after: true)) {
+        true => _textHeight(node),
+        false => 0.0,
+      };
+      rects.add(ui.Rect.fromLTWH(left, end, 0, height));
+    }
+    final (_, _, _, firstBlock) = keyed.first;
+    final opens =
+        firstBlock != DocumentArena.noNode && !_flowsAround(node, after: false);
+    if (opens) {
+      final (left, _, contentTop) = _contentAcross(node);
+      final top = rects.first.top;
+      final margin = top - _finite(engine.store.marginTop[firstBlock]);
+      final start = math.min(top, math.max(margin, contentTop));
+      rects.insert(0, ui.Rect.fromLTWH(left, start, 0, 0));
+    }
+    return rects;
+  }
+
+  /// The height of the text of the inline [node]: its font's ascent and
+  /// descent.
+  double _textHeight(int node) {
+    final font = engine.text.freshBoxes.font(engine.style(node));
+    return font.ascent + font.descent;
+  }
+
+  /// Whether anything in the flow follows the inline [node] (with [after])
+  /// or comes before it, short of the block it stands in.
+  bool _flowsAround(int node, {required bool after}) {
+    var cursor = node;
+    while (true) {
+      final parent = _arena.flatParent(cursor);
+      if (parent == DocumentArena.noNode || !_arena.isElement(parent)) {
+        return false;
+      }
+      var child = _arena.flatFirstChild(parent);
+      var past = false;
+      while (child != DocumentArena.noNode) {
+        if (child == cursor) {
+          past = true;
+        } else if (past == after && _showsInFlow(child)) {
+          return true;
+        }
+        child = _arena.flatNextSibling(child);
+      }
+      if (engine.style(parent).display != Kw.inline) return false;
+      cursor = parent;
+    }
+  }
+
+  bool _showsInFlow(int node) {
+    if (_arena.tagAtom[node] == Atoms.text) {
+      return _arena.textOf(node).trim().isNotEmpty;
+    }
+    if (!_arena.isElement(node)) return false;
+    final style = engine.style(node);
+    return !style.isDisplayNone && !style.isOutOfFlow;
   }
 
   /// The paragraph range of [node] in [run]: its own, or for an inline split
@@ -1432,6 +1506,11 @@ final class ClientRects {
     }
     for (final box in run.boxes) {
       take(box.node, box.start, box.end);
+    }
+    // Boxes inside count, the box itself is no inline: a replaced element
+    // set inline is atomic.
+    for (final MapEntry(key: box, value: at) in run.atomicAt.entries) {
+      if (box != node) take(box, at, at + 1);
     }
     if (end < 0) return null;
     return (start, end);

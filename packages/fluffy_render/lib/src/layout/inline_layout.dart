@@ -96,6 +96,7 @@ final class InlineLayouter {
     var cloned = const <int>{};
     var clonedRooms = const <int>[];
     var clampEnd = -1;
+    var atomicAt = const <int, int>{};
     InlineBuilder build() {
       final builder = _build(
         block,
@@ -114,6 +115,7 @@ final class InlineLayouter {
       spans = builder.spans;
       boxes = builder.boxes;
       edges = builder.edges;
+      atomicAt = builder.atomicAt;
       placeholders = builder.placeholders;
       tail = builder.tailNodes;
       tailPlaceholder = builder.tailPlaceholder;
@@ -317,6 +319,7 @@ final class InlineLayouter {
       false => script.glyphShift,
     };
     run.plainLines = shaped.plainLines;
+    run.atomicAt = atomicAt;
     run.clampEnd = clampEnd;
     run.clampCut =
         clampEnd >= 0 || (shaped.paragraph?.didExceedMaxLines ?? false);

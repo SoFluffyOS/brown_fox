@@ -169,6 +169,10 @@ final class InlineBuilder {
   final LayoutEngine engine;
   final int blockNode;
 
+  /// Where in the paragraph each atomic box laid out stands, by node.
+  Map<int, int> get atomicAt => _atomicAt ?? const {};
+  Map<int, int>? _atomicAt;
+
   /// Where the last line a line clamp keeps ends, written as a line break
   /// so the ellipsis follows its words as Chrome puts it; -1 for none.
   final int clampEnd;
@@ -1351,6 +1355,7 @@ final class InlineBuilder {
     );
     script.pop();
     placeholders.add(node);
+    (_atomicAt ??= {})[node] = _length;
     _length++;
     _markContent();
   }

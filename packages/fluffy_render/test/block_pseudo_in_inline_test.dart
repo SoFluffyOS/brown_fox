@@ -22,7 +22,10 @@ void main() {
     expect(doc.boxOf('e').height, 46);
     final rects = ClientRects(doc.layout);
     final link = rects.of(doc.byId('a'));
-    expect(link.first.height, 112);
+    // An empty piece where the inline starts, as Chrome lists it, then
+    // the block and the line after it.
+    expect(link.first.height, 0);
+    expect(link[1].height, 112);
     expect(link.last.top, 112);
   });
 }
