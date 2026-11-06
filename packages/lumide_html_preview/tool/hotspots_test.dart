@@ -3,7 +3,8 @@
 // edit, scroll, layout, coldlayout, viewportlayout, resize, toggle, paintall, click, animate, style, reload, sheetadd, reloadframe, cold, state, load, pagereload or firstframe,
 // PROFILE_FONTS=1 shapes real fonts, PROFILE_RELOADS loads the page again
 // that many times first, PROFILE_SECONDS the
-// sampling time. The state scenario flips :hover and :active on the element
+// sampling time, PROFILE_TOP how many functions the inclusive list shows
+// (default 90). The state scenario flips :hover and :active on the element
 // with id `go` and its ancestors.
 import 'dart:developer';
 import 'dart:io';
@@ -468,7 +469,7 @@ void main() {
         'HOT self split: dart $dartSelf native $nativeSelf of ${list.length}',
       );
       top('self', self, 25);
-      top('inclusive', total, 90);
+      top('inclusive', total, int.parse(env['PROFILE_TOP'] ?? '90'));
       await service.dispose();
       session.dispose();
     });
