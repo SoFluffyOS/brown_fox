@@ -380,7 +380,7 @@ final class ScrollTimelines {
     return from +
         offset.percent * (to - from) / 100 +
         offset.px +
-        offset.em * 16;
+        (offset.em + offset.ch * defaultChEms) * 16;
   }
 
   /// The scroll offsets the named range [name] of a view timeline spans.

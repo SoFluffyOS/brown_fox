@@ -129,7 +129,9 @@ final class TimelineInset {
   /// [value] in pixels of a view [size] long.
   static double px(CssValue? value, double size) {
     if (value == null) return 0;
-    return value.px + value.percent * size / 100 + value.em * 16;
+    return value.px +
+        value.percent * size / 100 +
+        (value.em + value.ch * defaultChEms) * 16;
   }
 }
 

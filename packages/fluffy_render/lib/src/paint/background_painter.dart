@@ -588,7 +588,7 @@ final class BackgroundPainter {
     if (value == null) return null;
     return value.percent * available / 100 +
         value.px +
-        value.em * 16 +
+        (value.em + value.ch * defaultChEms) * 16 +
         value.rem * 16;
   }
 

@@ -125,7 +125,13 @@ abstract final class PositionValue {
   static PositionAxis? _length(String token) {
     final value = ValueParser.length(token);
     if (value == null || value.math != null) return null;
-    if (value.em != 0 || value.rem != 0 || value.vw != 0 || value.vh != 0) {
+    final relative =
+        value.em != 0 ||
+        value.rem != 0 ||
+        value.vw != 0 ||
+        value.vh != 0 ||
+        value.ch != 0;
+    if (relative) {
       return null;
     }
     return (

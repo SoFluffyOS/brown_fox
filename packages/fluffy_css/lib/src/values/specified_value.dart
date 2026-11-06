@@ -634,7 +634,8 @@ final class SpecifiedValue {
         parsed.vw != 0 ||
         parsed.vh != 0 ||
         parsed.cqw != 0 ||
-        parsed.cqh != 0;
+        parsed.cqh != 0 ||
+        parsed.ch != 0;
     if (others) return null;
     final px = _shortest(parsed.px);
     final percent = _shortest(parsed.percent);

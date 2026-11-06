@@ -148,10 +148,11 @@ abstract final class ValueParser {
     '%' => CssValue.percent(value),
     'em' => CssValue(ValueKind.length, em: value),
     'rem' => CssValue(ValueKind.length, rem: value),
-    // The x-height and zero advance of the default sans-serif font; the real
-    // ones depend on the family, which a value parsed here does not know.
+    // The x-height of the default sans-serif font; the real one depends on
+    // the family, which a value parsed here does not know.
     'ex' => CssValue(ValueKind.length, em: value * 0.528),
-    'ch' => CssValue(ValueKind.length, em: value * 0.556),
+    // The advance of `0` in the element's font, measured as it is styled.
+    'ch' => CssValue(ValueKind.length, ch: value),
     'vw' ||
     'vi' ||
     'svw' ||
@@ -207,7 +208,7 @@ abstract final class ValueParser {
     'ic' => CssValue(ValueKind.length, em: value),
     'ric' => CssValue(ValueKind.length, rem: value),
     'rex' => CssValue(ValueKind.length, rem: value * 0.528),
-    'rch' => CssValue(ValueKind.length, rem: value * 0.556),
+    'rch' => CssValue(ValueKind.length, rem: value * defaultChEms),
     'q' => CssValue.px(value * 96 / 2.54 / 40),
     'pt' => CssValue.px(value * 4 / 3),
     'pc' => CssValue.px(value * 16),
@@ -245,6 +246,7 @@ abstract final class ValueParser {
       vh: result.vh,
       cqw: result.cqw,
       cqh: result.cqh,
+      ch: result.ch,
     );
   }
 }
@@ -261,6 +263,7 @@ final class _Linear {
     this.vh = 0,
     this.cqw = 0,
     this.cqh = 0,
+    this.ch = 0,
     this.expr,
   });
 
@@ -279,6 +282,7 @@ final class _Linear {
         vh: vh,
         cqw: cqw,
         cqh: cqh,
+        ch: ch,
       );
 
   final double scalar;
@@ -294,7 +298,8 @@ final class _Linear {
       vw == 0 &&
       vh == 0 &&
       cqw == 0 &&
-      cqh == 0;
+      cqh == 0 &&
+      ch == 0;
   final double percent;
   final double px;
   final double em;
@@ -303,6 +308,7 @@ final class _Linear {
   final double vh;
   final double cqw;
   final double cqh;
+  final double ch;
 
   _Linear scaled(double factor) => switch (expr) {
     final inner? => _Linear(expr: MathScale(inner, factor)),
@@ -318,6 +324,7 @@ final class _Linear {
     vh: vh * factor,
     cqw: cqw * factor,
     cqh: cqh * factor,
+    ch: ch * factor,
   );
 
   _Linear plus(_Linear other, double sign) {
@@ -334,6 +341,7 @@ final class _Linear {
     vh: vh + other.vh * sign,
     cqw: cqw + other.cqw * sign,
     cqh: cqh + other.cqh * sign,
+    ch: ch + other.ch * sign,
   );
 }
 
@@ -684,6 +692,7 @@ final class _CalcParser {
         vh: value.vh,
         cqw: value.cqw,
         cqh: value.cqh,
+        ch: value.ch,
       );
     }
     final number = double.tryParse(token);

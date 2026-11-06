@@ -189,6 +189,19 @@ final class FluffyDocument extends ChangeNotifier {
           // view lays out again once the frame is done.
           ..onLayoutStale = () => scheduleMicrotask(notifyChanged);
     layout.onScrolled = _timelinesScrolled;
+    styles.zeroAdvance = layout.text.zeroAdvance;
+    _chFonts = fonts.version;
+  }
+
+  /// The version of the fonts `ch` lengths were measured in.
+  var _chFonts = 0;
+
+  /// Restyles every element when the fonts changed under styles that
+  /// measured `ch` in them: a web font that arrived has another `0`.
+  void _remeasureCh() {
+    if (_chFonts == fonts.version) return;
+    _chFonts = fonts.version;
+    if (styles.readsZeroAdvance) styles.flagAll();
   }
 
   /// A scroll moved what animations on scroll timelines show: values only
@@ -1102,6 +1115,7 @@ final class FluffyDocument extends ChangeNotifier {
   bool needsLayoutFor(double bottom) => _reaches(bottom, layout.viewportHeight);
 
   void _restyle(int reach) {
+    _remeasureCh();
     if (reach == DocumentArena.noNode) {
       styles.resolveDirty();
       return;

@@ -1067,6 +1067,7 @@ final class DeclarationParser {
       value.vh,
       value.cqw,
       value.cqh,
+      value.ch,
     ];
     final negative =
         parts.any((part) => part < 0) && !parts.any((part) => part > 0);
@@ -1160,6 +1161,7 @@ final class DeclarationParser {
       vh: value.vh,
       cqw: value.cqw,
       cqh: value.cqh,
+      ch: value.ch,
     );
   }
 

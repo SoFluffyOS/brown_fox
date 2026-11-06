@@ -443,6 +443,16 @@ final class StyleEngine implements StyleInvalidation {
   final Uint8List _kinds = Uint8List(Prop.count);
   final Float64List _first = Float64List(Prop.count);
   final Float64List _second = Float64List(Prop.count);
+
+  /// The element being styled, as far as it is: what [zeroAdvance] reads
+  /// its font from.
+  late final ComputedStyle _styling = ComputedStyle(
+    _kinds,
+    _first,
+    _second,
+    0,
+    0,
+  );
   final Uint8List _initialKinds = Uint8List(Prop.count);
   final Float64List _initialFirst = Float64List(Prop.count);
   final Float64List _initialSecond = Float64List(Prop.count);
@@ -1654,6 +1664,17 @@ final class StyleEngine implements StyleInvalidation {
 
   /// Whether any element floats, so layout must track float exclusions.
   bool usesFloats = false;
+
+  /// The advance of `0` in the font of a style, in pixels, which `ch`
+  /// resolves against, as Chrome measures it in the element's first font.
+  /// The style it is handed is read at once and never kept: it is the
+  /// element being styled. Without one, `1ch` is [defaultChEms] of the
+  /// font size.
+  double Function(ComputedStyle font)? zeroAdvance;
+
+  /// Whether a style read [zeroAdvance], so a change of the page's fonts
+  /// restyles it.
+  bool readsZeroAdvance = false;
 
   /// Whether any element writes in vertical lines, so layout must look for
   /// boxes whose lines run across their parent's.
@@ -3733,6 +3754,8 @@ final class StyleEngine implements StyleInvalidation {
   static bool _isFirstAssigned(int prop) =>
       prop == Prop.fontSize ||
       prop == Prop.fontFamily ||
+      prop == Prop.fontWeight ||
+      prop == Prop.fontStyle ||
       prop == Prop.colorScheme;
 
   /// The scope of custom properties for the element being computed, built
@@ -3981,7 +4004,13 @@ final class StyleEngine implements StyleInvalidation {
 
   /// A `min()`, `max()` or `clamp()` length: pixels when no percentage is in
   /// it, otherwise kept as a registered expression for layout to evaluate.
-  void _assignMath(int prop, MathExpr math, double fontSize, double rootFont) {
+  void _assignMath(
+    int prop,
+    MathExpr math,
+    double fontSize,
+    double rootFont, {
+    double? chWidth,
+  }) {
     final (containerWidth, containerHeight) = switch (math.usesContainerUnits) {
       true => _containerBasis(),
       false => (0.0, 0.0),
@@ -3993,6 +4022,7 @@ final class StyleEngine implements StyleInvalidation {
       _environment.height,
       containerWidth: containerWidth,
       containerHeight: containerHeight,
+      chWidth: chWidth,
     );
     _kinds[prop] = ValueKind.length;
     if (!resolved.hasPercent || prop == Prop.fontSize) {
@@ -4002,6 +4032,19 @@ final class StyleEngine implements StyleInvalidation {
     }
     _first[prop] = MathRegistry.register(resolved) * 1.0;
     _second[prop] = MathRegistry.marker;
+  }
+
+  /// The advance of `0` that `ch` in [prop] of the element being styled
+  /// stands for: in the parent's font for `font-size`, in its own font
+  /// otherwise; `null` when no one measures fonts.
+  double? _chWidth(int prop, ComputedStyle parent) {
+    final measure = zeroAdvance;
+    if (measure == null) return null;
+    readsZeroAdvance = true;
+    return switch (prop == Prop.fontSize) {
+      true => measure(parent),
+      false => measure(_styling),
+    };
   }
 
   /// What container query units of the element being styled measure
@@ -4086,8 +4129,12 @@ final class StyleEngine implements StyleInvalidation {
           _viewportReads++;
           if (_computeDepth == 0) _viewportReadOutside = true;
         }
+        final chWidth = switch (value.usesCh) {
+          true => _chWidth(prop, parent),
+          false => null,
+        };
         if (value.math case final math?) {
-          _assignMath(prop, math, fontSize, rootFont);
+          _assignMath(prop, math, fontSize, rootFont, chWidth: chWidth);
           if (prop == Prop.fontSize) _first[prop] = FontSizes.absolute;
           return;
         }
@@ -4110,6 +4157,7 @@ final class StyleEngine implements StyleInvalidation {
           viewportHeight: _environment.height,
           containerWidth: containerWidth,
           containerHeight: containerHeight,
+          chWidth: chWidth,
         );
       case ValueKind.schemeColor:
         final bits = colorSchemes.bitsOf(

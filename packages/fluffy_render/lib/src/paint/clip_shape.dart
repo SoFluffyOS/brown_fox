@@ -59,7 +59,7 @@ List<String> _words(String text) =>
 double _resolve(CssValue value, double basis, ClipFonts fonts) =>
     value.px +
     value.percent * basis / 100 +
-    value.em * fonts.fontSize +
+    (value.em + value.ch * defaultChEms) * fonts.fontSize +
     value.rem * fonts.rootFontSize;
 
 final class _RectShape extends ClipShape {

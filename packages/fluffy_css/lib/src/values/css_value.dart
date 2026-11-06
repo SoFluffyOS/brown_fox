@@ -43,6 +43,7 @@ final class CssValue {
     this.vh = 0,
     this.cqw = 0,
     this.cqh = 0,
+    this.ch = 0,
     this.math,
   });
 
@@ -91,6 +92,12 @@ final class CssValue {
   final double cqw;
   final double cqh;
 
+  /// How many advances of `0` in the element's font: `ch`.
+  final double ch;
+
+  /// Whether the value needs the width of `0` in the element's font.
+  bool get usesCh => ch != 0 || (math?.usesCh ?? false);
+
   /// Whether the value needs the size of the element's container.
   bool get usesContainerUnits =>
       cqw != 0 || cqh != 0 || (math?.usesContainerUnits ?? false);
@@ -103,9 +110,11 @@ final class CssValue {
       vh != 0 ||
       cqw != 0 ||
       cqh != 0 ||
+      ch != 0 ||
       math != null;
 
-  /// The pixel part once font sizes and the viewport are known.
+  /// The pixel part once font sizes and the viewport are known; [chWidth]
+  /// is the advance of `0` in the element's font, in pixels.
   double resolvePx({
     required double fontSize,
     required double rootFontSize,
@@ -113,6 +122,7 @@ final class CssValue {
     required double viewportHeight,
     double containerWidth = 0,
     double containerHeight = 0,
+    double? chWidth,
   }) =>
       px +
       em * fontSize +
@@ -120,7 +130,8 @@ final class CssValue {
       vw * viewportWidth / 100 +
       vh * viewportHeight / 100 +
       cqw * containerWidth / 100 +
-      cqh * containerHeight / 100;
+      cqh * containerHeight / 100 +
+      ch * (chWidth ?? defaultChEms * fontSize);
 
   @override
   String toString() =>

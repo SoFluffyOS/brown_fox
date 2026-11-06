@@ -587,6 +587,10 @@ final class GridLayouter {
     final value = bound.value;
     if (value == null) return 0;
     final percentBasis = basis ?? 0;
+    final chWidth = switch ((value.usesCh, _font)) {
+      (true, final font?) => engine.text.zeroAdvance(font),
+      _ => null,
+    };
     if (value.math case final math?) {
       return math
           .resolved(
@@ -594,6 +598,7 @@ final class GridLayouter {
             engine.rootFontSize,
             engine.viewportWidth,
             engine.viewportHeight,
+            chWidth: chWidth,
           )
           .evaluate(percentBasis);
     }
@@ -603,6 +608,7 @@ final class GridLayouter {
           rootFontSize: engine.rootFontSize,
           viewportWidth: engine.viewportWidth,
           viewportHeight: engine.viewportHeight,
+          chWidth: chWidth,
         );
   }
 
@@ -1439,9 +1445,29 @@ final class GridLayouter {
     return total + gap * math.max(0, counted - 1);
   }
 
+  /// The style of the grid container whose tracks are being sized, whose
+  /// font `ch` in a track size is measured in; a grid inside it lays out
+  /// in between and puts it back.
+  ComputedStyle? _font;
+
   /// Lays out the children of the grid container [node] and returns the
   /// content height.
   double layout(
+    int node,
+    double contentWidth,
+    double? definiteHeight,
+    BoxMetrics metrics,
+  ) {
+    final outer = _font;
+    _font = engine.style(node);
+    try {
+      return _layout(node, contentWidth, definiteHeight, metrics);
+    } finally {
+      _font = outer;
+    }
+  }
+
+  double _layout(
     int node,
     double contentWidth,
     double? definiteHeight,
@@ -1991,6 +2017,16 @@ final class GridLayouter {
 
   /// Min-content and max-content widths of the grid container [node].
   (double, double) intrinsic(int node) {
+    final outer = _font;
+    _font = engine.style(node);
+    try {
+      return _intrinsic(node);
+    } finally {
+      _font = outer;
+    }
+  }
+
+  (double, double) _intrinsic(int node) {
     final style = engine.style(node);
     final fontSize = style.fontSize;
     final columnGap = style.lengthOf(Prop.columnGap, 0);

@@ -36,6 +36,9 @@ final class TextStyleBuilder {
   final Map<ComputedStyle, Map<int, ui.TextStyle?>> _rooms = HashMap.identity();
   final Map<ComputedStyle, ui.TextStyle> _unspaced = HashMap.identity();
   final Map<ComputedStyle, CharWidths> _chars = HashMap.identity();
+
+  /// The advance of `0` by font list, weight, slant and size.
+  final Map<(int, double, bool, double), double> _zeros = {};
   final Map<ComputedStyle, ui.TextStyle?> _emoji = HashMap.identity();
   var _fontVersion = 0;
   var _fallbackVersion = 0;
@@ -355,6 +358,7 @@ final class TextStyleBuilder {
     _widths.clear();
     _small.clear();
     _chars.clear();
+    _zeros.clear();
     _emoji.clear();
     _faced.clear();
     _spacing.clear();
@@ -631,6 +635,48 @@ final class TextStyleBuilder {
   /// it.
   double dropOf(ComputedStyle style, ComputedStyle parent) =>
       middleShift(style, parent) + centralShift(style, parent);
+
+  /// The advance of `0` in the font of [style], in pixels: what `1ch` is.
+  /// [style] is read, never kept, so a style still being built may be
+  /// asked.
+  double zeroAdvance(ComputedStyle style) {
+    _dropStaleStyles();
+    final size = style.fontSize;
+    if (size <= 0) return 0;
+    final key = (style.fontFamilyAtom, style.fontWeight, style.isItalic, size);
+    if (_zeros[key] case final known?) return known;
+    if (_zeros.length > 256) _zeros.clear();
+    final font = fonts.resolve(_familyList(style));
+    final zero =
+        (ui.ParagraphBuilder(
+                ui.ParagraphStyle(textDirection: ui.TextDirection.ltr),
+              )
+              ..pushStyle(
+                ui.TextStyle(
+                  fontSize: NativeNumber.finite(size),
+                  fontWeight: weight(style.fontWeight),
+                  fontVariations: _variationsOf(
+                    style,
+                    size,
+                    webFont: font.isWebFont,
+                  ),
+                  fontStyle: switch (style.isItalic) {
+                    true => ui.FontStyle.italic,
+                    false => ui.FontStyle.normal,
+                  },
+                  fontFamily: font.family,
+                  fontFamilyFallback: font.fallbacks,
+                  locale: fonts.documentLocale,
+                ),
+              )
+              ..addText('0'))
+            .build()
+          ..layout(const ui.ParagraphConstraints(width: double.infinity));
+    // The engine's single-precision advance may lie a hair off the font's.
+    final advance = (zero.maxIntrinsicWidth * 4096).roundToDouble() / 4096;
+    zero.dispose();
+    return _zeros[key] = advance;
+  }
 
   /// The average and the widest character of the font of [style], in
   /// pixels, as a browser reads them to size a text control. A family it
