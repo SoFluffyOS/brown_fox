@@ -1,8 +1,10 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/arabic_joining.dart';
+import 'package:fluffy_render/src/layout/first_line_styles.dart';
 import 'package:fluffy_render/src/layout/line_plan.dart';
 import 'package:fluffy_render/src/layout/punctuation_trim.dart';
 import 'package:fluffy_render/src/layout/reading_direction.dart';
@@ -52,7 +54,7 @@ abstract interface class ScriptVisitor {
 
 /// The first formatted line of a paragraph in its `::first-line` styles:
 /// where in the text it ends and what each style written on it becomes.
-typedef FirstLine = ({int end, ComputedStyle Function(ComputedStyle) restyle});
+typedef FirstLine = ({int end, FirstLineRestyle restyle});
 
 /// What a paragraph is made of, written down before any native object exists:
 /// the block's style, then styles pushed and popped and text added. Two
@@ -81,15 +83,23 @@ final class ParagraphScript {
   /// its shape hash. They are opened again as asked for where the line ends.
   final List<Object> _firstOpen = [];
 
-  /// The style [style] is written in: its first line's where the text
-  /// written is still on the first line.
-  ComputedStyle _styleFor(ComputedStyle style) => switch (_firstLine) {
-    final line? => line.restyle(style),
+  /// The style [style], of the element [node], is written in: its first
+  /// line's where the text written is still on the first line.
+  ComputedStyle _styleFor(
+    ComputedStyle style, [
+    int node = DocumentArena.noNode,
+  ]) => switch (_firstLine) {
+    final line? => line.restyle(style, node),
     null => style,
   };
 
-  void _pushOf(int op, ComputedStyle style, int salt) {
-    final used = _styleFor(style);
+  void _pushOf(
+    int op,
+    ComputedStyle style,
+    int salt, [
+    int node = DocumentArena.noNode,
+  ]) {
+    final used = _styleFor(style, node);
     if (_firstLine != null) _firstOpen.addAll([op, style, salt]);
     _record(op, used, _shapeOf(used) ^ salt);
   }
@@ -289,9 +299,11 @@ final class ParagraphScript {
   /// line but counts the wrong edge first in a box split over lines.
   final List<int> edgeSuspects = [];
 
-  void pushStyle(ComputedStyle style) {
-    _noteBox(_styleFor(style));
-    _pushOf(_push, style, 0);
+  /// Pushes [style], the style of the element [node] when one is known,
+  /// which tells the values it sets of its own on a first line.
+  void pushStyle(ComputedStyle style, {int node = DocumentArena.noNode}) {
+    _noteBox(_styleFor(style, node));
+    _pushOf(_push, style, 0, node);
   }
 
   /// How far the text engine draws the glyphs of a line to the right of

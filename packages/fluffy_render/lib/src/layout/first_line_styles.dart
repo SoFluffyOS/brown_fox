@@ -2,14 +2,20 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
 
+/// What a style on a first line becomes, given the element it is the style
+/// of, or [DocumentArena.noNode] when none is known.
+typedef FirstLineRestyle =
+    ComputedStyle Function(ComputedStyle style, int node);
+
 /// The `::first-line` styles the first formatted line of a block is written
 /// in: its own, and those of the blocks it starts, whose first formatted
 /// line is its first line too.
 abstract final class FirstLineStyles {
   /// What each style on the first line of the run of [items] in [block]
-  /// becomes, or `null` when the run does not start the block or no
-  /// `::first-line` rule reaches it.
-  static ComputedStyle Function(ComputedStyle)? of(
+  /// becomes, given the element it is the style of inside [block] (or
+  /// [DocumentArena.noNode] when none is known), or `null` when the run does
+  /// not start the block or no `::first-line` rule reaches it.
+  static FirstLineRestyle? of(
     LayoutEngine engine,
     int block,
     List<int> items,
@@ -38,11 +44,38 @@ abstract final class FirstLineStyles {
     // The outermost block's line is around the inner ones'.
     final outermostFirst = layers.reversed.toList();
     final known = Map<ComputedStyle, ComputedStyle>.identity();
-    return (style) => known[style] ??= _restyled(
-      styles,
-      style,
-      outermostFirst,
-    );
+    final byNode = <int, ComputedStyle>{};
+    return (style, node) {
+      if (node < 0 || node == block || !arena.isElement(node)) {
+        return known[style] ??= _restyled(styles, style, outermostFirst);
+      }
+      if (byNode[node] case final restyled?) return restyled;
+      final own = _ownBetween(engine, node, block);
+      return byNode[node] = _restyled(
+        styles,
+        style,
+        outermostFirst,
+        own: own,
+        relativeSizes: true,
+      );
+    };
+  }
+
+  /// The first-line properties an element from [node] up to [block],
+  /// [block] left out, sets to a value of its own, which its text keeps on
+  /// the first line: a span set to the block's own font size stays at it,
+  /// where one that inherits it takes the first line's.
+  static Set<int> _ownBetween(LayoutEngine engine, int node, int block) {
+    final arena = engine.arena;
+    final own = <int>{};
+    var cursor = node;
+    while (cursor != DocumentArena.noNode &&
+        cursor != block &&
+        arena.isElement(cursor)) {
+      own.addAll(engine.styles.ownFirstLineProps(cursor));
+      cursor = arena.flatParent(cursor);
+    }
+    return own;
   }
 
   /// Whether [block] or a block around it in the same block flow has a
@@ -63,11 +96,19 @@ abstract final class FirstLineStyles {
   static ComputedStyle _restyled(
     StyleEngine styles,
     ComputedStyle style,
-    List<(ComputedStyle, ComputedStyle)> layers,
-  ) {
+    List<(ComputedStyle, ComputedStyle)> layers, {
+    Set<int> own = const {},
+    bool relativeSizes = false,
+  }) {
     var out = style;
     for (final (block, line) in layers) {
-      out = styles.onFirstLine(out, block, line);
+      out = styles.onFirstLine(
+        out,
+        block,
+        line,
+        own: own,
+        relativeSizes: relativeSizes,
+      );
     }
     return out;
   }

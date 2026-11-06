@@ -290,7 +290,7 @@ final class InlineBuilder {
       // Text of an inline split around a block still takes that inline's
       // decoration, as the pieces of a split inline do in a browser.
       for (final inline in split.reversed) {
-        script.pushStyle(engine.style(inline));
+        script.pushStyle(engine.style(inline), node: inline);
       }
       add(node);
       for (var index = 0; index < split.length; index++) {
@@ -681,7 +681,7 @@ final class InlineBuilder {
         _holdsNoContent(node);
     final waits = _pendingSpace && _pendingBreaks == 0 && holdsNothing;
     if (_pendingSpace && _pendingBreaks == 0 && !waits) _flushPending();
-    script.pushStyle(style);
+    script.pushStyle(style, node: node);
     final outer = _boxStyle;
     _boxStyle = style;
     if (isolated) {
@@ -1774,7 +1774,7 @@ final class InlineBuilder {
             !_writesVertically &&
             style.keywordOf(Prop.wordBreak) == Kw.normal;
         if (marksWraps) text = WrapMarks.marked(text);
-        text = _onFirstLine(text, begin, style);
+        text = _onFirstLine(text, begin, style, _arena.flatParent(node));
         final indentsLines =
             breakIndent != 0 &&
             preserveSpaces &&
@@ -2406,10 +2406,15 @@ final class InlineBuilder {
 
   /// [text], written from [begin], in the `text-transform` of the first
   /// line up to where that line ends.
-  String _onFirstLine(String text, int begin, ComputedStyle style) {
+  String _onFirstLine(
+    String text,
+    int begin,
+    ComputedStyle style,
+    int element,
+  ) {
     final line = _firstLine;
     if (line == null || begin >= line.end) return text;
-    final transform = line.restyle(style).textTransform;
+    final transform = line.restyle(style, element).textTransform;
     if (transform == style.textTransform || transform == Kw.none) return text;
     final cut = math.min(line.end - begin, text.length);
     return TextTransform.apply(text.substring(0, cut), transform) +

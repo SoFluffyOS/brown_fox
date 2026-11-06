@@ -635,31 +635,96 @@ final class StyleEngine implements StyleInvalidation {
     Prop.textTransform,
   ];
 
+  /// The [firstLineProperties] the cascade sets on [node] to a value of its
+  /// own, one that does not follow its parent's: not `inherit` or `unset`,
+  /// nor a font size in `em` or a percentage, nor `bolder` or `lighter`.
+  /// Such a value stays on a `::first-line`, whatever the block's is.
+  Set<int> ownFirstLineProps(int node) {
+    _prepare();
+    if (_unstyledCount != 0 && _isUnstyled(node)) _styleOnDemand(node);
+    final saved = _bloomWords;
+    // Every ancestor test passes: the full match decides.
+    _bloomWords = Int32List(AncestorBloom.words * 2)
+      ..fillRange(0, AncestorBloom.words * 2, -1);
+    try {
+      _gather(node, 0, PathTrie.none);
+    } finally {
+      _bloomWords = saved;
+    }
+    final parentNode = arena.flatParent(node);
+    final parent = switch (arena.isElement(parentNode)) {
+      true => pool[arena.styleId[parentNode]],
+      false => pool[pool.initialId],
+    };
+    _collectAssignments(_customScopeOf(node), _inlineBlock(node), null);
+    _placeLogical(parent);
+    final own = <int>{};
+    for (var index = 0; index < _assignedProps.length; index++) {
+      final prop = _assignedProps[index];
+      if (!firstLineProperties.contains(prop)) continue;
+      switch (_isOwnValue(prop, _assignedValues[index])) {
+        case true:
+          own.add(prop);
+        case false:
+          own.remove(prop);
+      }
+    }
+    return own;
+  }
+
+  static bool _isOwnValue(int prop, CssValue value) => switch (value.kind) {
+    ValueKind.inherit ||
+    ValueKind.unsetKeyword ||
+    ValueKind.revert ||
+    ValueKind.revertLayer ||
+    ValueKind.currentColor => false,
+    ValueKind.keyword => prop != Prop.fontWeight,
+    ValueKind.length => value.em == 0 && value.percent == 0,
+    _ => true,
+  };
+
   /// [style] on the first line of the block in [block] whose `::first-line`
   /// style is [line]: each of [firstLineProperties] that [style] holds as
   /// [block] does, which it inherits from there, takes [line]'s value, as
-  /// the text of the line inherits from the `::first-line` box around it.
+  /// the text of the line inherits from the `::first-line` box around it;
+  /// those in [own], which an element between sets to a value of its own,
+  /// keep it. With [relativeSizes] the elements between are known, and a
+  /// font size none of them sets of its own is relative to the block's,
+  /// which it follows to the line's: a `<small>` on a line of 20px is
+  /// 16.67px.
   ComputedStyle onFirstLine(
     ComputedStyle style,
     ComputedStyle block,
-    ComputedStyle line,
-  ) {
+    ComputedStyle line, {
+    Set<int> own = const {},
+    bool relativeSizes = false,
+  }) {
     var changes = false;
     for (final prop in firstLineProperties) {
+      if (own.contains(prop)) continue;
       final inherits = _sameValue(style, block, prop);
       if (inherits && !_sameValue(style, line, prop)) changes = true;
     }
-    if (!changes) return style;
+    final scalesSize =
+        relativeSizes &&
+        !own.contains(Prop.fontSize) &&
+        block.fontSize > 0 &&
+        line.fontSize != block.fontSize &&
+        !_sameValue(style, block, Prop.fontSize);
+    if (!changes && !scalesSize) return style;
     for (var prop = 0; prop < Prop.count; prop++) {
       _kinds[prop] = style.kindOf(prop);
       _first[prop] = style.numberOf(prop);
       _second[prop] = style.pxOf(prop);
     }
     for (final prop in firstLineProperties) {
-      if (!_sameValue(style, block, prop)) continue;
+      if (own.contains(prop) || !_sameValue(style, block, prop)) continue;
       _kinds[prop] = line.kindOf(prop);
       _first[prop] = line.numberOf(prop);
       _second[prop] = line.pxOf(prop);
+    }
+    if (scalesSize) {
+      _second[Prop.fontSize] = style.fontSize * line.fontSize / block.fontSize;
     }
     return pool[pool.intern(_kinds, _first, _second)];
   }

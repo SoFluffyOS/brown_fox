@@ -72,6 +72,36 @@ void main() {
     expect(letter(doc, 'p', 0, 0), [0, 30, 10]);
   });
 
+  test('an inline element set to the block\'s own value keeps it on the '
+      'first line, one set relative to it follows the line', () {
+    final doc = layoutHtml(
+      '<p id="p" style="width:400px;$font">aa '
+      '<span id="own" style="font-size:10px">bb</span> '
+      '<small id="small">cc</small> <span id="em" style="font-size:1em">'
+      'dd</span></p>',
+      css: '#p::first-line { font-size: 20px }',
+    );
+    expect(letter(doc, 'own', 0, 0)[2], 10);
+    // `small` is a step below the line's 20px, not below the block's 10px.
+    expect(letter(doc, 'small', 0, 0)[2], closeTo(20 / 1.2, 0.01));
+    expect(letter(doc, 'em', 0, 0)[2], 20);
+  });
+
+  test('the text of the first line has the height of the line\'s font', () {
+    final doc = layoutHtml(
+      '<p id="p" style="width:150px;$font">aaaa <b id="b">bb</b> cccc</p>',
+      css: '#p::first-line { font-size: 20px }',
+    );
+    final text = doc.arena.firstChildIdx[doc.byId('p')];
+    final first = ClientRects(doc.layout).textRects(text, 0, 1).first;
+    expect(first.height, 20);
+    final bold = doc.arena.firstChildIdx[doc.byId('b')];
+    expect(ClientRects(doc.layout).textRects(bold, 0, 1).first.height, 20);
+    // The line after is in the block's font.
+    final last = doc.arena.lastChildIdx[doc.byId('p')];
+    expect(ClientRects(doc.layout).textRects(last, 1, 2).first.height, 10);
+  });
+
   test('text set to no letter spacing inside spaced text is not spaced', () {
     final doc = layoutHtml(
       '<p style="width:400px;$font;letter-spacing:3px">aa '

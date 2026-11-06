@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>firstline</title>
+<style>
+body { margin: 0; padding: 8px; width: 784px; font-family: 'Liberation Sans'; font-size: 16px; }
+.c { width: 300px; margin: 0 0 6px; }
+.big::first-line { font-size: 24px; }
+.wide::first-line { letter-spacing: 3px; }
+.bold::first-line { font-weight: bold; }
+.lh::first-line { font-size: 20px; line-height: 40px; }
+</style></head><body>
+<p id="f1" class="c big" data-t>First line text<br>then the next line.</p>
+<p id="f2" class="c big" data-t>Start <span id="f2a">inherits</span> and <span id="f2b" style="font-size:16px">sets sixteen</span> then more words to wrap the line.</p>
+<p id="f3" class="c big" style="font-size:16px" data-t>Own <span id="f3a" style="font-size:16px">explicit</span> <em id="f3b">em</em><br>the next line here.</p>
+<p id="f4" class="c wide" data-t>Spaced <b id="f4a">bold</b> <span id="f4b" style="letter-spacing:0">zero</span> words wrapping on.</p>
+<p id="f5" class="c bold" data-t>Bold <span id="f5a" style="font-weight:400">normal</span> <span id="f5b" style="font-weight:inherit">inherit</span> more words wrap.</p>
+<p id="f6" class="c lh" data-t>Tall first line <small id="f6a">small</small> then the rest of the words here.</p>
+<div id="f7" class="c big" data-t><span id="f7a" style="font-size:inherit">inh</span> <span id="f7b" style="font-size:1em">one em</span> <span id="f7c" style="font-size:100%">pct</span> wrapping words go on.</div>
+<p id="f8" class="c" style="letter-spacing:3px" data-t>Spaced <span id="f8a" style="letter-spacing:0">zero</span> words.</p>
+</body></html>

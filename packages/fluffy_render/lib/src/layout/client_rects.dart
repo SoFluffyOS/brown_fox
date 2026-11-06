@@ -5,6 +5,7 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/culled_inline.dart';
+import 'package:fluffy_render/src/layout/first_line_styles.dart';
 import 'package:fluffy_render/src/layout/laid_paragraph.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
@@ -657,6 +658,7 @@ final class ClientRects {
     };
     final rects = <ui.Rect>[];
     final area = _contentArea(parent);
+    final firstArea = _firstLineArea(run, parent);
     final preserved = switch (engine.style(node).whiteSpace) {
       Kw.pre || Kw.preWrap || Kw.breakSpaces => true,
       _ => false,
@@ -690,7 +692,11 @@ final class ClientRects {
       final spanned = _combinedBox(
         paragraph,
         segment,
-        _onLine(paragraph, segment, area).translate(0, raised),
+        _onLine(
+          paragraph,
+          segment,
+          _areaOnLine(paragraph, segment, area, firstArea),
+        ).translate(0, raised),
       );
       final line = switch (_tabRunWidth(paragraph, segment)) {
         final width? => ui.Rect.fromLTWH(
@@ -1406,6 +1412,7 @@ final class ClientRects {
   ) {
     final paragraph = engine.inline.paragraphFor(run);
     final area = _contentArea(node);
+    final firstArea = _firstLineArea(run, node);
     final raised = _moved(node, block);
     final (start, end) = range;
     final fragments = <ui.Rect>[];
@@ -1421,7 +1428,11 @@ final class ClientRects {
       // and Chrome leaves it out.
       final emptyBreak = flat && segment.start == segment.end && end > start;
       if (emptyBreak) continue;
-      final line = _onLine(paragraph, segment, area).translate(0, raised);
+      final line = _onLine(
+        paragraph,
+        segment,
+        _areaOnLine(paragraph, segment, area, firstArea),
+      ).translate(0, raised);
       fragments.add(_inDocument(block, run, line));
     }
     return fragments;
@@ -1894,6 +1905,38 @@ final class ClientRects {
       },
       inContent: true,
     );
+  }
+
+  /// The content area of [element]'s font on the first line of [run], in
+  /// the `::first-line` styles it takes there, or `null` when none reach
+  /// it: Chrome sizes the text and boxes of that line in the line's font.
+  ({double ascent, double descent})? _firstLineArea(
+    InlineRun run,
+    int element,
+  ) {
+    if (!engine.styles.hasFirstLines) return null;
+    final restyle = FirstLineStyles.of(engine, run.block, run.items);
+    if (restyle == null) return null;
+    final style = engine.style(element);
+    final onLine = restyle(style, element);
+    if (identical(onLine, style)) return null;
+    return engine.text.freshBoxes.contentArea(onLine);
+  }
+
+  /// [area], or [firstArea] for a [segment] on the first line of
+  /// [paragraph].
+  static ({double ascent, double descent}) _areaOnLine(
+    ui.Paragraph paragraph,
+    _Segment segment,
+    ({double ascent, double descent}) area,
+    ({double ascent, double descent})? firstArea,
+  ) {
+    if (firstArea == null) return area;
+    final onFirst = (paragraph.getLineNumberAt(segment.start) ?? 0) == 0;
+    return switch (onFirst) {
+      true => firstArea,
+      false => area,
+    };
   }
 
   /// The content area of [node]'s font: its ascent and descent rounded to
