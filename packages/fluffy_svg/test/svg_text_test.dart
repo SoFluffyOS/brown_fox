@@ -720,5 +720,19 @@ void main() {
       expect(px.at(25, 17), black);
       expect(px.at(35, 17), white);
     });
+
+    test('a letter-spaced character of a text shaped as a whole stands at '
+        'its place, the spacing after it', () async {
+      final px = await renderSvg(
+        svg(
+          '<text x="10" y="20" letter-spacing="10" font-size="10">'
+          'a\u0301</text>',
+        ),
+        height: 40,
+      );
+      expect(px.at(11, 17), black);
+      expect(px.at(19, 17), black);
+      expect(px.at(7, 17), white);
+    });
   });
 }

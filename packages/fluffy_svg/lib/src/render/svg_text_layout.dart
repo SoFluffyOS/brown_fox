@@ -1816,8 +1816,9 @@ final class SvgTextLayout {
     final lead = switch (run.unit) {
       null => (style.letterSpacing + spacing) / 2,
       // From its unit's paragraph, where the run's first character
-      // stands in it.
-      _ => style.letterSpacing / 2 + first.inkLeft,
+      // stands in it: the text engine draws each glyph at the start of
+      // its box.
+      _ => first.inkLeft,
     };
     if (first.vertical) {
       return _placeVertical(
