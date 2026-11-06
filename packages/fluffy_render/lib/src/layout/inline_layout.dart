@@ -305,6 +305,7 @@ final class InlineLayouter {
       false => cloned,
     };
     run.isolatedEdges = isolated;
+    run.alignedApart = script.alignedApart;
     run.floatPlan = script.floatPlan;
     run.wrapMarks = beside != null;
     run.width = width;
@@ -1232,6 +1233,7 @@ final class InlineLayouter {
         false => run.tailNodes.first,
       },
       isolatedEdges: run.isolatedEdges,
+      alignedApart: run.alignedApart,
       cloneBreaks: run.cloneBreaks,
       wrapMarks: run.wrapMarks,
       clampLines: run.clampLines,

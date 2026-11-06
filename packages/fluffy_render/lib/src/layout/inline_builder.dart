@@ -51,6 +51,7 @@ final class InlineBuilder {
     this.breakIndent = 0,
     this.collapseFrom = DocumentArena.noNode,
     this.isolatedEdges = const {},
+    this.alignedApart,
     this.wrapMarks = false,
     this.minimumBreaks = true,
     int clampLines = 0,
@@ -204,6 +205,10 @@ final class InlineBuilder {
   /// isolated in its own direction, which puts that edge on the side the box
   /// starts on whichever way its text reads.
   final Set<int> isolatedEdges;
+
+  /// For a paragraph built again, the inline elements its layout set apart
+  /// to align them, so the same are set apart.
+  final Set<int>? alignedApart;
 
   /// The edges of cloned boxes, written where lines start inside them.
   final ClonedEdges cloned;
@@ -503,6 +508,7 @@ final class InlineBuilder {
       return;
     }
     if (_alignsAsBox(node, style)) {
+      script.alignedApart.add(node);
       _addAtomic(node, style, inlineBox: true, glued: true);
       _setApart(node, style);
       // The space it ends in stays in it, and the spaces after it collapse
@@ -1128,6 +1134,7 @@ final class InlineBuilder {
   /// by. Only a box that draws nothing of its own and fits on one line, so
   /// keeping it whole breaks no line differently.
   bool _alignsAsBox(int node, ComputedStyle style) {
+    if (alignedApart case final known?) return known.contains(node);
     final aligned = switch (style.keywordOf(Prop.verticalAlign)) {
       Kw.middle || Kw.top || Kw.bottom || Kw.textTop || Kw.textBottom => true,
       _ => false,

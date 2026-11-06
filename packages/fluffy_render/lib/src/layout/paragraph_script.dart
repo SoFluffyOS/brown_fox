@@ -1264,6 +1264,9 @@ final class ParagraphScript {
   /// their boxes, which their directions are read from.
   final Map<int, String> boxTexts = {};
 
+  /// The inline elements set apart in boxes to be aligned with their line.
+  final Set<int> alignedApart = {};
+
   /// Where in the text the last box added stands.
   int get lastBoxAt => _end - 1;
 

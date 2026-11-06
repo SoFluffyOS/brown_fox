@@ -89,6 +89,11 @@ final class InlineRun {
   /// again to draw the run says the same.
   Set<int> isolatedEdges = const {};
 
+  /// The inline elements the paragraph sets apart in boxes to align them
+  /// with their line, so one built again to draw the run sets apart the
+  /// same: whether one fits its line is not asked again at another width.
+  Set<int> alignedApart = const {};
+
   /// Where lines start inside boxes under `box-decoration-break: clone`,
   /// which the paragraph writes their edges around, so one built again to
   /// draw the run says the same.
