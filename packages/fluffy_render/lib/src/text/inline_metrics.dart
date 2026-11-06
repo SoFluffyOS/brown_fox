@@ -119,6 +119,15 @@ final class InlineMetrics {
     final scale = units.scale;
     final size = _sizeAt(style, scale);
     final ems = measure(style, group, sample, face);
+    // Text the style's own font draws adds nothing to its box, however
+    // the font is rounded there: Noto Sans CJK, a Korean page's own font,
+    // lends its descent a pixel on a screen of two pixels to one, and its
+    // own Hangul measured apart did not, which made the line half a pixel
+    // taller than Chrome's.
+    if (ems == _emsOf(style)) {
+      _usedBoxes[key] = null;
+      return null;
+    }
     final ascent = _whole(ems.ascent * size) / scale;
     final descent = _whole(ems.descent * size) / scale;
     final gap = _whole(ems.gap * size) / scale;
