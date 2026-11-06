@@ -2,6 +2,7 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_html/fluffy_html.dart';
 import 'package:fluffy_markdown/src/block/block.dart';
 import 'package:fluffy_markdown/src/document/markdown_source_map.dart';
+import 'package:fluffy_markdown/src/editing/editing.dart';
 import 'package:fluffy_markdown/src/emit/emit.dart';
 import 'package:fluffy_markdown/src/text/text.dart';
 
@@ -15,7 +16,7 @@ import 'package:fluffy_markdown/src/text/text.dart';
 /// again, in place of the old. It builds the document whole instead when
 /// the link reference definitions or the footnote labels the text defines
 /// change, which reach blocks anywhere.
-final class MarkdownDocument implements DocumentBuilder {
+final class MarkdownDocument implements DocumentBuilder, EditableSource {
   MarkdownDocument({this.gfm = true, this.rawHtml = true, this.marker});
 
   /// Whether GitHub's extensions are read: tables, task lists,
@@ -41,7 +42,31 @@ final class MarkdownDocument implements DocumentBuilder {
   List<int> _pendingOpen = const [];
 
   /// The Markdown last built.
+  @override
   String get text => _builder?.text ?? '';
+
+  MarkdownEditing? _editing;
+
+  /// Edits of the document as built last, made when first asked for.
+  MarkdownEditing? get editing => _editing ??= switch (sourceMap) {
+    final map? => MarkdownEditing(map),
+    null => null,
+  };
+
+  @override
+  int? caretOffset(int node, int offset) => editing?.caretOffset(node, offset);
+
+  @override
+  (int, int)? characterRange(int node, int index) =>
+      editing?.characterRange(node, index);
+
+  @override
+  DocumentCaret caretAt(int offset) =>
+      editing?.caretAt(offset) ?? const GapCaret(DocumentArena.noNode);
+
+  @override
+  SourceChange? change(SourceIntent intent) =>
+      editing?.change(intent)?.forIntent(intent);
 
   /// What the last build or update made.
   HtmlParseResult? get result => _result;
@@ -69,6 +94,7 @@ final class MarkdownDocument implements DocumentBuilder {
     };
     _builder = builder;
     _pendingBlock = -1;
+    _editing = null;
     final result = builder.build(text);
     _result = result;
     return result;
@@ -118,6 +144,7 @@ final class MarkdownDocument implements DocumentBuilder {
       throw StateError('buildTail without an update prepared');
     }
     _pendingBlock = -1;
+    _editing = null;
     arena.truncate(_pendingCut);
     final result = builder.writeTail(first, _pendingOpen);
     _result = result;
