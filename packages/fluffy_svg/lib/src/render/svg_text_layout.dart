@@ -811,14 +811,23 @@ final class SvgTextLayout {
   };
 
   /// Splits the characters into units shaped as one (see [_Unit]); down a
-  /// [vertical] line, characters standing upright are apart from those
-  /// turned on their side.
+  /// [vertical] line holding joined or right-to-left characters, those
+  /// standing upright are apart from those turned on their side.
   List<_Unit> _units(List<_Glyph> glyphs, {required bool vertical}) {
     final units = <_Unit>[];
     List<_Glyph>? current;
+    // Only text that has characters to set as a whole is split so: other
+    // text is measured as it always was.
+    final splits =
+        vertical &&
+        glyphs.any(
+          (glyph) =>
+              glyph.text.codeUnitAt(0) >= 0x300 &&
+              !_standsUpright(glyph.text.runes.first),
+        );
     for (final glyph in glyphs) {
       final turnsApart =
-          vertical &&
+          splits &&
           current != null &&
           _standsUpright(glyph.text.runes.first) !=
               _standsUpright(current.last.text.runes.first);
