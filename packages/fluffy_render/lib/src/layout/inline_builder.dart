@@ -14,6 +14,7 @@ import 'package:fluffy_render/src/layout/line_break_rules.dart';
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
 import 'package:fluffy_render/src/layout/preserved_space.dart';
 import 'package:fluffy_render/src/layout/reading_direction.dart';
+import 'package:fluffy_render/src/layout/text_transform.dart';
 import 'package:fluffy_render/src/layout/wrap_marks.dart';
 import 'package:fluffy_render/src/text/bidi/bidi.dart';
 import 'package:fluffy_render/src/text/inline_metrics.dart';
@@ -54,7 +55,8 @@ final class InlineBuilder {
     FirstLine? firstLine,
     Set<int> cloneBreaks = const {},
     List<int> items = const [],
-  }) : cloned = ClonedEdges(cloneBreaks) {
+  }) : cloned = ClonedEdges(cloneBreaks),
+       _firstLine = firstLine {
     var blockStyle = engine.style(blockNode);
     if (blockStyle.keywordOf(Prop.unicodeBidi) == Kw.plaintext) {
       // The text's first strong letter gives the direction its lines read
@@ -170,6 +172,10 @@ final class InlineBuilder {
   /// Whether the places text may wrap without a space are marked, so lines
   /// beside floats can end there (see [WrapMarks]).
   final bool wrapMarks;
+
+  /// Where the first formatted line ends and the styles it is written in,
+  /// when a `::first-line` style reaches the run.
+  final FirstLine? _firstLine;
 
   /// The `text-indent` of each line after a forced break, for `each-line`.
   final double breakIndent;
@@ -1760,6 +1766,7 @@ final class InlineBuilder {
             !_writesVertically &&
             style.keywordOf(Prop.wordBreak) == Kw.normal;
         if (marksWraps) text = WrapMarks.marked(text);
+        text = _onFirstLine(text, begin, style);
         final indentsLines =
             breakIndent != 0 &&
             preserveSpaces &&
@@ -2316,6 +2323,18 @@ final class InlineBuilder {
     final at = _length;
     _emitSpace(spaceChar, engine.style(_textNode));
     _placeAfterSpace(at);
+  }
+
+  /// [text], written from [begin], in the `text-transform` of the first
+  /// line up to where that line ends.
+  String _onFirstLine(String text, int begin, ComputedStyle style) {
+    final line = _firstLine;
+    if (line == null || begin >= line.end) return text;
+    final transform = line.restyle(style).textTransform;
+    if (transform == style.textTransform || transform == Kw.none) return text;
+    final cut = math.min(line.end - begin, text.length);
+    return TextTransform.apply(text.substring(0, cut), transform) +
+        text.substring(cut);
   }
 
   String _transform(String text, int transform) {

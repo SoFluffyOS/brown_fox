@@ -592,7 +592,7 @@ final class StyleEngine implements StyleInvalidation {
   }
 
   /// The properties a `::first-line` style sets on the text of its line:
-  /// those of fonts, colour, spacing, decorations and shadows.
+  /// those of fonts, colour, spacing, decorations, shadows and case.
   static const List<int> firstLineProperties = [
     Prop.color,
     Prop.fontSize,
@@ -614,6 +614,7 @@ final class StyleEngine implements StyleInvalidation {
     Prop.textUnderlinePosition,
     Prop.textDecorationSkipInk,
     Prop.textShadow,
+    Prop.textTransform,
   ];
 
   /// [style] on the first line of the block in [block] whose `::first-line`
