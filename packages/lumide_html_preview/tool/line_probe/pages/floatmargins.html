@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>blocks holding only floats between margins</title>
+<style>
+body { margin: 0; padding: 8px; width: 784px; font-family: 'Liberation Sans'; font-size: 16px; }
+.u { margin: 0 0 20px; height: 30px; background: #ddd; }
+.f { float: left; margin: 9px 0; width: 600px; height: 50px; background: #cde; }
+.r { float: right; width: 100px; height: 20px; background: #edc; }
+h2 { margin: 36px 0 18px; font-size: 20px; }
+.box { border-top: 1px solid; clear: both; }
+</style></head><body>
+<div id="u1" class="u"></div>
+<div id="a1"> <div id="a1f" class="f"></div> </div>
+<h2 id="a2" data-t>beside the float</h2>
+<div id="u2" class="u box"></div>
+<div id="b1"> <figure id="b1f" class="f" style="display:table"><img width="600" height="50"></figure> </div>
+<h2 id="b2">x</h2>
+<div id="u3" class="u box"></div>
+<div id="c1" style="margin:10px 0 30px"><div id="c1f" class="r"></div></div>
+<p id="c2" style="margin:5px 0" data-t>after a block with margins of its own</p>
+<div id="u4" class="u box"></div>
+<div id="d0" style="margin-top:12px"><div id="d1"><div id="d1f" class="r"></div></div><p id="d2" style="margin-top:25px" data-t>first in its parent</p></div>
+<div id="u5" class="u box"></div>
+<div id="e1"><div id="e1a"><div id="e1f" class="r" style="margin-top:4px"></div></div><div id="e1b"><div id="e1g" class="f" style="width:50px"></div></div></div>
+<div id="e2" style="margin-top:40px" data-t>after nested ones</div>
+<div id="u6" class="u box"></div>
+<div id="g1"><figure id="g1f" class="f" style="display:table;margin:9px 18px 9px 0"><img width="600" height="50"><figcaption>caption</figcaption></figure></div>
+<div id="g2" style="display:table;height:20px"><span>one</span><br><span>two</span></div>
+<div id="g3" style="display:inline-table;height:10px;vertical-align:top">a<br>b</div>
+<div id="u7" class="u box"></div>
+<div id="h0" style="display:flow-root"><div id="h1" style="position:relative"><div id="h1f" style="float:left" data-t>aaa</div><div id="h1p" style="position:absolute;top:20px">aaa a</div></div><div id="h2" style="display:flex;margin-top:40px"><div id="h2i" data-t>aaa</div><div id="h2j">b</div></div><div id="h3" style="margin-top:10px"><div id="h3f" class="r"></div></div><div id="h4" style="margin-top:30px" data-t>text after</div></div>
+</body></html>

@@ -503,6 +503,16 @@ final class BlockLayouter {
     }
     store.flowHeight[node] = contentHeight;
     var finalContentHeight = definiteHeight ?? contentHeight;
+    // A table's height is the least it takes: its rows grow it, here the
+    // anonymous one around content that is no table part.
+    final tableGrows =
+        definiteHeight != null &&
+        replaced == null &&
+        (display == Kw.table || display == Kw.inlineTable) &&
+        !isTable;
+    if (tableGrows) {
+      finalContentHeight = math.max(finalContentHeight, contentHeight);
+    }
     if (!rowCell) {
       finalContentHeight = _clampHeight(
         style,
