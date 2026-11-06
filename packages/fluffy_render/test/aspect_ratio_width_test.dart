@@ -46,6 +46,19 @@ void main() {
     expect(doc.boxOf('s').width, closeTo(100, 0.01));
   });
 
+  test('an end-justified row too narrow for its item spills out at its '
+      'start', () {
+    final doc = layoutHtml(
+      '<div style="display:flex;width:20px;margin-left:200px;'
+      'justify-content:end"><div id="a" style="flex:none;width:100px">'
+      '</div></div><div style="display:flex;width:20px;margin-left:200px;'
+      'justify-content:center"><div id="b" style="flex:none;width:100px">'
+      '</div></div>',
+    );
+    expect(doc.boxOf('a').x, 120);
+    expect(doc.boxOf('b').x, 160);
+  });
+
   test('the ratio sizes a flex item that does not shrink', () {
     final doc = layoutHtml(
       '<div style="display:flex;width:300px">'

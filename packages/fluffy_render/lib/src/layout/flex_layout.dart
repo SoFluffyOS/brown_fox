@@ -1353,6 +1353,25 @@ final class FlexLayouter {
     var autoShare = 0.0;
     if (autoMargins > 0 && free > 0) autoShare = free / autoMargins;
     final distributes = autoMargins == 0 && free > 0;
+    // Items too wide for the line overflow the side their alignment puts
+    // them away from: an end-justified line spills out at its start, a
+    // centred one on both sides, as the spaced ones are centred then.
+    final overflows = autoMargins == 0 && free < 0;
+    if (overflows) {
+      offset = switch (style.keywordOf(Prop.justifyContent)) {
+        Kw.flexEnd || Kw.end => free,
+        Kw.right => switch (reverse) {
+          true => 0.0,
+          false => free,
+        },
+        Kw.left => switch (reverse) {
+          true => free,
+          false => 0.0,
+        },
+        Kw.center || Kw.spaceAround || Kw.spaceEvenly => free / 2,
+        _ => 0.0,
+      };
+    }
     if (distributes) {
       final justify = style.keywordOf(Prop.justifyContent);
       switch (justify) {
