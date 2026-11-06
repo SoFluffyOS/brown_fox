@@ -18,9 +18,17 @@ abstract final class LayoutUnit {
   /// [px] rounded up to a sixty-fourth of a CSS pixel, as the width of
   /// shaped text is kept: the text engine shapes and breaks lines in CSS
   /// pixels at any device scale, so a width finer than its own would wrap.
-  static double ceil(double px) => (px * _css).ceilToDouble() / _css;
+  static double ceil(double px) => switch (px.abs() < _noWidth) {
+    true => 0,
+    false => (px * _css).ceilToDouble() / _css,
+  };
 
   static const double _css = 64;
+
+  /// Below this a width is none: the text engine gives the smallest float,
+  /// not 0, as the width of a paragraph that holds nothing wide, such as
+  /// an icon that takes its container's width.
+  static const double _noWidth = 1e-30;
 
   /// How far a width summed in Dart from shaped words may lie from the sum
   /// the text engine makes of the same advances in single precision.
