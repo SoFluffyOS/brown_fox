@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/src/cascade/auto_direction.dart';
 import 'package:fluffy_css/src/forms/forms.dart';
+import 'package:fluffy_css/src/selectors/attribute_span.dart';
 import 'package:fluffy_css/src/selectors/attribute_tokens.dart';
 import 'package:fluffy_css/src/selectors/selector.dart';
 
@@ -125,9 +126,12 @@ final class SelectorMatcher {
     if (selector.operator == AttributeOperator.exists) {
       return arena.hasAttribute(node, selector.name);
     }
-    final raw = arena.attribute(node, selector.name);
-    if (raw == null) return false;
-    return attributeValueMatches(selector, raw);
+    final slot = arena.findAttribute(node, selector.name);
+    if (slot == DocumentArena.noNode) return false;
+    if (AttributeSpan.matches(arena, slot, selector) case final answer?) {
+      return answer;
+    }
+    return attributeValueMatches(selector, arena.attributeAt(slot));
   }
 
   /// Whether an attribute with value [raw] satisfies [selector], which is
