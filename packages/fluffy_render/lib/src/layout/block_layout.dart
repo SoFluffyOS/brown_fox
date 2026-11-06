@@ -399,7 +399,7 @@ final class BlockLayouter {
       contentHeight = engine.flex.layout(
         node,
         contentWidth,
-        definiteHeight,
+        definiteHeight ?? ratioHeight,
         metrics,
         minHeight: minimumHeight,
         maxHeight: maximumHeight,
@@ -411,7 +411,7 @@ final class BlockLayouter {
       contentHeight = engine.grid.layout(
         node,
         contentWidth,
-        definiteHeight,
+        definiteHeight ?? ratioHeight,
         metrics,
       );
     }
