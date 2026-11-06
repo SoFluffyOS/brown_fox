@@ -206,7 +206,47 @@ final class IntrinsicSizer {
             BoxMetrics(style, 0, engine.units).extraHeight,
       false => style.pxOf(Prop.height),
     };
-    return math.max(0.0, height) * replaced.width / replaced.height;
+    final (minimum, maximum) = _heightLimits(style, borderBox);
+    final kept = math.max(math.min(height, maximum), minimum);
+    return math.max(0.0, kept) * replaced.width / replaced.height;
+  }
+
+  /// The content width of a replaced box of auto width and height: its
+  /// natural width, kept within the widths its min-height and max-height
+  /// give it through its ratio.
+  double _naturalWidth(
+    ComputedStyle style,
+    ReplacedBox replaced,
+    bool borderBox,
+  ) {
+    if (!replaced.ratio || replaced.height <= 0) return replaced.width;
+    final (minimum, maximum) = _heightLimits(style, borderBox);
+    final perHeight = replaced.width / replaced.height;
+    final kept = math.max(
+      math.min(replaced.width, maximum * perHeight),
+      minimum * perHeight,
+    );
+    return math.max(0.0, kept);
+  }
+
+  /// The content heights the min-height and max-height of [style] keep a
+  /// box between, where they are lengths that need no containing block.
+  (double, double) _heightLimits(ComputedStyle style, bool borderBox) {
+    double? limit(int prop) {
+      final fixed =
+          style.kindOf(prop) == ValueKind.length && style.percentOf(prop) == 0;
+      if (!fixed) return null;
+      return switch (borderBox) {
+        true =>
+          style.pxOf(prop) - BoxMetrics(style, 0, engine.units).extraHeight,
+        false => style.pxOf(prop),
+      };
+    }
+
+    return (
+      limit(Prop.minHeight) ?? 0,
+      limit(Prop.maxHeight) ?? double.infinity,
+    );
   }
 
   double _contentMinContent(int node) {
@@ -222,7 +262,7 @@ final class IntrinsicSizer {
           (_isCompressible(style) && !_showsAlt(node)) ||
           engine.replaced.fillsContainer(engine.arena, node);
       if (follows) return extra;
-      return replaced.width + extra;
+      return _naturalWidth(style, replaced, style.sizesBorderBox) + extra;
     }
     final borderBox = style.sizesBorderBox;
     final hasDefiniteWidth =
@@ -307,7 +347,7 @@ final class IntrinsicSizer {
       }
     }
     if (!hasDefiniteWidth && replaced != null) {
-      minimum = replaced.width + extra;
+      minimum = _naturalWidth(style, replaced, borderBox) + extra;
       maximum = minimum;
       // Its width follows the container, so it can shrink to nothing; an
       // svg that fills its container asks for nothing either, as in Chrome.

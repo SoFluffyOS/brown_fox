@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>replaced boxes kept to their ratio within min and max heights</title>
+<style>
+body { margin: 0; padding: 8px; width: 784px; font-family: 'Liberation Sans'; font-size: 16px; }
+.f { display: flex; align-items: center; height: 36px; width: 28px; }
+svg.m { width: auto; max-height: 20px; position: relative; overflow: visible; }
+</style></head><body>
+<div class="f"><svg id="r1" class="m" width="32" height="32" viewBox="0 0 18 32"><path d="M0 0h18v32H0z"/></svg></div>
+<div><svg id="r2" class="m" width="32" height="32" viewBox="0 0 18 32"><path d="M0 0h18v32H0z"/></svg></div>
+<div><svg id="r3" class="m" style="display:block" width="32" height="32" viewBox="0 0 18 32"></svg></div>
+<div class="f" style="width:auto"><svg id="r4" class="m" width="32" height="32" viewBox="0 0 18 32"></svg></div>
+<div class="f"><svg id="r5" style="max-height:20px" width="32" height="32" viewBox="0 0 18 32"></svg></div>
+<div><img id="r6" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'/%3E" style="width:auto;max-height:20px"></div>
+<div><img id="r7" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='20'/%3E" style="min-height:30px"></div>
+<div><svg id="r8" width="32" height="32" style="width:auto;min-height:40px;display:block"></svg></div>
+<div><svg id="r9" width="30" height="60" style="width:auto;max-height:2em;box-sizing:border-box;padding:4px;display:block"></svg></div>
+<div style="display:flex"><img id="r10" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='60' height='30'/%3E" style="max-height:15px"></div>
+</body></html>

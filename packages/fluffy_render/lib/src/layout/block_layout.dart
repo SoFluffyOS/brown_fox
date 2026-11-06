@@ -253,6 +253,18 @@ final class BlockLayouter {
       definiteHeight,
       insetWidth,
     );
+    if (replaced != null && forcedWidth == null) {
+      borderBoxWidth = _ratioClamped(
+        style,
+        replaced,
+        borderBoxWidth,
+        extraWidth - metrics.gutter,
+        definiteHeight,
+        containingHeight,
+        extraHeight,
+        borderBox,
+      );
+    }
     borderBoxWidth = _clampWidth(
       node,
       style,
@@ -1991,6 +2003,45 @@ final class BlockLayouter {
 
   /// The content heights `min-height` and `max-height` allow, each `null`
   /// when it does not apply.
+  /// The border-box [width] of a replaced box whose width is auto, kept
+  /// within the widths its min-height and max-height give it through its
+  /// ratio, as CSS 2.1 sizes one (section 10.4): a 32 by 32 picture with
+  /// max-height 20px is 20 by 20, not 32 wide. A [definiteHeight] gives the
+  /// width as it stands within them.
+  double _ratioClamped(
+    ComputedStyle style,
+    ReplacedBox replaced,
+    double width,
+    double extraWidth,
+    double? definiteHeight,
+    double? containingHeight,
+    double extraHeight,
+    bool borderBox,
+  ) {
+    final keepsRatio =
+        replaced.ratio &&
+        replaced.width > 0 &&
+        replaced.height > 0 &&
+        style.isAuto(Prop.width);
+    if (!keepsRatio) return width;
+    final (minimum, maximum) = _heightRange(
+      style,
+      containingHeight,
+      extraHeight,
+      borderBox,
+    );
+    final perHeight = replaced.width / replaced.height;
+    var content = switch (definiteHeight) {
+      final height? => height * perHeight,
+      null => width - extraWidth,
+    };
+    if (maximum != null) {
+      content = math.min(content, math.max(0.0, maximum) * perHeight);
+    }
+    if (minimum != null) content = math.max(content, minimum * perHeight);
+    return content + extraWidth;
+  }
+
   (double?, double?) _heightRange(
     ComputedStyle style,
     double? containingHeight,

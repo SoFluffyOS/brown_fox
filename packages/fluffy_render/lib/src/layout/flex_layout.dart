@@ -572,6 +572,23 @@ final class FlexLayouter {
     final borderBox = style.boxSizing == Kw.borderBox;
     var height = style.lengthOf(Prop.height, percentHeight ?? 0);
     if (borderBox) height -= metrics.extraHeight;
+    // The height it stands at is kept within its min-height and max-height.
+    double? limit(int prop) {
+      if (style.kindOf(prop) != ValueKind.length) return null;
+      if (style.percentOf(prop) != 0 && percentHeight == null) return null;
+      final value = style.lengthOf(prop, percentHeight ?? 0);
+      return switch (borderBox) {
+        true => value - metrics.extraHeight,
+        false => value,
+      };
+    }
+
+    if (limit(Prop.maxHeight) case final maximum?) {
+      height = math.min(height, maximum);
+    }
+    if (limit(Prop.minHeight) case final minimum?) {
+      height = math.max(height, minimum);
+    }
     final width = math.max(0.0, height) * replaced.width / replaced.height;
     return width + metrics.extraWidth;
   }
