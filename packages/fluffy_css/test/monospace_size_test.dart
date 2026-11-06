@@ -27,6 +27,7 @@ void main() {
 <div style="font-size:small"><span style="font-size:150%"><code id="u">x</code></span></div>
 <div style="font-size:calc(1em + 2px)"><code id="v">x</code></div>
 <div style="font-size:1rem"><code id="w">x</code></div>
+<span id="x" style="font-family:Monaspace,monospace">x</span>
 ''');
     const expected = {
       'a': 13.0,
@@ -48,6 +49,7 @@ void main() {
       'u': 15.84375,
       'v': 18.0,
       'w': 16.0,
+      'x': 16.0,
     };
     for (final MapEntry(key: id, value: size) in expected.entries) {
       expect(doc.styleOfId(id).fontSize, closeTo(size, 0.001), reason: id);

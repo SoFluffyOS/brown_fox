@@ -493,7 +493,6 @@ final class FontResolver {
   static const _genericNames = {
     'monospace',
     'ui-monospace',
-    'monaspace',
     'serif',
     'ui-serif',
     'sans-serif',
@@ -504,7 +503,7 @@ final class FontResolver {
   };
 
   String _generic(String name) => switch (name.toLowerCase()) {
-    'monospace' || 'ui-monospace' || 'monaspace' => monospace,
+    'monospace' || 'ui-monospace' => monospace,
     'serif' || 'ui-serif' => serif,
     'sans-serif' => sansSerif ?? '',
     'system-ui' ||

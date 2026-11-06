@@ -46,9 +46,9 @@ ul ul, ol ul { list-style-type: circle; }
 ul ul ul, ol ul ul, ul ol ul, ol ol ul { list-style-type: square; }
 ul ul, ul ol, ol ul, ol ol { margin-block: 0; }
 pre, xmp, listing, plaintext {
-  font-family: Monaspace, monospace; white-space: pre; margin: 1em 0;
+  font-family: monospace; white-space: pre; margin: 1em 0;
 }
-code, kbd, samp, tt { font-family: Monaspace, monospace; }
+code, kbd, samp, tt { font-family: monospace; }
 a:link { color: linktext; text-decoration-line: underline; cursor: pointer; }
 svg a:link { color: inherit; text-decoration-line: none; }
 bdi, output { unicode-bidi: isolate; }
@@ -110,7 +110,7 @@ select { padding: 0; background-color: buttonface; }
 button, input, select, textarea, meter, progress { appearance: auto; }
 progress, meter { display: inline-block; box-sizing: border-box; vertical-align: -0.2em; }
 button, select, input[type="submit"], input[type="button"], input[type="reset"], input[type="search"], input[type="color"], input[type="checkbox"], input[type="radio"] { box-sizing: border-box; }
-textarea { white-space: pre-wrap; font-family: Monaspace, monospace; padding: 2px; resize: auto; }
+textarea { white-space: pre-wrap; font-family: monospace; padding: 2px; resize: auto; }
 label { cursor: default; }
 details > summary:first-of-type { display: list-item; list-style: disclosure-closed inside; cursor: default; }
 details[open] > summary:first-of-type { list-style-type: disclosure-open; }

@@ -70,14 +70,13 @@ abstract final class FontSizes {
   }
 
   /// Whether the family list [families] is the generic `monospace` alone,
-  /// as `font-family: monospace` sets it; `Monaspace` stands for it in the
-  /// user-agent sheet. `monospace, monospace` is not: pages write it to
-  /// keep their own size.
+  /// as `font-family: monospace` sets it. `monospace, monospace` is not:
+  /// pages write it to keep their own size.
   static bool isMonospace(String families) {
     var generic = 0;
     for (final part in families.split(',')) {
       final name = part.trim().toLowerCase();
-      if (name.isEmpty || name == 'monaspace') continue;
+      if (name.isEmpty) continue;
       if (name != 'monospace') return false;
       generic++;
     }
