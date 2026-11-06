@@ -11,7 +11,7 @@ AREA resvg/shapes                                 n= 133  fluffy   0.09% (130 <1
 AREA resvg/structure                              n= 267  fluffy   0.11% (263 <1%)  flutter_svg  22.13% (107 <1%)  jovial  17.84% (131 <1%)
 AREA resvg/text                                   n= 387  fluffy   0.88% (297 <1%)  flutter_svg  19.96% (11 <1%)  jovial  14.05% (4 <1%)
 TOTAL all                                          n=1928  fluffy   0.26% (1792 <1%)  flutter_svg  20.66% (712 <1%)  jovial  16.53% (774 <1%)
-TIME chrome 537ms, fluffy 12792ms, save 0ms, flutter_svg 2891ms, jovial 3020ms
+TIME chrome 552ms, fluffy 12758ms, save 0ms, flutter_svg 2883ms, jovial 3004ms
 
 SUB  badges                                       n=  14  fluffy   1.43% (4 <1%)  flutter_svg  84.21% (0 <1%)  jovial  46.22% (0 <1%)
 SUB  icons                                        n= 101  fluffy   0.00% (101 <1%)  flutter_svg   0.45% (100 <1%)  jovial   0.00% (101 <1%)

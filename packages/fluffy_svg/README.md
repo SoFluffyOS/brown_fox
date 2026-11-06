@@ -94,11 +94,15 @@ for every picture that sets the same string in the same style, and the
 paragraph it is drawn with is kept (`SvgShapeCache`, 512 shapes and 128
 paragraphs, least recently used first out; `SvgTextLayout.forgetShapes()`
 empties it when fonts change). Pictures without a sheet of their own
-share the styles their elements are given, so a hundred icons styled alike
-are styled once.
+share the styles their elements are given: one whose elements all stand
+where elements of a picture styled before stood (the same names, the same
+attributes that can reach a style, and the same of their ancestors) takes
+their styles without a style engine, and so do the copies its `<use>`
+elements show (`SvgStyleMemo`). A hundred icons styled alike are styled
+by the cascade once.
 
 `tool/icon_bench.sh` times a frame of a list of 200 file icons: 2.3 ms from
-the raster cache, 5.3 ms as vectors, 5.2 ms with flutter_svg and 1.5 ms as
+the raster cache, 5.5 ms as vectors, 5.3 ms with flutter_svg and 1.5 ms as
 font glyphs (flutter_tester, CPU raster); see [BENCHMARKS.md](BENCHMARKS.md).
 
 ## Fonts
