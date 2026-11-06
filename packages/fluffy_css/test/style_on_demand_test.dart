@@ -220,6 +220,30 @@ void main() {
       expect(engine.isBlockTag(arena.tagAtom[plain]), isTrue);
     });
 
+    test('a :host rule a shadow tree brings keeps only the hosts from '
+        'waiting', () {
+      final rows = [
+        for (var index = 0; index < 900; index++) '<p>$index</p>',
+      ].join();
+      final html =
+          '<html><body><div id="host"><template shadowrootmode="open">'
+          '<style>:host { display: none }</style><p>in</p></template></div>'
+          '$rows<div id="late"><template shadowrootmode="open"><p>x</p>'
+          '</template></div><p id="last">end</p></body></html>';
+      final arena = DocumentArena(AtomTable());
+      HtmlParser(arena).parse(StringSourceText(html));
+      arena.shadow.adoptDeclarative(0);
+      final engine = StyleEngine(arena)
+        ..styleOnDemand = true
+        ..onDemandBudget = 50
+        ..addAuthorSheet(':host { display: none } p { color: red }')
+        ..resolveAll();
+      int byId(String id) => arena.elementById(arena.atoms.intern(id));
+      expect(engine.hasStyle(byId('last')), isFalse);
+      expect(engine.waitsUnstyled(byId('last')), isTrue);
+      expect(engine.waitsUnstyled(byId('late')), isFalse);
+    });
+
     test('elements that wait get their generated boxes ahead', () {
       final lazy = _open(_page(400), onDemand: true);
       final arena = lazy.arena;

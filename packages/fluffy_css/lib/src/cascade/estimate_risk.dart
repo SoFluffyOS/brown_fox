@@ -114,11 +114,19 @@ final class RuleReach {
   final _Filed _ancestors = _Filed();
   var _everything = false;
 
+  /// Whether a selector whose subject is `:host` was added: it matches
+  /// only elements that host a shadow tree, so it puts those at risk and
+  /// not every element. aljazeera.com, allbirds.com and lit.dev each have
+  /// one, and every element of their pages was styled before the first
+  /// frame for it.
+  var _hosts = false;
+
   void clear() {
     _subjects.clear();
     _parents.clear();
     _ancestors.clear();
     _everything = false;
+    _hosts = false;
   }
 
   /// Whether a selector names nothing to file it by, so it may match any
@@ -137,7 +145,12 @@ final class RuleReach {
       },
     );
     if (needsFullscreen) return;
-    if (!_add(selector, selector)) _everything = true;
+    if (_add(selector, selector)) return;
+    if (selector.subjectIsHost) {
+      _hosts = true;
+      return;
+    }
+    _everything = true;
   }
 
   /// Files [selector] by what an element [part] matches carries, or its
@@ -209,6 +222,9 @@ final class RuleReach {
       return _matcher.matches(selector, node);
     }
 
+    if (_hosts && arena.shadow.rootOf(node) != DocumentArena.noNode) {
+      return true;
+    }
     if (_subjects.any(arena, node, matches)) return true;
     final parent = arena.parentIdx[node];
     final hasParent = parent != DocumentArena.noNode && arena.isElement(parent);
