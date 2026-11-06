@@ -14,7 +14,7 @@ StyleEngine _styled(
   String? sheet,
 }) {
   final arena = DocumentArena(atoms, capacity: 64);
-  HtmlParser(arena).parse(StringSourceText(_page));
+  HtmlParser(arena).parse(const StringSourceText(_page));
   final engine = StyleEngine(arena, pool: pool, sharedAtoms: true)
     ..sharesStylesAcrossDocuments = share;
   if (sheet != null) engine.addAuthorSheet(sheet);
