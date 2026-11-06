@@ -39,7 +39,68 @@ Uint8List _collection() {
   return out.toBytes();
 }
 
+/// A font file that counts the bytes read from it.
+final class _CountingFile implements FontFile {
+  _CountingFile(this.bytes);
+
+  final Uint8List bytes;
+  final List<(int, int)> reads = [];
+  var closed = false;
+
+  @override
+  int get length => bytes.length;
+
+  @override
+  bool readInto(int offset, Uint8List target, int start, int end) {
+    reads.add((offset, end - start));
+    target.setRange(start, end, bytes, offset);
+    return true;
+  }
+
+  @override
+  void close() => closed = true;
+}
+
 void main() {
+  test('a face of a collection is read without the rest of the file', () {
+    final bytes = _collection();
+    final file = _CountingFile(bytes);
+    final face = SfntCollection.read(file, 1);
+    expect(face, isNotNull);
+    if (face == null) return;
+    expect(face, SfntCollection.face(bytes, 1));
+    // The first face's own table, at the start of the data, is never read.
+    const firstTableAt = 20 + 28 + 28;
+    expect(
+      file.reads.any(
+        (read) => read.$1 <= firstTableAt && read.$1 + read.$2 > firstTableAt,
+      ),
+      isFalse,
+    );
+    expect(
+      file.reads.fold<int>(0, (sum, read) => sum + read.$2),
+      lessThan(bytes.length),
+    );
+  });
+
+  test('the loader opens a face, reads it and lets the file go', () {
+    final file = _CountingFile(_collection());
+    final registered = <Uint8List>[];
+    final loader = SystemFontLoader(
+      open: (path) => file,
+      register: (bytes, family) => registered.add(bytes),
+    );
+    final face = SystemFontFace(
+      path: '/fonts/pair.ttc',
+      index: 1,
+      families: const ['Pair'],
+      coverage: CodepointCoverage('20-7e'),
+    );
+    expect(loader.load(face), isTrue);
+    expect(file.closed, isTrue);
+    expect(registered.single, SfntCollection.face(file.bytes, 1));
+  });
+
   test('a face is taken out of a collection as a font of its own', () {
     final bytes = _collection();
     expect(SfntCollection.isCollection(bytes), isTrue);

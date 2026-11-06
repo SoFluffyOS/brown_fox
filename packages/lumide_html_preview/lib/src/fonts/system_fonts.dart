@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:fluffy_render/fluffy_render.dart';
+import 'package:lumide_html_preview/src/fonts/disk_font_file.dart';
 
 /// Runs [executable] with [arguments] and gives what it printed, or `null`
 /// when it could not run or failed. A host that starts processes its own
@@ -121,15 +121,8 @@ abstract final class SystemFonts {
     };
   }
 
-  static SystemFontLoader _loader() => SystemFontLoader(read: _readFile);
-
-  static Uint8List? _readFile(String path) {
-    try {
-      return File(path).readAsBytesSync();
-    } on FileSystemException {
-      return null;
-    }
-  }
+  static SystemFontLoader _loader() =>
+      SystemFontLoader(open: DiskFontFile.open);
 
   /// The environment fontconfig is asked in: the process's own, except
   /// that under `flutter test`, which points fontconfig at its test fonts,
