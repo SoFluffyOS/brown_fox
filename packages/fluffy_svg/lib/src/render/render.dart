@@ -3,6 +3,7 @@ export 'package:fluffy_svg/src/render/svg_broken_image.dart';
 export 'package:fluffy_svg/src/render/svg_embedded.dart';
 export 'package:fluffy_svg/src/render/svg_filter_shaders.dart';
 export 'package:fluffy_svg/src/render/svg_gradients.dart';
+export 'package:fluffy_svg/src/render/svg_instance_styles.dart';
 export 'package:fluffy_svg/src/render/svg_markers.dart';
 export 'package:fluffy_svg/src/render/svg_masking.dart';
 export 'package:fluffy_svg/src/render/svg_patterns.dart';

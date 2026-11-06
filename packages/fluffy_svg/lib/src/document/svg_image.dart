@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_svg/src/document/svg_image_embeds.dart';
+import 'package:fluffy_svg/src/document/svg_style_memo.dart';
 import 'package:fluffy_svg/src/geometry/geometry.dart';
 import 'package:fluffy_svg/src/parser/parser.dart';
 import 'package:fluffy_svg/src/render/render.dart';
@@ -66,19 +67,22 @@ final class SvgImage {
   /// them, instead of once for each, which was a third of parsing an icon.
   /// The names documents bring in grow the table; past [_maxSharedAtoms]
   /// the next document starts another.
-  static (AtomTable, StylePool) _shared() {
-    final kept = _sharedAtoms;
-    if (kept != null && kept.length < _maxSharedAtoms) {
-      return (kept, _sharedStyles);
+  ///
+  /// With them goes what the cascade gave elements of documents without
+  /// sheets, by where they stand (see [SvgStyleMemo]), so a document like
+  /// one styled before is styled without a cascade.
+  static SvgStyleMemo _shared() {
+    if (_sharedMemo case final memo? when memo.atoms.length < _maxSharedAtoms) {
+      return memo;
     }
-    final atoms = documentAtoms();
-    _sharedAtoms = atoms;
-    _sharedStyles = StylePool();
-    return (atoms, _sharedStyles);
+    return _sharedMemo = SvgStyleMemo(documentAtoms(), StylePool());
   }
 
-  static AtomTable? _sharedAtoms;
-  static StylePool _sharedStyles = StylePool();
+  static SvgStyleMemo? _sharedMemo;
+
+  /// Documents styled by a cascade since the process started, rather than
+  /// from the styles of documents like them; for tests and profiling.
+  static int cascades = 0;
   static const int _maxSharedAtoms = 1 << 16;
 
   /// Parses [source], or returns `null` when it holds no `<svg>` element.
@@ -93,26 +97,23 @@ final class SvgImage {
   }) {
     // An icon has a handful of nodes; the default lanes hold a thousand,
     // about 100 KB a picture. The lanes grow if more are needed.
-    final (atoms, pool) = _shared();
+    final memo = _shared();
+    final atoms = memo.atoms;
+    final pool = memo.pool;
     final arena = DocumentArena(
       atoms,
       capacity: (source.length ~/ 32).clamp(16, 1024),
     );
     final document = SvgXmlParser(arena).parse(source);
-    // Every element of a picture is drawn, so all are styled in one pass;
-    // past the first 800 a page's would be left for when something reads
-    // them, one at a time, which costs more each.
-    final engine = StyleEngine(arena, pool: pool, sharedAtoms: true)
-      ..styleOnDemand = false
-      // Pictures without sheets of their own share the styles their
-      // elements are given, as most icons are styled alike.
-      ..sharesStylesAcrossDocuments = true;
-    if (currentColor case final color?) {
-      final hex = (((color & 0xFFFFFF) << 8) | (color >>> 24))
-          .toRadixString(16)
-          .padLeft(8, '0');
-      engine.addAuthorSheet('svg { color: #$hex }');
-    }
+    // The root's color, when given, is an author rule of its own.
+    final rootColor = switch (currentColor) {
+      final color? =>
+        (((color & 0xFFFFFF) << 8) | (color >>> 24))
+            .toRadixString(16)
+            .padLeft(8, '0'),
+      null => '',
+    };
+    final sheets = <String>[];
     var root = DocumentArena.noNode;
     final svg = arena.atoms.intern('svg');
     final filter = arena.atoms.intern('filter');
@@ -130,8 +131,9 @@ final class SvgImage {
     var mayShowPictures = false;
     var mayHaveText = false;
     // `mix-blend-mode` is no presentation attribute: only a sheet or a
-    // `style` attribute can set it.
+    // `style` attribute can set it; nor can a custom property be one.
     var mayBlend = false;
+    var customProperties = false;
     for (final node in arena.descendants(document)) {
       final tag = arena.tagAtom[node];
       if (root == DocumentArena.noNode && tag == svg) root = node;
@@ -142,15 +144,51 @@ final class SvgImage {
       if (tag == Atoms.style && _isCss(arena.attribute(node, typeName))) {
         final sheet = arena.textContent(node);
         mayBlend = mayBlend || sheet.contains('blend');
-        engine.addAuthorSheet(sheet);
+        sheets.add(sheet);
       }
-      if (mayBlend) continue;
+      if (mayBlend && customProperties) continue;
       if (arena.attribute(node, Atoms.style) case final inline?) {
-        mayBlend = inline.contains('blend');
+        mayBlend = mayBlend || inline.contains('blend');
+        customProperties = customProperties || inline.contains('--');
       }
     }
     if (root == DocumentArena.noNode) return null;
-    engine.resolveAll();
+    customProperties = customProperties || sheets.isNotEmpty;
+    // Every element of a picture is drawn, so all are styled in one pass;
+    // past the first 800 a page's would be left for when something reads
+    // them, one at a time, which costs more each.
+    StyleEngine cascade() {
+      cascades++;
+      final engine = StyleEngine(arena, pool: pool, sharedAtoms: true)
+        ..styleOnDemand = false
+        // Pictures without sheets of their own share the styles their
+        // elements are given, as most icons are styled alike.
+        ..sharesStylesAcrossDocuments = true;
+      if (rootColor.isNotEmpty) {
+        engine.addAuthorSheet('svg { color: #$rootColor }');
+      }
+      for (final sheet in sheets) {
+        engine.addAuthorSheet(sheet);
+      }
+      engine.resolveAll();
+      return engine;
+    }
+
+    // A document with no sheet of its own whose elements all stand where
+    // elements of one styled before stood takes their styles, and those of
+    // the copies its `<use>` elements show; the cascade runs only if
+    // drawing meets a copy styled no other time.
+    final remembers = sheets.isEmpty;
+    final remembered = switch (remembers) {
+      true => memo.fill(arena, rootColor),
+      false => null,
+    };
+    StyleEngine? engine;
+    var instances = remembered;
+    if (remembered == null) {
+      engine = cascade();
+      if (remembers) instances = memo.learn(arena, rootColor);
+    }
     final box = svgViewBox(arena, root);
     double? attribute(int name) {
       final raw = arena.attribute(root, name);
@@ -181,13 +219,27 @@ final class SvgImage {
         height = declaredHeight ?? 150;
     }
     final embeds = SvgImageEmbeds(fonts, depth: depth);
-    final renderer = SvgRenderer(
-      arena: arena,
-      styles: engine,
-      text: fonts.stylerFor(arena.atoms),
-      embeds: embeds,
-      mayBlend: mayBlend,
-    );
+    final renderer = switch (engine) {
+      final styles? => SvgRenderer(
+        arena: arena,
+        styles: styles,
+        text: fonts.stylerFor(arena.atoms),
+        embeds: embeds,
+        mayBlend: mayBlend,
+        instances: instances,
+        customProperties: customProperties,
+      ),
+      null => SvgRenderer.preStyled(
+        arena: arena,
+        pool: pool,
+        styles: cascade,
+        customProperties: customProperties,
+        instances: instances,
+        text: fonts.stylerFor(arena.atoms),
+        embeds: embeds,
+        mayBlend: mayBlend,
+      ),
+    };
     // Shown as an image, the picture's viewport is its own size.
     renderer.cssViewport = (width, height);
     rasterizes =

@@ -10,6 +10,7 @@ import 'package:fluffy_svg/src/render/svg_broken_image.dart';
 import 'package:fluffy_svg/src/render/svg_embedded.dart';
 import 'package:fluffy_svg/src/render/svg_filter.dart';
 import 'package:fluffy_svg/src/render/svg_gradients.dart';
+import 'package:fluffy_svg/src/render/svg_instance_styles.dart';
 import 'package:fluffy_svg/src/render/svg_markers.dart';
 import 'package:fluffy_svg/src/render/svg_masking.dart';
 import 'package:fluffy_svg/src/render/svg_patterns.dart';
@@ -30,12 +31,47 @@ final class SvgRenderer
         SvgMarkerHost {
   SvgRenderer({
     required this.arena,
-    required this.styles,
+    required StyleEngine styles,
     this.text,
     this.embeds,
     this.foreignContent,
     this.mayBlend = true,
-  });
+    this.instances,
+    bool customProperties = true,
+  }) : _pool = styles.pool,
+       _preStyled = false,
+       _customProperties = customProperties,
+       _makeStyles = (() => styles);
+
+  /// A renderer of a document whose elements were given their styles from
+  /// [pool] without a cascade (see `SvgStyleMemo`): [styles] makes the
+  /// style engine only when drawing needs one, for a copy `<use>` shows
+  /// whose style [instances] does not keep. [customProperties] is false
+  /// when no element declares any.
+  SvgRenderer.preStyled({
+    required this.arena,
+    required StylePool pool,
+    required StyleEngine Function() styles,
+    bool customProperties = true,
+    this.instances,
+    this.text,
+    this.embeds,
+    this.mayBlend = true,
+  }) : _pool = pool,
+       _preStyled = true,
+       _customProperties = customProperties,
+       _makeStyles = styles,
+       foreignContent = null;
+
+  /// Where the styles of copies are kept, for a document without custom
+  /// properties, whose copies' styles follow from where their elements
+  /// stand and what they inherit.
+  final SvgInstanceStyles? instances;
+
+  final StylePool _pool;
+  final bool _preStyled;
+  final bool _customProperties;
+  final StyleEngine Function() _makeStyles;
 
   /// False when no element of the document can have a `mix-blend-mode`,
   /// as a standalone file that never names it: the picture then needs no
@@ -53,7 +89,10 @@ final class SvgRenderer
 
   @override
   final DocumentArena arena;
-  final StyleEngine styles;
+
+  /// The style engine of the document, made when first read by a renderer
+  /// of a document styled without one.
+  late final StyleEngine styles = _makeStyles();
   @override
   final SvgTextStyler? text;
 
@@ -153,7 +192,7 @@ final class SvgRenderer
   };
 
   @override
-  Affine transformOf(int node) => _matrixOf(node, styles.styleOf(node));
+  Affine transformOf(int node) => _matrixOf(node, styleOf(node));
 
   @override
   int referencedBy(int node) => _referenced(node);
@@ -188,7 +227,7 @@ final class SvgRenderer
 
   @override
   void drawTextSolid(ui.Canvas canvas, int node, ui.Paint paint) =>
-      _textLayout.draw(canvas, node, styles.styleOf(node), solid: paint);
+      _textLayout.draw(canvas, node, styleOf(node), solid: paint);
 
   @override
   ui.Rect? localBounds(int node) {
@@ -227,11 +266,14 @@ final class SvgRenderer
   }
 
   @override
-  ComputedStyle styleOf(int node) => styles.styleOf(node);
+  ComputedStyle styleOf(int node) => switch (_preStyled) {
+    true => _pool[arena.styleId[node]],
+    false => styles.styleOf(node),
+  };
 
   @override
   (double, double) transformOriginOf(int node) {
-    final style = styles.styleOf(node);
+    final style = styleOf(node);
     final origin = style.rawAtom(Prop.transformOrigin);
     if (origin < 0) return (0, 0);
     return _origin(_atoms.resolve(origin), _referenceBox(node, style));
@@ -251,7 +293,7 @@ final class SvgRenderer
   @override
   double lengthIn(String raw, double basis, int element) {
     final outer = _lengthStyle;
-    _lengthStyle = styles.styleOf(element);
+    _lengthStyle = styleOf(element);
     final length = _parseLength(raw, basis);
     _lengthStyle = outer;
     return length;
@@ -275,7 +317,7 @@ final class SvgRenderer
     final shape = _pathOf(target);
     // The path is laid in the user space of the text, through its own
     // transform.
-    final turn = _matrixOf(target, styles.styleOf(target));
+    final turn = _matrixOf(target, styleOf(target));
     if (turn.isIdentity) return shape;
     return shape.transform(turn.toMatrix4());
   }
@@ -434,7 +476,7 @@ final class SvgRenderer
   void _paintRoot(ui.Canvas canvas, int svg, {required bool opacity}) {
     canvas.save();
     // The root's own clip, mask, opacity and filter apply to the picture.
-    final rootStyle = styles.styleOf(svg);
+    final rootStyle = styleOf(svg);
     final clip = _masking.clipOf(svg, rootStyle);
     if (clip case SvgPathClip(:final path)) canvas.clipPath(path);
     // The picture is a group of its own: what blends in it blends with the
@@ -474,7 +516,7 @@ final class SvgRenderer
   /// `transform-origin` in the box, its middle by default, as the box of an
   /// outer `<svg>` is transformed.
   Affine rootTransform(int svg, ui.Rect box) {
-    final style = styles.styleOf(svg);
+    final style = styleOf(svg);
     final turn = _ownTransform(svg, style);
     if (turn.isIdentity) return turn;
     final savedWidth = _viewportWidth;
@@ -496,7 +538,7 @@ final class SvgRenderer
 
   /// The `background-color` of the root [svg], when it has one that shows.
   ui.Color? rootBackground(int svg) {
-    final style = styles.styleOf(svg);
+    final style = styleOf(svg);
     if (style.kindOf(Prop.backgroundColor) != ValueKind.color) return null;
     final color = style.numberOf(Prop.backgroundColor).toInt();
     if ((color >>> 24) == 0) return null;
@@ -538,7 +580,7 @@ final class SvgRenderer
     if (!mayBlend) return false;
     for (final node in arena.descendants(svg)) {
       if (!arena.isElement(node)) continue;
-      if (_blendOf(styles.styleOf(node)) != null) return true;
+      if (_blendOf(styleOf(node)) != null) return true;
     }
     return false;
   }
@@ -594,7 +636,7 @@ final class SvgRenderer
     }
     if (!arena.isElement(target)) return null;
     if (_hidden.contains(_atoms.resolve(arena.tagAtom[target]))) return null;
-    if (styles.styleOf(target).isDisplayNone) return null;
+    if (styleOf(target).isDisplayNone) return null;
     final savedWidth = _viewportWidth;
     final savedHeight = _viewportHeight;
     var matrix = Affine.translate(dest.left, dest.top);
@@ -634,7 +676,7 @@ final class SvgRenderer
   /// [outer] with the transform of [node] applied, and an inner `<svg>`'s
   /// viewport, whose size its children's percentages then read.
   Affine _enter(Affine outer, int node) {
-    var matrix = outer.multiply(_matrixOf(node, styles.styleOf(node)));
+    var matrix = outer.multiply(_matrixOf(node, styleOf(node)));
     if (_atoms.resolve(arena.tagAtom[node]) != 'svg') return matrix;
     final width = _length(node, _width, _viewportWidth, _viewportWidth);
     final height = _length(node, _height, _viewportHeight, _viewportHeight);
@@ -658,7 +700,7 @@ final class SvgRenderer
     if (!arena.isElement(node)) return null;
     final name = _atoms.resolve(arena.tagAtom[node]);
     if (_hidden.contains(name)) return null;
-    if (styles.styleOf(node).isDisplayNone) return null;
+    if (styleOf(node).isDisplayNone) return null;
     final savedWidth = _viewportWidth;
     final savedHeight = _viewportHeight;
     final matrix = _enter(outer, node);
@@ -687,7 +729,7 @@ final class SvgRenderer
   ui.Rect? _ownExtent(int node, Affine matrix) {
     final name = _atoms.resolve(arena.tagAtom[node]);
     if (name == 'text') {
-      return switch (_textLayout.bounds(node, styles.styleOf(node))) {
+      return switch (_textLayout.bounds(node, styleOf(node))) {
         final box? => _mapped(box, matrix),
         null => null,
       };
@@ -697,7 +739,7 @@ final class SvgRenderer
       if (text == DocumentArena.noNode) return null;
       return switch (_textLayout.boundsWithin(
         text,
-        styles.styleOf(text),
+        styleOf(text),
         node,
       )) {
         final box? => _mapped(box, matrix),
@@ -824,7 +866,7 @@ final class SvgRenderer
           name == 'pattern') {
         return false;
       }
-      final style = styles.styleOf(node);
+      final style = styleOf(node);
       if (style.rawAtom(Prop.filter) >= 0 &&
           _atoms.resolve(style.rawAtom(Prop.filter)).trim() != 'none') {
         return false;
@@ -975,19 +1017,32 @@ final class SvgRenderer
   /// copy. `null` outside a copy, where elements have their own styles.
   ({int styleId, Map<int, String> scope})? _copyParent;
 
+  Map<int, String> _customScopeOf(int node) => switch (_customProperties) {
+    true => styles.customScopeOf(node),
+    false => const {},
+  };
+
   /// The style of [node] where it is drawn, and what its children in a copy
   /// inherit.
   (ComputedStyle, ({int styleId, Map<int, String> scope})?) _styleHere(
     int node,
   ) {
     final parent = _copyParent;
-    if (parent == null) return (styles.styleOf(node), null);
+    if (parent == null) return (styleOf(node), null);
+    final kept = switch (_customProperties) {
+      true => null,
+      false => instances,
+    };
+    if (kept?.styleOf(node, parent.styleId) case final styleId?) {
+      return (_pool[styleId], (styleId: styleId, scope: parent.scope));
+    }
     final (styleId, scope) = styles.instanceStyle(
       node,
       parent.styleId,
       parent.scope,
     );
-    return (styles.pool[styleId], (styleId: styleId, scope: scope));
+    kept?.keep(node, parent.styleId, styleId);
+    return (_pool[styleId], (styleId: styleId, scope: scope));
   }
 
   /// The language `systemLanguage` is matched against.
@@ -1110,7 +1165,7 @@ final class SvgRenderer
 
   @override
   bool hasEffects(int element) {
-    final style = styles.styleOf(element);
+    final style = styleOf(element);
     return style.opacity < 1 ||
         _masking.clipOf(element, style) is! SvgNoClip ||
         _masking.maskOf(element, style) != DocumentArena.noNode ||
@@ -1124,7 +1179,7 @@ final class SvgRenderer
     int element,
     void Function(ui.Canvas canvas) draw,
   ) {
-    final style = styles.styleOf(element);
+    final style = styleOf(element);
     final blend = _blendOf(style);
     canvas.save();
     _withEffects(
@@ -1519,7 +1574,7 @@ final class SvgRenderer
           image,
           ui.Rect.fromLTWH(0, 0, picture.width, picture.height),
           target,
-          ui.Paint()..filterQuality = imageQuality(styles.styleOf(node)),
+          ui.Paint()..filterQuality = imageQuality(styleOf(node)),
         );
       case SvgBrokenEmbedded():
         // Scaled up smoothly, as Chrome scales its icon.
@@ -1670,7 +1725,7 @@ final class SvgRenderer
     final raw = arena.attribute(node, attribute);
     if (raw == null) return fallback;
     final outer = _lengthStyle;
-    _lengthStyle = styles.styleOf(node);
+    _lengthStyle = styleOf(node);
     try {
       return _parseLength(raw, basis, fallback);
     } finally {
@@ -1709,7 +1764,7 @@ final class SvgRenderer
     final size = style?.fontSize ?? 16;
     final root = switch (_root) {
       DocumentArena.noNode => null,
-      final svg => styles.styleOf(svg),
+      final svg => styleOf(svg),
     };
     return switch (unit) {
       'em' => number * size,
@@ -1803,7 +1858,7 @@ final class SvgRenderer
   ui.Path _rect(int node) {
     final x = _length(node, _x, _viewportWidth);
     final y = _length(node, _y, _viewportHeight);
-    final style = styles.styleOf(node);
+    final style = styleOf(node);
     final width = _sized(node, style, Prop.width, _width, _viewportWidth);
     final height = _sized(node, style, Prop.height, _height, _viewportHeight);
     var rx = _length(node, _rx, _viewportWidth, -1);
@@ -2211,7 +2266,7 @@ final class SvgRenderer
       current = arena.parentIdx[current]
     ) {
       if (!arena.isElement(current)) continue;
-      if (styles.styleOf(current).isDisplayNone) return false;
+      if (styleOf(current).isDisplayNone) return false;
       // Its own conditions do not apply: it is not drawn, but used.
       if (current != node && !_passes(current)) return false;
     }
@@ -2454,8 +2509,7 @@ final class SvgRenderer
     if (_useCycles(node)) return;
     final outer = _copyParent;
     _copyParent =
-        copy ??
-        (styleId: arena.styleId[node], scope: styles.customScopeOf(node));
+        copy ?? (styleId: arena.styleId[node], scope: _customScopeOf(node));
     final x = _length(node, _x, _viewportWidth);
     final y = _length(node, _y, _viewportHeight);
     canvas.save();
@@ -2544,7 +2598,7 @@ final class SvgRenderer
     final keeps =
         parent != null &&
         parent.scope.isEmpty &&
-        _plainPaints(styles.pool[parent.styleId]) &&
+        _plainPaints(_pool[parent.styleId]) &&
         _plainCopy(target, 0);
     if (!keeps) {
       _element(canvas, target);
@@ -2597,7 +2651,7 @@ final class SvgRenderer
     final name = _atoms.resolve(arena.tagAtom[node]);
     if (_hidden.contains(name)) return true;
     if (name != 'use' && !_drawsInPlace.contains(name)) return false;
-    final style = styles.styleOf(node);
+    final style = styleOf(node);
     final effects =
         !_plainPaints(style) ||
         style.rawAtom(Prop.clipPath) >= 0 ||
