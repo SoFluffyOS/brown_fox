@@ -74,6 +74,35 @@ final class MarkdownBuilder {
   /// The Markdown last built.
   String get text => _text;
 
+  /// The buffer of the text the builder writes where Markdown holds none.
+  int get constants => _constants;
+
+  /// Takes [text] as the Markdown built, its nodes made in place by
+  /// another builder's build of it, [built]: reads its blocks again for
+  /// later updates, without writing any.
+  void adopt(String text, MarkdownBuilder built) {
+    _text = text;
+    arena.replaceSource(_buffer, StringSourceText(text));
+    definitions.clear();
+    footnotes.clear();
+    _blockParser
+      ..begin(text)
+      ..parseLines(0)
+      ..finish();
+    footnotes.collect(text, blocks);
+    topLevel.clear();
+    var block = blocks.firstChild[0];
+    for (var index = 0; index < built.topLevel.length; index++) {
+      topLevel.add(
+        block: block,
+        firstNode: built.topLevel.firstNode[index],
+        parent: built.topLevel.parent[index],
+        footnoteMark: built.topLevel.footnoteMark[index],
+      );
+      if (block != BlockTable.none) block = blocks.next[block];
+    }
+  }
+
   /// Builds [text] into the arena, which must be empty or reset.
   HtmlParseResult build(String text) {
     _text = text;

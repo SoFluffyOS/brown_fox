@@ -1,6 +1,7 @@
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_html/fluffy_html.dart';
 import 'package:fluffy_markdown/src/block/block.dart';
+import 'package:fluffy_markdown/src/document/arena_patch.dart';
 import 'package:fluffy_markdown/src/document/markdown_source_map.dart';
 import 'package:fluffy_markdown/src/editing/editing.dart';
 import 'package:fluffy_markdown/src/emit/emit.dart';
@@ -16,7 +17,7 @@ import 'package:fluffy_markdown/src/text/text.dart';
 /// again, in place of the old. It builds the document whole instead when
 /// the link reference definitions or the footnote labels the text defines
 /// change, which reach blocks anywhere.
-final class MarkdownDocument implements DocumentBuilder, EditableSource {
+final class MarkdownDocument implements PatchingBuilder, EditableSource {
   MarkdownDocument({this.gfm = true, this.rawHtml = true, this.marker});
 
   /// Whether GitHub's extensions are read: tables, task lists,
@@ -100,6 +101,52 @@ final class MarkdownDocument implements DocumentBuilder, EditableSource {
     return result;
   }
 
+  /// The arena and builder [patch] builds the new text in, to tell
+  /// whether it makes the same elements.
+  DocumentArena? _scratchArena;
+  MarkdownBuilder? _scratch;
+
+  @override
+  List<int>? patch(DocumentArena arena, String text) {
+    final builder = _builder;
+    if (builder == null || !identical(builder.arena, arena)) return null;
+    if (builder.text == text) return const [];
+    final scratchArena = switch (_scratchArena) {
+      final kept? when identical(kept.atoms, arena.atoms) => kept,
+      _ => DocumentArena(arena.atoms, capacity: arena.length + 16),
+    };
+    if (!identical(scratchArena, _scratchArena)) _scratch = null;
+    _scratchArena = scratchArena;
+    scratchArena.reset();
+    final scratch = _scratch ??= MarkdownBuilder(
+      scratchArena,
+      gfm: gfm,
+      rawHtml: rawHtml,
+      marker: marker,
+    );
+    scratch.build(text);
+    final before = builder.text;
+    final start = _commonPrefix(before, text);
+    final end = before.length - _commonSuffix(before, text, start);
+    final changed = ArenaPatch.apply(
+      arena,
+      scratchArena,
+      {
+        DocumentArena.noBuffer: DocumentArena.noBuffer,
+        scratch.buffer: builder.buffer,
+        scratch.constants: builder.constants,
+      },
+      changeStart: start,
+      changeEnd: end,
+      shift: text.length - before.length,
+    );
+    if (changed == null) return null;
+    builder.adopt(text, scratch);
+    _editing = null;
+    _pendingBlock = -1;
+    return changed;
+  }
+
   @override
   int prepareUpdate(DocumentArena arena, String text) {
     _pendingBlock = -1;
@@ -163,6 +210,22 @@ final class MarkdownDocument implements DocumentBuilder, EditableSource {
     }
     buildTail(arena);
     return cut;
+  }
+
+  /// How many characters [a] and [b] end alike with, not reaching into
+  /// the [prefix] they start alike with.
+  static int _commonSuffix(String a, String b, int prefix) {
+    final most = switch (a.length < b.length) {
+      true => a.length - prefix,
+      false => b.length - prefix,
+    };
+    var count = 0;
+    while (count < most &&
+        a.codeUnitAt(a.length - 1 - count) ==
+            b.codeUnitAt(b.length - 1 - count)) {
+      count++;
+    }
+    return count;
   }
 
   static int _commonPrefix(String a, String b) {
