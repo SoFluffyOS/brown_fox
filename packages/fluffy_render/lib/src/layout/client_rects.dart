@@ -615,7 +615,26 @@ final class ClientRects {
     return found;
   }
 
+  /// The bounding box of [node], an element inside an `<svg>`, in its own
+  /// user space, before its own transform, as `getBBox()` reads it; `null`
+  /// for another element or one that is not shown.
+  ui.Rect? svgUserBox(int node) {
+    final svg = _svgOf(node);
+    if (svg == null) return null;
+    final content = _svgContent(node, svg);
+    if (content == null) return null;
+    return _svgRenderer.placeOf(svg, content, node)?.$2;
+  }
+
   List<(double, double)>? _svgCorners(int node, int svg) {
+    final content = _svgContent(node, svg);
+    if (content == null) return null;
+    return _svgRenderer.cornersOf(svg, content, node);
+  }
+
+  /// The content box of the `<svg>` [svg] that [node] is drawn in, on the
+  /// page, or `null` when either is not shown.
+  ui.Rect? _svgContent(int node, int svg) {
     if (!_rendered(svg) || engine.style(node).isDisplayNone) return null;
     final box = engine.borderBoxInDocument(svg);
     final metrics = BoxMetrics(engine.style(svg), box.width, engine.units);
@@ -625,7 +644,7 @@ final class ClientRects {
       box.right - metrics.borderRight - metrics.paddingRight,
       box.bottom - metrics.borderBottom - metrics.paddingBottom,
     ).translate(0, _stickyShift(svg));
-    return _svgRenderer.cornersOf(svg, content, node);
+    return content;
   }
 
   /// The box of an inline element laid out as a box of its own to raise,

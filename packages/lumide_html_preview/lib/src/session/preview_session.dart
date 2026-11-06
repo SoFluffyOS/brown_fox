@@ -2668,6 +2668,15 @@ final class _SessionEnvironment implements DomEnvironment {
   }
 
   @override
+  DomBox? svgUserBox(int node) {
+    if (!_document.arena.isElement(node)) return null;
+    return switch (_geometryFor(node)?.svgUserBox(node)) {
+      final rect? => _box(rect),
+      null => null,
+    };
+  }
+
+  @override
   List<DomBox> textRects(int node, int start, int end) {
     final geometry = _geometryFor(node);
     if (geometry == null) return const [];

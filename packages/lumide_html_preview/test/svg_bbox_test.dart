@@ -35,4 +35,27 @@ void main() {
     preview.dispose();
     directory.deleteSync(recursive: true);
   });
+
+  test('getBBox leaves out the CSS transform of the element itself', () {
+    final directory = Directory.systemTemp.createTempSync('fluffy_bbox');
+    final host = RecordingPreviewHost();
+    final preview = PreviewSession(
+      sources: FileSystemSources(),
+      host: host,
+      entryPath: p.join(directory.path, 'index.html'),
+      fonts: FontResolver(sansSerif: 'Ahem', monospace: 'Ahem', serif: 'Ahem'),
+    );
+    preview.reload(
+      '<body style="margin:0"><svg width="16" height="16">'
+      '<path id="p" d="M -6 -6 L 6 -6 L 6 6 L -6 6 Z" '
+      'style="transform: translate(50%, 50%)"/></svg><script>'
+      'var b = document.getElementById("p").getBBox();'
+      'var r = document.getElementById("p").getBoundingClientRect();'
+      'console.log([b.x, b.y, b.width, b.height, r.x, r.y].join(","));'
+      '</script>',
+    );
+    expect(host.consoleLines, ['-6,-6,12,12,2,2']);
+    preview.dispose();
+    directory.deleteSync(recursive: true);
+  });
 }

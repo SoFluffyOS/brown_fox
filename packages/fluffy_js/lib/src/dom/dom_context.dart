@@ -160,6 +160,11 @@ abstract interface class DomEnvironment {
   /// none when it makes no box.
   List<DomBox> clientRects(int node);
 
+  /// The bounding box of [node], an element inside an `<svg>`, in its own
+  /// user space, before its own transform; `null` when the host does not
+  /// lay SVG out or [node] is not shown.
+  DomBox? svgUserBox(int node);
+
   /// The boxes of the text node [node] from [start] to [end] in its data,
   /// one per line, in document coordinates.
   List<DomBox> textRects(int node, int start, int end);
@@ -366,6 +371,9 @@ final class HeadlessEnvironment implements DomEnvironment {
   List<DomBox> clientRects(int node) => [
     boxes[node] ?? (x: 0, y: 0, width: 0, height: 0),
   ];
+
+  @override
+  DomBox? svgUserBox(int node) => null;
 
   @override
   List<DomBox> textRects(int node, int start, int end) => const [];

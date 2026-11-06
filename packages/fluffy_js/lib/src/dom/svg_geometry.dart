@@ -62,6 +62,7 @@ final class SvgGeometry {
     if (node == DocumentArena.noNode) return none;
     if (_shapeBox(node) case final box?) return box;
     ctx.environment.ensureLayoutFor(node);
+    if (ctx.environment.svgUserBox(node) case final box?) return box;
     final rects = ctx.environment.clientRects(node);
     if (rects.isEmpty) return none;
     final bounds = DomContext.boundsOf(rects);
