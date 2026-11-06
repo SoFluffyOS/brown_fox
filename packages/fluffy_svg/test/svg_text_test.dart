@@ -1,9 +1,11 @@
+import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_svg/fluffy_svg.dart';
 import 'package:fluffy_svg/testing/testing.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // Text falls back to the test font, whose every glyph is a square box one
@@ -474,6 +476,71 @@ void main() {
         height: 40,
       );
       expect(px.at(60, 15), 0xFF0000FF);
+    });
+
+    test('right-to-left characters stand where their line sets them, '
+        'moved by the dx of every character before them in the text', () async {
+      // Hebrew is set right to left: the second letter stands left of the
+      // first, from 10 to 20, and its dx of 15 moves it over the first,
+      // from 25 to 35; the chunk then starts at its x, 10, and ends at 25.
+      final px = await renderSvg(
+        svg('<text x="10" y="20" dx="0 15" font-size="10">\u05D0\u05D1</text>'),
+        height: 40,
+      );
+      bool inked(int from, int to) {
+        for (var y = 10; y < 24; y++) {
+          for (var x = from; x < to; x++) {
+            if (px.at(x, y) != white) return true;
+          }
+        }
+        return false;
+      }
+
+      expect(inked(10, 16), isTrue);
+      expect(inked(19, 25), isTrue);
+      expect(inked(26, 60), isFalse);
+      expect(inked(0, 9), isFalse);
+    });
+
+    test('text set right to left starts at its right, at its x', () async {
+      final px = await renderSvg(
+        svg('<text x="90" y="20" direction="rtl" font-size="10">ab</text>'),
+        height: 40,
+      );
+      expect(px.at(72, 17), black);
+      expect(px.at(88, 17), black);
+      expect(px.at(93, 17), white);
+      expect(px.at(65, 17), white);
+    });
+
+    test('characters moved or turned one by one keep the forms they join '
+        'in, as Chrome shapes the line first', () async {
+      const font = '/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf';
+      if (!File(font).existsSync()) return;
+      final loader = FontLoader('SvgArabic')
+        ..addFont(
+          Future.value(ByteData.sublistView(File(font).readAsBytesSync())),
+        );
+      await loader.load();
+      String word(String positions) => svg(
+        '<text x="10" y="30" font-family="SvgArabic" font-size="20" '
+        '$positions>\u0645\u0631\u062D\u0628\u0627</text>',
+      );
+      final joined = await renderSvg(word(''), height: 40);
+      final moved = await renderSvg(
+        word('dx="0 0.001 0.001 0.001 0.001" rotate="0 0.001"'),
+        height: 40,
+      );
+      var differ = 0;
+      var inked = 0;
+      for (var y = 0; y < 40; y++) {
+        for (var x = 0; x < 100; x++) {
+          if (joined.at(x, y) != white) inked++;
+          if (!joined.near(x, y, moved.at(x, y), tolerance: 64)) differ++;
+        }
+      }
+      expect(inked, greaterThan(50));
+      expect(differ, lessThan(inked ~/ 10));
     });
   });
 }

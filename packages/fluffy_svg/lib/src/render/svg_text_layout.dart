@@ -101,17 +101,67 @@ final class _Glyph {
   /// The ascent and descent of its font, which the box of the text spans.
   double ascent = 0;
   double descent = 0;
+
+  /// Where the paragraph of its unit draws it, from that paragraph's left,
+  /// and whether it goes on the character before it, as a combining mark
+  /// does, taking no place of its own.
+  double inkLeft = 0;
+  bool middle = false;
+
+  /// Whether its unit's paragraph sets it right to left.
+  bool rtl = false;
+
+  /// At the start of a text chunk, the point `text-anchor` aligns the chunk
+  /// to: its `x`, moved by its `dx`.
+  double anchor = 0;
 }
 
-/// A run of glyphs drawn as one paragraph.
+/// A run of glyphs drawn as one paragraph: alone, or, in a [unit] set as a
+/// whole, as the characters of that unit's paragraph it inks.
 final class _Run {
-  _Run(this.glyphs, this.element);
+  _Run(this.glyphs, this.element, [this.unit]);
 
   final List<_Glyph> glyphs;
   final int element;
+  final _Unit? unit;
 
   String get text => glyphs.map((glyph) => glyph.text).join();
 }
+
+/// Characters shaped together, from a character placed at an `x` or `y` of
+/// its own, or the start of a `<textPath>`, to the next. A complex unit
+/// (right-to-left, joined or combining characters) is set as one paragraph,
+/// across the elements it spans, as Chrome shapes a line before it moves
+/// each character where its positions put it.
+final class _Unit {
+  _Unit(this.glyphs);
+
+  final List<_Glyph> glyphs;
+  bool complex = false;
+
+  /// Its string and where each glyph's character starts in it, after the
+  /// bidi controls [prefix] puts before them.
+  String text = '';
+  final List<int> offsets = [];
+  String prefix = '';
+  String suffix = '';
+  ui.TextDirection direction = ui.TextDirection.ltr;
+
+  /// The stretches of [text] each element styles, in order.
+  final List<_Span> spans = [];
+
+  double get width {
+    var total = 0.0;
+    for (final glyph in glyphs) {
+      total += glyph.advance;
+    }
+    return total;
+  }
+}
+
+/// A stretch of a unit's text, from [start] to [end], in the style of
+/// [element].
+typedef _Span = ({int start, int end, int element});
 
 /// Lays out and draws an SVG `<text>` element as Chrome does: white space
 /// collapsed, `<tspan>` styles, absolute and relative positions per
@@ -321,29 +371,52 @@ final class SvgTextLayout {
       );
     }
     _addressPositions(node, glyphs, owners);
-    // Advances come from shaping each element's characters together, as
-    // Chrome shapes them, kerning included, up to a character placed at an
-    // `x` or `y` of its own, wherever `dx`, `dy` and `rotate` then put
-    // them; drawn, a run ends where any character is placed or turned.
-    for (final run in _runs(glyphs, shifts: false)) {
-      final runStyle = host.styleOf(run.element);
-      styler.prepareText(run.text, runStyle);
-      _measure(run, runStyle, styler);
+    _markClusters(glyphs, host.styleOf(node));
+    // Vertical text runs down its line: laid out as across one, with x and
+    // y, dx and dy swapped, and turned back.
+    final rootStyle = host.styleOf(node);
+    final vertical = switch (rootStyle.keywordOf(Prop.writingMode)) {
+      Kw.verticalRl || Kw.verticalLr || Kw.sidewaysRl || Kw.sidewaysLr => true,
+      _ => false,
+    };
+    // Advances come from shaping the characters of a unit together, as
+    // Chrome shapes them, kerning included, wherever `dx`, `dy` and
+    // `rotate` then put them; drawn, a run ends where any character is
+    // placed or turned.
+    final units = _units(glyphs);
+    for (final unit in units) {
+      if (!vertical && _isComplex(unit, rootStyle)) {
+        _measureComplex(unit, rootStyle, styler);
+        continue;
+      }
+      for (final run in _runs(unit.glyphs, shifts: false)) {
+        final runStyle = host.styleOf(run.element);
+        styler.prepareText(run.text, runStyle);
+        _measure(run, runStyle, styler);
+      }
     }
     final shifts = <int, double>{};
     for (final glyph in glyphs) {
       glyph.shift = shifts[glyph.element] ??= _shiftUnder(glyph.element, node);
     }
-    // Vertical text runs down its line: laid out as across one, with x and
-    // y, dx and dy swapped, and turned back.
-    final vertical = switch (host.styleOf(node).keywordOf(Prop.writingMode)) {
-      Kw.verticalRl || Kw.verticalLr || Kw.sidewaysRl || Kw.sidewaysLr => true,
-      _ => false,
-    };
     if (vertical) _toVertical(glyphs);
-    final runs = _runs(glyphs);
-    _place(glyphs);
+    for (final unit in units) {
+      if (unit.complex) continue;
+      var inline = 0.0;
+      for (final glyph in unit.glyphs) {
+        glyph.inkLeft = inline;
+        inline += glyph.advance;
+      }
+    }
+    _place(units);
     _applyTextLengths(node, glyphs, owners);
+    final runs = [
+      for (final unit in units)
+        ...switch (unit.complex) {
+          true => _fragments(unit),
+          false => _runs(unit.glyphs),
+        },
+    ];
     _anchor(glyphs);
     if (vertical) {
       for (final glyph in glyphs) {
@@ -355,6 +428,281 @@ final class SvgTextLayout {
     }
     _alongPaths(glyphs);
     return (glyphs, runs);
+  }
+
+  /// Shapes [unit] as one paragraph, across its elements and in the
+  /// direction of its line, and gives each character the advance and place
+  /// its cluster has there: a character inside a cluster, as a combining
+  /// mark is, goes with the one it starts with.
+  void _measureComplex(
+    _Unit unit,
+    ComputedStyle rootStyle,
+    SvgTextStyler styler,
+  ) {
+    unit
+      ..complex = true
+      ..direction = switch (rootStyle.keywordOf(Prop.direction)) {
+        Kw.rtl => ui.TextDirection.rtl,
+        _ => ui.TextDirection.ltr,
+      };
+    if (rootStyle.keywordOf(Prop.unicodeBidi) == Kw.bidiOverride) {
+      unit
+        ..prefix = switch (unit.direction) {
+          ui.TextDirection.rtl => '\u202E',
+          ui.TextDirection.ltr => '\u202D',
+        }
+        ..suffix = '\u202C';
+    }
+    final text = StringBuffer();
+    var spanStart = 0;
+    var element = unit.glyphs.first.element;
+    for (final glyph in unit.glyphs) {
+      if (glyph.element != element) {
+        unit.spans.add((start: spanStart, end: text.length, element: element));
+        spanStart = text.length;
+        element = glyph.element;
+      }
+      unit.offsets.add(text.length);
+      text.write(glyph.text);
+    }
+    unit.text = text.toString();
+    unit.spans.add((start: spanStart, end: unit.text.length, element: element));
+    final extents = <int, (double, double)>{};
+    for (final span in unit.spans) {
+      final style = host.styleOf(span.element);
+      final part = unit.text.substring(span.start, span.end);
+      styler.prepareText(part, style);
+      extents[span.element] ??= _extentOf(part, style, styler);
+    }
+    shaped++;
+    final paragraph = _unitParagraph(unit, styler);
+    final lead = unit.prefix.length;
+    var left = 0.0;
+    for (final (index, glyph) in unit.glyphs.indexed) {
+      final offset = unit.offsets[index] + lead;
+      final (ascent, descent) = extents[glyph.element] ?? (0.0, 0.0);
+      glyph
+        ..ascent = ascent
+        ..descent = descent;
+      final info = paragraph.getGlyphInfoAt(offset);
+      if (info == null) {
+        glyph
+          ..inkLeft = left
+          ..advance = 0;
+        continue;
+      }
+      final bounds = info.graphemeClusterLayoutBounds;
+      final middle = info.graphemeClusterCodeUnitRange.start < offset;
+      left = bounds.left;
+      glyph
+        ..inkLeft = left
+        ..middle = middle
+        ..rtl = info.writingDirection == ui.TextDirection.rtl
+        ..advance = switch (middle) {
+          true => 0,
+          false => bounds.width,
+        };
+    }
+    paragraph.dispose();
+  }
+
+  /// Marks the characters inside a cluster, as a combining mark is, which
+  /// are not moved or turned on their own: they go with the character
+  /// their cluster starts with, as in Chrome.
+  void _markClusters(List<_Glyph> glyphs, ComputedStyle style) {
+    final complex = glyphs.any((glyph) => glyph.text.codeUnitAt(0) >= 0x300);
+    if (!complex) return;
+    final text = glyphs.map((glyph) => glyph.text).join();
+    final paragraph = _paragraph(
+      text,
+      style,
+      ui.TextStyle(fontSize: style.fontSize),
+    );
+    var offset = 0;
+    for (final glyph in glyphs) {
+      final range = paragraph
+          .getGlyphInfoAt(offset)
+          ?.graphemeClusterCodeUnitRange;
+      offset += glyph.text.length;
+      if (range == null || range.start >= offset - glyph.text.length) continue;
+      // An `x` or `y` still starts a chunk there, which splits the
+      // cluster, as in Chrome.
+      glyph
+        ..middle = true
+        ..dx = 0
+        ..dy = 0
+        ..rotate = 0
+        ..rotated = false;
+    }
+    paragraph.dispose();
+  }
+
+  /// The ascent and descent of the font of [style], set with [text].
+  (double, double) _extentOf(
+    String text,
+    ComputedStyle style,
+    SvgTextStyler styler,
+  ) {
+    if (styler.fontExtent(style) case final font?) {
+      return (font.ascent, font.descent);
+    }
+    final paragraph = _paragraph(
+      text,
+      style,
+      styler.textStyle(style, color: 0xFF000000),
+    );
+    final metrics = paragraph.computeLineMetrics();
+    paragraph.dispose();
+    return switch (metrics) {
+      [] => (style.fontSize * 0.9, style.fontSize * 0.25),
+      [final line, ...] => (line.ascent, line.descent),
+    };
+  }
+
+  /// The paragraph of [unit], its characters from [inkStart] to [inkEnd]
+  /// drawn in [ink], the others in nothing, so each keeps the shape it has
+  /// among its neighbours; all of them, in black, without an ink range.
+  ui.Paragraph _unitParagraph(
+    _Unit unit,
+    SvgTextStyler styler, {
+    int inkStart = 0,
+    int? inkEnd,
+    ui.Paint? ink,
+  }) {
+    final end = inkEnd ?? unit.text.length;
+    // Set from the left, right-to-left too, so a line of no set width
+    // starts at 0.
+    final builder = ui.ParagraphBuilder(
+      ui.ParagraphStyle(
+        textDirection: unit.direction,
+        textAlign: ui.TextAlign.left,
+        maxLines: 1,
+      ),
+    );
+    final firstStyle = host.styleOf(unit.spans.first.element);
+    builder
+      ..pushStyle(styler.textStyle(firstStyle, color: 0xFF000000))
+      ..addText(unit.prefix);
+    for (final span in unit.spans) {
+      final style = host.styleOf(span.element);
+      builder.pushStyle(styler.textStyle(style, color: 0xFF000000));
+      final cuts = <int>{
+        span.start,
+        span.end,
+        if (inkStart > span.start && inkStart < span.end) inkStart,
+        if (end > span.start && end < span.end) end,
+      }.toList()..sort();
+      for (var index = 0; index + 1 < cuts.length; index++) {
+        final from = cuts[index];
+        final to = cuts[index + 1];
+        final inked = from >= inkStart && to <= end;
+        final lines = switch (inked) {
+          true => style.decorationLine,
+          false => 0,
+        };
+        builder.pushStyle(
+          ui.TextStyle(
+            foreground: switch (inked) {
+              true => ink,
+              false => ui.Paint()..color = const ui.Color(0x00000000),
+            },
+            decoration: switch (lines) {
+              0 => null,
+              _ => _decorationOf(lines),
+            },
+            decorationColor: switch (lines) {
+              0 => null,
+              _ => ui.Color(_decorationColor(style)),
+            },
+          ),
+        );
+        builder
+          ..addText(unit.text.substring(from, to))
+          ..pop();
+      }
+      builder.pop();
+    }
+    builder
+      ..addText(unit.suffix)
+      ..pop();
+    return builder.build()
+      ..layout(const ui.ParagraphConstraints(width: double.infinity));
+  }
+
+  static ui.TextDecoration _decorationOf(int lines) =>
+      ui.TextDecoration.combine([
+        if (lines & DecorationLine.underline != 0) ui.TextDecoration.underline,
+        if (lines & DecorationLine.lineThrough != 0)
+          ui.TextDecoration.lineThrough,
+        if (lines & DecorationLine.overline != 0) ui.TextDecoration.overline,
+      ]);
+
+  /// Splits [unit], set as a whole, into the runs drawn from its paragraph:
+  /// a run ends where the element changes, or a character stands apart
+  /// from where the paragraph sets it next to the one before, turned, moved
+  /// or spread by `textLength`, or laid along a path.
+  List<_Run> _fragments(_Unit unit) {
+    final runs = <_Run>[];
+    List<_Glyph>? current;
+    for (final glyph in unit.glyphs) {
+      if (current != null && glyph.middle) {
+        current.add(glyph);
+        continue;
+      }
+      final first = current?.first;
+      final together =
+          first != null &&
+          glyph.element == first.element &&
+          glyph.path == DocumentArena.noNode &&
+          glyph.rotate == 0 &&
+          first.rotate == 0 &&
+          glyph.scale == first.scale &&
+          (glyph.top - first.top).abs() < 1e-6 &&
+          (glyph.left -
+                      first.left -
+                      (glyph.inkLeft - first.inkLeft) * first.scale)
+                  .abs() <
+              1e-6;
+      if (current != null && together) {
+        current.add(glyph);
+        continue;
+      }
+      current = [glyph];
+      runs.add(_Run(current, glyph.element, unit));
+    }
+    return runs;
+  }
+
+  /// Splits the characters into units shaped as one (see [_Unit]).
+  List<_Unit> _units(List<_Glyph> glyphs) {
+    final units = <_Unit>[];
+    List<_Glyph>? current;
+    for (final glyph in glyphs) {
+      final breaks =
+          current == null ||
+          glyph.x != null ||
+          glyph.y != null ||
+          glyph.path != current.last.path;
+      if (breaks) {
+        current = [glyph];
+        units.add(_Unit(current));
+        continue;
+      }
+      current.add(glyph);
+    }
+    return units;
+  }
+
+  /// Whether [unit] is set as a whole (see [_Unit]): text that is not all
+  /// Latin without combining marks, or a line set right to left or with
+  /// its order forced.
+  bool _isComplex(_Unit unit, ComputedStyle rootStyle) {
+    if (rootStyle.keywordOf(Prop.direction) == Kw.rtl) return true;
+    if (rootStyle.keywordOf(Prop.unicodeBidi) == Kw.bidiOverride) return true;
+    for (final glyph in unit.glyphs) {
+      if (glyph.text.codeUnitAt(0) >= 0x300) return true;
+    }
+    return false;
   }
 
   /// Readies [glyphs] to be laid out down a line: each advances by its
@@ -650,8 +998,11 @@ final class SvgTextLayout {
           glyph.path != DocumentArena.noNode ||
           glyph.upright ||
           (current != null && current.last.upright);
+      final afterTurned = current != null && current.last.rotate != 0;
       final placed =
-          glyph.x != null || glyph.y != null || (shifts && (shifted || alone));
+          glyph.x != null ||
+          glyph.y != null ||
+          (shifts && (shifted || alone || afterTurned));
       final breaks = current == null || placed || glyph.element != element;
       if (breaks) {
         current = [glyph];
@@ -808,44 +1159,72 @@ final class SvgTextLayout {
     return (paragraph, false);
   }
 
+  /// The paragraph of [unit] that inks the characters of [run] in [ink].
+  ui.Paragraph _inRun(
+    _Unit unit,
+    _Run run,
+    SvgTextStyler styler,
+    ui.Paint ink,
+  ) {
+    paragraphsBuilt++;
+    final first = unit.glyphs.indexOf(run.glyphs.first);
+    final last = run.glyphs.last;
+    final lastIndex = unit.glyphs.indexOf(last);
+    return _unitParagraph(
+      unit,
+      styler,
+      inkStart: unit.offsets[first],
+      inkEnd: unit.offsets[lastIndex] + last.text.length,
+      ink: ink,
+    );
+  }
+
   int _decorationColor(ComputedStyle style) =>
       switch (style.kindOf(Prop.textDecorationColor)) {
         ValueKind.color => style.numberOf(Prop.textDecorationColor).toInt(),
         _ => style.color,
       };
 
-  /// Puts each character after the one before, at its own `x` and `y`
-  /// when it has them, moved by `dx` and `dy`.
-  void _place(List<_Glyph> glyphs) {
-    var x = 0.0;
+  /// Puts each unit after the one before, at its own `x` and `y` when it
+  /// has them, and each of its characters where its paragraph sets it,
+  /// moved by the `dx` and `dy` of every character up to it.
+  void _place(List<_Unit> units) {
+    var pen = 0.0;
+    var shift = 0.0;
     var y = 0.0;
     var path = DocumentArena.noNode;
     _pathBaselines.clear();
-    for (final glyph in glyphs) {
+    for (final unit in units) {
+      final first = unit.glyphs.first;
       // A path's characters start a chunk at its start; across it, `x`
       // is the distance along it and `y` the distance off it.
-      if (glyph.path != path) {
-        path = glyph.path;
+      if (first.path != path) {
+        path = first.path;
         if (path != DocumentArena.noNode) {
-          x = 0;
-          glyph.startsChunk = true;
+          pen = 0;
+          shift = 0;
+          first.startsChunk = true;
           _pathBaselines[path] = y;
         }
       }
-      if (glyph.x case final absolute?) {
-        x = absolute;
-        glyph.startsChunk = true;
+      if (first.x case final absolute?) {
+        pen = absolute;
+        shift = 0;
+        first.startsChunk = true;
       }
-      if (glyph.y case final absolute? when path == DocumentArena.noNode) {
-        y = absolute;
-        glyph.startsChunk = true;
+      for (final glyph in unit.glyphs) {
+        if (glyph.y case final absolute? when path == DocumentArena.noNode) {
+          y = absolute;
+          glyph.startsChunk = true;
+        }
+        shift += glyph.dx;
+        y += glyph.dy;
+        glyph
+          ..left = pen + glyph.inkLeft + shift
+          ..top = y;
+        if (glyph == first) first.anchor = pen + shift;
       }
-      x += glyph.dx;
-      y += glyph.dy;
-      glyph
-        ..left = x
-        ..top = y;
-      x += glyph.advance;
+      pen += unit.width;
     }
   }
 
@@ -937,9 +1316,16 @@ final class SvgTextLayout {
       final length = host.lengthIn(raw, host.viewportWidth, element);
       // Chrome lays out a text of no length as it would be without.
       if (length <= 0) continue;
-      final first = glyphs[start];
-      final last = glyphs[end - 1];
-      final natural = last.left + last.advance + last.spacing - first.left;
+      // The extent of its characters, wherever right-to-left text and
+      // `dx` put them.
+      var low = double.infinity;
+      var high = double.negativeInfinity;
+      for (var index = start; index < end; index++) {
+        final glyph = glyphs[index];
+        low = math.min(low, glyph.left);
+        high = math.max(high, glyph.left + glyph.advance + glyph.spacing);
+      }
+      final natural = high - low;
       if (natural <= 0) continue;
       final delta = length - natural;
       final glyphsToo =
@@ -950,7 +1336,7 @@ final class SvgTextLayout {
         for (var index = start; index < end; index++) {
           final glyph = glyphs[index];
           glyph
-            ..left = first.left + (glyph.left - first.left) * scale
+            ..left = low + (glyph.left - low) * scale
             ..scale = glyph.scale * scale
             ..advance = glyph.advance * scale
             ..spacing = glyph.spacing * scale;
@@ -963,7 +1349,12 @@ final class SvgTextLayout {
         };
         for (var index = start; index < end; index++) {
           final glyph = glyphs[index];
-          glyph.left += step * (index - start);
+          // Right to left, each character is spread further left.
+          final along = switch (glyph.rtl) {
+            true => -step,
+            false => step,
+          };
+          glyph.left += along * (index - start);
           if (index < end - 1) glyph.spacing += step;
         }
       }
@@ -983,9 +1374,15 @@ final class SvgTextLayout {
       while (end < glyphs.length && !glyphs[end].startsChunk) {
         end++;
       }
-      final anchor = host
-          .styleOf(glyphs[start].element)
-          .keywordOf(Prop.textAnchor);
+      final style = host.styleOf(glyphs[start].element);
+      final rightToLeft = style.keywordOf(Prop.direction) == Kw.rtl;
+      // Right to left, the chunk starts at its right.
+      final anchor = switch ((style.keywordOf(Prop.textAnchor), rightToLeft)) {
+        (Kw.end, true) => Kw.start,
+        (Kw.middle, _) => Kw.middle,
+        (_, true) => Kw.end,
+        (final keyword, false) => keyword,
+      };
       var left = double.infinity;
       var right = double.negativeInfinity;
       for (var index = start; index < end; index++) {
@@ -993,7 +1390,7 @@ final class SvgTextLayout {
         left = math.min(left, glyph.left);
         right = math.max(right, glyph.left + glyph.advance);
       }
-      final from = glyphs[start].left;
+      final from = glyphs[start].anchor;
       // The chunk's extent, wherever dx and dy moved its characters,
       // starts, is centred on or ends at the first one's place.
       final move = switch (anchor) {
@@ -1111,13 +1508,11 @@ final class SvgTextLayout {
             ..strokeJoin = paint.strokeJoin,
       };
       if (shader != null) canvas.saveLayer(null, ui.Paint());
-      final (paragraph, owned) = _inkedParagraph(
-        run,
-        style,
-        styler,
-        spacing,
-        ink,
-      );
+      final unit = run.unit;
+      final (paragraph, owned) = switch (unit) {
+        null => _inkedParagraph(run, style, styler, spacing, ink),
+        _ => (_inRun(unit, run, styler, ink), true),
+      };
       // The text engine draws the glyphs on the whole pixel nearest its
       // first baseline, which the canvas then rounds again; drawn from
       // there, they stand on the device pixel nearest their own baseline.
@@ -1127,8 +1522,13 @@ final class SvgTextLayout {
       final drop = drawnBaseline - shift;
       // The text engine puts half of the letter spacing before each glyph;
       // SVG puts all of it after.
-      final lead = (style.letterSpacing + spacing) / 2;
-      final rotated = run.glyphs.length == 1 && first.rotate != 0;
+      final lead = switch (unit) {
+        null => (style.letterSpacing + spacing) / 2,
+        // From its unit's paragraph, where the run's first character
+        // stands in it.
+        _ => style.letterSpacing / 2 + first.inkLeft,
+      };
+      final rotated = first.rotate != 0;
       canvas.save();
       if (first.vertical) {
         _placeVertical(
