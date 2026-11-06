@@ -58,4 +58,25 @@ void main() {
     preview.dispose();
     directory.deleteSync(recursive: true);
   });
+
+  test('an empty group is a point at the origin of its user space', () {
+    final directory = Directory.systemTemp.createTempSync('fluffy_bbox');
+    final host = RecordingPreviewHost();
+    final preview = PreviewSession(
+      sources: FileSystemSources(),
+      host: host,
+      entryPath: p.join(directory.path, 'index.html'),
+      fonts: FontResolver(sansSerif: 'Ahem', monospace: 'Ahem', serif: 'Ahem'),
+    );
+    preview.reload(
+      '<body style="margin:0"><svg width="100" height="100">'
+      '<g transform="translate(10,20)"><g id="e"></g></g></svg><script>'
+      'var r = document.getElementById("e").getBoundingClientRect();'
+      'console.log([r.x, r.y, r.width, r.height].join(","));'
+      '</script>',
+    );
+    expect(host.consoleLines, ['10,20,0,0']);
+    preview.dispose();
+    directory.deleteSync(recursive: true);
+  });
 }

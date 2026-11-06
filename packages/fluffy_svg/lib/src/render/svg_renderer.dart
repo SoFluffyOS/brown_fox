@@ -590,7 +590,7 @@ final class SvgRenderer
 
   /// The box [target], an element inside the `<svg>` element [svg] drawn
   /// into [dest], covers on the page, as `getBoundingClientRect()` reads it:
-  /// the bounds of [cornersOf]. `null` when it draws nothing.
+  /// the bounds of [cornersOf]. `null` when it is not shown.
   ui.Rect? boundsOf(int svg, ui.Rect dest, int target) {
     final corners = cornersOf(svg, dest, target);
     if (corners == null) return null;
@@ -607,12 +607,14 @@ final class SvgRenderer
   /// user space (its geometry without stroke, or the boxes of what it holds
   /// through their transforms), carried by every transform on the way, as
   /// Chrome maps an SVG element's box for `getBoundingClientRect()`.
-  /// `null` when it draws nothing.
+  /// `null` when it is not shown.
   List<(double, double)>? cornersOf(int svg, ui.Rect dest, int target) {
     final placed = placeOf(svg, dest, target);
     if (placed == null) return null;
-    final (matrix, box) = placed;
-    if (box == null) return null;
+    final (matrix, placedBox) = placed;
+    // What draws nothing is a point at its user space's origin, as Chrome
+    // measures an empty group.
+    final box = placedBox ?? ui.Rect.zero;
     return [
       matrix.apply(box.left, box.top),
       matrix.apply(box.right, box.top),
