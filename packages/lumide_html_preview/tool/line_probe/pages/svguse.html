@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>client rects of svg use elements</title>
+<style>
+body { margin: 0; padding: 8px; width: 784px; font-family: 'Liberation Sans'; font-size: 16px; }
+</style></head><body>
+<svg width="0" height="0" style="position:absolute"><defs><symbol id="s" viewBox="0 0 10 10"><rect x="2" y="1" width="6" height="8"/></symbol><rect id="r" x="1" y="2" width="5" height="3"/><g id="g"><circle cx="5" cy="5" r="4"/></g></defs></svg>
+<p><svg id="a0" width="40" height="40"><use id="a1" href="#s"/></svg></p>
+<p><svg id="b0" width="40" height="40"><use id="b1" href="#s" width="20" height="20" x="5" y="5"/></svg></p>
+<p><svg id="c0" width="40" height="40" viewBox="0 0 10 10"><use id="c1" href="#r" x="2" y="1"/></svg></p>
+<p><svg id="d0" width="40" height="40"><use id="d1" href="#g" transform="translate(10 10) scale(2)"/></svg></p>
+<p><svg id="e0" width="40" height="40"><use id="e1" href="#s" style="width:30px;height:30px"/></svg></p>
+</body></html>

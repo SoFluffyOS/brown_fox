@@ -712,6 +712,37 @@ final class SvgRenderer
     }
   }
 
+  /// The box of what the `<symbol>` [symbol] holds, shown by the `<use>`
+  /// [use] at [placed]: fitted into the size of the `<use>`, the whole
+  /// viewport where it sets none, as it is drawn.
+  ui.Rect? _symbolExtent(int use, int symbol, Affine placed) {
+    if (styleOf(symbol).isDisplayNone) return null;
+    final width = _length(use, _width, _viewportWidth, _viewportWidth);
+    final height = _length(use, _height, _viewportHeight, _viewportHeight);
+    final savedWidth = _viewportWidth;
+    final savedHeight = _viewportHeight;
+    var matrix = placed.multiply(_matrixOf(symbol, styleOf(symbol)));
+    if (_box(symbol) case final box?) {
+      matrix = matrix.multiply(_fitted(symbol, box, width, height));
+      _viewportWidth = box.$3;
+      _viewportHeight = box.$4;
+    }
+    try {
+      ui.Rect? union;
+      var child = arena.firstChildIdx[symbol];
+      while (child != DocumentArena.noNode) {
+        if (_extent(child, matrix) case final rect?) {
+          union = union?.expandToInclude(rect) ?? rect;
+        }
+        child = arena.nextSiblingIdx[child];
+      }
+      return union;
+    } finally {
+      _viewportWidth = savedWidth;
+      _viewportHeight = savedHeight;
+    }
+  }
+
   /// The `<text>` [node] lies in, or [DocumentArena.noNode].
   int _enclosingText(int node) {
     var cursor = arena.parentIdx[node];
@@ -762,13 +793,15 @@ final class SvgRenderer
       final target = _referenced(node);
       if (target == DocumentArena.noNode || _depth > 24) return null;
       _depth++;
-      final box = _extent(
-        target,
-        Affine.translate(
-          _length(node, _x, _viewportWidth),
-          _length(node, _y, _viewportHeight),
-        ),
+      final placed = Affine.translate(
+        _length(node, _x, _viewportWidth),
+        _length(node, _y, _viewportHeight),
       );
+      final isSymbol = _atoms.resolve(arena.tagAtom[target]) == 'symbol';
+      final box = switch (isSymbol) {
+        true => _symbolExtent(node, target, placed),
+        false => _extent(target, placed),
+      };
       _depth--;
       return switch (box) {
         final found? => _mapped(found, matrix),

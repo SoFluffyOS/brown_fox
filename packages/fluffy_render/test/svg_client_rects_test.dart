@@ -71,6 +71,27 @@ void main() {
       _near(_box(document, 'r5'), [18.79, 275.86, 42.43, 28.28]);
     });
 
+    test('a use of a symbol has the box of the symbol fitted into it', () {
+      final document = layoutHtml(
+        '<!doctype html><html><body style="margin:8px">'
+        '<svg width="0" height="0" style="position:absolute"><defs>'
+        '<symbol id="s" viewBox="0 0 10 10">'
+        '<rect x="2" y="1" width="6" height="8"/></symbol></defs></svg>'
+        '<svg width="40" height="40" style="display:block">'
+        '<use id="a" href="#s"/></svg>'
+        '<svg width="40" height="40" style="display:block">'
+        '<use id="b" href="#s" width="20" height="20" x="5" y="5"/></svg>'
+        '</body></html>',
+        width: 800,
+        height: 600,
+        resetBody: false,
+      );
+      // As Chrome places them on the line_probe page svguse: scaled by 4
+      // into the whole viewport, by 2 into the size of the use.
+      _near(_box(document, 'a'), [16, 12, 24, 32]);
+      _near(_box(document, 'b'), [17, 55, 12, 16]);
+    });
+
     test('a shape in a turned svg is carried once, by every transform', () {
       final document = layoutHtml(
         nestedTransforms,
