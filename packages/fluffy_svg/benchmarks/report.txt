@@ -9,9 +9,9 @@ AREA resvg/paint-servers                          n= 158  fluffy   0.00% (158 <1
 AREA resvg/painting                               n= 310  fluffy   0.13% (299 <1%)  flutter_svg  12.25% (162 <1%)  jovial  12.43% (146 <1%)
 AREA resvg/shapes                                 n= 133  fluffy   0.09% (130 <1%)  flutter_svg  23.19% (88 <1%)  jovial   6.12% (109 <1%)
 AREA resvg/structure                              n= 267  fluffy   0.11% (263 <1%)  flutter_svg  22.13% (107 <1%)  jovial  17.84% (131 <1%)
-AREA resvg/text                                   n= 387  fluffy   0.55% (339 <1%)  flutter_svg  19.96% (11 <1%)  jovial  14.05% (4 <1%)
-TOTAL all                                          n=1928  fluffy   0.19% (1838 <1%)  flutter_svg  20.66% (712 <1%)  jovial  16.53% (774 <1%)
-TIME chrome 559ms, fluffy 12929ms, save 0ms, flutter_svg 2874ms, jovial 3054ms
+AREA resvg/text                                   n= 387  fluffy   0.51% (343 <1%)  flutter_svg  19.96% (11 <1%)  jovial  14.05% (4 <1%)
+TOTAL all                                          n=1928  fluffy   0.18% (1842 <1%)  flutter_svg  20.66% (712 <1%)  jovial  16.53% (774 <1%)
+TIME chrome 582ms, fluffy 13205ms, save 0ms, flutter_svg 3032ms, jovial 3120ms
 
 SUB  badges                                       n=  14  fluffy   1.43% (4 <1%)  flutter_svg  84.21% (0 <1%)  jovial  46.22% (0 <1%)
 SUB  icons                                        n= 101  fluffy   0.00% (101 <1%)  flutter_svg   0.45% (100 <1%)  jovial   0.00% (101 <1%)
@@ -115,18 +115,18 @@ SUB  resvg/text/glyph-orientation-horizontal      n=   1  fluffy   0.31% (1 <1%)
 SUB  resvg/text/glyph-orientation-vertical        n=   1  fluffy   0.21% (1 <1%)  flutter_svg   9.20% (0 <1%)  jovial   9.20% (0 <1%)
 SUB  resvg/text/kerning                           n=   2  fluffy   0.42% (2 <1%)  flutter_svg  15.54% (0 <1%)  jovial  15.54% (0 <1%)
 SUB  resvg/text/lengthAdjust                      n=   4  fluffy   0.28% (4 <1%)  flutter_svg  12.64% (0 <1%)  jovial  13.30% (0 <1%)
-SUB  resvg/text/letter-spacing                    n=  12  fluffy   0.79% (9 <1%)  flutter_svg  14.41% (0 <1%)  jovial  14.41% (0 <1%)
+SUB  resvg/text/letter-spacing                    n=  12  fluffy   0.44% (10 <1%)  flutter_svg  14.41% (0 <1%)  jovial  14.41% (0 <1%)
 SUB  resvg/text/text                              n=  44  fluffy   0.34% (41 <1%)  flutter_svg  37.26% (0 <1%)  jovial  16.98% (0 <1%)
 SUB  resvg/text/text-anchor                       n=  15  fluffy   0.59% (13 <1%)  flutter_svg  30.36% (0 <1%)  jovial  12.80% (0 <1%)
 SUB  resvg/text/text-decoration                   n=  22  fluffy   0.20% (21 <1%)  flutter_svg  41.86% (0 <1%)  jovial  14.12% (0 <1%)
 SUB  resvg/text/text-rendering                    n=   5  fluffy   0.84% (2 <1%)  flutter_svg  31.35% (0 <1%)  jovial  31.35% (0 <1%)
-SUB  resvg/text/textLength                        n=  12  fluffy   0.94% (11 <1%)  flutter_svg  17.88% (0 <1%)  jovial  17.88% (0 <1%)
-SUB  resvg/text/textPath                          n=  46  fluffy   1.15% (29 <1%)  flutter_svg   3.43% (7 <1%)  jovial   6.44% (0 <1%)
+SUB  resvg/text/textLength                        n=  12  fluffy   0.50% (12 <1%)  flutter_svg  17.88% (0 <1%)  jovial  17.88% (0 <1%)
+SUB  resvg/text/textPath                          n=  46  fluffy   1.06% (31 <1%)  flutter_svg   3.43% (7 <1%)  jovial   6.44% (0 <1%)
 SUB  resvg/text/tref                              n=  11  fluffy   0.09% (11 <1%)  flutter_svg  13.52% (2 <1%)  jovial  13.41% (2 <1%)
 SUB  resvg/text/tspan                             n=  32  fluffy   0.37% (29 <1%)  flutter_svg  19.04% (0 <1%)  jovial  16.57% (1 <1%)
 SUB  resvg/text/unicode-bidi                      n=   1  fluffy   0.56% (1 <1%)  flutter_svg   3.43% (0 <1%)  jovial   3.43% (0 <1%)
 SUB  resvg/text/word-spacing                      n=   7  fluffy   0.51% (7 <1%)  flutter_svg   6.02% (0 <1%)  jovial   6.02% (0 <1%)
-SUB  resvg/text/writing-mode                      n=  24  fluffy   0.79% (18 <1%)  flutter_svg  18.56% (0 <1%)  jovial  14.56% (0 <1%)
+SUB  resvg/text/writing-mode                      n=  24  fluffy   0.65% (18 <1%)  flutter_svg  18.56% (0 <1%)  jovial  14.56% (0 <1%)
 
 CASE badges/badgen_npm                        fluffy 0.14%  flutter_svg 41.46%  jovial 41.01%
 CASE badges/build_passing                     fluffy 2.00%  flutter_svg 91.26%  jovial 51.63%

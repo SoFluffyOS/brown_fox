@@ -1,29 +1,29 @@
-BENCH COST icons fluffy_svg vector        parse_us=20 after_parse_us=29 first_record_us=5 first_raster_us=40 warm_record_us=2 warm_raster_us=30 main_thread_us=54
-BENCH COST icons fluffy_svg raster cache  parse_us=20 after_parse_us=29 first_record_us=5 first_raster_us=40 warm_record_us=5 warm_raster_us=16 rasterize_once_us=74 main_thread_us=54
-BENCH COST icons flutter_svg              parse_us=90 first_record_us=3 first_raster_us=42 warm_record_us=2 warm_raster_us=28 main_thread_us=93
-BENCH COST icons jovial_svg               parse_us=92 first_record_us=8 first_raster_us=40 warm_record_us=3 warm_raster_us=28 main_thread_us=100
-BENCH COST badges fluffy_svg vector        parse_us=44 after_parse_us=158 first_record_us=5 first_raster_us=226 warm_record_us=5 warm_raster_us=19 main_thread_us=223
-BENCH COST badges fluffy_svg raster cache  parse_us=44 after_parse_us=158 first_record_us=5 first_raster_us=226 warm_record_us=5 warm_raster_us=18 rasterize_once_us=437 main_thread_us=223
-BENCH COST badges flutter_svg              parse_us=311 first_record_us=4 first_raster_us=146 warm_record_us=3 warm_raster_us=128 main_thread_us=315
-BENCH COST badges jovial_svg               parse_us=204 first_record_us=109 first_raster_us=146 warm_record_us=99 warm_raster_us=125 main_thread_us=319
-BENCH COST illustrations fluffy_svg vector        parse_us=60 after_parse_us=342 first_record_us=8 first_raster_us=1082 warm_record_us=3 warm_raster_us=1056 main_thread_us=413
-BENCH COST illustrations fluffy_svg raster cache  parse_us=60 after_parse_us=342 first_record_us=8 first_raster_us=1082 warm_record_us=4 warm_raster_us=1056 rasterize_once_us=174 main_thread_us=413
-BENCH COST illustrations flutter_svg              parse_us=1814 first_record_us=23 first_raster_us=1025 warm_record_us=22 warm_raster_us=1006 main_thread_us=1837
-BENCH COST illustrations jovial_svg               parse_us=425 first_record_us=45 first_raster_us=568 warm_record_us=35 warm_raster_us=556 main_thread_us=440
-BENCH FRAME icons fluffy_svg raster cache  ui_median_ms=1.203 ui_p90_ms=1.950 ui_p99_ms=2.161 ui_max_ms=3.685 raster_median_ms=1.295 raster_p90_ms=1.385 raster_p99_ms=1.491 raster_max_ms=2.206
-BENCH FRAME icons fluffy_svg vector        ui_median_ms=1.195 ui_p90_ms=1.967 ui_p99_ms=2.205 ui_max_ms=2.246 raster_median_ms=3.773 raster_p90_ms=3.928 raster_p99_ms=4.080 raster_max_ms=4.615
-BENCH FRAME icons flutter_svg              ui_median_ms=1.200 ui_p90_ms=2.128 ui_p99_ms=2.344 ui_max_ms=2.441 raster_median_ms=3.631 raster_p90_ms=3.752 raster_p99_ms=3.877 raster_max_ms=4.979
-BENCH FRAME icons jovial_svg               ui_median_ms=1.168 ui_p90_ms=2.115 ui_p99_ms=2.290 ui_max_ms=2.460 raster_median_ms=3.738 raster_p90_ms=3.906 raster_p99_ms=4.028 raster_max_ms=4.065
-BENCH FRAME icons IconData glyphs          ui_median_ms=1.133 ui_p90_ms=1.973 ui_p99_ms=2.210 ui_max_ms=2.262 raster_median_ms=1.616 raster_p90_ms=1.696 raster_p99_ms=1.815 raster_max_ms=1.895
-BENCH FRAME mixed fluffy_svg raster cache  ui_median_ms=0.378 ui_p90_ms=1.071 ui_p99_ms=5.428 ui_max_ms=6.789 raster_median_ms=1.711 raster_p90_ms=1.828 raster_p99_ms=2.025 raster_max_ms=2.067
-BENCH FRAME mixed fluffy_svg vector        ui_median_ms=0.348 ui_p90_ms=1.052 ui_p99_ms=4.935 ui_max_ms=6.190 raster_median_ms=5.315 raster_p90_ms=7.525 raster_p99_ms=7.870 raster_max_ms=7.909
-BENCH FRAME mixed flutter_svg              ui_median_ms=0.332 ui_p90_ms=1.186 ui_p99_ms=2.026 ui_max_ms=2.652 raster_median_ms=5.716 raster_p90_ms=8.046 raster_p99_ms=8.382 raster_max_ms=8.394
-BENCH FRAME mixed jovial_svg               ui_median_ms=0.262 ui_p90_ms=0.668 ui_p99_ms=1.695 ui_max_ms=2.735 raster_median_ms=5.711 raster_p90_ms=7.985 raster_p99_ms=8.263 raster_max_ms=8.398
-BENCH CPU icons fluffy_svg raster cache  frames=600.0 cpu_ms=1620.0 wall_ms=1553.0 cpu_percent=104.3 rss_before_mb=604.4 rss_after_mb=608.5 max_rss_mb=2651.5 dart_heap_mb=123.5 raster_cache_kib=637.3
-BENCH CPU icons fluffy_svg vector        frames=600.0 cpu_ms=3020.0 wall_ms=2967.0 cpu_percent=101.8 rss_before_mb=611.6 rss_after_mb=612.6 max_rss_mb=2655.9 dart_heap_mb=117.2 raster_cache_kib=0.0
-BENCH CPU icons flutter_svg              frames=600.0 cpu_ms=2930.0 wall_ms=2879.0 cpu_percent=101.8 rss_before_mb=613.2 rss_after_mb=614.2 max_rss_mb=2657.5 dart_heap_mb=115.1 raster_cache_kib=0.0
-BENCH CPU icons jovial_svg               frames=600.0 cpu_ms=3000.0 wall_ms=2948.0 cpu_percent=101.8 rss_before_mb=613.1 rss_after_mb=614.2 max_rss_mb=2657.6 dart_heap_mb=114.7 raster_cache_kib=0.0
-BENCH CPU mixed fluffy_svg raster cache  frames=600.0 cpu_ms=1360.0 wall_ms=1321.0 cpu_percent=103.0 rss_before_mb=606.7 rss_after_mb=614.8 max_rss_mb=3822.6 dart_heap_mb=117.9 raster_cache_kib=4364.9
-BENCH CPU mixed fluffy_svg vector        frames=600.0 cpu_ms=3550.0 wall_ms=3513.0 cpu_percent=101.1 rss_before_mb=609.2 rss_after_mb=615.6 max_rss_mb=3823.4 dart_heap_mb=116.3 raster_cache_kib=425.6
-BENCH CPU mixed flutter_svg              frames=600.0 cpu_ms=3770.0 wall_ms=3726.0 cpu_percent=101.2 rss_before_mb=615.6 rss_after_mb=617.2 max_rss_mb=3825.1 dart_heap_mb=110.3 raster_cache_kib=0.0
-BENCH CPU mixed jovial_svg               frames=600.0 cpu_ms=3670.0 wall_ms=3653.0 cpu_percent=100.5 rss_before_mb=607.9 rss_after_mb=612.0 max_rss_mb=3819.9 dart_heap_mb=115.3 raster_cache_kib=0.0
+BENCH COST icons fluffy_svg vector        parse_us=21 after_parse_us=30 first_record_us=5 first_raster_us=40 warm_record_us=2 warm_raster_us=31 main_thread_us=56
+BENCH COST icons fluffy_svg raster cache  parse_us=21 after_parse_us=30 first_record_us=5 first_raster_us=40 warm_record_us=5 warm_raster_us=17 rasterize_once_us=75 main_thread_us=56
+BENCH COST icons flutter_svg              parse_us=89 first_record_us=3 first_raster_us=42 warm_record_us=2 warm_raster_us=28 main_thread_us=92
+BENCH COST icons jovial_svg               parse_us=91 first_record_us=8 first_raster_us=39 warm_record_us=3 warm_raster_us=29 main_thread_us=100
+BENCH COST badges fluffy_svg vector        parse_us=46 after_parse_us=163 first_record_us=6 first_raster_us=232 warm_record_us=5 warm_raster_us=20 main_thread_us=265
+BENCH COST badges fluffy_svg raster cache  parse_us=46 after_parse_us=163 first_record_us=6 first_raster_us=232 warm_record_us=5 warm_raster_us=18 rasterize_once_us=443 main_thread_us=265
+BENCH COST badges flutter_svg              parse_us=330 first_record_us=4 first_raster_us=147 warm_record_us=3 warm_raster_us=133 main_thread_us=335
+BENCH COST badges jovial_svg               parse_us=257 first_record_us=114 first_raster_us=148 warm_record_us=101 warm_raster_us=126 main_thread_us=372
+BENCH COST illustrations fluffy_svg vector        parse_us=61 after_parse_us=354 first_record_us=9 first_raster_us=1061 warm_record_us=4 warm_raster_us=1052 main_thread_us=425
+BENCH COST illustrations fluffy_svg raster cache  parse_us=61 after_parse_us=354 first_record_us=9 first_raster_us=1061 warm_record_us=4 warm_raster_us=1052 rasterize_once_us=174 main_thread_us=425
+BENCH COST illustrations flutter_svg              parse_us=1829 first_record_us=23 first_raster_us=1002 warm_record_us=22 warm_raster_us=978 main_thread_us=1852
+BENCH COST illustrations jovial_svg               parse_us=425 first_record_us=43 first_raster_us=596 warm_record_us=36 warm_raster_us=585 main_thread_us=442
+BENCH FRAME icons fluffy_svg raster cache  ui_median_ms=1.341 ui_p90_ms=2.111 ui_p99_ms=2.608 ui_max_ms=2.739 raster_median_ms=1.411 raster_p90_ms=1.568 raster_p99_ms=1.915 raster_max_ms=2.159
+BENCH FRAME icons fluffy_svg vector        ui_median_ms=1.260 ui_p90_ms=2.156 ui_p99_ms=2.588 ui_max_ms=3.236 raster_median_ms=3.855 raster_p90_ms=4.079 raster_p99_ms=4.442 raster_max_ms=5.538
+BENCH FRAME icons flutter_svg              ui_median_ms=1.468 ui_p90_ms=2.538 ui_p99_ms=3.796 ui_max_ms=4.499 raster_median_ms=3.761 raster_p90_ms=4.110 raster_p99_ms=4.584 raster_max_ms=6.208
+BENCH FRAME icons jovial_svg               ui_median_ms=1.304 ui_p90_ms=2.288 ui_p99_ms=2.984 ui_max_ms=4.600 raster_median_ms=3.932 raster_p90_ms=4.367 raster_p99_ms=4.984 raster_max_ms=5.238
+BENCH FRAME icons IconData glyphs          ui_median_ms=1.229 ui_p90_ms=2.132 ui_p99_ms=2.464 ui_max_ms=4.034 raster_median_ms=1.712 raster_p90_ms=1.927 raster_p99_ms=2.255 raster_max_ms=2.639
+BENCH FRAME mixed fluffy_svg raster cache  ui_median_ms=0.388 ui_p90_ms=1.125 ui_p99_ms=5.771 ui_max_ms=6.685 raster_median_ms=1.770 raster_p90_ms=1.876 raster_p99_ms=1.956 raster_max_ms=2.058
+BENCH FRAME mixed fluffy_svg vector        ui_median_ms=0.601 ui_p90_ms=1.260 ui_p99_ms=5.139 ui_max_ms=7.156 raster_median_ms=5.619 raster_p90_ms=8.082 raster_p99_ms=8.737 raster_max_ms=8.858
+BENCH FRAME mixed flutter_svg              ui_median_ms=0.446 ui_p90_ms=1.245 ui_p99_ms=2.216 ui_max_ms=3.644 raster_median_ms=5.919 raster_p90_ms=8.490 raster_p99_ms=9.018 raster_max_ms=9.635
+BENCH FRAME mixed jovial_svg               ui_median_ms=0.327 ui_p90_ms=0.762 ui_p99_ms=1.639 ui_max_ms=3.034 raster_median_ms=5.817 raster_p90_ms=7.959 raster_p99_ms=8.684 raster_max_ms=9.340
+BENCH CPU icons fluffy_svg raster cache  frames=600.0 cpu_ms=1850.0 wall_ms=1777.0 cpu_percent=104.1 rss_before_mb=599.3 rss_after_mb=604.0 max_rss_mb=2650.9 dart_heap_mb=122.6 raster_cache_kib=637.3
+BENCH CPU icons fluffy_svg vector        frames=600.0 cpu_ms=3300.0 wall_ms=3249.0 cpu_percent=101.6 rss_before_mb=606.5 rss_after_mb=607.7 max_rss_mb=2654.7 dart_heap_mb=115.8 raster_cache_kib=0.0
+BENCH CPU icons flutter_svg              frames=600.0 cpu_ms=3240.0 wall_ms=3189.0 cpu_percent=101.6 rss_before_mb=608.8 rss_after_mb=609.9 max_rss_mb=2656.9 dart_heap_mb=127.9 raster_cache_kib=0.0
+BENCH CPU icons jovial_svg               frames=600.0 cpu_ms=3250.0 wall_ms=3202.0 cpu_percent=101.5 rss_before_mb=608.5 rss_after_mb=609.6 max_rss_mb=2656.6 dart_heap_mb=112.5 raster_cache_kib=0.0
+BENCH CPU mixed fluffy_svg raster cache  frames=600.0 cpu_ms=1380.0 wall_ms=1340.0 cpu_percent=103.0 rss_before_mb=600.0 rss_after_mb=610.6 max_rss_mb=3812.4 dart_heap_mb=114.0 raster_cache_kib=4364.9
+BENCH CPU mixed fluffy_svg vector        frames=600.0 cpu_ms=3710.0 wall_ms=3667.0 cpu_percent=101.2 rss_before_mb=603.0 rss_after_mb=612.9 max_rss_mb=3815.3 dart_heap_mb=126.5 raster_cache_kib=425.6
+BENCH CPU mixed flutter_svg              frames=600.0 cpu_ms=3960.0 wall_ms=3915.0 cpu_percent=101.1 rss_before_mb=605.5 rss_after_mb=610.2 max_rss_mb=3812.6 dart_heap_mb=121.9 raster_cache_kib=0.0
+BENCH CPU mixed jovial_svg               frames=600.0 cpu_ms=3810.0 wall_ms=3782.0 cpu_percent=100.7 rss_before_mb=599.4 rss_after_mb=607.5 max_rss_mb=3809.9 dart_heap_mb=112.8 raster_cache_kib=0.0

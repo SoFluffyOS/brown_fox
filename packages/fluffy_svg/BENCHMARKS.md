@@ -2,15 +2,15 @@
 
 How closely fluffy_svg draws SVG as Chrome does, and what drawing costs,
 measured against two other Flutter SVG renderers on the same files at the
-same sizes. All figures come from one run on commit `f0da9104`
-(6 November 2026), accuracy and timings alike. The raw results are in
+same sizes. All figures come from one run on commit `60a44f04`
+(7 November 2026), accuracy and timings alike. The raw results are in
 [`benchmarks/`](benchmarks/).
 
 ## What was compared
 
 | | Version |
 |---|---|
-| fluffy_svg | this repository, commit `f0da9104` |
+| fluffy_svg | this repository, commit `60a44f04` |
 | flutter_svg | 2.3.2 |
 | jovial_svg | 1.1.31 |
 | Headless Chrome (the reference) | 155.0.8059.84 |
@@ -67,8 +67,8 @@ same font files by family name.
 | resvg/painting | 310 | 0.13% (299) | 12.25% (162) | 12.43% (146) |
 | resvg/shapes | 133 | 0.09% (130) | 23.19% (88) | 6.12% (109) |
 | resvg/structure | 267 | 0.11% (263) | 22.13% (107) | 17.84% (131) |
-| resvg/text | 387 | 0.55% (339) | 19.96% (11) | 14.05% (4) |
-| **all** | 1928 | 0.19% (1838) | 20.66% (712) | 16.53% (774) |
+| resvg/text | 387 | 0.51% (343) | 19.96% (11) | 14.05% (4) |
+| **all** | 1928 | 0.18% (1842) | 20.66% (712) | 16.53% (774) |
 
 The images area counts the `images` cases alone here; the report's own
 `images` line adds the six of images-document.
@@ -77,10 +77,13 @@ What fluffy_svg still draws unlike Chrome is mostly text: Chrome draws
 glyphs with subpixel (LCD) antialiasing, whose coloured edges differ from
 fluffy_svg's grey ones by more than the threshold along every glyph (a
 plain line of text scores about 0.4%), and a few layouts are set apart
-(vertical text along a path, right-to-left scripts down a vertical line,
-`textLength` on a `<text>` and its `<tspan>`s together, which Chrome lays
-out in its own way, a percentage `letter-spacing`); then a few `feTile`
-and `feImage` cases. Text is shaped a line at a time and each character
+(characters along a path in a vertical writing mode, which Chrome sets a
+pixel or two across from fluffy_svg, the glyph forms of a language an
+element's `xml:lang` names, which Chrome picks a face for); then a few
+`feTile` and `feImage` cases. `textLength` follows SVG 2's algorithm as
+Chrome does, an inner element with a length of its own moving as one
+character, and text after a `<textPath>` goes on from the end of its
+path. Text is shaped a line at a time and each character
 moved from where the line sets it, as Chrome shapes it, so joined and
 right-to-left scripts keep their forms and order under `x`, `dx`, `dy`,
 `rotate` and `<textPath>`; emoji are set in the color emoji font and
@@ -149,18 +152,18 @@ them.
 | glyph-orientation-vertical | 1 | 0.21% (1) | 9.20% (0) | 9.20% (0) |
 | kerning | 2 | 0.42% (2) | 15.54% (0) | 15.54% (0) |
 | lengthAdjust | 4 | 0.28% (4) | 12.64% (0) | 13.30% (0) |
-| letter-spacing | 12 | 0.79% (9) | 14.41% (0) | 14.41% (0) |
+| letter-spacing | 12 | 0.44% (10) | 14.41% (0) | 14.41% (0) |
 | text | 44 | 0.34% (41) | 37.26% (0) | 16.98% (0) |
 | text-anchor | 15 | 0.59% (13) | 30.36% (0) | 12.80% (0) |
 | text-decoration | 22 | 0.20% (21) | 41.86% (0) | 14.12% (0) |
 | text-rendering | 5 | 0.84% (2) | 31.35% (0) | 31.35% (0) |
-| textLength | 12 | 0.94% (11) | 17.88% (0) | 17.88% (0) |
-| textPath | 46 | 1.15% (29) | 3.43% (7) | 6.44% (0) |
+| textLength | 12 | 0.50% (12) | 17.88% (0) | 17.88% (0) |
+| textPath | 46 | 1.06% (31) | 3.43% (7) | 6.44% (0) |
 | tref | 11 | 0.09% (11) | 13.52% (2) | 13.41% (2) |
 | tspan | 32 | 0.37% (29) | 19.04% (0) | 16.57% (1) |
 | unicode-bidi | 1 | 0.56% (1) | 3.43% (0) | 3.43% (0) |
 | word-spacing | 7 | 0.51% (7) | 6.02% (0) | 6.02% (0) |
-| writing-mode | 24 | 0.79% (18) | 18.56% (0) | 14.56% (0) |
+| writing-mode | 24 | 0.65% (18) | 18.56% (0) | 14.56% (0) |
 
 ### Per case
 
@@ -310,19 +313,19 @@ figures.
 
 | Renderer | Parse | After parse | First draw: record | First draw: raster | Warm draw: record | Warm draw: raster | Rasterize once | Main thread to first frame |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| fluffy_svg vector | 20 | 29 | 5 | 40 | 2 | 30 |  | 54 |
-| fluffy_svg raster cache | 20 | 29 | 5 | 40 | 5 | 16 | 74 | 54 |
-| flutter_svg | 90 |  | 3 | 42 | 2 | 28 |  | 93 |
-| jovial_svg | 92 |  | 8 | 40 | 3 | 28 |  | 100 |
+| fluffy_svg vector | 21 | 30 | 5 | 40 | 2 | 31 |  | 56 |
+| fluffy_svg raster cache | 21 | 30 | 5 | 40 | 5 | 17 | 75 | 56 |
+| flutter_svg | 89 |  | 3 | 42 | 2 | 28 |  | 92 |
+| jovial_svg | 91 |  | 8 | 39 | 3 | 29 |  | 100 |
 
 #### Badges (14 files)
 
 | Renderer | Parse | After parse | First draw: record | First draw: raster | Warm draw: record | Warm draw: raster | Rasterize once | Main thread to first frame |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| fluffy_svg vector | 44 | 158 | 5 | 226 | 5 | 19 |  | 223 |
-| fluffy_svg raster cache | 44 | 158 | 5 | 226 | 5 | 18 | 437 | 223 |
-| flutter_svg | 311 |  | 4 | 146 | 3 | 128 |  | 315 |
-| jovial_svg | 204 |  | 109 | 146 | 99 | 125 |  | 319 |
+| fluffy_svg vector | 46 | 163 | 6 | 232 | 5 | 20 |  | 265 |
+| fluffy_svg raster cache | 46 | 163 | 6 | 232 | 5 | 18 | 443 | 265 |
+| flutter_svg | 330 |  | 4 | 147 | 3 | 133 |  | 335 |
+| jovial_svg | 257 |  | 114 | 148 | 101 | 126 |  | 372 |
 
 Most badges blur their text's shadow with a filter. It is drawn as a layer
 whose blur Skia applies as the recording is rasterized, so badges are
@@ -339,12 +342,16 @@ sets them at the same positions in the same style, so the words badges
 share, and the shadows they repeat them in, are set once.
 
 fluffy_svg takes the least main-thread time to the first frame of the
-three for icons (54 us against 93 and 100) and badges (223 against 315 and
-319). A picture without a sheet of its own whose elements all stand where
-elements of a picture styled before stood (the same names, the same
-attributes that can reach a style, and the same of their ancestors) takes
-their styles without a style engine, as do the copies its `<use>`
-elements show (`SvgStyleMemo`); only a picture unlike any before is styled
+three for icons (56 us against 92 and 100) and badges (265 against 335 and
+372). A picture whose elements all stand where elements of a picture
+styled before stood (the same names, the same attributes that can reach a
+style, and the same of their ancestors, under the same sheet) takes their
+styles without a style engine, as do the copies its `<use>` elements show
+(`SvgStyleMemo`). A sheet of the picture's own is remembered so when its
+selectors read only names, ids, classes, ancestors and states, ids and
+classes then telling places apart: the social badge, which carries one,
+parses in 50 us and reaches its first frame in 265 us, against 418 with
+flutter_svg and 422 with jovial_svg. Only a picture unlike any before is styled
 by the cascade, whose engine reads the user-agent rule index built once
 for the process. What is left of a badge's main thread is mostly
 recording its shapes, gradient and clip, and drawing its text and the
@@ -354,28 +361,28 @@ blur of its shadow from the kept layouts and paragraphs.
 
 | Renderer | Parse | After parse | First draw: record | First draw: raster | Warm draw: record | Warm draw: raster | Rasterize once | Main thread to first frame |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| fluffy_svg vector | 60 | 342 | 8 | 1082 | 3 | 1056 |  | 413 |
-| fluffy_svg raster cache | 60 | 342 | 8 | 1082 | 4 | 1056 | 174 | 413 |
-| flutter_svg | 1814 |  | 23 | 1025 | 22 | 1006 |  | 1837 |
-| jovial_svg | 425 |  | 45 | 568 | 35 | 556 |  | 440 |
+| fluffy_svg vector | 61 | 354 | 9 | 1061 | 4 | 1052 |  | 425 |
+| fluffy_svg raster cache | 61 | 354 | 9 | 1061 | 4 | 1052 | 174 | 425 |
+| flutter_svg | 1829 |  | 23 | 1002 | 22 | 978 |  | 1852 |
+| jovial_svg | 425 |  | 43 | 596 | 36 | 585 |  | 442 |
 
 The illustrations range from 1 KB to 280 KB, so the median of eight files
-(fluffy_svg 413 us to the first frame, flutter_svg 1837, jovial_svg 440)
+(fluffy_svg 425 us to the first frame, flutter_svg 1852, jovial_svg 442)
 says little. Copies a `<use>` shows that are alike are recorded once and
 replayed, as the flag of Brazil's 27 stars, each a dozen elements deep. Each file's parse, after parse (fluffy_svg) and first draw,
 in microseconds:
 
 | File | fluffy_svg | flutter_svg | jovial_svg |
 |---|---:|---:|---:|
-| flag_brazil | 60 + 342 + 7 | 1814 + 23 |  |
-| flag_ecuador | 904 + 3447 + 126 | 15223 + 141 | 23204 + 897 |
-| flag_mexico | 1843 + 1612 + 42 | 8752 + 42 | 13530 + 264 |
-| flag_spain | 599 + 1429 + 57 | 7579 + 59 | 12255 + 327 |
-| flag_united_states | 39 + 157 + 8 | 331 + 6 | 165 + 45 |
-| twemoji_ferris_wheel | 33 + 66 + 5 | 255 + 5 | 425 + 17 |
-| twemoji_globe | 22 + 36 + 3 | 109 + 3 | 136 + 8 |
-| twemoji_lion | 30 + 70 + 7 | 218 + 4 | 295 + 16 |
-| **all eight** | 10944 | 34564 | 51584 |
+| flag_brazil | 61 + 354 + 7 | 1829 + 23 |  |
+| flag_ecuador | 919 + 3173 + 129 | 15158 + 138 | 23357 + 825 |
+| flag_mexico | 627 + 3107 + 43 | 9122 + 44 | 13965 + 318 |
+| flag_spain | 611 + 1485 + 58 | 7708 + 63 | 12661 + 355 |
+| flag_united_states | 44 + 176 + 9 | 359 + 7 | 184 + 43 |
+| twemoji_ferris_wheel | 33 + 68 + 5 | 262 + 5 | 425 + 17 |
+| twemoji_globe | 30 + 40 + 4 | 129 + 5 | 161 + 10 |
+| twemoji_lion | 30 + 75 + 7 | 226 + 7 | 297 + 18 |
+| **all eight** | 11095 | 35085 | 52636 |
 
 jovial_svg could not read `flag_brazil`.
 
@@ -398,11 +405,11 @@ the frame's layers rasterized at the device size
 
 | Renderer | UI median | UI p90 | UI p99 | UI max | Raster median | Raster p90 | Raster p99 | Raster max |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| fluffy_svg raster cache | 1.20 | 1.95 | 2.16 | 3.69 | 1.29 | 1.39 | 1.49 | 2.21 |
-| fluffy_svg vector | 1.20 | 1.97 | 2.21 | 2.25 | 3.77 | 3.93 | 4.08 | 4.62 |
-| flutter_svg | 1.20 | 2.13 | 2.34 | 2.44 | 3.63 | 3.75 | 3.88 | 4.98 |
-| jovial_svg | 1.17 | 2.12 | 2.29 | 2.46 | 3.74 | 3.91 | 4.03 | 4.07 |
-| IconData glyphs | 1.13 | 1.97 | 2.21 | 2.26 | 1.62 | 1.70 | 1.81 | 1.90 |
+| fluffy_svg raster cache | 1.34 | 2.11 | 2.61 | 2.74 | 1.41 | 1.57 | 1.92 | 2.16 |
+| fluffy_svg vector | 1.26 | 2.16 | 2.59 | 3.24 | 3.85 | 4.08 | 4.44 | 5.54 |
+| flutter_svg | 1.47 | 2.54 | 3.80 | 4.50 | 3.76 | 4.11 | 4.58 | 6.21 |
+| jovial_svg | 1.30 | 2.29 | 2.98 | 4.60 | 3.93 | 4.37 | 4.98 | 5.24 |
+| IconData glyphs | 1.23 | 2.13 | 2.46 | 4.03 | 1.71 | 1.93 | 2.25 | 2.64 |
 
 The raster cache's bitmaps sit on whole device pixels and are drawn one
 bitmap pixel to a device pixel without filtering, as glyphs and Flutter's
@@ -413,10 +420,10 @@ same icons as glyphs.
 
 | Renderer | UI median | UI p90 | UI p99 | UI max | Raster median | Raster p90 | Raster p99 | Raster max |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| fluffy_svg raster cache | 0.38 | 1.07 | 5.43 | 6.79 | 1.71 | 1.83 | 2.02 | 2.07 |
-| fluffy_svg vector | 0.35 | 1.05 | 4.93 | 6.19 | 5.32 | 7.53 | 7.87 | 7.91 |
-| flutter_svg | 0.33 | 1.19 | 2.03 | 2.65 | 5.72 | 8.05 | 8.38 | 8.39 |
-| jovial_svg | 0.26 | 0.67 | 1.70 | 2.73 | 5.71 | 7.99 | 8.26 | 8.40 |
+| fluffy_svg raster cache | 0.39 | 1.12 | 5.77 | 6.68 | 1.77 | 1.88 | 1.96 | 2.06 |
+| fluffy_svg vector | 0.60 | 1.26 | 5.14 | 7.16 | 5.62 | 8.08 | 8.74 | 8.86 |
+| flutter_svg | 0.45 | 1.25 | 2.22 | 3.64 | 5.92 | 8.49 | 9.02 | 9.63 |
+| jovial_svg | 0.33 | 0.76 | 1.64 | 3.03 | 5.82 | 7.96 | 8.68 | 9.34 |
 
 In the mixed page the raster cache takes more UI time on the frames that
 bring new pictures into view, where each new picture is rasterized once at
@@ -459,19 +466,19 @@ cache held at the end.
 
 | Renderer | CPU time (ms) | Wall (ms) | CPU % | RSS before (MB) | RSS after (MB) | Max RSS (MB) | Dart heap (MB) | Raster cache (KiB) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| fluffy_svg raster cache | 1620 | 1553 | 104 | 604 | 609 | 2652 | 123 | 637 |
-| fluffy_svg vector | 3020 | 2967 | 102 | 612 | 613 | 2656 | 117 | 0 |
-| flutter_svg | 2930 | 2879 | 102 | 613 | 614 | 2658 | 115 | 0 |
-| jovial_svg | 3000 | 2948 | 102 | 613 | 614 | 2658 | 115 | 0 |
+| fluffy_svg raster cache | 1850 | 1777 | 104 | 599 | 604 | 2651 | 123 | 637 |
+| fluffy_svg vector | 3300 | 3249 | 102 | 607 | 608 | 2655 | 116 | 0 |
+| flutter_svg | 3240 | 3189 | 102 | 609 | 610 | 2657 | 128 | 0 |
+| jovial_svg | 3250 | 3202 | 101 | 608 | 610 | 2657 | 112 | 0 |
 
 #### Mixed page
 
 | Renderer | CPU time (ms) | Wall (ms) | CPU % | RSS before (MB) | RSS after (MB) | Max RSS (MB) | Dart heap (MB) | Raster cache (KiB) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| fluffy_svg raster cache | 1360 | 1321 | 103 | 607 | 615 | 3823 | 118 | 4365 |
-| fluffy_svg vector | 3550 | 3513 | 101 | 609 | 616 | 3823 | 116 | 426 |
-| flutter_svg | 3770 | 3726 | 101 | 616 | 617 | 3825 | 110 | 0 |
-| jovial_svg | 3670 | 3653 | 100 | 608 | 612 | 3820 | 115 | 0 |
+| fluffy_svg raster cache | 1380 | 1340 | 103 | 600 | 611 | 3812 | 114 | 4365 |
+| fluffy_svg vector | 3710 | 3667 | 101 | 603 | 613 | 3815 | 126 | 426 |
+| flutter_svg | 3960 | 3915 | 101 | 606 | 610 | 3813 | 122 | 0 |
+| jovial_svg | 3810 | 3782 | 101 | 599 | 608 | 3810 | 113 | 0 |
 
 ## Reproducing
 
