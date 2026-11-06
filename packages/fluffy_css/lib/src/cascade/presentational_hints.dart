@@ -130,6 +130,8 @@ final class PresentationalHints {
           'filter',
           'transform-origin',
           'writing-mode',
+          'direction',
+          'unicode-bidi',
         ])
           (name, atoms.intern(name)),
       ] {

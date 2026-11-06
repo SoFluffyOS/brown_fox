@@ -194,6 +194,18 @@ void main() {
     });
   });
 
+  test('direction and unicode-bidi are presentation attributes of svg '
+      'text, as in Chrome', () {
+    final doc = StyledDocument(
+      '<svg><text id="t" direction="rtl" unicode-bidi="bidi-override">'
+      '<tspan id="s">x</tspan></text></svg>',
+    );
+    final text = doc.styleOfId('t');
+    expect(text.keywordOf(Prop.direction), Kw.rtl);
+    expect(text.keywordOf(Prop.unicodeBidi), Kw.bidiOverride);
+    expect(doc.styleOfId('s').keywordOf(Prop.direction), Kw.rtl);
+  });
+
   test('drop-shadow() on svg takes lengths without units, blur() does not, '
       'as in Chrome', () {
     final doc = StyledDocument(
