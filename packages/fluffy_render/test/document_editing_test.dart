@@ -11,11 +11,17 @@ const _style =
 
 /// A host that keeps the Markdown and makes each change the view reports.
 class _Host extends StatefulWidget {
-  const _Host(this.markdown, {this.controller, this.onLink});
+  const _Host(
+    this.markdown, {
+    this.controller,
+    this.onLink,
+    this.slotBuilder,
+  });
 
   final String markdown;
   final HtmlDocumentController? controller;
   final void Function(String href)? onLink;
+  final HtmlSlotBuilder? slotBuilder;
 
   @override
   State<_Host> createState() => _HostState();
@@ -59,6 +65,7 @@ class _HostState extends State<_Host> {
                 controller: widget.controller,
                 editing: editing,
                 onLinkTap: widget.onLink,
+                slotBuilder: widget.slotBuilder,
               ),
             ),
           ),
@@ -391,6 +398,43 @@ void main() {
     await tester.pump();
     expect(host.markdown, '- onexy\n- z!');
     expect(controller.editSelection, (base: 12, extent: 12));
+  });
+
+  testWidgets('Backspace and Delete take a picture, a box or a break whole', (
+    tester,
+  ) async {
+    final controller = HtmlDocumentController();
+    Future<void> deleteAt(
+      String markdown,
+      int caret,
+      LogicalKeyboardKey key,
+    ) async {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(
+        _Host(
+          markdown,
+          controller: controller,
+          slotBuilder: (element) => switch (element.tag) {
+            'img' => const HtmlSlot.inline(SizedBox(width: 20, height: 10)),
+            _ => null,
+          },
+        ),
+      );
+      controller
+        ..focusEditor()
+        ..selectSource((base: caret, extent: caret));
+      await tester.pump();
+      await _key(tester, key);
+    }
+
+    await deleteAt('a ![x](y.png) b', 13, LogicalKeyboardKey.backspace);
+    expect(_markdown(tester), 'a  b');
+    await deleteAt('a ![x](y.png) b', 2, LogicalKeyboardKey.delete);
+    expect(_markdown(tester), 'a  b');
+    await deleteAt('- [ ] task', 6, LogicalKeyboardKey.backspace);
+    expect(_markdown(tester), '- task');
+    await deleteAt('ab\\\ncd', 4, LogicalKeyboardKey.backspace);
+    expect(_markdown(tester), 'abcd');
   });
 }
 

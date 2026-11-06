@@ -51,12 +51,44 @@ final class MarkdownCarets {
     return offsets.startOf(0);
   }
 
-  /// The Markdown character [index] of [node] comes from.
+  /// The Markdown character [index] of [node] comes from, or that of the
+  /// element [node] when it shows as one thing, as a picture does.
   (int, int)? characterRange(int node, int index) {
+    if (tree.isElement(node)) return tree.atomRangeOf(node);
     if (!tree.isMappedText(node)) return null;
     final offsets = tree.offsetsOf(node);
     if (index < 0 || index >= offsets.length) return null;
     return (offsets.startOf(index), offsets.endOf(index));
+  }
+
+  /// The Markdown of the picture, task box, line break or host's mark a
+  /// caret at [offset] stands right after, with [backward], or right
+  /// before.
+  (int, int)? atomNextTo(int offset, {required bool backward}) {
+    final probe = switch (backward) {
+      true => (offset - 1).clamp(0, tree.text.length),
+      false => offset,
+    };
+    final block = tree.leafBlockAt(probe);
+    if (block == _noNode) return null;
+    final item = switch (tree.parentOf(block)) {
+      final parent when parent != _noNode && tree.tagOf(parent) == Atoms.li =>
+        parent,
+      _ => _noNode,
+    };
+    for (final holder in [block, item]) {
+      if (holder == _noNode) continue;
+      for (final node in tree.inlineNodes(holder)) {
+        final range = tree.atomRangeOf(node);
+        if (range == null) continue;
+        final edge = switch (backward) {
+          true => range.$2,
+          false => range.$1,
+        };
+        if (edge == offset) return range;
+      }
+    }
+    return null;
   }
 
   /// Where a caret at [offset] shows.

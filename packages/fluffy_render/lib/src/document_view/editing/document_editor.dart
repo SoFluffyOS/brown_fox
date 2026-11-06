@@ -361,6 +361,8 @@ class _DocumentEditorState extends State<DocumentEditor>
   bool _delete(DeleteKey key) {
     if (!_placed) return false;
     if (_base != _extent) return _intent(ReplaceText(_start, _end, ''));
+    final atom = _source?.atomNextTo(_extent, backward: key.backward);
+    if (atom != null) return _intent(ReplaceText(atom.$1, atom.$2, ''));
     final layout = geometry;
     if (layout == null) return true;
     final range = layout.deletionRange(_extent, key.move);

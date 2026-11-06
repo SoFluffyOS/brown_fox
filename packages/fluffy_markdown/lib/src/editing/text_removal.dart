@@ -88,6 +88,10 @@ final class TextRemoval {
     for (final node in tree.inlineNodes(block)) {
       if (!tree.isElement(node)) continue;
       if (removed.any((outer) => tree.holds(outer, node))) continue;
+      if (tree.taskBoxOf(node) case (final from, final to)) {
+        if (from >= start && to <= end) edits.delete(from, to);
+        continue;
+      }
       final range = tree.rangeOf(node);
       if (range == null) continue;
       final (from, to) = range;

@@ -25,6 +25,9 @@ final class MarkdownEditing {
   (int, int)? characterRange(int node, int index) =>
       context.carets.characterRange(node, index);
 
+  (int, int)? atomNextTo(int offset, {required bool backward}) =>
+      context.carets.atomNextTo(_clamp(offset), backward: backward);
+
   DocumentCaret caretAt(int offset) =>
       context.carets.caretAt(offset.clamp(0, text.length));
 

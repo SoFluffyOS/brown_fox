@@ -62,6 +62,10 @@ final class MarkdownDocument implements PatchingBuilder, EditableSource {
       editing?.characterRange(node, index);
 
   @override
+  (int, int)? atomNextTo(int offset, {required bool backward}) =>
+      editing?.atomNextTo(offset, backward: backward);
+
+  @override
   DocumentCaret caretAt(int offset) =>
       editing?.caretAt(offset) ?? const GapCaret(DocumentArena.noNode);
 

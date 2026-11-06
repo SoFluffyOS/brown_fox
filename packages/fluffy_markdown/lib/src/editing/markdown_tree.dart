@@ -1,6 +1,7 @@
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_markdown/src/document/markdown_source_map.dart';
 import 'package:fluffy_markdown/src/editing/character_offsets.dart';
+import 'package:fluffy_markdown/src/editing/list_marker.dart';
 
 /// What editing reads of a Markdown document's tree: its blocks, the text
 /// in them and where every character of that text comes from.
@@ -187,6 +188,43 @@ final class MarkdownTree {
     for (final node in inlineNodes(block))
       if (isMappedText(node) && arena.textOf(node).isNotEmpty) node,
   ];
+
+  /// The Markdown of the task box [input] stands for, `[ ]` and the space
+  /// after it, or `null` when it is not a task list item's box.
+  (int, int)? taskBoxOf(int input) {
+    if (!isElement(input) || tagOf(input) != Atoms.input) return null;
+    final item = parentOf(input);
+    if (item == noNode || tagOf(item) != Atoms.li) return null;
+    final start = rangeOf(item)?.$1;
+    if (start == null) return null;
+    final marker = ListMarker.read(text, start);
+    if (marker == null || !marker.isTask) return null;
+    final boxEnd = marker.taskStart + 3;
+    final spaced = boxEnd < text.length && text.codeUnitAt(boxEnd) == 0x20;
+    return (
+      marker.taskStart,
+      switch (spaced) {
+        true => boxEnd + 1,
+        false => boxEnd,
+      },
+    );
+  }
+
+  /// The Markdown of [element] when it shows as one thing in the text, as
+  /// a picture, a task box, a line break or a host's mark does, or `null`.
+  (int, int)? atomRangeOf(int element) {
+    if (!isElement(element)) return null;
+    if (tagOf(element) == Atoms.input) return taskBoxOf(element);
+    final opaque =
+        isMapped(element) && !isInlineMarkup(element) && !isBlock(element);
+    if (!opaque) return null;
+    for (final inner in inlineNodes(element)) {
+      if (inner != element && isMappedText(inner)) return null;
+    }
+    final range = rangeOf(element);
+    if (range == null || range.$2 <= range.$1) return null;
+    return range;
+  }
 
   /// Where [block]'s own text starts and ends in the Markdown, marks
   /// around it included, or `null` when it has none.

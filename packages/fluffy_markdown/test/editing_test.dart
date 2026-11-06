@@ -312,4 +312,41 @@ void main() {
       );
     });
   });
+
+  group('pictures and boxes', () {
+    test('stand for the Markdown that makes them', () {
+      const markdown = 'a ![x](y.png) b\n\n- [ ] task\n  - [x] inner';
+      final (document, arena, _, _) = _build(markdown);
+      final image = _element(arena, Atoms.img);
+      expect(document.characterRange(image, 0), (2, 13));
+      final boxes = [
+        for (var node = 0; node < arena.length; node++)
+          if (arena.isElement(node) && arena.tagAtom[node] == Atoms.input) node,
+      ];
+      expect(document.characterRange(boxes[0], 0), (19, 23));
+      final inner = markdown.lastIndexOf('[x]');
+      expect(document.characterRange(boxes[1], 0), (inner, inner + 4));
+      expect(document.characterRange(_element(arena, Atoms.ul), 0), isNull);
+    });
+
+    test('are found next to a caret', () {
+      final (document, _, _, _) = _build('a ![x](y.png) b\\\nc\n\n- [ ] t');
+      expect(document.atomNextTo(13, backward: true), (2, 13));
+      expect(document.atomNextTo(2, backward: false), (2, 13));
+      expect(document.atomNextTo(2, backward: true), isNull);
+      expect(document.atomNextTo(17, backward: true), (15, 17));
+      expect(document.atomNextTo(26, backward: true), (22, 26));
+    });
+
+    test('go when their Markdown is deleted', () {
+      expect(
+        _edit('- «[ ] »task', (start, end) => ReplaceText(start, end, '')),
+        '- ‸task',
+      );
+      expect(
+        _edit('a «![x](y.png)» b', (start, end) => ReplaceText(start, end, '')),
+        'a ‸ b',
+      );
+    });
+  });
 }

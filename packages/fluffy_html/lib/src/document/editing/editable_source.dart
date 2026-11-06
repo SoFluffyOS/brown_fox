@@ -20,6 +20,12 @@ abstract interface class EditableSource {
   /// `(start, end)`, or `null` when it comes from none.
   (int, int)? characterRange(int node, int index);
 
+  /// The text of what shows as one piece next to a caret at [offset], such
+  /// as a picture, a box or a line break, `(start, end)`: the one it ends
+  /// at with [backward], the one it starts at otherwise, which Backspace
+  /// and Delete take whole; `null` when there is none.
+  (int, int)? atomNextTo(int offset, {required bool backward});
+
   /// Where a caret at [offset] of the text shows.
   DocumentCaret caretAt(int offset);
 

@@ -228,7 +228,8 @@ final class EditGeometry {
   (int, int)? characterAt(TextPlace place) {
     final run = text.runs[place.run].run;
     final span = _spanAt(run, place.offset, before: false);
-    if (span == null || arena.isElement(span.node)) return null;
+    if (span == null) return null;
+    if (arena.isElement(span.node)) return source.characterRange(span.node, 0);
     final index = _dataIndex(span, place.offset);
     return source.characterRange(span.node, index);
   }
