@@ -21,6 +21,14 @@ final class MarkdownCarets {
     if (node < 0 || node >= tree.arena.length) return null;
     final block = tree.leafBlockOf(node);
     if (!tree.isMappedText(node)) {
+      // The line a break at the end of a paragraph shows: text typed on it
+      // goes after the break.
+      final previous = tree.arena.prevSiblingIdx[node];
+      final afterBreak =
+          previous != _noNode &&
+          tree.isMapped(previous) &&
+          tree.tagOf(previous) == Atoms.br;
+      if (afterBreak) return tree.rangeOf(previous)?.$2;
       if (block == _noNode) return null;
       return contentStart(block);
     }
@@ -95,6 +103,9 @@ final class MarkdownCarets {
   DocumentCaret caretAt(int offset) {
     final block = tree.leafBlockAt(offset);
     if (block == _noNode) return GapCaret(gapBefore(offset));
+    if (_breakLine(block) case (final lineStart, final line)) {
+      if (offset >= lineStart) return TextCaret(line, 0);
+    }
     final texts = tree.textsOf(block);
     if (texts.isEmpty) return ElementCaret(block);
     var best = _noNode;
@@ -109,6 +120,22 @@ final class MarkdownCarets {
       index++;
     }
     return TextCaret(best, index);
+  }
+
+  /// Where the empty line a line break at the end of [block] shows starts
+  /// in the Markdown, and the text not from the Markdown that holds it, as
+  /// a document built for editing writes them.
+  (int, int)? _breakLine(int block) {
+    final arena = tree.arena;
+    final line = arena.lastChildIdx[block];
+    if (line == _noNode || tree.isElement(line) || tree.isMapped(line)) {
+      return null;
+    }
+    final lineBreak = arena.prevSiblingIdx[line];
+    if (lineBreak == _noNode || tree.tagOf(lineBreak) != Atoms.br) return null;
+    final start = tree.rangeOf(lineBreak)?.$2;
+    if (start == null) return null;
+    return (start, line);
   }
 
   /// The block a caret at [offset], in no block, stands after: the

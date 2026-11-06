@@ -105,9 +105,41 @@ void main() {
     });
   });
 
+  group('a line break at the end of a paragraph', () {
+    test('shows its empty line at once', () {
+      expect(_body('abc\\\n'), '<p>abc<br>​</p>');
+      expect(_body('abc\\\n\ndef'), '<p>abc<br>​</p><p>def</p>');
+      expect(_body('- a\\\n'), '<ul><li>a<br>​</li></ul>');
+      expect(_body('abc\\'), '<p>abc\\</p>');
+      expect(_body('abc\\\\\n'), '<p>abc\\</p>');
+    });
+
+    test('takes the caret on its line', () {
+      final arena = DocumentArena(AtomTable(), capacity: 64);
+      final document = MarkdownDocument(forEditing: true)
+        ..build(arena, 'abc\\\n');
+      final caret = document.caretAt(5);
+      expect(caret, isA<TextCaret>());
+      final node = (caret as TextCaret).node;
+      expect(arena.textOf(node), '​');
+      expect(document.caretOffset(node, 0), 5);
+      expect(document.caretOffset(node, 1), 5);
+    });
+
+    test('Shift+Enter, typing and Backspace', () {
+      expect(_edit('abc‸', (at) => BreakLine(at, at)), 'abc\\\n‸');
+      expect(_type('abc\\\n‸', 'd'), 'abc\\\nd‸');
+      expect(
+        _edit('abc\\\n‸', (at) => ReplaceText(at - 2, at, '')),
+        'abc‸',
+      );
+      expect(_enter('abc\\\n‸'), 'abc\\\n\n\n‸');
+    });
+  });
+
   test('edits in place and updates keep the tree a whole build makes', () {
     final random = Random(5);
-    const pieces = ['x', '\n', '\n', ' ', '-', '`'];
+    const pieces = ['x', '\n', '\n', ' ', '-', '`', '\\'];
     var text = 'a\n\n\n\nb\n\n';
     final arena = DocumentArena(AtomTable(), capacity: 64);
     final document = MarkdownDocument(forEditing: true)..build(arena, text);

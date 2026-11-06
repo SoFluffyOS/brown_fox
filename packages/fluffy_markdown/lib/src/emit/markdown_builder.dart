@@ -192,6 +192,7 @@ final class MarkdownBuilder {
         footnoteMark: footnotes.mark,
       );
       final next = blocks.next[block];
+      _pendingBreakLine = -1;
       if (forEditing) {
         if (block == blocks.firstChild[0]) {
           _writeEmptyLines(0, blocks.lineStart[block], leading: true);
@@ -201,7 +202,8 @@ final class MarkdownBuilder {
           _ => blocks.lineStart[next],
         };
         _writeBlock(block);
-        _writeEmptyLines(_lineAfter(_endOf(block)), to, leading: false);
+        final end = math.max(_endOf(block), _pendingBreakLine);
+        _writeEmptyLines(_lineAfter(end), to, leading: false);
       } else {
         _writeBlock(block);
       }
@@ -290,14 +292,17 @@ final class MarkdownBuilder {
     }
   }
 
-  int _open(int tag, int block) => _html.openElement(
-    tag,
-    start: blocks.start[block],
-    end: blocks.start[block],
-  );
+  int _open(int tag, int block) {
+    _pendingBreakLine = -1;
+    return _html.openElement(
+      tag,
+      start: blocks.start[block],
+      end: blocks.start[block],
+    );
+  }
 
   void _close(int tag, int block) {
-    final end = blocks.end[block];
+    final end = math.max(blocks.end[block], _pendingBreakLine);
     _html.closeElement(
       tag,
       end: switch (end < blocks.start[block]) {
@@ -359,12 +364,12 @@ final class MarkdownBuilder {
   void _writeParagraph(int block) {
     final backrefs = footnotes.backrefsInParagraph(blocks, block);
     if (_isTight(block)) {
-      _writeLines(block);
+      _writeLines(block, paragraph: true);
       if (backrefs >= 0) _writeBackrefs(backrefs);
       return;
     }
     _open(Atoms.p, block);
-    _writeLines(block);
+    _writeLines(block, paragraph: true);
     if (backrefs >= 0) _writeBackrefs(backrefs);
     _close(Atoms.p, block);
   }
@@ -655,14 +660,59 @@ final class MarkdownBuilder {
     _html.closeElement(tag, end: end);
   }
 
-  /// Parses and writes the inlines of a leaf block's lines.
-  void _writeLines(int block) {
+  /// Where the line after a paragraph's last starts, when the paragraph
+  /// is built for editing and ends with a line break written before it,
+  /// which shows that line; -1 otherwise. The elements around the
+  /// paragraph end there.
+  var _pendingBreakLine = -1;
+
+  /// Parses and writes the inlines of a leaf block's lines; a [paragraph]
+  /// built for editing ends with its pending line break, if any.
+  void _writeLines(int block, {bool paragraph = false}) {
     final count = blocks.lineCount[block];
     if (count == 0) return;
     _subject.readLines(_text, blocks, blocks.firstLine[block], count);
     if (_subject.end <= _subject.start) return;
-    final root = _inlines.parse(_subject);
-    _writeInlines(root, insideLink: false);
+    final pending = switch (forEditing && paragraph) {
+      true => _pendingBreak(),
+      false => null,
+    };
+    if (pending != null) _subject.end--;
+    if (_subject.end > _subject.start) {
+      final root = _inlines.parse(_subject);
+      _writeInlines(root, insideLink: false);
+    }
+    if (pending case (final backslash, final line)) {
+      _html.openElement(Atoms.br, start: backslash, end: line);
+      _html.addText(MarkdownConstants.zeroWidthSpace, 1, buffer: _constants);
+      _pendingBreakLine = line;
+    }
+  }
+
+  /// The backslash a paragraph's text ends with and the start of the blank
+  /// or last line after it, when the backslash is not escaped: a line break
+  /// typed at the end of the paragraph, before what follows it is. Markdown
+  /// shows the backslash; a document built for editing shows the break.
+  (int, int)? _pendingBreak() {
+    final subject = _subject;
+    final last = subject.end - 1;
+    var slashes = 0;
+    while (last - slashes >= subject.start &&
+        subject.text.codeUnitAt(last - slashes) == Chars.backslash) {
+      slashes++;
+    }
+    if (slashes.isEven) return null;
+    final backslash = subject.toSource(last);
+    final lineEnd = backslash + 1;
+    if (lineEnd >= _text.length) return null;
+    if (!Chars.isLineEnd(_text.codeUnitAt(lineEnd))) return null;
+    final line = _lineAfter(lineEnd);
+    final lineStop = math.min(_lineAfter(line), _text.length);
+    for (var cursor = line; cursor < lineStop; cursor++) {
+      final unit = _text.codeUnitAt(cursor);
+      if (!Chars.isSpaceOrTab(unit) && !Chars.isLineEnd(unit)) return null;
+    }
+    return (backslash, line);
   }
 
   // The text run being gathered: pieces of the source read as written,

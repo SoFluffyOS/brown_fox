@@ -482,6 +482,32 @@ void main() {
     await _tapAt(tester, 0, line: 1);
     expect(controller.editSelection, (base: 5, extent: 5));
   });
+
+  testWidgets('Shift+Enter at the end of a paragraph shows the break', (
+    tester,
+  ) async {
+    final controller = HtmlDocumentController();
+    await tester.pumpWidget(
+      _Host(
+        'abc\n\ndef',
+        controller: controller,
+        format: const MarkdownFormat(forEditing: true),
+      ),
+    );
+    await _tapAt(tester, 3);
+    await _key(tester, LogicalKeyboardKey.enter, shift: true);
+    expect(_markdown(tester), 'abc\\\n\n\ndef');
+    expect(controller.editSelection, (base: 5, extent: 5));
+    final caret = _geometry(tester).caretRect(5);
+    expect(caret?.left, lessThan(2));
+    expect(caret?.top, 20);
+    expect(_geometry(tester).text.runs.first.text, isNot(contains(r'\')));
+    await _type(tester, 'd');
+    expect(_markdown(tester), 'abc\\\nd\n\ndef');
+    await _key(tester, LogicalKeyboardKey.backspace);
+    await _key(tester, LogicalKeyboardKey.backspace);
+    expect(_markdown(tester), 'abc\n\ndef');
+  });
 }
 
 EditGeometry _geometry(WidgetTester tester) {

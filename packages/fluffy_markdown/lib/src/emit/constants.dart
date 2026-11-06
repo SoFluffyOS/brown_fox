@@ -2,7 +2,7 @@
 /// buffer of the arena so attribute values and text nodes can point into
 /// it instead of copying.
 abstract final class MarkdownConstants {
-  static const String text = '\n   ↩leftcenterrightcheckbox';
+  static const String text = '\n   ↩leftcenterrightcheckbox\u200b';
 
   static const int newline = 0;
   static const int spaces = 1;
@@ -11,7 +11,11 @@ abstract final class MarkdownConstants {
   static const int center = 9;
   static const int right = 15;
   static const int checkbox = 20;
-  static const int empty = 28;
+
+  /// The zero-width space that gives an empty line after a line break at
+  /// the end of a paragraph its height, built for editing.
+  static const int zeroWidthSpace = 28;
+  static const int empty = 29;
 
   /// The `(start, length)` of each alignment's name, by `l`, `c` or `r`.
   static (int, int) alignment(int mark) => switch (mark) {
