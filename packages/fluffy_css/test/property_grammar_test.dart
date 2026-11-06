@@ -68,6 +68,12 @@ const _rows = <(String, String, bool)>[
   ('grid-template-areas', '"a b" 1', false),
   ('grid-template-areas', '"a b""c d"', true),
   ('grid-template-areas', '""', false),
+  ('grid-template-areas', '"title title" "cover cover" "link"', false),
+  ('grid-template-areas', '"a b" "b a"', false),
+  ('grid-template-areas', '"a a b" "c a b"', false),
+  ('grid-template-areas', '"a . ." "a ... b"', true),
+  ('grid-template-areas', '"a a" "a a"', true),
+  ('grid-template-areas', '"a #"', false),
   ('grid-template', '"a a" "b c" / 1fr 2fr', true),
   ('grid-template', 'auto 1fr / auto 1fr', true),
   (

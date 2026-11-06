@@ -1,4 +1,5 @@
 import 'package:fluffy_css/src/grammar/css_token.dart';
+import 'package:fluffy_css/src/grammar/grid_areas.dart';
 import 'package:fluffy_css/src/grammar/macro_syntaxes.dart';
 import 'package:fluffy_css/src/grammar/property_syntaxes.dart';
 import 'package:fluffy_css/src/grammar/syntax_matcher.dart';
@@ -83,7 +84,11 @@ abstract final class PropertyGrammar {
     final tokens = CssTokenizer.tokenize(value);
     if (tokens == null || tokens.isEmpty) return false;
     final root = _property(property);
-    return SyntaxMatcher(tokens, _macro).matches(root);
+    if (!SyntaxMatcher(tokens, _macro).matches(root)) return false;
+    return switch (property) {
+      'grid-template-areas' => GridAreas.wellFormed(tokens),
+      _ => true,
+    };
   }
 
   static SyntaxNode _property(String name) => _nodes.putIfAbsent(
