@@ -61,7 +61,8 @@ final class DocumentText {
   ///
   /// With [emptyLines], a paragraph that holds no text nor box, as an empty
   /// one with only a line break does, is read too, as an empty one an
-  /// editor puts its caret on.
+  /// editor puts its caret on, and one of pictures alone, which the caret
+  /// stands beside.
   factory DocumentText.read(
     FluffyDocument document,
     List<int> slots, {
@@ -96,7 +97,8 @@ final class DocumentText {
       if (blockRuns == null) continue;
       final box = engine.borderBoxInDocument(block);
       for (final run in blockRuns) {
-        final emptyLine = emptyLines && run.atomics.isEmpty;
+        final emptyLine =
+            emptyLines && (run.atomics.isEmpty || _picturesAlone(arena, run));
         if (run.spans.isEmpty && !emptyLine) continue;
         final index = runs.length;
         final origin = ui.Offset(box.left + run.x, box.top + run.y);
@@ -216,7 +218,11 @@ final class DocumentText {
     return blocks..sort((a, b) => (order[a] ?? 0).compareTo(order[b] ?? 0));
   }
 
+  static bool _picturesAlone(DocumentArena arena, InlineRun run) =>
+      run.atomics.every((node) => arena.tagAtom[node] == Atoms.img);
+
   static String _runText(InlineRun run) {
+    if (run.spans.isEmpty) return ' ' * run.atomics.length;
     var length = 0;
     for (final span in run.spans) {
       length = math.max(length, span.end);

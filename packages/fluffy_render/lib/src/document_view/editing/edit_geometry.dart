@@ -121,7 +121,7 @@ final class EditGeometry {
   /// when it shows in no paragraph, as in an empty item or between blocks.
   TextPlace? placeOf(int offset) => switch (source.caretAt(offset)) {
     TextCaret(:final node, offset: final index) => _placeOfText(node, index),
-    _ => null,
+    _ => _placeBesidePicture(offset),
   };
 
   TextPlace? _placeOfText(int node, int index) {
@@ -281,9 +281,53 @@ final class EditGeometry {
       final offset = source.caretOffset(span.node, index);
       if (offset != null) return offset;
     }
+    if (_besidePicture(run, place.offset) case final offset?) return offset;
     // A line with no text of the source, such as an empty paragraph's,
     // types where its block's text would start.
     return source.caretOffset(run.block, 0);
+  }
+
+  /// Whether [node] is a picture, which a click places the caret beside.
+  bool isPicture(int node) =>
+      node >= 0 && node < arena.length && arena.tagAtom[node] == Atoms.img;
+
+  /// Where a caret at paragraph [offset] of a line of pictures alone
+  /// stands: before the picture after it, or after the one before it.
+  int? _besidePicture(InlineRun run, int offset) {
+    if (run.spans.isNotEmpty) return null;
+    final atomics = run.atomics;
+    final sides = [
+      if (offset < atomics.length) (atomics[offset], false),
+      if (offset > 0 && offset <= atomics.length) (atomics[offset - 1], true),
+    ];
+    for (final (node, after) in sides) {
+      if (!isPicture(node)) continue;
+      final range = source.characterRange(node, 0);
+      if (range == null) continue;
+      return switch (after) {
+        true => range.$2,
+        false => range.$1,
+      };
+    }
+    return null;
+  }
+
+  /// The place beside a picture on a line of pictures alone a caret at
+  /// [offset] stands, before or after it.
+  TextPlace? _placeBesidePicture(int offset) {
+    for (var index = 0; index < text.runs.length; index++) {
+      final run = text.runs[index].run;
+      if (run.spans.isNotEmpty) continue;
+      final atomics = run.atomics;
+      for (var at = 0; at < atomics.length; at++) {
+        if (!isPicture(atomics[at])) continue;
+        final range = source.characterRange(atomics[at], 0);
+        if (range == null) continue;
+        if (range.$1 == offset) return (run: index, offset: at);
+        if (range.$2 == offset) return (run: index, offset: at + 1);
+      }
+    }
+    return null;
   }
 
   /// The offset of the text an end of a selection at [place] stands for:

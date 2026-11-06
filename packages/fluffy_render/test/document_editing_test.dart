@@ -445,6 +445,34 @@ void main() {
     expect(_markdown(tester), 'abcd');
   });
 
+  testWidgets('a click on a paragraph of a picture alone places the caret '
+      'before or after it, by the side clicked', (tester) async {
+    final controller = HtmlDocumentController();
+    await tester.pumpWidget(
+      _Host(
+        '![x](y.png)\n\nnext',
+        controller: controller,
+        slotBuilder: (element) => switch (element.tag) {
+          'img' => const HtmlSlot.inline(SizedBox(width: 40, height: 20)),
+          _ => null,
+        },
+      ),
+    );
+    Future<SourceSelection?> clickAt(double x) async {
+      await tester.tapAt(_origin(tester) + Offset(x, 10));
+      await tester.pump(const Duration(milliseconds: 500));
+      return controller.editSelection;
+    }
+
+    expect(await clickAt(10), (base: 0, extent: 0));
+    expect(await clickAt(30), (base: 11, extent: 11));
+    expect(await clickAt(5), (base: 0, extent: 0));
+    expect(await clickAt(200), (base: 11, extent: 11));
+    final geometry = _geometry(tester);
+    expect(geometry.caretRect(0)?.left, moreOrLessEquals(0, epsilon: 1));
+    expect(geometry.caretRect(11)?.left, moreOrLessEquals(40, epsilon: 1));
+  });
+
   testWidgets('a second space is not typed, as it would not show', (
     tester,
   ) async {

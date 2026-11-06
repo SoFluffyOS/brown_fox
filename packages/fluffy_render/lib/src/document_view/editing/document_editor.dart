@@ -462,7 +462,14 @@ class _DocumentEditorState extends State<DocumentEditor>
     final render = _render;
     if (render == null) return;
     final local = render.globalToLocal(event.position);
-    if (render.isOverSlot(local)) return;
+    // A picture is clicked as the text it stands in; other widgets standing
+    // for elements take their own clicks.
+    final slot = render.slotAt(local);
+    final picture = switch (slot) {
+      (:final node, inline: true) => geometry?.isPicture(node) ?? false,
+      _ => false,
+    };
+    if (slot != null && !picture) return;
     final near =
         _lastDown != null &&
         _lastDownTime != null &&

@@ -835,18 +835,21 @@ class RenderHtmlDocument extends RenderBox
     markNeedsPaint();
   }
 
-  /// Whether [point], in this box's frame, is over a widget standing in
-  /// for an element.
-  bool isOverSlot(Offset point) {
+  /// The element whose widget is at [point], in this box's frame, and
+  /// whether it stands on a line, or `null` over none.
+  ({int node, bool inline})? slotAt(Offset point) {
     var child = firstChild;
     while (child != null) {
       final data = _dataOf(child);
       if (data.shown && (data.offset & child.size).contains(point)) {
-        return true;
+        return (
+          node: data.node,
+          inline: data.placement == HtmlSlotPlacement.inline,
+        );
       }
       child = data.nextSibling;
     }
-    return false;
+    return null;
   }
 
   final Paint _editSelectionPaint = Paint();
