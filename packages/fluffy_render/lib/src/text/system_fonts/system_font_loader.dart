@@ -60,13 +60,57 @@ final class SystemFontLoader {
   /// How many faces were loaded.
   int get loadedFaces => _loaded.length;
 
-  /// Whether [face] is loaded.
-  bool isLoaded(SystemFontFace face) => _loaded.contains(_keyOf(face));
+  /// Whether [face] is loaded as a face of its family's engine name.
+  bool isLoaded(SystemFontFace face) =>
+      _loaded.contains(_keyOf(face, face.engineFamily));
 
-  /// Loads [face] as a face of its family's engine name; whether it is
-  /// loaded.
-  bool load(SystemFontFace face) {
-    final key = _keyOf(face);
+  /// The engine names a family a page names has its bold or italic faces
+  /// under.
+  final Set<String> _styledNames = {};
+
+  /// The engine names fallback faces are loaded under, each upright face
+  /// alone, by the engine name of their family.
+  final Map<String, String> _fallbackNames = {};
+
+  /// The engine name the faces of the system [family], which a page names
+  /// or a generic family stands for, are loaded under: their family's, or
+  /// another when a fallback face of the family is alone under that one, as
+  /// the bold face would draw bold fallback text where Chrome emboldens the
+  /// upright face.
+  /// A family with bold or italic faces, [styled], keeps fallback faces
+  /// from that name from the moment it is named, before its faces load.
+  String namedFamilyOf(String family, {required bool styled}) {
+    final name = SystemFontFace.engineFamilyOf(family);
+    final named = _namedNames[name] ??= switch (_fallbackNames[name] == name) {
+      true => '$name$_namedSuffix',
+      false => name,
+    };
+    if (styled) _styledNames.add(named);
+    return named;
+  }
+
+  /// The engine names the faces of a family a page names are loaded under,
+  /// by the engine name of the family, decided once for the process.
+  final Map<String, String> _namedNames = {};
+
+  /// The engine name the fallback [face] is loaded under: its family's, or
+  /// another when the family's bold or italic faces are under that one.
+  String fallbackNameOf(SystemFontFace face) {
+    final name = face.engineFamily;
+    return _fallbackNames[name] ??= switch (_styledNames.contains(name)) {
+      true => '$name$_fallbackSuffix',
+      false => name,
+    };
+  }
+
+  static const String _namedSuffix = '~named';
+  static const String _fallbackSuffix = '~fallback';
+
+  /// Loads [face] as a face of [family], an engine name, its family's when
+  /// none is given; whether it is loaded.
+  bool load(SystemFontFace face, {String? family}) {
+    final name = family ?? face.engineFamily;
+    final key = _keyOf(face, name);
     if (_loaded.contains(key)) return true;
     if (_failed.contains(key)) return false;
     final (bytes, buffered) = _faceBytes(face);
@@ -75,29 +119,29 @@ final class SystemFontLoader {
       return false;
     }
     try {
-      _take(face, bytes);
+      _take(face, bytes, name, key);
     } finally {
       if (buffered) _buffers?.release(bytes);
     }
     return true;
   }
 
-  void _take(SystemFontFace face, Uint8List bytes) {
-    final key = _keyOf(face);
-    _register(bytes, face.engineFamily);
+  void _take(SystemFontFace face, Uint8List bytes, String name, String key) {
+    _register(bytes, name);
     _loaded.add(key);
     _loadedBytes += bytes.length;
-    final family = FontXHeight.keyOf(face.engineFamily);
     final upright = !face.bold && !face.italic;
-    if (upright || !_xHeights.containsKey(family)) {
-      if (FontXHeight.ofSfnt(bytes) case final ems?) _xHeights[family] = ems;
+    if (!upright) _styledNames.add(name);
+    final metrics = FontXHeight.keyOf(name);
+    if (upright || !_xHeights.containsKey(metrics)) {
+      if (FontXHeight.ofSfnt(bytes) case final ems?) _xHeights[metrics] = ems;
       if (FontUnderline.ofSfnt(bytes) case final ems?) {
-        _underlines[family] = ems;
+        _underlines[metrics] = ems;
       }
     }
-    if (upright || !_charWidths.containsKey(family)) {
+    if (upright || !_charWidths.containsKey(metrics)) {
       if (FontCharWidths.ofSfnt(bytes) case final widths?) {
-        _charWidths[family] = widths;
+        _charWidths[metrics] = widths;
       }
     }
   }
@@ -131,7 +175,8 @@ final class SystemFontLoader {
     };
   }
 
-  static String _keyOf(SystemFontFace face) => '${face.path}#${face.index}';
+  static String _keyOf(SystemFontFace face, String family) =>
+      '${face.path}#${face.index}@$family';
 
   static void _registerWithEngine(Uint8List bytes, String family) {
     unawaited(ui.loadFontFromList(bytes, fontFamily: family));

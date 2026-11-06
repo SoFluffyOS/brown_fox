@@ -113,10 +113,35 @@ void main() {
           ..prepareText('ქართული', 'Liberation Sans');
         expect(resolver.resolve('Liberation Sans').fallbacks, [
           'NotoSansGeorgian',
-          'DejaVuSans',
+          'DejaVuSans~fallback',
         ]);
       },
     );
+
+    test('fall back to the upright face alone, apart from the bold of the '
+        'same family a page names, which Chrome does not take for them', () {
+      final (named, namedLoaded) = _resolver();
+      expect(named.resolve('DejaVu Sans').family, 'DejaVuSans');
+      named.prepareText('✓', 'Liberation Sans');
+      expect(named.resolve('Liberation Sans').fallbacks, [
+        'DejaVuSans~fallback',
+      ]);
+      expect(namedLoaded, [
+        'DejaVuSans',
+        'DejaVuSans',
+        'LiberationSans',
+        'LiberationSans',
+        'DejaVuSans~fallback',
+      ]);
+      final (fallen, fallenLoaded) = _resolver();
+      fallen.prepareText('✓', 'Liberation Sans');
+      expect(fallen.resolve('Liberation Sans').fallbacks, ['DejaVuSans']);
+      expect(fallen.resolve('DejaVu Sans').family, 'DejaVuSans~named');
+      expect(
+        fallenLoaded.where((family) => family.startsWith('DejaVu')),
+        ['DejaVuSans', 'DejaVuSans~named', 'DejaVuSans~named'],
+      );
+    });
 
     test("follow the document's language", () {
       final (resolver, _) = _resolver(lang: 'ar');

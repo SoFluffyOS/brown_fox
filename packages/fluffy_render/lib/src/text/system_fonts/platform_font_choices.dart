@@ -68,7 +68,10 @@ final class PlatformFontChoices {
     if (_used[family] case final known?) return known;
     final faces = fonts.catalog.facesOf(family);
     if (faces.isEmpty) return _used[family] = '';
-    final engineName = SystemFontFace.engineFamilyOf(family);
+    final engineName = fonts.loader.namedFamilyOf(
+      family,
+      styled: faces.any((face) => face.bold || face.italic),
+    );
     _familyFaces[engineName] = faces;
     _usedFaces[engineName] ??= [
       for (final face in faces)
@@ -92,7 +95,7 @@ final class PlatformFontChoices {
       // A family a page names, or a generic family stands for, draws its
       // bold in its own bold face, a CJK collection's too, as Chrome draws
       // it: Noto Sans CJK Bold sets digits wider than the regular face.
-      if (!fonts.loader.load(face)) continue;
+      if (!fonts.loader.load(face, family: engineName)) continue;
       loaded = true;
       if (!face.bold && !face.italic) upright.add(face);
     }
@@ -162,7 +165,7 @@ final class PlatformFontChoices {
   List<String> fallbacksFor(String lang) {
     final faces = _fallbackFaces[lang];
     if (faces == null || faces.isEmpty) return const [];
-    return [for (final face in faces) face.engineFamily];
+    return [for (final face in faces) _nameOf(face)];
   }
 
   String? _lastKey;
@@ -236,7 +239,7 @@ final class PlatformFontChoices {
       );
       if (face == null) continue;
       if (_addFallback(face, lang)) added = true;
-      if (emoji) _emojiFamilies.add(face.engineFamily);
+      if (emoji) _emojiFamilies.add(_nameOf(face));
     }
     return added;
   }
@@ -298,14 +301,16 @@ final class PlatformFontChoices {
           };
       if (stretches.isNotEmpty) {
         final (start, last, family) = stretches.last;
-        if (last == at && family == face.engineFamily) {
+        if (last == at && family == _nameOf(face)) {
           stretches.last = (start, end, family);
           continue;
         }
       }
-      stretches.add((at, end, face.engineFamily));
+      stretches.add((at, end, _nameOf(face)));
     }
-    if (joined != null) stretches.insert(0, joined);
+    if (joined case (final start, final end, final face)) {
+      stretches.insert(0, (start, end, _nameOf(face)));
+    }
     return (stretches, added);
   }
 
@@ -317,7 +322,7 @@ final class PlatformFontChoices {
   /// the letter was shaped alone in its fallback face and took the form
   /// it has standing alone: a bold ب after a regular one in Noto Sans
   /// Arabic, 19.86px wide at 20px where Chrome's final form is 21.875.
-  static (int, int, String)? _joinedStart(
+  static (int, int, SystemFontFace)? _joinedStart(
     String text,
     Map<int, SystemFontFace> faces,
     List<SystemFontFace> loaded,
@@ -343,7 +348,7 @@ final class PlatformFontChoices {
         false => 1,
       };
     }
-    return (0, end, family);
+    return (0, end, face);
   }
 
   static const int _zeroWidthJoiner = 0x200D;
@@ -405,12 +410,17 @@ final class PlatformFontChoices {
     return false;
   }
 
+  /// The engine name the fallback [face] is loaded under, which holds no
+  /// bold face of a family a page names: Chrome emboldens the upright face
+  /// it falls back to.
+  String _nameOf(SystemFontFace face) => fonts.loader.fallbackNameOf(face);
+
   bool _addFallback(SystemFontFace face, String lang) {
     final faces = _fallbackFaces.putIfAbsent(lang, () => []);
     if (faces.any((known) => known.engineFamily == face.engineFamily)) {
       return false;
     }
-    if (!fonts.loader.load(face)) return false;
+    if (!fonts.loader.load(face, family: _nameOf(face))) return false;
     final catalog = fonts.catalog;
     final rank = catalog.rankOf(face, lang);
     var at = 0;
