@@ -67,13 +67,36 @@ class _HostState extends State<_Host> {
   );
 }
 
+/// The work counters a keystroke moves.
+typedef _Work = ({
+  int styled,
+  int blocks,
+  int runs,
+  int paragraphs,
+  int bands,
+});
+
+_Work _workOf(RenderHtmlDocument view) {
+  final document = view.document;
+  final layout = document.layout;
+  return (
+    styled: document.styles.stats.nodesStyled,
+    blocks: layout.blocksLaidOut,
+    runs: layout.runsLaidOut,
+    paragraphs: layout.inline.paragraphsBuilt,
+    bands: view.bandsRecorded,
+  );
+}
+
 void main() {
-  testWidgets('a keystroke repaints a 20 KB document in under 4 ms', (
+  testWidgets('a keystroke in a 20 KB document styles, lays out and records '
+      'again only its paragraph, and repaints in a few milliseconds', (
     tester,
   ) async {
     final markdown = _document();
     await tester.pumpWidget(_Host(markdown));
     final state = tester.state<_HostState>(find.byType(_Host));
+    final view = tester.allRenderObjects.whereType<RenderHtmlDocument>().single;
     // The caret in a paragraph in the middle of the document.
     final middle = markdown.indexOf('paragraph ${markdown.length ~/ 900}');
     state.controller
@@ -91,12 +114,43 @@ void main() {
     for (var warm = 0; warm < 20; warm++) {
       await keystroke('x');
     }
-    // Each keystroke is timed on its own and the quickest quarter of a
-    // round is judged, the best of a few rounds a moment apart: a mean over
-    // a round took every pause a loaded machine gave the test (4.1 to 5.0
-    // ms where quiet runs give 3.5), and a suite beside it slows a whole
-    // round at times, while a keystroke that redoes the page's layout or
-    // records all of it again is slow in every round.
+    // What a keystroke redoes is counted, not timed, so a loaded machine
+    // cannot fail it: a word typed restyles a few nodes, lays out its
+    // paragraph and the blocks holding it, and records the one band of the
+    // page it stands in. Without the in-place patch a keystroke restyles
+    // 813 nodes, lays out 524 blocks and records 22 of the page's 30 bands
+    // (19.7 ms); recording every band again (4.25 ms) records 30.
+    const counted = 10;
+    final before = _workOf(view);
+    for (var stroke = 0; stroke < counted; stroke++) {
+      await keystroke(switch (stroke.isEven) {
+        true => 'y',
+        false => ' ',
+      });
+    }
+    final after = _workOf(view);
+    final work = (
+      styled: (after.styled - before.styled) / counted,
+      blocks: (after.blocks - before.blocks) / counted,
+      runs: (after.runs - before.runs) / counted,
+      paragraphs: (after.paragraphs - before.paragraphs) / counted,
+      bands: (after.bands - before.bands) / counted,
+    );
+    // ignore: avoid_print
+    print('keystroke work: $work, ${view.bandCount} bands');
+    expect(view.bandCount, greaterThan(20));
+    expect(work.bands, lessThanOrEqualTo(2));
+    expect(work.paragraphs, lessThanOrEqualTo(2));
+    expect(work.runs, lessThanOrEqualTo(2));
+    expect(work.blocks, lessThanOrEqualTo(8));
+    expect(work.styled, lessThanOrEqualTo(16));
+
+    // The time, held to twice the 4 ms budget, is a backstop for what the
+    // counters do not see; rounds stop once one is within the budget. Each
+    // keystroke is timed on its own and a round judged by its quickest
+    // quarter, the best of a few rounds a moment apart: quiet runs give 3.0
+    // to 3.6 ms, a machine loaded by other suites 4.1 to 5.1 at times, and
+    // a keystroke that lays the page out again 19.7.
     const strokes = 50;
     var quickQuarter = double.infinity;
     var quickest = double.infinity;
@@ -122,6 +176,6 @@ void main() {
       '(quickest ${quickest.toStringAsFixed(3)}; ${markdown.length} chars)',
     );
     expect(state.markdown.length, greaterThan(markdown.length));
-    expect(quickQuarter, lessThan(4));
+    expect(quickQuarter, lessThan(8));
   });
 }

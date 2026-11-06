@@ -497,6 +497,9 @@ class RenderHtmlDocument extends RenderBox
 
   /// Bands of the recording, for tests and profiling.
   int get bandCount => _bands.length;
+
+  /// Bands recorded since the view was made, for tests and profiling.
+  int bandsRecorded = 0;
   var _pictureStale = true;
 
   /// Lowers [_stableTop] to the top of what the layout just made may have
@@ -678,6 +681,7 @@ class RenderHtmlDocument extends RenderBox
       };
       final reached = bottom > dirtyTop && top < dirtyBottom;
       if (kept != null && kept.bottom == bottom && !reached) continue;
+      bandsRecorded++;
       final band = (
         top: top,
         bottom: bottom,
