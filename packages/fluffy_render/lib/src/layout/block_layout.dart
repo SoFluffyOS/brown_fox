@@ -2724,9 +2724,10 @@ final class BlockLayouter {
     for (final inline in split) {
       _sizeSplit(inline, runs);
     }
-    // A float needs a position, which settles the margins above it, so a
-    // block holding floats does not collapse through.
-    final empty = atTop && floatItems.isEmpty;
+    // A block holding only floats collapses through, as in Chrome: its
+    // floats stand below the margins met before them, and the margins
+    // after it collapse with those.
+    final empty = atTop;
     var bottomEscape = 0.0;
     var bottomEscapeNegative = 0.0;
     final collapsesThrough = atTop && collapseTop && collapseBottom;

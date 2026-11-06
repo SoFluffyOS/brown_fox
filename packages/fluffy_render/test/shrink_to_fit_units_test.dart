@@ -31,7 +31,10 @@ void main() {
     expect(document.boxOf('f').width, 31.5);
     expect(document.boxOf('p').width, 52.5);
     expect(document.boxOf('i').width, 31.5);
-    expect(document.boxOf('j').x, 31.5);
+    // The float stands beside the flex container, as in Chrome: the block
+    // holding it collapses through, so it stands below the margin of the
+    // container.
+    expect(document.boxOf('j').x - document.boxOf('i').x, 31.5);
   });
 
   test('text in a box as wide as its text stays on one line', () {
