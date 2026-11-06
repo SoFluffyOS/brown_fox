@@ -21,3 +21,14 @@ abstract interface class DocumentBuilder {
   /// what follows; returns what the whole document holds.
   HtmlParseResult buildTail(DocumentArena arena);
 }
+
+/// A [DocumentBuilder] that shows a change of its text in the nodes it
+/// made, when the text builds the same elements: an edit of a word keeps
+/// every node, and only the text nodes whose text changed are new to lay
+/// out.
+abstract interface class PatchingBuilder implements DocumentBuilder {
+  /// Makes [arena], built from the text last given, show [text] in place,
+  /// when [text] builds the same elements: returns the text nodes whose
+  /// text changed, or `null`, changing nothing, when it does not.
+  List<int>? patch(DocumentArena arena, String text);
+}
