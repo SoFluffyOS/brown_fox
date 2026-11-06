@@ -7,6 +7,7 @@ import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/broken_alt.dart';
 import 'package:fluffy_render/src/layout/float_context.dart';
 import 'package:fluffy_render/src/layout/float_lines.dart';
+import 'package:fluffy_render/src/layout/laid_paragraph.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
 import 'package:fluffy_render/src/layout/line_indents.dart';
@@ -782,6 +783,19 @@ final class BlockLayouter {
 
   /// Whether [style] asks for columns; such a box is laid out as its own
   /// formatting context.
+  /// Ends the last line a line clamp kept, which showed all of its run's
+  /// text, in an ellipsis, as Chrome puts one there when more follows it in
+  /// the box the clamp cuts.
+  void _endInEllipsis() {
+    final run = engine.clampTail;
+    if (run == null) return;
+    engine.clampTail = null;
+    run.ellipsisAfter = true;
+    if (engine.paragraphs[run.id] case final LaidParagraph laid) {
+      laid.script.endsClamped = true;
+    }
+  }
+
   /// Whether the lines in [style]'s box count toward the line clamp of the
   /// flow it stands in: a box with a formatting context of its own keeps
   /// them to itself.
@@ -2632,12 +2646,14 @@ final class BlockLayouter {
         if (baseline.isNaN) baseline = cursor + run.baseline;
         if (run.height > 0) lastBaseline = cursor + run.lastBaseline;
         cursor += run.height;
+        if (clamp == 0 && engine.clampLeft < 0) _endInEllipsis();
         if (clamp > 0) {
           engine.clampLeft -= run.clampedLines;
           if (engine.clampLeft <= 0) {
             engine.clampLeft = -1;
             clampedAt = cursor;
             clampedBaseline = lastBaseline;
+            if (!run.clampCut) engine.clampTail = run;
           }
         }
         paintList.add(-1 - runs.length);
@@ -2744,6 +2760,9 @@ final class BlockLayouter {
       engine.floatX = originX;
       engine.floatY = originY;
       if (clampBefore > 0 && !countsLines) engine.clampLeft = clampBefore;
+      // Any box after it, an empty one too, gives the last line kept its
+      // ellipsis.
+      if (clampBefore < 0) _endInEllipsis();
       final clampsHere = countsLines && engine.clampLeft < 0;
       index++;
       final marginTop = store.marginTop[child];
@@ -2806,6 +2825,7 @@ final class BlockLayouter {
     }
     if (blockStyle.lineClamp > 0 || clampLeftOutside == 0) {
       engine.clampLeft = clampLeftOutside;
+      engine.clampTail = null;
     }
     if (runs.isNotEmpty) store.runs[node] = runs;
     paintList.addAll(floatItems);

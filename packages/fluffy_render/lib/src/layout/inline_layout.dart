@@ -318,6 +318,8 @@ final class InlineLayouter {
     };
     run.plainLines = shaped.plainLines;
     run.clampEnd = clampEnd;
+    run.clampCut =
+        clampEnd >= 0 || (shaped.paragraph?.didExceedMaxLines ?? false);
     run.clampedLines = switch (clampLines) {
       0 => 0,
       _ => shaped.paragraph?.numberOfLines ?? 0,
@@ -1236,6 +1238,7 @@ final class InlineLayouter {
     if (run.headItems > 0) builder.addHead(run.headHeight);
     builder.addAll(rest);
     final script = builder.finish()..shadowPass = pass;
+    if (run.ellipsisAfter) script.endsClamped = true;
     if (run.floatPlan case final plan?) {
       script
         ..floatPlan = plan

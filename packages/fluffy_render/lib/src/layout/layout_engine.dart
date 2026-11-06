@@ -417,6 +417,11 @@ final class LayoutEngine {
   /// taken.
   int clampLeft = 0;
 
+  /// The run whose last line the line clamp of the box being laid out
+  /// ended at with all its text shown, until what follows in that box
+  /// gives it an ellipsis.
+  InlineRun? clampTail;
+
   /// Font size of the root element, for `rem` lengths read at layout time.
   double rootFontSize = 16;
 

@@ -54,6 +54,13 @@ final class InlineRun {
   /// The lines the run took under [clampLines].
   int clampedLines = 0;
 
+  /// Whether [clampLines] cut text of the run off.
+  bool clampCut = false;
+
+  /// Whether its last line ends in an ellipsis for what follows it in the
+  /// box its line clamp cuts, the run's own text all shown.
+  bool ellipsisAfter = false;
+
   /// Where the last line [clampLines] lets the run take ends as it breaks
   /// unclamped, which the paragraph ends it at, or -1.
   int clampEnd = -1;

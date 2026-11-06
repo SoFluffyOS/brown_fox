@@ -142,4 +142,28 @@ void main() {
     expect(endsWord, isTrue);
     expect(laid('<div id=t class=c>Short</div>').script.endsClamped, isFalse);
   });
+
+  test('a last line kept that shows all its text ends in an ellipsis when '
+      'any box follows it in the clamped box', () {
+    bool ends(String body) {
+      final page = layoutHtml(
+        '<!doctype html><style>$_css</style>$body',
+        resetBody: false,
+      );
+      final engine = page.layout;
+      final runs = engine.store.runs[page.byId('p')] ?? const <InlineRun>[];
+      final laid = engine.inline.paragraphFor(runs.single) as LaidParagraph;
+      return laid.script.endsClamped;
+    }
+
+    expect(
+      ends('<div class=c><p>One</p><p id=p>Two</p><p>x</p></div>'),
+      isTrue,
+    );
+    expect(
+      ends('<div class=c><p>One</p><p id=p>Two</p><div></div></div>'),
+      isTrue,
+    );
+    expect(ends('<div class=c><p>One</p><p id=p>Two</p></div>'), isFalse);
+  });
 }
