@@ -479,15 +479,15 @@ void main() {
     ]);
   });
 
-  test('an inline holding only a block has its box between two empty '
-      'pieces', () {
+  test('an inline holding only a block has the box Chrome wraps it in, '
+      'as wide as the content around, between two empty pieces', () {
     final doc = layoutHtml(
       '<!DOCTYPE html><body style="margin:0"><div style="padding:20px">'
       '<a id="a"><div style="$box;height:28px"></div></a></div>',
     );
     expect(_all(ClientRects(doc.layout).of(doc.byId('a'))), [
       [20, 20, 0, 0],
-      [20, 20, 100, 28],
+      [20, 20, 360, 28],
       [20, 48, 0, 0],
     ]);
   });

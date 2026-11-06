@@ -297,11 +297,16 @@ final class ClientRects {
   }
 
   /// The rects of the inline [node] that holds blocks and nothing on a line
-  /// besides: as in Chrome, an empty piece where the first block starts,
-  /// each block's box, and an empty piece where the last one ends; `null`
-  /// when it holds anything else.
+  /// besides: as in Chrome, which wraps the blocks in one box as wide as
+  /// the content of the block around, an empty piece at its start where
+  /// the first block's border starts, that box from the first block's
+  /// border to the last one's, and an empty piece below the last block's
+  /// margin; `null` when it holds anything else.
   List<ui.Rect>? _aroundBlocks(int node) {
-    final blocks = <ui.Rect>[];
+    double? top;
+    double? above;
+    double? bottom;
+    double? below;
     var child = _arena.flatFirstChild(node);
     while (child != DocumentArena.noNode) {
       if (_arena.tagAtom[child] == Atoms.text) {
@@ -311,17 +316,59 @@ final class ClientRects {
         final placedOff = style.isDisplayNone || style.isOutOfFlow;
         if (!placedOff) {
           if (engine.classify(child) != FlowKind.block) return null;
-          blocks.add(engine.borderBoxInDocument(child));
+          final box = engine.borderBoxInDocument(child);
+          above ??= box.top - _finite(engine.store.marginTop[child]);
+          top ??= box.top;
+          // A block that is never laid out, such as a closed dialog, stands
+          // at the page's top and ends nothing.
+          final end = box.bottom + _finite(engine.store.marginBottom[child]);
+          bottom = math.max(bottom ?? box.bottom, box.bottom);
+          below = math.max(below ?? end, end);
         }
       }
       child = _arena.flatNextSibling(child);
     }
-    if (blocks.isEmpty) return null;
-    return [
-      ui.Rect.fromLTWH(blocks.first.left, blocks.first.top, 0, 0),
-      ...blocks,
-      ui.Rect.fromLTWH(blocks.last.left, blocks.last.bottom, 0, 0),
-    ];
+    if ((top, above, bottom, below) case (
+      final first?,
+      final margin?,
+      final last?,
+      final end?,
+    )) {
+      final (left, width, contentTop) = _contentAcross(node);
+      // The box around the blocks starts at the first one's margin, unless
+      // that margin collapses through it and the block around.
+      final start = math.min(first, math.max(margin, contentTop));
+      return [
+        ui.Rect.fromLTWH(left, start, 0, 0),
+        ui.Rect.fromLTRB(left, first, left + width, last),
+        ui.Rect.fromLTWH(left, end, 0, 0),
+      ];
+    }
+    return null;
+  }
+
+  /// [margin], or 0 for a box whose margins were never laid out.
+  static double _finite(double margin) => switch (margin.isFinite) {
+    true => margin,
+    false => 0,
+  };
+
+  /// The left, width and top of the content of the block the inline [node]
+  /// stands in.
+  (double, double, double) _contentAcross(int node) {
+    var block = _arena.flatParent(node);
+    while (block != DocumentArena.noNode &&
+        _arena.isElement(block) &&
+        engine.style(block).display == Kw.inline) {
+      block = _arena.flatParent(block);
+    }
+    final box = engine.borderBoxInDocument(block);
+    final metrics = BoxMetrics(engine.style(block), box.width, engine.units);
+    return (
+      box.left + metrics.contentLeft,
+      math.max(0.0, box.width - metrics.extraWidth),
+      box.top + metrics.contentTop,
+    );
   }
 
   /// Whether [node] holds no text but white space and no box but inline
