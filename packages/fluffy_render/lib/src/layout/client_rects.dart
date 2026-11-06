@@ -1056,6 +1056,7 @@ final class ClientRects {
     // `word-break: break-all` follows each character with a break point.
     final wordBreak = engine.style(node).keywordOf(Prop.wordBreak);
     final breaksAll = wordBreak == Kw.breakAll;
+    final keepsAll = wordBreak == Kw.keepAll;
     // Text beside floats has a mark where it may wrap without a space.
     final marksWraps = marked && wordBreak == Kw.normal;
     var shown = 0;
@@ -1116,6 +1117,14 @@ final class ClientRects {
           LineBreakRules.markAfter(before, unit, raw.codeUnitAt(index + 1)) !=
               0;
       if (paired) shown++;
+      // `keep-all` writes a word joiner between letters a line may not
+      // break between.
+      final kept =
+          keepsAll &&
+          !paired &&
+          index + 1 < raw.length &&
+          LineBreakRules.joinsIdeographs(unit, raw.codeUnitAt(index + 1));
+      if (kept) shown++;
     }
     // A leading space the line or the text before already ended in is not
     // in the paragraph.
@@ -1191,11 +1200,15 @@ final class ClientRects {
   /// How many marks the paragraph holds in the text of [node] before data
   /// offset [offset] where Chrome breaks a line between two characters
   /// otherwise than the text engine (LineBreakRules.markPairs), unless
-  /// every character is a break point.
+  /// every character is a break point, and the word joiners `keep-all`
+  /// writes between letters.
   int _joinersBefore(int node, int offset) {
-    final style = engine.style(node);
-    if (style.keywordOf(Prop.wordBreak) == Kw.breakAll) return 0;
-    return LineBreakRules.marksBefore(_arena.textOf(node), offset);
+    final wordBreak = engine.style(node).keywordOf(Prop.wordBreak);
+    if (wordBreak == Kw.breakAll) return 0;
+    final text = _arena.textOf(node);
+    final marks = LineBreakRules.marksBefore(text, offset);
+    if (wordBreak != Kw.keepAll) return marks;
+    return marks + LineBreakRules.keptBefore(text, offset);
   }
 
   /// How many of the new lines of [node] before data offset [offset] follow
