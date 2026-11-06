@@ -271,10 +271,38 @@ final class FluffyDocument extends ChangeNotifier {
   int rebuildTail(DocumentBuilder builder, String text) {
     final result = parsed;
     if (result == null || !animations.isEmpty) return DocumentArena.noNode;
+    lastPatch = null;
+    if (builder case final PatchingBuilder patching) {
+      final changed = patching.patch(arena, text);
+      if (changed != null) {
+        lastPatch = changed;
+        return _patched(changed);
+      }
+    }
     final cut = builder.prepareUpdate(arena, text);
     if (cut == DocumentArena.noNode) return DocumentArena.noNode;
     _replaceTail(result, cut, () => builder.buildTail(arena));
     return cut;
+  }
+
+  /// The text nodes the last [rebuildTail] changed in place, when its
+  /// builder kept every node; `null` when it made nodes again.
+  List<int>? lastPatch;
+
+  /// Flags the text nodes a builder changed in place to be laid out again,
+  /// with what holds them; returns the first, or the arena's length when
+  /// none changed.
+  int _patched(List<int> changed) {
+    var first = arena.length;
+    for (final node in changed) {
+      if (node < first) first = node;
+      arena.markDirty(node, DirtyFlags.all);
+      final parent = arena.parentIdx[node];
+      if (parent != DocumentArena.noNode) {
+        arena.markDirty(parent, DirtyFlags.all);
+      }
+    }
+    return first;
   }
 
   /// Drops what the engines kept of the nodes from [cut] on, lets [build]

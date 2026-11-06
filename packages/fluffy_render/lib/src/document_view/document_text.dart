@@ -55,17 +55,25 @@ final class DocumentText {
   /// The paragraphs of [prior], the text read before, whose blocks lie
   /// wholly before node [keptBefore] and which layout kept as they were,
   /// in the same place, are taken over as they are: an update to the end
-  /// of a long page reads the text of what it changed.
+  /// of a long page reads the text of what it changed. With
+  /// [changedBlocks], the blocks an update changed the text of in place,
+  /// every other paragraph layout kept is taken over.
   factory DocumentText.read(
     FluffyDocument document,
     List<int> slots, {
     DocumentText? prior,
     int keptBefore = 0,
+    Set<int>? changedBlocks,
   }) {
     final engine = document.layout;
     final arena = document.arena;
     final kept = Map<InlineRun, TextRun>.identity();
-    if (prior != null && keptBefore > 0 && arena.isLinear) {
+    if (prior != null && changedBlocks != null) {
+      for (final textRun in prior.runs) {
+        if (changedBlocks.contains(textRun.run.block)) continue;
+        kept[textRun.run] = textRun;
+      }
+    } else if (prior != null && keptBefore > 0 && arena.isLinear) {
       for (final textRun in prior.runs) {
         final block = textRun.run.block;
         if (block + arena.subtreeSize[block] > keptBefore) continue;

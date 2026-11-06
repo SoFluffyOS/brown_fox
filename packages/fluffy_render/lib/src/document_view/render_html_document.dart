@@ -143,6 +143,7 @@ class RenderHtmlDocument extends RenderBox
   }
 
   void _sourceChanged() {
+    _notePatch(_source.patchedNodes);
     _keptBefore = math.min(_keptBefore, _source.changedFrom);
     _contentChanged = true;
     _pictureStale = true;
@@ -177,8 +178,6 @@ class RenderHtmlDocument extends RenderBox
     _tap.dispose();
     _dropPainter();
     _dropBands();
-    _picture?.dispose();
-    _picture = null;
     _cancelRelease();
     if (identical(_source.slotSizes.layouter, this)) {
       _source.slotSizes.layouter = null;
@@ -338,7 +337,11 @@ class RenderHtmlDocument extends RenderBox
       ...changed,
     ].reduce(math.min);
     _keptBefore = _allKept;
-    _noteStableTop(keptBefore, changed);
+    final inPlace =
+        !widthChanged &&
+        changed.isEmpty &&
+        _notePatchedStretch(_laidOutSize.height);
+    if (!inPlace) _noteStableTop(keptBefore, changed);
     _laidOutSize = Size(width, contentHeight);
     size = constraints.constrain(_laidOutSize);
     _shownText = null;
@@ -454,34 +457,36 @@ class RenderHtmlDocument extends RenderBox
 
   // Painting.
 
-  /// The page as last drawn: bands from its top, kept while updates change
-  /// only what is below them, as a reply streamed into the page does, and
-  /// the rest of the page under them in [_picture], recorded again at each
-  /// change. A long reply so records about as much at each update as it
-  /// changed, not the whole page.
+  /// The page as last drawn, in bands [bandHeight] tall from its top, the
+  /// last reaching on past the page's end: a change records again only the
+  /// bands it reaches, so a reply streamed into the page records about as
+  /// much at each update as it changed, and an edit of a word only the
+  /// bands of its paragraph.
   final List<({double top, double bottom, ui.Picture picture})> _bands = [];
-  ui.Picture? _picture;
 
   /// How far down the page nothing drawn changed since the page was last
-  /// recorded; bands below it are dropped at the next recording.
+  /// recorded; with [_dirtyBottom], the stretch to record again.
   var _stableTop = 0.0;
+
+  /// Where what changed since the page was last recorded ends, when it
+  /// ends above the page's end.
+  var _dirtyBottom = double.infinity;
 
   /// The first node the updates since the last layout made again
   /// ([DocumentSource.changedFrom]); [_allKept] when none did.
   var _keptBefore = _allKept;
   static const int _allKept = 1 << 30;
 
-  /// How tall a stretch of the page that stays must be before it is kept
-  /// as a band of its own.
+  /// How tall a band of the recording is.
   static const double bandHeight = 512;
 
   /// Bytes of the recording the view replays, for tests and profiling.
-  int get recordedBytes => [
-    for (final band in _bands) band.picture,
-    ?_picture,
-  ].fold(0, (bytes, picture) => bytes + picture.approximateBytesUsed);
+  int get recordedBytes => _bands.fold(
+    0,
+    (bytes, band) => bytes + band.picture.approximateBytesUsed,
+  );
 
-  /// Bands kept from earlier recordings, for tests and profiling.
+  /// Bands of the recording, for tests and profiling.
   int get bandCount => _bands.length;
   var _pictureStale = true;
 
@@ -501,6 +506,89 @@ class RenderHtmlDocument extends RenderBox
       top = math.min(top, engine.borderBoxInDocument(node).top);
     }
     _stableTop = math.min(_stableTop, top);
+    if (top.isFinite) _dirtyBottom = double.infinity;
+  }
+
+  /// The blocks whose text the updates since the last layout changed in
+  /// place, with where they stood before; `null` once an update made nodes
+  /// again, or before any.
+  Map<int, Rect>? _patched;
+
+  /// The blocks the last layout changed the text of in place, for reading
+  /// the page's text again.
+  Set<int>? _textChangedBlocks;
+  var _onlyPatched = true;
+
+  void _notePatch(List<int>? nodes) {
+    if (nodes == null || !_laidOut || !_source.isLoaded) {
+      _onlyPatched = false;
+      _patched = null;
+      return;
+    }
+    if (!_onlyPatched) return;
+    final patched = _patched ??= {};
+    final document = _source.document;
+    final engine = document.layout;
+    for (final node in nodes) {
+      final block = _blockOfText(document, node);
+      if (block == DocumentArena.noNode) {
+        _onlyPatched = false;
+        _patched = null;
+        return;
+      }
+      patched.putIfAbsent(block, () => engine.borderBoxInDocument(block));
+    }
+  }
+
+  /// The block whose lines hold the text node [node].
+  static int _blockOfText(FluffyDocument document, int node) {
+    final runs = document.layout.store.runs;
+    for (
+      var cursor = node;
+      cursor != DocumentArena.noNode;
+      cursor = document.arena.parentIdx[cursor]
+    ) {
+      if (runs.containsKey(cursor)) return cursor;
+    }
+    return DocumentArena.noNode;
+  }
+
+  /// Whether the blocks [_patched] holds stand where they stood with the
+  /// page as tall as it was: what changed is then theirs alone, and the
+  /// stretch they cover is all to record again.
+  bool _notePatchedStretch(double heightBefore) {
+    final patched = _patched;
+    final onlyPatched = _onlyPatched;
+    _patched = null;
+    _onlyPatched = true;
+    if (!onlyPatched || patched == null || patched.isEmpty) return false;
+    if (contentHeight != heightBefore) return false;
+    final engine = document.layout;
+    Rect? stretch;
+    for (final MapEntry(key: block, value: before) in patched.entries) {
+      if (block >= document.arena.length) return false;
+      final after = engine.borderBoxInDocument(block);
+      if (after.top != before.top || after.height != before.height) {
+        return false;
+      }
+      stretch = stretch?.expandToInclude(after) ?? after;
+    }
+    if (stretch == null) return false;
+    _textChangedBlocks = patched.keys.toSet();
+    // Ink reaches a little past a box: italics, underlines, outlines.
+    _noteChangedBetween(stretch.top - 8, stretch.bottom + 8);
+    return true;
+  }
+
+  /// Notes that what changed lies from [top] to [bottom] alone, nothing
+  /// below it having moved.
+  void _noteChangedBetween(double top, double bottom) {
+    final clean = _stableTop == double.infinity;
+    _stableTop = math.min(_stableTop, top);
+    _dirtyBottom = switch (clean) {
+      true => bottom,
+      false => math.max(_dirtyBottom, bottom),
+    };
   }
 
   double _topOfLastKept(int keptBefore) {
@@ -526,14 +614,13 @@ class RenderHtmlDocument extends RenderBox
 
   @override
   void paint(PaintingContext context, Offset offset) {
-    if (_pictureStale || _picture == null) _record();
+    if (_pictureStale || _bands.isEmpty) _record();
     final canvas = context.canvas
       ..save()
       ..translate(offset.dx, offset.dy);
     for (final band in _bands) {
       canvas.drawPicture(band.picture);
     }
-    if (_picture case final picture?) canvas.drawPicture(picture);
     _paintSelection(canvas);
     canvas.restore();
     var child = firstChild;
@@ -548,21 +635,38 @@ class RenderHtmlDocument extends RenderBox
   }
 
   void _record() {
-    final stable = math.min(_stableTop, size.height).floorToDouble();
+    final dirtyTop = _stableTop;
+    final dirtyBottom = _dirtyBottom;
     _stableTop = double.infinity;
-    while (_bands.isNotEmpty && _bands.last.bottom > stable) {
+    _dirtyBottom = double.infinity;
+    final count = math.max(1, (size.height / bandHeight).ceil());
+    while (_bands.length > count) {
       _bands.removeLast().picture.dispose();
     }
-    var top = switch (_bands.isEmpty) {
-      true => 0.0,
-      false => _bands.last.bottom,
-    };
-    if (stable - top >= bandHeight) {
-      _bands.add((top: top, bottom: stable, picture: _recordBand(top, stable)));
-      top = stable;
+    for (var index = 0; index < count; index++) {
+      final top = index * bandHeight;
+      final bottom = switch (index == count - 1) {
+        true => double.infinity,
+        false => top + bandHeight,
+      };
+      final kept = switch (index < _bands.length) {
+        true => _bands[index],
+        false => null,
+      };
+      final reached = bottom > dirtyTop && top < dirtyBottom;
+      if (kept != null && kept.bottom == bottom && !reached) continue;
+      final band = (
+        top: top,
+        bottom: bottom,
+        picture: _recordBand(top, bottom),
+      );
+      if (kept == null) {
+        _bands.add(band);
+        continue;
+      }
+      kept.picture.dispose();
+      _bands[index] = band;
     }
-    _picture?.dispose();
-    _picture = _recordBand(top, double.infinity);
     _pictureStale = false;
     document.markPainted();
   }
@@ -1048,11 +1152,14 @@ class RenderHtmlDocument extends RenderBox
     final nodes = _slots.keys.toList()..sort();
     _slotNodes = nodes;
     final prior = _text;
+    final changedBlocks = _textChangedBlocks;
+    _textChangedBlocks = null;
     _text = DocumentText.read(
       document,
       nodes,
       prior: prior,
       keptBefore: keptBefore,
+      changedBlocks: changedBlocks,
     );
     if (registrar == null) return;
     final firstChanged = _text.firstChangedRun(prior);

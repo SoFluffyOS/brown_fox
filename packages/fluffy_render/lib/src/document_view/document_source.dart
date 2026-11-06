@@ -149,8 +149,10 @@ final class DocumentSource extends ChangeNotifier {
       return 0;
     }
     _changedFrom = cut;
+    _patchedNodes = document.lastPatch;
     document.notifyChanged();
     _changedFrom = 0;
+    _patchedNodes = null;
     return cut;
   }
 
@@ -159,6 +161,11 @@ final class DocumentSource extends ChangeNotifier {
   /// change, which may reach anywhere in the page.
   int get changedFrom => _changedFrom;
   var _changedFrom = 0;
+
+  /// While listeners hear of an [update] that kept every node and changed
+  /// only the text of some, those text nodes; `null` otherwise.
+  List<int>? get patchedNodes => _patchedNodes;
+  List<int>? _patchedNodes;
 
   /// Restyles the page with [sheets], without parsing it again.
   void setSheets(List<String> sheets) {
