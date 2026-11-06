@@ -61,7 +61,7 @@ final class LayoutEngine {
     grid = GridLayouter(this);
     intrinsic = IntrinsicSizer(this);
     deferral = ViewportDeferral(this);
-    styles.onRestyle = forgetTextOf;
+    styles.onRestyle = _restyled;
     this.text.features.values = () => styles.fontFeatureValues;
   }
 
@@ -830,6 +830,37 @@ final class LayoutEngine {
       store.replacedCleanEpoch[cursor] = 0;
       cursor = arena.flatParent(cursor);
     }
+  }
+
+  void _restyled(int node, int oldStyleId, int newStyleId) {
+    forgetTextOf(node, oldStyleId, newStyleId);
+    _dropBoxOnNewDisplay(node, oldStyleId, newStyleId);
+  }
+
+  /// Clears the box of [node] when its display type changed, as a page
+  /// loaded with the new style has it: an element laid out as another kind
+  /// of box, or not at all, kept the one it had, which an inline element or
+  /// one not shown never writes over. One no longer shown clears the boxes
+  /// inside it too.
+  void _dropBoxOnNewDisplay(int node, int oldStyleId, int newStyleId) {
+    final pool = styles.pool;
+    final display = pool[newStyleId].display;
+    if (display == pool[oldStyleId].display) return;
+    // Before the first layout there is no box to clear.
+    if (pass == 0 || !arena.isElement(node)) return;
+    store.ensure(arena.length);
+    _dropBox(node);
+    if (display != Kw.none) return;
+    for (final inside in arena.descendants(node)) {
+      _dropBox(inside);
+    }
+  }
+
+  void _dropBox(int node) {
+    arena.layoutBoxes.fillRange(node * 4, node * 4 + 4, 0);
+    store
+      ..offsetX[node] = 0
+      ..offsetY[node] = 0;
   }
 
   /// Lets go of the shaped and recorded text of the runs that show [node]
