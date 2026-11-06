@@ -1194,7 +1194,7 @@ final class FluffyDocument extends ChangeNotifier {
   void layoutFor(int node) {
     final width = layout.viewportWidth;
     final height = layout.viewportHeight;
-    if (_viewLaysOutTheRest(width, height)) {
+    if (_readLaysOutItsBox(width, height)) {
       _layoutTarget(node, width, height);
       return;
     }
@@ -1231,6 +1231,26 @@ final class FluffyDocument extends ChangeNotifier {
       paintCount > 0 &&
       restyleSlice != null &&
       !isLeaving &&
+      width == _environment.width &&
+      height == _environment.height;
+
+  /// Whether a geometry read lays out only what places and sizes its box:
+  /// on a shown page, as [_viewLaysOutTheRest] says, or before the page's
+  /// first frame, which lays out the view in any case. A read that laid
+  /// out the view first did that frame's work, and again after each change
+  /// the page's scripts made before it: fontawesome.com read three boxes
+  /// as its scripts filled its icon grid, laying out the view three times,
+  /// 140 ms, where the boxes took 30.
+  bool _readLaysOutItsBox(double width, double height) =>
+      _viewLaysOutTheRest(width, height) || _firstFrameDue(width, height);
+
+  /// Whether the page is not painted yet and its first frame, at the size
+  /// the view gave, is still to come.
+  bool _firstFrameDue(double width, double height) =>
+      paintCount == 0 &&
+      !isLeaving &&
+      width > 0 &&
+      height > 0 &&
       width == _environment.width &&
       height == _environment.height;
 
@@ -1277,7 +1297,7 @@ final class FluffyDocument extends ChangeNotifier {
   bool layoutWidthFor(int node) {
     final width = layout.viewportWidth;
     final height = layout.viewportHeight;
-    if (!_viewLaysOutTheRest(width, height)) return false;
+    if (!_readLaysOutItsBox(width, height)) return false;
     _flushHeldBoxes();
     if (_notShown(node)) return false;
     final styleClock = Stopwatch()..start();

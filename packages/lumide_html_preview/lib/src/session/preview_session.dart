@@ -2704,6 +2704,13 @@ final class _SessionEnvironment implements DomEnvironment {
         !_document.arena.isElement(node)) {
       return null;
     }
+    // Browsers look at observed boxes after a frame's layout: before the
+    // first frame, the reads of scripts lay out only what places their
+    // boxes, so the view is laid out here as that frame lays it out, and
+    // what is below it is estimated.
+    final unpainted = _document.paintCount == 0;
+    final viewBottom = scrollY + viewportHeight;
+    if (unpainted && _document.needsLayoutFor(viewBottom)) ensureLayout();
     final rect = _document.estimatedBoxBelow(node, y);
     if (rect == null) return null;
     return (x: rect.left, y: rect.top, width: rect.width, height: rect.height);

@@ -103,6 +103,33 @@ void main() {
     expect(doc.rect('inside'), [0, 230, 400, 40]);
   });
 
+  test('a read before the first frame lays out what places its box and '
+      'leaves the view to that frame', () {
+    // As a session loads a page into a view that gave it its size.
+    final doc =
+        FluffyDocument(
+            fonts: FontResolver(
+              sansSerif: 'Ahem',
+              monospace: 'Ahem',
+              serif: 'Ahem',
+            ),
+          )
+          ..extraSheets.add('html { font-size: 10px } $_css')
+          ..pump(400, 600)
+          ..loadString(_paragraphs(0, 310));
+    final before = doc.layout.blocksLaidOut;
+    doc.layoutFor(doc.byId('p3'));
+    expect(doc.rect('p3'), [0, 60, 400, 20]);
+    expect(doc.layout.blocksLaidOut - before, lessThan(10));
+    doc.pump(400, 600, visibleBottom: 600);
+    final fresh = layoutHtml(_paragraphs(0, 310), css: _css)..pump(400, 600);
+    for (final id in ['p0', 'p3', 'p12', 'p30']) {
+      expect(doc.rect(id), fresh.rect(id), reason: id);
+    }
+    doc.layoutFor(doc.byId('p250'));
+    expect(doc.rect('p250'), fresh.rect('p250'));
+  });
+
   test('without a view the read lays out the view as a frame would', () {
     final doc = _grown();
     final before = doc.layout.blocksLaidOut;
