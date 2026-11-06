@@ -234,7 +234,9 @@ final class ComputedStyle {
   /// `normal`, `small-caps` or `all-small-caps`.
   int get fontVariantCaps => keywordOf(Prop.fontVariantCaps);
 
-  double get letterSpacing => _second[Prop.letterSpacing];
+  /// The room added after each character, a percentage taken of the font
+  /// size.
+  double get letterSpacing => lengthOf(Prop.letterSpacing, fontSize);
 
   /// The room added to each word separator, a percentage taken of the font
   /// size.

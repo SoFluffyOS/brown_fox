@@ -142,6 +142,19 @@ void main() {
       expect(text.wordSpacing, 0.5);
     });
 
+    test('a percentage letter-spacing is of the font size, and is '
+        'inherited as a percentage, as in Chrome', () {
+      final doc = StyledDocument(
+        '<svg><text id="t" font-size="64" letter-spacing="5%">x<tspan '
+        'id="s" font-size="10">y</tspan></text><text id="w" font-size="20" '
+        'style="letter-spacing: 10%; word-spacing: 50%">z</text></svg>',
+      );
+      expect(doc.styleOfId('t').letterSpacing, closeTo(3.2, 1e-9));
+      expect(doc.styleOfId('s').letterSpacing, closeTo(0.5, 1e-9));
+      expect(doc.styleOfId('w').letterSpacing, closeTo(2, 1e-9));
+      expect(doc.styleOfId('w').wordSpacing, closeTo(10, 1e-9));
+    });
+
     test('image-rendering is an inherited style of SVG elements', () {
       final doc = StyledDocument(
         '<svg><g image-rendering="pixelated"><image id="i"/></g>'
