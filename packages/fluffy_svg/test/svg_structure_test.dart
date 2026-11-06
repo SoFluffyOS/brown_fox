@@ -105,6 +105,17 @@ void main() {
     expect(px.at(15, 45), 0xFFFFFFFF);
   });
 
+  test('a percentage in the transform property is of the viewport, the '
+      'view-box an SVG element refers to', () async {
+    final px = await renderSvg(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+      '<rect width="10" height="10" fill="#f00" '
+      'style="transform: translate(50%, 50%)"/></svg>',
+    );
+    expect(px.at(55, 55), 0xFFFF0000);
+    expect(px.at(5, 5), 0xFFFFFFFF);
+  });
+
   test('transform-box: fill-box turns a shape about its own middle', () async {
     final px = await renderSvg(
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'

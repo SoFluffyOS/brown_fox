@@ -1685,7 +1685,17 @@ final class SvgRenderer
     if (atom >= 0) {
       final text = _atoms.resolve(atom);
       if (text.toLowerCase() != 'none') {
-        return individual.multiply(Affine.parse(text));
+        // Percentages are of the reference box: the viewport, unless
+        // `transform-box` names the element's own.
+        final box = _referenceBox(node, style);
+        return individual.multiply(
+          Affine.parse(
+            text,
+            width: box.width,
+            height: box.height,
+            fontSize: style.fontSize,
+          ),
+        );
       }
     }
     return individual;
