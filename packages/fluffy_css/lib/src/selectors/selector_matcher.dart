@@ -3,12 +3,11 @@ import 'dart:typed_data';
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/src/cascade/auto_direction.dart';
 import 'package:fluffy_css/src/forms/forms.dart';
+import 'package:fluffy_css/src/selectors/attribute_tokens.dart';
 import 'package:fluffy_css/src/selectors/selector.dart';
 
 /// Matches selectors against arena nodes, right to left.
 final class SelectorMatcher {
-  static final RegExp _whitespace = RegExp(r'\s+');
-
   SelectorMatcher(this.arena);
 
   final DocumentArena arena;
@@ -146,8 +145,7 @@ final class SelectorMatcher {
     return switch (selector.operator) {
       AttributeOperator.exists => true,
       AttributeOperator.equals => actual == expected,
-      AttributeOperator.includes =>
-        actual.split(_whitespace).contains(expected),
+      AttributeOperator.includes => AttributeTokens.contains(actual, expected),
       AttributeOperator.dashMatch =>
         actual == expected || actual.startsWith('$expected-'),
       AttributeOperator.prefix =>
