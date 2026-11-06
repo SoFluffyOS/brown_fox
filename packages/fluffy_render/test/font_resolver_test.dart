@@ -26,7 +26,11 @@ void main() {
   });
 
   test('a page that names no family gets the serif default of browsers', () {
-    final resolver = FontResolver(sansSerif: 'Sans', serif: 'Serif');
+    final resolver = FontResolver(
+      sansSerif: 'Sans',
+      serif: 'Serif',
+      installed: const {'serif', 'sans'},
+    );
     expect(resolver.resolve(null).family, 'Serif');
     expect(resolver.resolve('').family, 'Serif');
   });
@@ -57,6 +61,34 @@ void main() {
     expect(font.family, 'p_Inter');
     expect(font.fallbacks.first, 'p_Inter~cyr');
     expect(font.fallbacks.where((name) => name == 'p_Inter~cyr').length, 1);
+  });
+
+  test('a page font whose Latin face did not load draws with its other '
+      'subsets but measures as the next family, as Chrome\'s primary font', () {
+    final resolver = FontResolver(
+      sansSerif: 'Sans',
+      serif: 'Serif',
+      installed: const {'serif', 'sans'},
+    )..addFallback('EB Garamond', 'p_EB Garamond~ext');
+    final font = resolver.resolve("'EB Garamond', serif");
+    expect(font.family, 'p_EB Garamond~ext');
+    expect(font.metricsFamily, 'Serif');
+    expect(
+      resolver.primary("'EB Garamond', serif").metricsFamily,
+      'Serif',
+    );
+    final loaded =
+        FontResolver(
+            sansSerif: 'Sans',
+            serif: 'Serif',
+            installed: const {'serif', 'sans'},
+          )
+          ..alias('EB Garamond', 'p_EB Garamond')
+          ..addFallback('EB Garamond', 'p_EB Garamond~ext');
+    expect(
+      loaded.resolve("'EB Garamond', serif").metricsFamily,
+      'p_EB Garamond',
+    );
   });
 
   test('a family a page defines with @font-face is told from the system', () {

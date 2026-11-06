@@ -55,7 +55,7 @@ final class TextStyleBuilder {
   /// The inline boxes of lines, measured as Chrome measures them.
   late final InlineMetrics boxes = InlineMetrics(
     units,
-    (style) => _spacing.emsOf(fonts.resolve(_familyList(style)).family),
+    (style) => _spacing.emsOf(fonts.resolve(_familyList(style)).metricsFamily),
     (style, group, sample, face) {
       final font = switch (face) {
         null => fonts.resolve(_familyList(style)),
@@ -729,7 +729,7 @@ final class TextStyleBuilder {
                     true => ui.FontStyle.italic,
                     false => ui.FontStyle.normal,
                   },
-                  fontFamily: font.family,
+                  fontFamily: font.metricsFamily,
                   locale: fonts.documentLocale,
                 ),
               )

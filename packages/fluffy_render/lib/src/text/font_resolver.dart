@@ -13,10 +13,19 @@ final class ResolvedFont {
     this.fallbacks, {
     this.blocked = false,
     this.isWebFont = false,
-  });
+    String? metricsFamily,
+  }) : _metricsFamily = metricsFamily;
 
   final String? family;
   final List<String> fallbacks;
+
+  final String? _metricsFamily;
+
+  /// The family whose ascent and descent the text's boxes take, Chrome's
+  /// primary font: [family], unless that is a subset of a page font whose
+  /// Latin face did not load, which Chrome passes over for the next family
+  /// of the list.
+  String? get metricsFamily => _metricsFamily ?? family;
 
   /// Whether the first family of the list that is in use is a web font still
   /// in its block period: the text takes the fallback's room but is not
@@ -164,7 +173,7 @@ final class FontResolver {
   /// The first family [resolve] gives [cssList], found without loading
   /// the families after it, which text in the list may never draw with: a
   /// measure of the first font alone, as the `0` that `ch` stands for, is
-  /// taken in it. Its fallbacks are empty.
+  /// taken in its [ResolvedFont.metricsFamily]. Its fallbacks are empty.
   ResolvedFont primary(String? cssList) {
     if (_cache[cssList ?? ''] case final known?) return known;
     return _build(cssList ?? '', firstOnly: true);
@@ -175,6 +184,9 @@ final class FontResolver {
     var blocked = false;
     var decided = false;
     var isWebFont = false;
+    // The first family a name of the list maps to, past the subsets added
+    // after a name whose own face did not load.
+    String? firstOwn;
     for (final raw in cssList.split(',')) {
       final hasFirst = decided && names.any((name) => name.isNotEmpty);
       if (firstOnly && hasFirst) break;
@@ -184,6 +196,7 @@ final class FontResolver {
       // a text need them (see [prepareText]).
       final mapped = _map(name, lazily: names.any((name) => name.isNotEmpty));
       names.add(mapped);
+      if (mapped.isNotEmpty) firstOwn ??= mapped;
       final lower = name.toLowerCase();
       if (!decided) {
         final isWaiting =
@@ -198,11 +211,16 @@ final class FontResolver {
       for (final name in names)
         if (name.isNotEmpty) name,
     ];
+    final ownFirst = real.isEmpty || real.first == firstOwn;
+    final metricsFamily = switch (ownFirst) {
+      true => null,
+      false => firstOwn ?? _standard(),
+    };
     if (firstOnly) {
       return ResolvedFont(
         switch (real.isEmpty) {
           true => _standard(),
-          false => real.first,
+          false => metricsFamily ?? real.first,
         },
         const [],
         blocked: blocked,
@@ -221,6 +239,7 @@ final class FontResolver {
       [...real.skip(1), ...fallbacks, ...platformFallbacks],
       blocked: blocked,
       isWebFont: isWebFont,
+      metricsFamily: metricsFamily,
     );
   }
 
