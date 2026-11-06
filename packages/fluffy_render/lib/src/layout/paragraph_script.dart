@@ -1099,9 +1099,9 @@ final class ParagraphScript {
     return true;
   }
 
-  /// Whether a glyph size gives a room [width] across in [style].
+  /// Whether a glyph size gives a no-break room [width] across in [style].
   bool canRoom(ComputedStyle style, double width) =>
-      _styles.cachedRoomStyle(style, width) != null;
+      _styles.cachedRoomStyle(style, width, glued: true) != null;
 
   /// A tab [width] across in [style] written as a space that advances so
   /// far, which the text engine hangs at the end of a line as it does any
@@ -1121,7 +1121,9 @@ final class ParagraphScript {
     bool edge = false,
     TabStops? tab,
   }) {
-    if (_styles.cachedRoomStyle(style, width) == null) return false;
+    if (_styles.cachedRoomStyle(style, width, glued: glued) == null) {
+      return false;
+    }
     _leaveFirstLine();
     if (tab != null) _tabs.add(_Tab(_ops.length, _end, tab, width));
     _record(
@@ -2012,7 +2014,7 @@ final class ParagraphScript {
       case _pushRoom when arg is _Room:
         open.add(null);
         builder.pushStyle(
-          _styles.cachedRoomStyle(arg.style, arg.width) ??
+          _styles.cachedRoomStyle(arg.style, arg.width, glued: arg.glued) ??
               _styles.cachedTextStyle(arg.style),
         );
     }

@@ -259,23 +259,35 @@ final class TextStyleBuilder {
   /// spacing included, as a tab does, or `null` when no size of the glyph
   /// comes near. The text engine hangs a space at the end of a line whatever
   /// its size, where it wraps the room of a spacer; the glyph is drawn at the
-  /// size that gives the advance, which nothing shows. Kept like
-  /// [cachedTextStyle].
-  ui.TextStyle? cachedRoomStyle(ComputedStyle style, double width) {
+  /// size that gives the advance, which nothing shows. A [glued] room is a
+  /// no-break space, sized by its own glyph: a font may advance it otherwise
+  /// than its space. Kept like [cachedTextStyle].
+  ui.TextStyle? cachedRoomStyle(
+    ComputedStyle style,
+    double width, {
+    bool glued = false,
+  }) {
     _dropStaleStyles();
     final known = _rooms[style] ??= {};
     if (known.length > _widthsLimit) known.clear();
-    final key = (width * _roomKeyScale).round();
+    final unit = switch (glued) {
+      true => 0xA0,
+      false => 0x20,
+    };
+    final key = (width * _roomKeyScale).round() * 2 + unit % 2;
     if (known.containsKey(key)) return known[key];
-    final advance = spaceAdvance(style);
+    final advance = switch (glued) {
+      true => _separatorAdvance(style, unit, 1),
+      false => spaceAdvance(style),
+    };
     final target = width - style.letterSpacing;
-    final scale = _scaleFor(style, 0x20, advance, target);
+    final scale = _scaleFor(style, unit, advance, target);
     if (scale == null) return known[key] = null;
     // The advance moves in small steps with the size, so what is left to the
     // width is given as letter spacing, which the text engine adds as it is:
     // a room is as wide as asked, to the last digit, where text measured
     // beside it is summed.
-    final residual = target - _separatorAdvance(style, 0x20, scale);
+    final residual = target - _separatorAdvance(style, unit, scale);
     return known[key] = textStyle(
       style,
       decorated: false,
