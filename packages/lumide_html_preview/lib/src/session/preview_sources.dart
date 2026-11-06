@@ -21,12 +21,40 @@ final class FileSystemSources implements PreviewSources {
   /// Unsaved editor text by absolute path; takes precedence over the disk.
   final Map<String, String> buffers;
 
+  /// Texts read from disk by path, with the file's state when read. Each
+  /// edit of a previewed page loads it again, and every sheet and script it
+  /// names was read and decoded again, then hashed and compared again by
+  /// the caches that know it, a text of megabytes for github.com: a file
+  /// that did not change gives the same text back.
+  final Map<String, ({FileStat stat, String text})> _read = {};
+
+  /// Files whose text [_read] keeps at most.
+  static const keptTexts = 256;
+
   @override
   String? readText(String path) {
     final buffer = buffers[path];
     if (buffer != null) return buffer;
     final file = File(path);
-    if (!file.existsSync()) return null;
+    final stat = file.statSync();
+    if (stat.type == FileSystemEntityType.notFound) return null;
+    if (_read[path] case (
+      stat: final known,
+      text: final text,
+    ) when _same(known, stat)) {
+      return text;
+    }
+    final text = _readFile(file);
+    if (text == null) return null;
+    if (_read.length >= keptTexts) _read.clear();
+    _read[path] = (stat: stat, text: text);
+    return text;
+  }
+
+  static bool _same(FileStat a, FileStat b) =>
+      a.modified == b.modified && a.changed == b.changed && a.size == b.size;
+
+  static String? _readFile(File file) {
     try {
       return file.readAsStringSync();
     } on FileSystemException {
