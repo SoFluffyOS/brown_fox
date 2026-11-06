@@ -371,9 +371,9 @@ final class _CalcParser {
       // Only a sign set apart by spaces is an operator: `calc(1+2)` is not
       // a value.
       final spaced =
-          _text[_index - 1] == ' ' &&
+          _isSpace(_text[_index - 1]) &&
           _index + 1 < _text.length &&
-          _text[_index + 1] == ' ';
+          _isSpace(_text[_index + 1]);
       if (!spaced) {
         _failed = true;
         return left;
@@ -704,8 +704,15 @@ final class _CalcParser {
   }
 
   void _skipSpace() {
-    while (_index < _text.length && _text[_index] == ' ') {
+    while (_index < _text.length && _isSpace(_text[_index])) {
       _index++;
     }
   }
+
+  /// Whether [char] is white space, which a page may break a long `calc()`
+  /// over lines with.
+  static bool _isSpace(String char) => switch (char) {
+    ' ' || '\t' || '\n' || '\r' || '\f' => true,
+    _ => false,
+  };
 }

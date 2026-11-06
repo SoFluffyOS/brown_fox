@@ -79,6 +79,12 @@ void main() {
       expect(ValueParser.length('calc(10px / 0)')?.px, 33554400);
     });
 
+    test('calc written over lines takes the line breaks for spaces', () {
+      final value = ValueParser.length('calc(\n\t(50%) -\n\t10px\n)');
+      expect(value?.percent, 50);
+      expect(value?.px, -10);
+    });
+
     test('calc rejects invalid expressions', () {
       expect(ValueParser.length('calc(10px * 2px)'), isNull);
       expect(ValueParser.length('calc(10px + 2)'), isNull);
