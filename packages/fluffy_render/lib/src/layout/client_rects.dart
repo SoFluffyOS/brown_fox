@@ -338,13 +338,127 @@ final class ClientRects {
       // The box around the blocks starts at the first one's margin, unless
       // that margin collapses through it and the block around.
       final start = math.min(first, math.max(margin, contentTop));
+      final edges = BoxMetrics(engine.style(node), 0, engine.units);
       return [
-        ui.Rect.fromLTWH(left, start, 0, 0),
+        _pieceOnLine(
+              node,
+              before: true,
+              edge: edges.borderLeft + edges.paddingLeft,
+            ) ??
+            ui.Rect.fromLTWH(left, start, 0, 0),
         ui.Rect.fromLTRB(left, first, left + width, last),
-        ui.Rect.fromLTWH(left, end, 0, 0),
+        _pieceOnLine(
+              node,
+              before: false,
+              edge: edges.borderRight + edges.paddingRight,
+            ) ??
+            ui.Rect.fromLTWH(_lineStartX(node, left, width), end, 0, 0),
       ];
     }
     return null;
+  }
+
+  /// The empty piece of the inline [node], which holds only blocks, on the
+  /// line of the text that comes [before] it, at that line's end, or after
+  /// it, at the next line's start: as tall as [node]'s font around the
+  /// line's baseline and as wide as its [edge] there, as Chrome places the
+  /// pieces of a split inline. `null` when no text of its block stands
+  /// there.
+  ui.Rect? _pieceOnLine(
+    int node, {
+    required bool before,
+    required double edge,
+  }) {
+    var outer = node;
+    var beside = _flowSibling(outer, before: before);
+    var block = _arena.flatParent(node);
+    while (beside == DocumentArena.noNode &&
+        block != DocumentArena.noNode &&
+        _arena.isElement(block) &&
+        engine.style(block).display == Kw.inline) {
+      outer = block;
+      beside = _flowSibling(outer, before: before);
+      block = _arena.flatParent(block);
+    }
+    while (block != DocumentArena.noNode &&
+        _arena.isElement(block) &&
+        engine.style(block).display == Kw.inline) {
+      block = _arena.flatParent(block);
+    }
+    if (beside == DocumentArena.noNode) return null;
+    for (final run in engine.store.runs[block] ?? const <InlineRun>[]) {
+      final holds = switch (before) {
+        true =>
+          run.items.isNotEmpty && _isInside(run.items.last, beside, block),
+        false =>
+          run.items.isNotEmpty && _isInside(run.items.first, beside, block),
+      };
+      if (!holds) continue;
+      final paragraph = engine.inline.paragraphFor(run);
+      final at = switch (before) {
+        true => switch (paragraph) {
+          final LaidParagraph laid => laid.text.length,
+          _ => 0,
+        },
+        false => 0,
+      };
+      final line = _onLine(
+        paragraph,
+        _open(at, at),
+        _contentArea(node),
+      ).translate(0, _moved(node, block));
+      return _inDocument(
+        block,
+        run,
+        ui.Rect.fromLTWH(line.left, line.top, edge, line.height),
+      );
+    }
+    return null;
+  }
+
+  /// The sibling of [node] next to it in flow, [before] it or after it,
+  /// past those not placed in flow; none for a block.
+  int _flowSibling(int node, {required bool before}) {
+    final siblings = <int>[];
+    var child = _arena.flatFirstChild(_arena.flatParent(node));
+    while (child != DocumentArena.noNode) {
+      siblings.add(child);
+      child = _arena.flatNextSibling(child);
+    }
+    final at = siblings.indexOf(node);
+    final ordered = switch (before) {
+      true => siblings.sublist(0, at).reversed,
+      false => siblings.sublist(at + 1),
+    };
+    for (final sibling in ordered) {
+      if (!_arena.isElement(sibling)) return sibling;
+      final style = engine.style(sibling);
+      final placedOff = style.isDisplayNone || style.isOutOfFlow;
+      if (!placedOff) {
+        if (engine.classify(sibling) == FlowKind.block) {
+          return DocumentArena.noNode;
+        }
+        return sibling;
+      }
+    }
+    return DocumentArena.noNode;
+  }
+
+  /// Where a line of the block the inline [node] stands in starts across,
+  /// by its alignment, in its content [left] and [width] wide.
+  double _lineStartX(int node, double left, double width) {
+    var block = _arena.flatParent(node);
+    while (block != DocumentArena.noNode &&
+        _arena.isElement(block) &&
+        engine.style(block).display == Kw.inline) {
+      block = _arena.flatParent(block);
+    }
+    if (block == DocumentArena.noNode) return left;
+    return switch (engine.style(block).textAlign) {
+      Kw.center || Kw.webkitCenter => left + width / 2,
+      Kw.right || Kw.end || Kw.webkitRight => left + width,
+      _ => left,
+    };
   }
 
   /// [margin], or 0 for a box whose margins were never laid out.

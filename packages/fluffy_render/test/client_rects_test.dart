@@ -491,4 +491,25 @@ void main() {
       [20, 48, 0, 0],
     ]);
   });
+
+  test('an inline holding only blocks after text has its empty start piece '
+      'at the end of that text and its end piece on the line after', () {
+    final doc = layoutHtml(
+      '<!DOCTYPE html><body style="margin:0;font:10px/10px Ahem">'
+      '<div style="width:200px">ab <a id="a"><div>blk</div></a> cd</div>'
+      '<div style="width:200px;text-align:center">ab <a id="b">'
+      '<div>blk</div></a></div>',
+    );
+    expect(_all(ClientRects(doc.layout).of(doc.byId('a'))), [
+      [20, 0, 0, 10],
+      [0, 10, 200, 10],
+      [0, 20, 0, 10],
+    ]);
+    expect(_all(ClientRects(doc.layout).of(doc.byId('b'))).last, [
+      100,
+      50,
+      0,
+      0,
+    ]);
+  });
 }
