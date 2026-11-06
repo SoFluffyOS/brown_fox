@@ -2234,9 +2234,13 @@ final class InlineBuilder {
   String _withBreaks(String text, ComputedStyle style) {
     final measuring =
         mode == AtomicMode.measure || mode == AtomicMode.measureLeast;
+    // Text that does not wrap has no breaks to add, and a break added cuts
+    // Arabic letters from the ones they join.
+    final wraps = style.whiteSpace != Kw.pre && style.whiteSpace != Kw.nowrap;
     final leastBreaks =
         measuring &&
         minimumBreaks &&
+        wraps &&
         (style.keywordOf(Prop.overflowWrap) == Kw.anywhere ||
             style.keywordOf(Prop.wordBreak) == Kw.breakWord);
     final wordBreak = style.keywordOf(Prop.wordBreak);
