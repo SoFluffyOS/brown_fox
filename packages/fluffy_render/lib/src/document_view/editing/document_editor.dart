@@ -170,7 +170,7 @@ class _DocumentEditorState extends State<DocumentEditor>
 
   void _focusChanged() {
     if (!mounted) return;
-    if (_focus.hasFocus) {
+    if (_focus.hasPrimaryFocus) {
       if (!_placed) {
         final start = geometry?.moved(0, CaretMove.documentStart) ?? 0;
         _setSelection(start, start, notify: false);
@@ -190,7 +190,7 @@ class _DocumentEditorState extends State<DocumentEditor>
   void _restartBlink() {
     _blink?.cancel();
     _caretOn = true;
-    if (!widget.editing.blinks || !_focus.hasFocus) return;
+    if (!widget.editing.blinks || !_focus.hasPrimaryFocus) return;
     _blink = Timer.periodic(_blinkHalf, (_) {
       if (!mounted) return;
       setState(() => _caretOn = !_caretOn);
@@ -298,7 +298,7 @@ class _DocumentEditorState extends State<DocumentEditor>
         true => geometry?.caretRect(_extent),
         false => null,
       };
-      if (sync && _focus.hasFocus) _input.sync(render, caret);
+      if (sync && _focus.hasPrimaryFocus) _input.sync(render, caret);
       if (reveal && caret != null && render != null && render.attached) {
         render.showOnScreen(rect: caret.inflate(caret.height));
       }
@@ -309,6 +309,9 @@ class _DocumentEditorState extends State<DocumentEditor>
   // Keys.
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    // A key pressed in a widget standing for an element, such as a code
+    // editor, is that widget's.
+    if (!node.hasPrimaryFocus) return KeyEventResult.ignored;
     if (_input.isComposing) return KeyEventResult.ignored;
     final commandOf = widget.editing.commandOf;
     final repeats = event is KeyDownEvent || event is KeyRepeatEvent;
@@ -471,7 +474,7 @@ class _DocumentEditorState extends State<DocumentEditor>
     };
     _lastDown = event.position;
     _lastDownTime = event.timeStamp;
-    if (!_focus.hasFocus) _focus.requestFocus();
+    if (!_focus.hasPrimaryFocus) _focus.requestFocus();
     final layout = geometry;
     if (layout == null) return;
     _dragging = true;
@@ -526,7 +529,7 @@ class _DocumentEditorState extends State<DocumentEditor>
         DefaultSelectionStyle.of(context).cursorColor ??
         style.color ??
         const Color(0xFF000000);
-    final paint = switch (_placed && _focus.hasFocus) {
+    final paint = switch (_placed && _focus.hasPrimaryFocus) {
       true => EditPaint(
         text: _text,
         base: _base,

@@ -595,7 +595,46 @@ void main() {
     expect(controller.editSelection, (base: 2, extent: 2));
     expect(entered, hasLength(2));
   });
+
+  testWidgets('keys pressed in a widget standing for an element are its own', (
+    tester,
+  ) async {
+    final controller = HtmlDocumentController();
+    final inner = FocusNode();
+    addTearDown(inner.dispose);
+    await tester.pumpWidget(
+      _Host(
+        'abc\n\n```\nx\n```',
+        controller: controller,
+        slotBuilder: (element) => switch (element.tag) {
+          'pre' => HtmlSlot.block(
+            Focus(focusNode: inner, child: const SizedBox(height: 40)),
+          ),
+          _ => null,
+        },
+      ),
+    );
+    await _tapAt(tester, 1);
+    inner.requestFocus();
+    await tester.pump();
+    await _key(tester, LogicalKeyboardKey.arrowRight);
+    await _key(tester, LogicalKeyboardKey.backspace);
+    expect(controller.editSelection, (base: 1, extent: 1));
+    expect(_markdown(tester), 'abc\n\n```\nx\n```');
+    // The view's caret is not drawn while the widget has the keys.
+    expect(_render(tester).editPaint, isNull);
+  });
 }
+
+RenderHtmlDocument _render(WidgetTester tester) =>
+    tester.renderObject<RenderHtmlDocument>(
+      find.descendant(
+        of: find.byType(HtmlDocumentView),
+        matching: find.byWidgetPredicate(
+          (widget) => widget.runtimeType.toString() == '_DocumentRender',
+        ),
+      ),
+    );
 
 EditGeometry _geometry(WidgetTester tester) {
   final render = tester.renderObject<RenderHtmlDocument>(
