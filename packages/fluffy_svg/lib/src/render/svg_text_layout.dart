@@ -1,9 +1,11 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_svg/src/render/svg_shape_cache.dart';
+import 'package:fluffy_svg/src/render/svg_text_decorations.dart';
 import 'package:fluffy_svg/src/text/text.dart';
 
 /// What the text layout needs from the renderer drawing it.
@@ -162,6 +164,22 @@ final class _Unit {
 /// A stretch of a unit's text, from [start] to [end], in the style of
 /// [element].
 typedef _Span = ({int start, int end, int element});
+
+/// Where a run is drawn: the map from its own space to user space, where
+/// its paragraph stands in that space, and how far before its first
+/// character's origin the paragraph starts.
+typedef _Placement = ({Float64List matrix, ui.Offset at, double lead});
+
+/// Where the `text-decoration` lines of a run go: the map from the space
+/// of its line to user space, its extent and baseline there, and the
+/// ascent of its font.
+typedef _Band = ({
+  Float64List matrix,
+  double left,
+  double right,
+  double baseline,
+  double ascent,
+});
 
 /// Lays out and draws an SVG `<text>` element as Chrome does: white space
 /// collapsed, `<tspan>` styles, absolute and relative positions per
@@ -609,23 +627,11 @@ final class SvgTextLayout {
         final from = cuts[index];
         final to = cuts[index + 1];
         final inked = from >= inkStart && to <= end;
-        final lines = switch (inked) {
-          true => style.decorationLine,
-          false => 0,
-        };
         builder.pushStyle(
           ui.TextStyle(
             foreground: switch (inked) {
               true => ink,
               false => ui.Paint()..color = const ui.Color(0x00000000),
-            },
-            decoration: switch (lines) {
-              0 => null,
-              _ => _decorationOf(lines),
-            },
-            decorationColor: switch (lines) {
-              0 => null,
-              _ => ui.Color(_decorationColor(style)),
             },
           ),
         );
@@ -646,14 +652,6 @@ final class SvgTextLayout {
     return builder.build()
       ..layout(const ui.ParagraphConstraints(width: double.infinity));
   }
-
-  static ui.TextDecoration _decorationOf(int lines) =>
-      ui.TextDecoration.combine([
-        if (lines & DecorationLine.underline != 0) ui.TextDecoration.underline,
-        if (lines & DecorationLine.lineThrough != 0)
-          ui.TextDecoration.lineThrough,
-        if (lines & DecorationLine.overline != 0) ui.TextDecoration.overline,
-      ]);
 
   /// Splits [unit], set as a whole, into the runs drawn from its paragraph:
   /// a run ends where the element changes, or a character stands apart
@@ -1044,24 +1042,6 @@ final class SvgTextLayout {
     final builder = ui.ParagraphBuilder(
       ui.ParagraphStyle(textDirection: ui.TextDirection.ltr, maxLines: 1),
     )..pushStyle(textStyle);
-    // The lines `text-decoration` draws, which the text engine draws along
-    // the glyphs here, whatever the styler gives: a page's draws them apart.
-    final lines = style.decorationLine;
-    if (lines != 0) {
-      builder.pushStyle(
-        ui.TextStyle(
-          decoration: ui.TextDecoration.combine([
-            if (lines & DecorationLine.underline != 0)
-              ui.TextDecoration.underline,
-            if (lines & DecorationLine.lineThrough != 0)
-              ui.TextDecoration.lineThrough,
-            if (lines & DecorationLine.overline != 0)
-              ui.TextDecoration.overline,
-          ]),
-          decorationColor: ui.Color(_decorationColor(style)),
-        ),
-      );
-    }
     if (extraSpacing != 0 || foreground != null) {
       builder.pushStyle(
         ui.TextStyle(
@@ -1159,13 +1139,7 @@ final class SvgTextLayout {
   ) {
     final text = run.text;
     final textStyle = styler.textStyle(style, color: 0xFF000000);
-    final lines = style.decorationLine;
     final key = (
-      lines,
-      switch (lines) {
-        0 => 0,
-        _ => _decorationColor(style),
-      },
       extraSpacing,
       ink.color.toARGB32(),
       ink.style,
@@ -1210,12 +1184,6 @@ final class SvgTextLayout {
       ink: ink,
     );
   }
-
-  int _decorationColor(ComputedStyle style) =>
-      switch (style.kindOf(Prop.textDecorationColor)) {
-        ValueKind.color => style.numberOf(Prop.textDecorationColor).toInt(),
-        _ => style.color,
-      };
 
   /// Puts each unit after the one before, at its own `x` and `y` when it
   /// has them, and each of its characters where its paragraph sets it,
@@ -1494,6 +1462,77 @@ final class SvgTextLayout {
     final first = run.glyphs.first;
     if (first.hidden) return;
     final spacing = first.spacing / first.scale;
+    final passes = switch (solid) {
+      final only? => [only],
+      null => _passes(style, bounds),
+    };
+    final decorated = _decoratingBox(run.element);
+    if (passes.isEmpty && decorated == null) return;
+    // The glyphs of every pass stand alike: placed by the first paragraph
+    // drawn, or, with no glyphs to draw, by one inked in nothing.
+    final unit = run.unit;
+    (ui.Paragraph, bool) paragraphIn(ui.Paint ink) => switch (unit) {
+      null => _inkedParagraph(run, style, styler, spacing, ink),
+      _ => (_inRun(unit, run, styler, ink), true),
+    };
+    final firstInk = switch (passes) {
+      [] => ui.Paint()..color = const ui.Color(0x00000000),
+      [final paint, ...] => _inkOf(paint),
+    };
+    var (paragraph, owned) = paragraphIn(firstInk);
+    final placed = _placement(run, style, paragraph, spacing);
+    final band = switch (decorated) {
+      null => null,
+      _ => _band(run, style, paragraph, placed),
+    };
+    if (band != null && decorated != null) {
+      _drawDecorations(
+        canvas,
+        style,
+        band,
+        decorated,
+        SvgTextDecorations.under,
+        bounds,
+        solid,
+      );
+    }
+    for (final (index, paint) in passes.indexed) {
+      if (index > 0) (paragraph, owned) = paragraphIn(_inkOf(paint));
+      // A gradient or pattern is laid over the glyphs in user space: the
+      // glyphs are drawn moved to their place, which would move it too.
+      final shader = paint.shader;
+      if (shader != null) canvas.saveLayer(null, ui.Paint());
+      canvas
+        ..save()
+        ..transform(placed.matrix)
+        ..drawParagraph(paragraph, placed.at)
+        ..restore();
+      if (owned) paragraph.dispose();
+      if (shader == null) continue;
+      canvas
+        ..drawPaint(
+          ui.Paint()
+            ..shader = shader
+            ..color = paint.color
+            ..blendMode = ui.BlendMode.srcIn,
+        )
+        ..restore();
+    }
+    if (passes.isEmpty && owned) paragraph.dispose();
+    if (band == null || decorated == null) return;
+    _drawDecorations(
+      canvas,
+      style,
+      band,
+      decorated,
+      DecorationLine.lineThrough,
+      bounds,
+      solid,
+    );
+  }
+
+  /// The fill and stroke of [style], in the order its `paint-order` gives.
+  List<ui.Paint> _passes(ComputedStyle style, ui.Rect bounds) {
     final fill = host.paintFor(
       style,
       Prop.fill,
@@ -1519,91 +1558,78 @@ final class SvgTextLayout {
         _ => ui.StrokeJoin.miter,
       };
     final strokeFirst = _strokeFirst(style);
-    final passes = switch (solid) {
-      final only? => [only],
-      null => [
-        if (strokeFirst) ?stroke,
-        ?fill,
-        if (!strokeFirst) ?stroke,
-      ],
-    };
-    for (final paint in passes) {
-      // A gradient or pattern is laid over the glyphs in user space: the
-      // glyphs are drawn moved to their place, which would move it too.
-      final shader = paint.shader;
-      final ink = switch (shader) {
-        null => paint,
-        _ =>
-          ui.Paint()
-            ..style = paint.style
-            ..strokeWidth = paint.strokeWidth
-            ..strokeJoin = paint.strokeJoin,
-      };
-      if (shader != null) canvas.saveLayer(null, ui.Paint());
-      final unit = run.unit;
-      final (paragraph, owned) = switch (unit) {
-        null => _inkedParagraph(run, style, styler, spacing, ink),
-        _ => (_inRun(unit, run, styler, ink), true),
-      };
-      // The text engine draws the glyphs on the whole pixel nearest its
-      // first baseline, which the canvas then rounds again; drawn from
-      // there, they stand on the device pixel nearest their own baseline.
-      final drawnBaseline = (paragraph.alphabeticBaseline + 0.5)
-          .floorToDouble();
-      final shift = _baselineShift(style, paragraph);
-      final drop = drawnBaseline - shift;
-      // The text engine puts half of the letter spacing before each glyph;
-      // SVG puts all of it after.
-      final lead = switch (unit) {
-        null => (style.letterSpacing + spacing) / 2,
-        // From its unit's paragraph, where the run's first character
-        // stands in it.
-        _ => style.letterSpacing / 2 + first.inkLeft,
-      };
-      final rotated = first.rotate != 0;
-      canvas.save();
-      if (first.vertical) {
-        _placeVertical(
-          canvas,
-          first,
-          paragraph,
-          style,
-          lead,
-          paragraph.alphabeticBaseline - shift,
-        );
-      } else {
-        canvas.translate(first.left, first.top - first.shift);
-        if (rotated) canvas.rotate(first.rotate * math.pi / 180);
-        if (first.scale != 1) canvas.scale(first.scale, 1);
-        canvas.drawParagraph(paragraph, ui.Offset(-lead, -drop));
-      }
-      canvas.restore();
-      if (owned) paragraph.dispose();
-      if (shader == null) continue;
-      canvas
-        ..drawPaint(
-          ui.Paint()
-            ..shader = shader
-            ..color = paint.color
-            ..blendMode = ui.BlendMode.srcIn,
-        )
-        ..restore();
-    }
+    return [
+      if (strokeFirst) ?stroke,
+      ?fill,
+      if (!strokeFirst) ?stroke,
+    ];
   }
 
-  /// Draws the character [glyph] of vertical text: turned on its side
-  /// with its central baseline on the line, or upright, centred on the
+  /// The paint glyphs are drawn with for [paint]: without its gradient or
+  /// pattern, which is laid over them in user space.
+  static ui.Paint _inkOf(ui.Paint paint) => switch (paint.shader) {
+    null => paint,
+    _ =>
+      ui.Paint()
+        ..style = paint.style
+        ..strokeWidth = paint.strokeWidth
+        ..strokeJoin = paint.strokeJoin,
+  };
+
+  /// Where [run] is drawn: the map from its own space to user space, and
+  /// where its paragraph stands in its own space, the run's first
+  /// character at its origin.
+  _Placement _placement(
+    _Run run,
+    ComputedStyle style,
+    ui.Paragraph paragraph,
+    double spacing,
+  ) {
+    final first = run.glyphs.first;
+    // The text engine draws the glyphs on the whole pixel nearest its
+    // first baseline, which the canvas then rounds again; drawn from
+    // there, they stand on the device pixel nearest their own baseline.
+    final drawnBaseline = (paragraph.alphabeticBaseline + 0.5).floorToDouble();
+    final shift = _baselineShift(style, paragraph);
+    // The text engine puts half of the letter spacing before each glyph;
+    // SVG puts all of it after.
+    final lead = switch (run.unit) {
+      null => (style.letterSpacing + spacing) / 2,
+      // From its unit's paragraph, where the run's first character
+      // stands in it.
+      _ => style.letterSpacing / 2 + first.inkLeft,
+    };
+    if (first.vertical) {
+      return _placeVertical(
+        first,
+        paragraph,
+        style,
+        lead,
+        paragraph.alphabeticBaseline - shift,
+      );
+    }
+    final matrix = SvgAffine.translation(first.left, first.top - first.shift);
+    if (first.rotate != 0) matrix.rotate(first.rotate * math.pi / 180);
+    if (first.scale != 1) matrix.scale(first.scale, 1);
+    return (
+      matrix: matrix.storage,
+      at: ui.Offset(-lead, shift - drawnBaseline),
+      lead: lead,
+    );
+  }
+
+  /// Where the character [glyph] of vertical text is drawn: turned on its
+  /// side with its central baseline on the line, or upright, centred on the
   /// line, the top of its em at its place.
-  void _placeVertical(
-    ui.Canvas canvas,
+  _Placement _placeVertical(
     _Glyph glyph,
     ui.Paragraph paragraph,
     ComputedStyle style,
     double lead,
     double drop,
   ) {
-    canvas.translate(glyph.left, glyph.top);
-    if (glyph.rotate != 0) canvas.rotate(glyph.rotate * math.pi / 180);
+    final matrix = SvgAffine.translation(glyph.left, glyph.top);
+    if (glyph.rotate != 0) matrix.rotate(glyph.rotate * math.pi / 180);
     final metrics = paragraph.computeLineMetrics();
     final ascent = switch (metrics.isEmpty) {
       true => style.fontSize * 0.8,
@@ -1622,22 +1648,156 @@ final class SvgTextLayout {
         final font? => (ascent - descent - font.ascent + font.descent) / 2,
         null => 0.0,
       };
-      canvas.drawParagraph(
-        paragraph,
-        ui.Offset(
+      return (
+        matrix: matrix.storage,
+        at: ui.Offset(
           -lead - glyph.width / 2 + across,
           style.fontSize * 0.88 - paragraph.alphabeticBaseline - glyph.shift,
         ),
+        lead: lead,
       );
-      return;
     }
-    canvas.rotate(math.pi / 2);
-    if (glyph.scale != 1) canvas.scale(glyph.scale, 1);
+    matrix.rotate(math.pi / 2);
+    if (glyph.scale != 1) matrix.scale(glyph.scale, 1);
     final central = (ascent - descent) / 2;
-    canvas.drawParagraph(
-      paragraph,
-      ui.Offset(-lead, -drop + central - glyph.shift),
+    return (
+      matrix: matrix.storage,
+      at: ui.Offset(-lead, -drop + central - glyph.shift),
+      lead: lead,
     );
+  }
+
+  /// The element whose paints draw the `text-decoration` lines along the
+  /// characters of [element], and every line asked for by it and the
+  /// elements around it, inside the `<text>` or out: as Chrome draws them,
+  /// all in the paints of the nearest of them that asks for any; `null`
+  /// when none does.
+  (int, int)? _decoratingBox(int element) {
+    var box = DocumentArena.noNode;
+    var lines = 0;
+    for (
+      var cursor = element;
+      cursor != DocumentArena.noNode;
+      cursor = _arena.parentIdx[cursor]
+    ) {
+      if (!_arena.isElement(cursor)) continue;
+      final own = host.styleOf(cursor).decorationLine;
+      if (own == 0) continue;
+      if (box == DocumentArena.noNode) box = cursor;
+      lines |= own;
+    }
+    return switch (box) {
+      DocumentArena.noNode => null,
+      _ => (box, lines),
+    };
+  }
+
+  /// Where the lines of [run] go: the map from the space of its line to
+  /// user space, its extent there, its first character at 0, its baseline
+  /// and its font's ascent. Down a vertical line, an upright character's
+  /// lines run along the line, as those of characters turned on their side.
+  _Band _band(
+    _Run run,
+    ComputedStyle style,
+    ui.Paragraph paragraph,
+    _Placement placed,
+  ) {
+    final first = run.glyphs.first;
+    final metrics = paragraph.computeLineMetrics();
+    final ascent = switch (host.text?.fontExtent(style)) {
+      final font? => font.ascent,
+      null => switch (metrics) {
+        [] => style.fontSize * 0.8,
+        [final line, ...] => line.ascent,
+      },
+    };
+    if (first.upright) {
+      final descent = switch (host.text?.fontExtent(style)) {
+        final font? => font.descent,
+        null => switch (metrics) {
+          [] => style.fontSize * 0.2,
+          [final line, ...] => line.descent,
+        },
+      };
+      return (
+        matrix: _lineFrame(first),
+        left: 0,
+        right: first.advance,
+        baseline: (ascent - descent) / 2 - first.shift,
+        ascent: ascent,
+      );
+    }
+    final origin = placed.at.dx + placed.lead;
+    var (left, right) = (origin, origin);
+    if (run.unit == null) {
+      var width = 0.0;
+      for (final glyph in run.glyphs) {
+        width += glyph.advance + glyph.spacing;
+      }
+      right = origin + width / first.scale;
+    } else {
+      var low = double.infinity;
+      var high = double.negativeInfinity;
+      for (final glyph in run.glyphs) {
+        low = math.min(low, glyph.inkLeft);
+        high = math.max(high, glyph.inkLeft + glyph.advance);
+      }
+      left = origin + low - first.inkLeft;
+      right = origin + high - first.inkLeft;
+    }
+    return (
+      // Down a vertical line they run along it, characters turned or not.
+      matrix: switch (first.vertical) {
+        true => _lineFrame(first),
+        false => placed.matrix,
+      },
+      left: left,
+      right: right,
+      baseline:
+          placed.at.dy + (paragraph.alphabeticBaseline + 0.5).floorToDouble(),
+      ascent: ascent,
+    );
+  }
+
+  /// The space of the vertical line [glyph] stands on, turned so the line
+  /// runs across it, from the glyph's place.
+  static Float64List _lineFrame(_Glyph glyph) {
+    final frame = SvgAffine.translation(glyph.left, glyph.top)
+      ..rotate(math.pi / 2);
+    if (glyph.scale != 1) frame.scale(glyph.scale, 1);
+    return frame.storage;
+  }
+
+  /// Draws the lines of the kinds [kinds] the decorating box [decorated]
+  /// draws along [band], filled and stroked with the paints of the box.
+  void _drawDecorations(
+    ui.Canvas canvas,
+    ComputedStyle style,
+    _Band band,
+    (int, int) decorated,
+    int kinds,
+    ui.Rect bounds,
+    ui.Paint? solid,
+  ) {
+    final (box, lines) = decorated;
+    final path = SvgTextDecorations.outline(
+      lines: lines,
+      kinds: kinds,
+      left: band.left,
+      right: band.right,
+      baseline: band.baseline,
+      fontSize: style.fontSize,
+      ascent: band.ascent,
+      matrix: band.matrix,
+    );
+    if (path == null) return;
+    final passes = switch (solid) {
+      final only? => [only],
+      null => _passes(host.styleOf(box), bounds),
+    };
+    for (final paint in passes) {
+      canvas.drawPath(path, paint);
+    }
   }
 
   bool _strokeFirst(ComputedStyle style) {

@@ -5,12 +5,9 @@ import 'dart:ui' as ui;
 /// ascent and descent of its line.
 typedef SvgShape = ({List<double> advances, double ascent, double descent});
 
-/// What a run of text is drawn with besides its string and style: its
-/// decoration lines and their colour, the letter spacing it adds and the
-/// paint of its glyphs.
+/// What a run of text is drawn with besides its string and style: the
+/// letter spacing it adds and the paint of its glyphs.
 typedef SvgInkKey = (
-  int lines,
-  int decorationColor,
   double extraSpacing,
   int color,
   ui.PaintingStyle paintingStyle,

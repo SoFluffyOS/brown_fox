@@ -622,5 +622,23 @@ void main() {
         expect(top, inInclusiveRange(12, 14));
       },
     );
+
+    test('text-decoration lines of the elements around the text are drawn '
+        'in the paints of the nearest that asks for any, filled and '
+        'stroked as its glyphs would be', () async {
+      final px = await renderSvg(
+        svg(
+          '<g text-decoration="underline" fill="#00f">'
+          '<text x="10" y="20" font-size="10" fill="#f00">a b</text></g>'
+          '<text x="10" y="35" font-size="10" fill="none" stroke="#008000" '
+          'stroke-width="2" text-decoration="line-through">a b</text>',
+        ),
+        height: 40,
+      );
+      // Under the space: the underline, in the blue of the <g>.
+      expect(px.at(25, 21), 0xFF0000FF);
+      // The line-through, stroked green, a third of the way up.
+      expect(px.near(25, 32, 0xFF008000, tolerance: 40), isTrue);
+    });
   });
 }
