@@ -20,11 +20,35 @@ abstract final class FirstLineStyles {
     int block,
     List<int> items,
   ) {
+    final layers = _layers(engine, block, items);
+    if (layers.isEmpty) return null;
+    // The outermost block's line is around the inner ones'.
+    return _restyler(engine, block, layers.reversed.toList());
+  }
+
+  /// The `::first-line` styles of the first line of the run of [items] in
+  /// [block], the outermost block's first, whose boxes stand around the
+  /// line; none when the run does not start the block.
+  static List<ComputedStyle> lineStylesOf(
+    LayoutEngine engine,
+    int block,
+    List<int> items,
+  ) => [
+    for (final (_, line) in _layers(engine, block, items).reversed) line,
+  ];
+
+  /// The blocks whose first line the run of [items] in [block] starts, each
+  /// with its `::first-line` style, innermost first.
+  static List<(ComputedStyle, ComputedStyle)> _layers(
+    LayoutEngine engine,
+    int block,
+    List<int> items,
+  ) {
     final styles = engine.styles;
-    if (!styles.hasFirstLines || items.isEmpty) return null;
+    if (!styles.hasFirstLines || items.isEmpty) return const [];
     final arena = engine.arena;
-    if (!_anyAround(engine, block)) return null;
-    if (!_startsBlock(engine, block, items.first)) return null;
+    if (!_anyAround(engine, block)) return const [];
+    if (!_startsBlock(engine, block, items.first)) return const [];
     final layers = <(ComputedStyle, ComputedStyle)>[];
     var holder = block;
     while (holder != DocumentArena.noNode && arena.isElement(holder)) {
@@ -40,9 +64,16 @@ abstract final class FirstLineStyles {
       if (!passesUp) break;
       holder = parent;
     }
-    if (layers.isEmpty) return null;
-    // The outermost block's line is around the inner ones'.
-    final outermostFirst = layers.reversed.toList();
+    return layers;
+  }
+
+  static FirstLineRestyle _restyler(
+    LayoutEngine engine,
+    int block,
+    List<(ComputedStyle, ComputedStyle)> outermostFirst,
+  ) {
+    final styles = engine.styles;
+    final arena = engine.arena;
     final known = Map<ComputedStyle, ComputedStyle>.identity();
     final byNode = <int, ComputedStyle>{};
     return (style, node) {

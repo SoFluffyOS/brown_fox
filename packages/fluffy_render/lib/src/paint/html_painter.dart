@@ -6,6 +6,7 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/document/document.dart';
 import 'package:fluffy_render/src/interaction/selection/selection.dart';
+import 'package:fluffy_render/src/layout/first_line_styles.dart';
 import 'package:fluffy_render/src/layout/layout.dart';
 import 'package:fluffy_render/src/layout/transform_style.dart';
 import 'package:fluffy_render/src/paint/background_painter.dart';
@@ -2042,6 +2043,7 @@ final class HtmlPainter {
       ),
       null => const <ui.Rect>[],
     };
+    _paintFirstLineBackgrounds(canvas, run, left, textTop);
     if (selected.isNotEmpty) canvas.save();
     for (final rect in selected) {
       canvas.clipRect(rect, clipOp: ui.ClipOp.difference);
@@ -2063,6 +2065,63 @@ final class HtmlPainter {
       _paintBrokenInLine(canvas, run, index, left, top);
     }
     _paintInlineOutlines(canvas, run, left, textTop);
+  }
+
+  /// Paints the backgrounds of the `::first-line` boxes around the first
+  /// line of [run], under its text and inline boxes, as Chrome paints the
+  /// box of that line: from its first glyph to its last, as tall as the
+  /// content area of the line's font around its baseline.
+  void _paintFirstLineBackgrounds(
+    ui.Canvas canvas,
+    InlineRun run,
+    double left,
+    double top,
+  ) {
+    if (!_engine.styles.hasFirstLines) return;
+    final lines = [
+      for (final line in FirstLineStyles.lineStylesOf(
+        _engine,
+        run.block,
+        run.items,
+      ))
+        if (line.backgroundColor >> 24 != 0 && line.isVisible) line,
+    ];
+    if (lines.isEmpty) return;
+    final paragraph = _engine.inline.paragraphFor(run);
+    if (paragraph.numberOfLines == 0) return;
+    var end = paragraph.getLineBoundary(const ui.TextPosition(offset: 0)).end;
+    // The spaces the line wraps after are outside its box.
+    if (paragraph case LaidParagraph(:final text)) {
+      while (end > 0 &&
+          end <= text.length &&
+          (text.codeUnitAt(end - 1) == 0x20 ||
+              text.codeUnitAt(end - 1) == 0x200B)) {
+        end--;
+      }
+    }
+    final boxes = _withoutHangingSpaces(
+      paragraph,
+      paragraph.getBoxesForRange(0, end),
+    );
+    final metrics = paragraph.getLineMetricsAt(0);
+    if (boxes.isEmpty || metrics == null) return;
+    var from = boxes.first.left;
+    var to = boxes.first.right;
+    for (final box in boxes) {
+      from = math.min(from, box.left);
+      to = math.max(to, box.right);
+    }
+    for (final line in lines) {
+      final area = _engine.text.freshBoxes.contentArea(line);
+      final rect = _decoration.roundedBox(
+        line,
+        left + from,
+        top + metrics.baseline - area.ascent,
+        to - from,
+        area.ascent + area.descent,
+      );
+      _decoration.paintBackground(canvas, line, rect);
+    }
   }
 
   /// Outlines the inline boxes of [run] that have one, each piece of a box

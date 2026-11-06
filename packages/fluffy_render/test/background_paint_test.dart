@@ -541,6 +541,21 @@ void main() {
       kept.dispose();
     },
   );
+
+  test('a ::first-line background is painted behind the first line\'s '
+      'text, as tall as its font', () async {
+    final px = await render(
+      '<p id="p" style="width:60px;font:10px/20px Ahem;margin:0">'
+      'aa bb cc</p>',
+      css: '#p::first-line { background: #00ff00 }',
+    );
+    // Between the words of the first line, inside its font's height.
+    expect(px.at(25, 10), nearColor(0xFF00FF00));
+    // Past the line's last glyph, above the font, and on the next line.
+    expect(px.at(55, 10), nearColor(0xFFFFFFFF));
+    expect(px.at(25, 2), nearColor(0xFFFFFFFF));
+    expect(px.at(25, 30), nearColor(0xFFFFFFFF));
+  });
 }
 
 bool green1(int c) => ((c >> 8) & 0xFF) > 200 && ((c >> 16) & 0xFF) < 60;
