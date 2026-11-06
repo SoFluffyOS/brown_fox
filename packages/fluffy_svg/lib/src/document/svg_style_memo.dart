@@ -4,16 +4,19 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_svg/src/render/render.dart';
 
-/// The styles the cascade gave the elements of standalone documents that
-/// have no sheets of their own, kept by where each element stands: its
-/// name, the attributes that can reach its style, and the same of each of
-/// its ancestors. Without author rules an element's style follows from
+/// The styles the cascade gave the elements of standalone documents, kept
+/// by where each element stands: its name, the attributes that can reach
+/// its style, and the same of each of its ancestors, under the sheets of
+/// the document. Without author rules an element's style follows from
 /// those alone (the user-agent rules read names and a few attributes,
 /// presentation attributes and `style` set the rest, and the parent's
 /// style is the same for the same ancestors), so a document whose every
 /// element stands where one styled before stood is styled without a
 /// cascade, as icons of a set, which repeat the same root and the same
-/// few kinds of shapes.
+/// few kinds of shapes. So it is under sheets whose selectors read only
+/// names, ids, classes, ancestors and states (see [remembersUnder]), with
+/// ids and classes then told apart, as a badge that carries its own small
+/// sheet.
 final class SvgStyleMemo {
   SvgStyleMemo(this.atoms, this.pool)
     : _ignored = {
@@ -24,7 +27,9 @@ final class SvgStyleMemo {
       _href = atoms.intern('href'),
       _xlinkHref = atoms.intern('xlink:href'),
       _dir = atoms.intern('dir'),
-      _svg = atoms.intern('svg');
+      _svg = atoms.intern('svg'),
+      _id = atoms.intern('id'),
+      _class = atoms.intern('class');
 
   final AtomTable atoms;
   final StylePool pool;
@@ -77,6 +82,22 @@ final class SvgStyleMemo {
   final int _xlinkHref;
   final int _dir;
   final int _svg;
+  final int _id;
+  final int _class;
+
+  /// What in a sheet may read more of an element than its path: siblings
+  /// (`+`, `~` and the structural pseudo-classes), children (`:empty`,
+  /// `:has`), attributes the path leaves out (`[`), and at-rules, which
+  /// may ask about what the picture is drawn in.
+  static final RegExp _beyondPath = RegExp(
+    r'[+~\[@]|nth|first|last|only|empty|has\(|of-type',
+    caseSensitive: false,
+  );
+
+  /// Whether elements styled under [sheets] can be remembered by where
+  /// they stand.
+  static bool remembersUnder(List<String> sheets) =>
+      !sheets.any(_beyondPath.hasMatch);
 
   final Map<String, int> _paths = {};
   final List<int> _styles = [];
@@ -97,30 +118,48 @@ final class SvgStyleMemo {
 
   /// Gives every element and text of [arena], a freshly parsed document,
   /// the style an element in its place was given, under the author rules
-  /// [scope] names, and returns where the styles of the copies of its
-  /// elements are kept. Returns `null`, having set some styles or none,
-  /// when an element stands where none stood or the document is one the
-  /// memo cannot speak for.
-  SvgInstanceStyles? fill(DocumentArena arena, String scope) =>
-      _walk(arena, scope, false);
+  /// [scope] names and the document's own [sheets], and returns where the
+  /// styles of the copies of its elements are kept. Returns `null`, having
+  /// set some styles or none, when an element stands where none stood or
+  /// the document is one the memo cannot speak for.
+  SvgInstanceStyles? fill(
+    DocumentArena arena,
+    String scope, {
+    List<String> sheets = const [],
+  }) => _walk(arena, scope, sheets, false);
 
-  /// Keeps the styles the cascade gave the elements of [arena], and
-  /// returns where the styles of the copies of its elements are kept.
-  SvgInstanceStyles? learn(DocumentArena arena, String scope) {
+  /// Keeps the styles the cascade gave the elements of [arena] under
+  /// [scope] and [sheets], and returns where the styles of the copies of
+  /// its elements are kept.
+  SvgInstanceStyles? learn(
+    DocumentArena arena,
+    String scope, {
+    List<String> sheets = const [],
+  }) {
     if (_paths.length > _maxPaths) {
       _paths.clear();
       _styles.clear();
       _instances.clear();
       _generation++;
     }
-    return _walk(arena, scope, true);
+    return _walk(arena, scope, sheets, true);
   }
 
-  _Instances? _walk(DocumentArena arena, String scope, bool learn) {
+  _Instances? _walk(
+    DocumentArena arena,
+    String scope,
+    List<String> sheets,
+    bool learn,
+  ) {
     if (!arena.isLinear || arena.length == 0) return null;
+    if (!remembersUnder(sheets)) return null;
+    final authored = sheets.isNotEmpty;
     final length = arena.length;
     final paths = Int32List(length);
-    final root = _pathOf(scope, learn);
+    final root = _pathOf(switch (authored) {
+      true => '$scope\u0000${sheets.join('\u0000')}',
+      false => scope,
+    }, learn);
     if (root < 0) return null;
     paths[0] = root;
     final key = StringBuffer();
@@ -151,7 +190,7 @@ final class SvgStyleMemo {
         slot = arena.attrNext[slot]
       ) {
         final name = arena.attrName[slot];
-        if (!_reaches(tag, name)) continue;
+        if (!_reaches(tag, name, authored)) continue;
         final value = arena.attributeAt(slot);
         // `dir="auto"` takes its direction from the text.
         if (name == _dir && value.trim().toLowerCase() == 'auto') {
@@ -179,9 +218,10 @@ final class SvgStyleMemo {
   }
 
   /// Whether the attribute [name] of an element named [tag] can reach its
-  /// style: an `<svg>`'s size is a presentation attribute, and a link's
-  /// target makes it a `:link`.
-  bool _reaches(int tag, int name) {
+  /// style: an `<svg>`'s size is a presentation attribute, a link's
+  /// target makes it a `:link`, and author rules match ids and classes.
+  bool _reaches(int tag, int name, bool authored) {
+    if (authored && (name == _id || name == _class)) return true;
     if (name == _width || name == _height) return tag == _svg;
     if (name == _href || name == _xlinkHref) return tag == Atoms.a;
     return !_ignored.contains(name);

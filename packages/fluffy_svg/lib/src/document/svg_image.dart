@@ -174,20 +174,20 @@ final class SvgImage {
       return engine;
     }
 
-    // A document with no sheet of its own whose elements all stand where
-    // elements of one styled before stood takes their styles, and those of
+    // A document whose elements all stand where elements of one styled
+    // before under the same sheets stood takes their styles, and those of
     // the copies its `<use>` elements show; the cascade runs only if
     // drawing meets a copy styled no other time.
-    final remembers = sheets.isEmpty;
+    final remembers = SvgStyleMemo.remembersUnder(sheets);
     final remembered = switch (remembers) {
-      true => memo.fill(arena, rootColor),
+      true => memo.fill(arena, rootColor, sheets: sheets),
       false => null,
     };
     StyleEngine? engine;
     var instances = remembered;
     if (remembered == null) {
       engine = cascade();
-      if (remembers) instances = memo.learn(arena, rootColor);
+      if (remembers) instances = memo.learn(arena, rootColor, sheets: sheets);
     }
     final box = svgViewBox(arena, root);
     double? attribute(int name) {

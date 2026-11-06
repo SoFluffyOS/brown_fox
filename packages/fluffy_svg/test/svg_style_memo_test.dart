@@ -17,24 +17,40 @@ DocumentArena _parse(SvgStyleMemo memo, String source) {
 
 /// The style of each node of [arena] after the cascade [SvgImage.parse]
 /// runs, over [memo]'s pool.
-List<int> _cascade(SvgStyleMemo memo, DocumentArena arena, String scope) {
+List<int> _cascade(
+  SvgStyleMemo memo,
+  DocumentArena arena,
+  String scope, {
+  List<String> sheets = const [],
+}) {
   final engine = StyleEngine(arena, pool: memo.pool, sharedAtoms: true)
     ..styleOnDemand = false
     ..sharesStylesAcrossDocuments = true;
   if (scope.isNotEmpty) engine.addAuthorSheet('svg { color: #$scope }');
+  for (final sheet in sheets) {
+    engine.addAuthorSheet(sheet);
+  }
   engine.resolveAll();
   return [for (var node = 0; node < arena.length; node++) arena.styleId[node]];
 }
 
 /// Whether [later], parsed after [earlier] was styled by the cascade and
 /// remembered, is given from the memo the styles the cascade gives it.
-void _expectSameStyles(String earlier, String later, {String scope = ''}) {
+void _expectSameStyles(
+  String earlier,
+  String later, {
+  String scope = '',
+  List<String> sheets = const [],
+  bool filled = true,
+}) {
   final memo = SvgStyleMemo(documentAtoms(), StylePool());
   final first = _parse(memo, earlier);
-  _cascade(memo, first, scope);
-  memo.learn(first, scope);
+  _cascade(memo, first, scope, sheets: sheets);
+  memo.learn(first, scope, sheets: sheets);
   final second = _parse(memo, later);
-  expect(memo.fill(second, scope), isNotNull, reason: later);
+  final remembers = memo.fill(second, scope, sheets: sheets) != null;
+  expect(remembers, filled, reason: later);
+  if (!remembers) return;
   final remembered = [
     for (var node = 0; node < second.length; node++)
       switch (second.isElement(node) || second.tagAtom[node] == Atoms.text) {
@@ -42,7 +58,7 @@ void _expectSameStyles(String earlier, String later, {String scope = ''}) {
         false => -1,
       },
   ];
-  final cascaded = _cascade(memo, second, scope);
+  final cascaded = _cascade(memo, second, scope, sheets: sheets);
   for (var node = 0; node < second.length; node++) {
     if (remembered[node] < 0) continue;
     expect(
@@ -151,6 +167,90 @@ void main() {
         final source = file.readAsStringSync();
         if (source.contains('<style')) continue;
         _expectSameStyles(source, source);
+      }
+    });
+  });
+
+  group('a document with a sheet of its own', () {
+    test('like one styled before under the same sheet is styled without a '
+        'cascade', () {
+      const badge =
+          '$_svg width="20" height="20"><style>a:hover #l{fill:red}.k{fill:'
+          'blue}</style><a href="#x"><rect id="l" width="9" height="9"/>'
+          '<rect class="k" x="9" width="9" height="9"/></a></svg>';
+      SvgImage.parse(badge);
+      final before = SvgImage.cascades;
+      expect(SvgImage.parse(badge), isNotNull);
+      expect(
+        SvgImage.parse(badge.replaceAll('width="9"', 'width="8"')),
+        isNotNull,
+      );
+      expect(SvgImage.cascades, before);
+      // Another sheet is another set of styles.
+      SvgImage.parse(badge.replaceFirst('fill:red', 'fill:lime'));
+      expect(SvgImage.cascades, before + 1);
+    });
+
+    test('is given the styles the cascade gives it, ids and classes '
+        'told apart', () {
+      const sheet =
+          '#a { fill: red } .b rect { stroke: blue } g > .c { opacity: .5 } '
+          'a:hover rect { fill: lime } rect:not(.b) { stroke-width: 3 }';
+      const root = '$_svg viewBox="0 0 10 10"><style>$sheet</style>';
+      const earlier =
+          '$root<g class="b"><rect id="a"/><rect class="c"/></g>'
+          '<a href="#x"><rect/></a></svg>';
+      _expectSameStyles(earlier, earlier, sheets: [sheet]);
+      // An id or a class no element had before stands nowhere known.
+      for (final later in [
+        earlier.replaceFirst('id="a"', 'id="z"'),
+        earlier.replaceFirst('class="c"', 'class="b"'),
+      ]) {
+        _expectSameStyles(earlier, later, sheets: [sheet], filled: false);
+      }
+      _expectSameStyles(
+        earlier,
+        earlier.replaceFirst('<rect class="c"/>', '<rect class="c" x="4"/>'),
+        sheets: [sheet],
+      );
+    });
+
+    test('is styled by a cascade when its rules read what the path of an '
+        'element does not tell: its siblings, its children, attributes, '
+        'or at-rules', () {
+      for (final sheet in [
+        'rect + rect { fill: red }',
+        'rect ~ rect { fill: red }',
+        'rect:nth-child(2) { fill: red }',
+        'rect:first-child { fill: red }',
+        'rect:last-of-type { fill: red }',
+        'g:empty { fill: red }',
+        'g:has(rect) { fill: red }',
+        '[x] { fill: red }',
+        '@media (min-width: 10px) { rect { fill: red } }',
+      ]) {
+        final source =
+            '$_svg viewBox="0 0 10 10"><style>$sheet</style><g><rect/>'
+            '<rect x="1"/></g></svg>';
+        _expectSameStyles(source, source, sheets: [sheet], filled: false);
+      }
+    });
+
+    test('of the corpus is given the styles the cascade gives it', () {
+      final sources = [
+        for (final set in ['lumide_icons', 'badges', 'illustrations'])
+          for (final entry in Directory(
+            'tool/corpus/$set',
+          ).listSync(recursive: true))
+            if (entry is File && entry.path.endsWith('.svg'))
+              entry.readAsStringSync(),
+      ].where((source) => source.contains('<style'));
+      expect(sources, isNotEmpty);
+      for (final source in sources) {
+        final sheet = RegExp(
+          r'<style[^>]*>([^<]*)</style>',
+        ).firstMatch(source)?.group(1);
+        _expectSameStyles(source, source, sheets: [sheet ?? '']);
       }
     });
   });
