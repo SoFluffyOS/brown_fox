@@ -74,6 +74,61 @@ final class MarkdownSourceMap {
     }
   }
 
+  /// The innermost block element whose Markdown holds [offset], such as the
+  /// paragraph, heading, list item, table cell or code block an editor's
+  /// cursor stands in, or [DocumentArena.noNode] between blocks.
+  int blockAt(int offset) {
+    for (
+      var cursor = nodeAt(offset);
+      cursor != DocumentArena.noNode;
+      cursor = arena.parentIdx[cursor]
+    ) {
+      final tag = arena.tagAtom[cursor];
+      if (tag == Atoms.body || tag == Atoms.html) break;
+      final isBlock = arena.isElement(cursor) && _blocks.contains(tag);
+      if (isBlock && rangeOf(cursor) != null) return cursor;
+    }
+    return DocumentArena.noNode;
+  }
+
+  static const Set<int> _blocks = {
+    Atoms.p,
+    Atoms.h1,
+    Atoms.h2,
+    Atoms.h3,
+    Atoms.h4,
+    Atoms.h5,
+    Atoms.h6,
+    Atoms.blockquote,
+    Atoms.ul,
+    Atoms.ol,
+    Atoms.li,
+    Atoms.pre,
+    Atoms.hr,
+    Atoms.table,
+    Atoms.tr,
+    Atoms.td,
+    Atoms.th,
+    Atoms.dl,
+    Atoms.dt,
+    Atoms.dd,
+    Atoms.div,
+    Atoms.section,
+    Atoms.article,
+    Atoms.aside,
+    Atoms.nav,
+    Atoms.header,
+    Atoms.footer,
+    Atoms.main,
+    Atoms.figure,
+    Atoms.figcaption,
+    Atoms.address,
+    Atoms.details,
+    Atoms.summary,
+    Atoms.center,
+    Atoms.fieldset,
+  };
+
   /// Whether an element made from no Markdown, such as a `<body>`, holds a
   /// node that holds [offset].
   bool _holdsInside(int element, int offset) {

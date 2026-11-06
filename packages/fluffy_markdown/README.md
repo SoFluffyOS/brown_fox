@@ -21,6 +21,7 @@ final map = document.sourceMap!;
 map.rangeOf(node);          // (start, end) in the Markdown, or null
 map.markdownOf(node);       // the Markdown as written, for copy as Markdown
 map.nodeAt(offset);         // deepest node there, for scroll sync and clicks
+map.blockAt(offset);        // innermost block there, for a cursor highlight
 map.sourceOffset(text, i);  // the offset of a character of a text node
 ```
 
