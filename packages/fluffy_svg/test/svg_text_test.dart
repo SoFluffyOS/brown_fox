@@ -593,5 +593,34 @@ void main() {
       expect(px.at(35, 28), black);
       expect(px.at(15, 18), white);
     });
+
+    test(
+      'an upright CJK character stands with the top of its ideographic '
+      'em at its place, as the vertical origin of CJK fonts has it',
+      () async {
+        const font = '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc';
+        if (!File(font).existsSync()) return;
+        final loader = FontLoader('SvgCjk')
+          ..addFont(
+            Future.value(ByteData.sublistView(File(font).readAsBytesSync())),
+          );
+        await loader.load();
+        final px = await renderSvg(
+          '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">'
+          '<text x="50" y="10" writing-mode="tb" font-family="SvgCjk" '
+          'font-size="40">\u65E5</text></svg>',
+        );
+        var top = -1;
+        for (var y = 0; y < 100 && top < 0; y++) {
+          for (var x = 0; x < 100; x++) {
+            if (px.at(x, y) == white) continue;
+            top = y;
+            break;
+          }
+        }
+        // The em's top at 10; the ink of 日 starts 0.09 em below it.
+        expect(top, inInclusiveRange(12, 14));
+      },
+    );
   });
 }

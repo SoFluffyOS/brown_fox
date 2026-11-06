@@ -1592,8 +1592,8 @@ final class SvgTextLayout {
   }
 
   /// Draws the character [glyph] of vertical text: turned on its side
-  /// with its central baseline on the line, or upright, centred on it,
-  /// the top of its em at its place.
+  /// with its central baseline on the line, or upright, centred on the
+  /// line, the top of its em at its place.
   void _placeVertical(
     ui.Canvas canvas,
     _Glyph glyph,
@@ -1614,10 +1614,20 @@ final class SvgTextLayout {
       false => metrics.first.descent,
     };
     if (glyph.upright) {
-      final top = (ascent + descent - style.fontSize) / 2;
+      // Its font's central baseline sits where that of the line's first
+      // font would, the line's alphabetic baselines one, and the top of
+      // its ideographic em, 0.88 em above its baseline, at its place, as
+      // the vertical origin of CJK fonts has it.
+      final across = switch (host.text?.fontExtent(style)) {
+        final font? => (ascent - descent - font.ascent + font.descent) / 2,
+        null => 0.0,
+      };
       canvas.drawParagraph(
         paragraph,
-        ui.Offset(-lead - glyph.width / 2, -top - glyph.shift),
+        ui.Offset(
+          -lead - glyph.width / 2 + across,
+          style.fontSize * 0.88 - paragraph.alphabeticBaseline - glyph.shift,
+        ),
       );
       return;
     }
