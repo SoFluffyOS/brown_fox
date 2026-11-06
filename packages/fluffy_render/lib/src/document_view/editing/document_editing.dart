@@ -1,4 +1,5 @@
 import 'package:fluffy_html/fluffy_html.dart';
+import 'package:fluffy_render/src/document_view/editing/editor_keys.dart';
 import 'package:flutter/widgets.dart';
 
 /// Makes an `HtmlDocumentView` of a document built from another format,
@@ -17,6 +18,7 @@ class DocumentEditing {
     this.caretColor,
     this.selectionColor,
     this.blinks = true,
+    this.commandOf,
   });
 
   /// Called with each change to make in the text.
@@ -40,6 +42,12 @@ class DocumentEditing {
   /// Whether the caret blinks; tests turn it off.
   final bool blinks;
 
+  /// The command a key stands for in the host's keymap, or `null`. When
+  /// set, the keymap's keys select all, copy, cut and paste, in place of
+  /// the platform's; other keys the view leaves, such as undo's, reach the
+  /// host.
+  final EditCommand? Function(KeyEvent event)? commandOf;
+
   @override
   bool operator ==(Object other) =>
       other is DocumentEditing &&
@@ -49,7 +57,8 @@ class DocumentEditing {
       other.autofocus == autofocus &&
       other.caretColor == caretColor &&
       other.selectionColor == selectionColor &&
-      other.blinks == blinks;
+      other.blinks == blinks &&
+      other.commandOf == commandOf;
 
   @override
   int get hashCode => Object.hash(
@@ -60,5 +69,6 @@ class DocumentEditing {
     caretColor,
     selectionColor,
     blinks,
+    commandOf,
   );
 }

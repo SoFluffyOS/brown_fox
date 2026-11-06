@@ -302,7 +302,14 @@ class _DocumentEditorState extends State<DocumentEditor>
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (_input.isComposing) return KeyEventResult.ignored;
-    final key = EditorKey.of(event);
+    final commandOf = widget.editing.commandOf;
+    final repeats = event is KeyDownEvent || event is KeyRepeatEvent;
+    final command = switch (commandOf) {
+      final read? when repeats => read(event),
+      _ => null,
+    };
+    final key =
+        command?.key ?? EditorKey.of(event, commands: commandOf == null);
     if (key == null) return KeyEventResult.ignored;
     final handled = switch (key) {
       MoveKey(:final move, :final extend) => _move(move, extend: extend),

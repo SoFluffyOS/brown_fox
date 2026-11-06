@@ -7,8 +7,10 @@ sealed class EditorKey {
   const EditorKey();
 
   /// The action of [event], or `null` for a key the view leaves to what is
-  /// around it, or to the input method, which types characters.
-  static EditorKey? of(KeyEvent event) {
+  /// around it, or to the input method, which types characters. Without
+  /// [commands], the keys of select all, copy, cut and paste are left too,
+  /// for a host whose keymap names them.
+  static EditorKey? of(KeyEvent event, {bool commands = true}) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) return null;
     final keyboard = HardwareKeyboard.instance;
     final mac = defaultTargetPlatform == TargetPlatform.macOS;
@@ -55,13 +57,33 @@ sealed class EditorKey {
         false => const SplitKey(),
       },
       LogicalKeyboardKey.tab => IndentKey(outdent: shift),
-      LogicalKeyboardKey.keyA when command => const SelectAllKey(),
-      LogicalKeyboardKey.keyC when command => const CopyKey(cut: false),
-      LogicalKeyboardKey.keyX when command => const CopyKey(cut: true),
-      LogicalKeyboardKey.keyV when command => const PasteKey(),
+      LogicalKeyboardKey.keyA when command && commands => const SelectAllKey(),
+      LogicalKeyboardKey.keyC when command && commands => const CopyKey(
+        cut: false,
+      ),
+      LogicalKeyboardKey.keyX when command && commands => const CopyKey(
+        cut: true,
+      ),
+      LogicalKeyboardKey.keyV when command && commands => const PasteKey(),
       _ => null,
     };
   }
+}
+
+/// What a host's keymap may bind for an editable document view: its own
+/// keys for them are then the keymap's.
+enum EditCommand {
+  selectAll,
+  copy,
+  cut,
+  paste;
+
+  EditorKey get key => switch (this) {
+    selectAll => const SelectAllKey(),
+    copy => const CopyKey(cut: false),
+    cut => const CopyKey(cut: true),
+    paste => const PasteKey(),
+  };
 }
 
 final class MoveKey extends EditorKey {

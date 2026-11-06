@@ -17,6 +17,7 @@ class _Host extends StatefulWidget {
     this.onLink,
     this.slotBuilder,
     this.format = const MarkdownFormat(),
+    this.commandOf,
   });
 
   final String markdown;
@@ -24,6 +25,7 @@ class _Host extends StatefulWidget {
   final void Function(String href)? onLink;
   final HtmlSlotBuilder? slotBuilder;
   final MarkdownFormat format;
+  final EditCommand? Function(KeyEvent event)? commandOf;
 
   @override
   State<_Host> createState() => _HostState();
@@ -37,6 +39,7 @@ class _HostState extends State<_Host> {
     onChange: _changed,
     onSelectionChanged: (value) => selection = value,
     blinks: false,
+    commandOf: widget.commandOf,
   );
 
   void _changed(SourceChange change) {
@@ -507,6 +510,48 @@ void main() {
     await _key(tester, LogicalKeyboardKey.backspace);
     await _key(tester, LogicalKeyboardKey.backspace);
     expect(_markdown(tester), 'abc\n\ndef');
+  });
+
+  testWidgets('a host keymap names the keys of select all and the clipboard', (
+    tester,
+  ) async {
+    EditCommand? keymap(KeyEvent event) {
+      final keyboard = HardwareKeyboard.instance;
+      final control = keyboard.isControlPressed;
+      return switch (event.logicalKey) {
+        LogicalKeyboardKey.keyK when control => EditCommand.selectAll,
+        LogicalKeyboardKey.insert when control => EditCommand.copy,
+        _ => null,
+      };
+    }
+
+    await tester.pumpWidget(_Host('abc def', commandOf: keymap));
+    await _tapAt(tester, 1);
+    Future<void> withControl(LogicalKeyboardKey key) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(key);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+    }
+
+    await withControl(LogicalKeyboardKey.keyA);
+    expect(_state(tester).selection, (base: 1, extent: 1));
+    await withControl(LogicalKeyboardKey.keyK);
+    expect(_state(tester).selection, (base: 0, extent: 7));
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String?;
+        }
+        return null;
+      },
+    );
+    await withControl(LogicalKeyboardKey.keyC);
+    expect(copied, isNull);
+    await withControl(LogicalKeyboardKey.insert);
+    expect(copied, 'abc def');
   });
 }
 
