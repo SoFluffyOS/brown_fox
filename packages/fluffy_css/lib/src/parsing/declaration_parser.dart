@@ -596,6 +596,13 @@ final class DeclarationParser {
         final number = ValueParser.number(text);
         if (number == null) return null;
         return _wholeNumber(lower, number);
+      case Grammar.integerNone:
+        if (lower == 'none') return CssValue.none;
+        final number = ValueParser.number(text);
+        if (number == null) return null;
+        final whole = _wholeNumber(lower, number);
+        if (whole == null || whole.number < 1) return null;
+        return whole;
       case Grammar.opacity:
         return _opacity(text);
       case Grammar.color:
@@ -813,6 +820,12 @@ final class DeclarationParser {
         };
       case 'container-type':
         return _containerType(lower);
+      case '-webkit-box-orient':
+        return switch (lower) {
+          'inline-axis' => 'horizontal',
+          'block-axis' => 'vertical',
+          _ => null,
+        };
       case 'float' || 'clear':
         return switch (lower) {
           'inline-start' => 'left',
@@ -895,8 +908,7 @@ final class DeclarationParser {
   static String? _displayAlias(String lower) {
     final single = switch (lower) {
       'ruby' || 'ruby-text' || 'math' => 'inline',
-      'flow' || '-webkit-box' => 'block',
-      '-webkit-inline-box' => 'inline-block',
+      'flow' => 'block',
       '-webkit-flex' => 'flex',
       '-webkit-inline-flex' => 'inline-flex',
       'table-column' || 'table-column-group' => 'none',

@@ -276,6 +276,10 @@ gcs.display
 gcs.display.flexItem
 gcs.display.gridItem
 gcs.display.float
+gcs.lineClamp
+stylev.lineClamp.values
+stylev.boxOrient.values
+stylev.display.webkitBox
 gcs.sheet
 gcs.class
 gcs.getPropertyValue

@@ -1,6 +1,6 @@
 {
  "chrome": "Google Chrome 155.0.8059.84",
- "captured": "2026-11-06",
+ "captured": "2026-11-07",
  "results": {
   "ins.beforebegin": "<I#x>",
   "ins.afterbegin": "\"I\"",
@@ -276,6 +276,10 @@
   "gcs.display.flexItem": "[\"block\",\"flex\"]",
   "gcs.display.gridItem": "\"flex\"",
   "gcs.display.float": "\"block\"",
+  "gcs.lineClamp": "[\"flow-root 2 vertical\",\"inline-block 1 vertical\",\"-webkit-box 3 horizontal\",\"block 2 vertical\",\"-webkit-box none vertical\",\"-webkit-box none horizontal\"]",
+  "stylev.lineClamp.values": "[\"2\",\"\",\"\",\"\",\"none\",\"\",\"calc(3)\",\"\"]",
+  "stylev.boxOrient.values": "[\"vertical vertical\",\"horizontal horizontal\",\"inline-axis horizontal\",\"block-axis vertical\",\" horizontal\"]",
+  "stylev.display.webkitBox": "[\"-webkit-box -webkit-box\",\"-webkit-inline-box -webkit-inline-box\"]",
   "gcs.sheet": "\"1px\"",
   "gcs.class": "\"rgb(255, 0, 0)\"",
   "gcs.getPropertyValue": "[\"3px\",\"3px\"]",

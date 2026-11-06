@@ -68,13 +68,19 @@ final class ComputedStyle {
   }
 
   /// The display layout lays the box out by: a table row group is laid out
-  /// as `contents`, its rows sit in the table.
+  /// as `contents`, its rows sit in the table, and a `-webkit-box` as a
+  /// block.
   int get display => switch (keywordOf(Prop.display)) {
     Kw.tableRowGroup ||
     Kw.tableHeaderGroup ||
     Kw.tableFooterGroup => Kw.contents,
+    Kw.webkitBox => Kw.block,
+    Kw.webkitInlineBox => Kw.inlineBlock,
     final other => other,
   };
+
+  /// The lines a vertical `-webkit-box` is cut to, 0 when it cuts none.
+  int get lineClamp => numberOf(Prop.lineClamp).toInt();
 
   /// The display as written, row groups included.
   int get specifiedDisplay => keywordOf(Prop.display);

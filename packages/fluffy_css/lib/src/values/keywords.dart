@@ -268,6 +268,12 @@ abstract final class Kw {
   /// `Prop.tableCaption` set once computed.
   static const int tableCaption = 223;
 
+  /// `display: -webkit-box` and `-webkit-inline-box`, laid out as a block
+  /// and an inline block, or, clamping lines, as `flow-root` and
+  /// `inline-block` once computed.
+  static const int webkitBox = 224;
+  static const int webkitInlineBox = 225;
+
   /// Keyword id by CSS spelling.
   static const Map<String, int> byName = {
     'flat': flat,
@@ -298,6 +304,8 @@ abstract final class Kw {
     'table-footer-group': tableFooterGroup,
     'table-cell': tableCell,
     'table-caption': tableCaption,
+    '-webkit-box': webkitBox,
+    '-webkit-inline-box': webkitInlineBox,
     'grid': grid,
     'inline-grid': inlineGrid,
     'contents': contents,

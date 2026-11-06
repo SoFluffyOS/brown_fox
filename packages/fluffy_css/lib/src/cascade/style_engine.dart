@@ -3902,6 +3902,7 @@ final class StyleEngine implements StyleInvalidation {
       _first[Prop.display] = Kw.inlineBlock * 1.0;
       _first[Prop.replacedInline] = 1;
     }
+    _clampLines();
     if (_kinds[Prop.color] == ValueKind.currentColor) {
       _kinds[Prop.color] = parent.kindOf(Prop.color);
       _first[Prop.color] = parent.numberOf(Prop.color);
@@ -4034,6 +4035,7 @@ final class StyleEngine implements StyleInvalidation {
     if (!outOfFlow && !floated && !item) return;
     final blockified = switch (_first[Prop.display].toInt()) {
       Kw.inline || Kw.inlineBlock => Kw.block,
+      Kw.webkitInlineBox => Kw.webkitBox,
       Kw.inlineFlex => Kw.flex,
       Kw.inlineGrid => Kw.grid,
       Kw.inlineTable => Kw.table,
@@ -4047,6 +4049,7 @@ final class StyleEngine implements StyleInvalidation {
     final wasInline = switch (_first[Prop.display].toInt()) {
       Kw.inline ||
       Kw.inlineBlock ||
+      Kw.webkitInlineBox ||
       Kw.inlineFlex ||
       Kw.inlineGrid ||
       Kw.inlineTable => true,
@@ -4054,6 +4057,24 @@ final class StyleEngine implements StyleInvalidation {
     };
     if (outOfFlow && wasInline) _first[Prop.inlineOrigin] = 1;
     _first[Prop.display] = blockified * 1.0;
+  }
+
+  /// A `-webkit-box` laid out vertically with a `-webkit-line-clamp` is a
+  /// `flow-root` cut after that many lines, an inline one an
+  /// `inline-block`, as Chrome computes them.
+  void _clampLines() {
+    final display = _first[Prop.display].toInt();
+    final box = display == Kw.webkitBox || display == Kw.webkitInlineBox;
+    final clamps =
+        box &&
+        _kinds[Prop.webkitLineClamp] == ValueKind.number &&
+        _first[Prop.webkitBoxOrient].toInt() == Kw.vertical;
+    if (!clamps) return;
+    _first[Prop.lineClamp] = _first[Prop.webkitLineClamp];
+    _first[Prop.display] = switch (display) {
+      Kw.webkitBox => Kw.flowRoot * 1.0,
+      _ => Kw.inlineBlock * 1.0,
+    };
   }
 
   /// Whether [node] is a checkbox or radio button the platform draws, one

@@ -16,6 +16,9 @@ enum Grammar {
   /// A whole number.
   integer,
   integerAuto,
+
+  /// `none` or a whole number of at least one.
+  integerNone,
   opacity,
   color,
   fontSize,
@@ -476,7 +479,19 @@ abstract final class Prop {
   /// that pages cannot name.
   static const int autoSizes = 235;
 
-  static const int count = 236;
+  /// The lines `-webkit-line-clamp` cuts a `-webkit-box` laid out
+  /// vertically to, 0 when it cuts none: a longhand of its own that pages
+  /// cannot name.
+  static const int lineClamp = 236;
+
+  /// `-webkit-line-clamp`: `none` or the lines a vertical `-webkit-box`
+  /// shows.
+  static const int webkitLineClamp = 237;
+
+  /// `-webkit-box-orient`: `horizontal` or `vertical`.
+  static const int webkitBoxOrient = 238;
+
+  static const int count = 239;
 }
 
 abstract final class PropertyTable {
@@ -507,6 +522,8 @@ abstract final class PropertyTable {
         Kw.inlineTable,
         Kw.contents,
         Kw.flowRoot,
+        Kw.webkitBox,
+        Kw.webkitInlineBox,
       },
     ),
     PropertyInfo(
@@ -2649,6 +2666,29 @@ abstract final class PropertyTable {
       affectsLayout: true,
       initial: CssValue.flags(0),
       keywords: null,
+    ),
+    PropertyInfo(
+      '-internal-line-clamp',
+      Grammar.keyword,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.flags(0),
+      keywords: null,
+    ),
+    PropertyInfo(
+      '-webkit-line-clamp',
+      Grammar.integerNone,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.none,
+    ),
+    PropertyInfo(
+      '-webkit-box-orient',
+      Grammar.keyword,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.keyword(Kw.horizontal),
+      keywords: {Kw.horizontal, Kw.vertical},
     ),
   ];
 
