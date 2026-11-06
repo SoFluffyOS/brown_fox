@@ -1,6 +1,6 @@
 // Samples the CPU while a scenario loops on a saved page and prints the
 // hottest functions. PROFILE_HTML is the page, PROFILE_SCENARIO one of
-// edit, scroll, layout, coldlayout, viewportlayout, resize, toggle, click, animate, style, reload, sheetadd, reloadframe, cold, state, load, pagereload or firstframe,
+// edit, scroll, layout, coldlayout, viewportlayout, resize, toggle, paintall, click, animate, style, reload, sheetadd, reloadframe, cold, state, load, pagereload or firstframe,
 // PROFILE_FONTS=1 shapes real fonts, PROFILE_SECONDS the
 // sampling time. The state scenario flips :hover and :active on the element
 // with id `go` and its ancestors.
@@ -127,6 +127,9 @@ void main() {
       var scriptMicros = 0;
       var animationClock = 0.0;
       var paintMicros = 0;
+      var paintDraws = 0;
+      var paintBuilt = 0;
+      var paintRuns = 0;
       final painter = HtmlPainter(document);
       void paint(double top) {
         final recorder = ui.PictureRecorder();
@@ -267,6 +270,27 @@ void main() {
               const ui.Rect.fromLTWH(0, 0, width, height),
             );
             recorder.endRecording().dispose();
+          case 'paintall':
+            // A page just loaded and laid out in full, recorded whole by a
+            // new painter, as a document view's first frame records it.
+            final fresh = open();
+            final engine = fresh.document.layout;
+            final drawsBefore = LaidParagraph.draws;
+            final builtBefore = engine.inline.paragraphsBuilt;
+            final paintWatch = Stopwatch()..start();
+            final recorder = ui.PictureRecorder();
+            engine.paragraphs.pass(
+              () => HtmlPainter(fresh.document).paint(
+                ui.Canvas(recorder),
+                ui.Rect.fromLTWH(0, 0, width, engine.documentHeight),
+              ),
+            );
+            recorder.endRecording().dispose();
+            paintMicros += paintWatch.elapsedMicroseconds;
+            paintDraws += LaidParagraph.draws - drawsBefore;
+            paintBuilt += engine.inline.paragraphsBuilt - builtBefore;
+            paintRuns += engine.pictures.length;
+            fresh.dispose();
           case 'coldpaint':
             // A page just laid out in full, its view recorded by a new
             // painter, as the benchmark's paint phase does.
@@ -363,7 +387,7 @@ void main() {
       stdout.writeln(
         'HOT script=${scriptMicros / iterations / 1000}ms '
         'pump=${pumpMicros / iterations / 1000}ms '
-        'paint=${paintMicros / iterations / 1000}ms (per iteration, warmup included)',
+        'paint=${paintMicros / iterations / 1000}ms draws=${paintDraws ~/ (iterations + 20)} built=${paintBuilt ~/ (iterations + 20)} recorded=${paintRuns ~/ (iterations + 20)} (per iteration, warmup included)',
       );
       stdout.writeln(
         'HOT scenario=$scenario iterations=$iterations '
