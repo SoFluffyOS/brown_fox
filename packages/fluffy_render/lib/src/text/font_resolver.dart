@@ -180,7 +180,9 @@ final class FontResolver {
       if (firstOnly && hasFirst) break;
       final name = raw.trim().replaceAll('"', '').replaceAll("'", '');
       if (name.isEmpty) continue;
-      final mapped = _map(name);
+      // The families after the first that loads are loaded as characters of
+      // a text need them (see [prepareText]).
+      final mapped = _map(name, lazily: names.any((name) => name.isNotEmpty));
       names.add(mapped);
       final lower = name.toLowerCase();
       if (!decided) {
@@ -335,11 +337,13 @@ final class FontResolver {
   void prepareText(String text, String? cssList) {
     final choices = _choices;
     if (choices == null) return;
+    final font = resolve(cssList);
     final added = choices.prepare(
       text,
       key: cssList ?? '',
-      ownFamilies: _namedFamilies(cssList),
+      ownFamilies: _namedOf(font),
       lang: lang,
+      list: font,
     );
     if (!added) return;
     // A face added for characters never draws one already laid out: each
@@ -361,6 +365,14 @@ final class FontResolver {
     final named = font.fallbacks.length - _platformFallbacks().length;
     yield* font.fallbacks.take(named);
   }
+
+  /// The engine names of the families [font] names, its first first.
+  final Expando<List<String>> _named = Expando();
+
+  List<String> _namedOf(ResolvedFont font) => _named[font] ??= [
+    ?font.family,
+    ...font.fallbacks.take(font.fallbacks.length - _platformFallbacks().length),
+  ];
 
   /// What [cssList] resolves to for emoji: the families it names, then the
   /// faces emoji fell back to ahead of the other fallbacks, as Chrome looks
@@ -419,8 +431,10 @@ final class FontResolver {
     ], blocked: font.blocked);
   }
 
-  String _map(String name) {
-    if (_choices case final choices?) return _mapPlatform(choices, name);
+  String _map(String name, {bool lazily = false}) {
+    if (_choices case final choices?) {
+      return _mapPlatform(choices, name, lazily: lazily);
+    }
     final lower = name.toLowerCase();
     final mapped = _generic(name);
     // Platform UI font names exist only where the host says they do.
@@ -437,13 +451,21 @@ final class FontResolver {
     return '';
   }
 
-  String _mapPlatform(PlatformFontChoices choices, String name) {
+  String _mapPlatform(
+    PlatformFontChoices choices,
+    String name, {
+    required bool lazily,
+  }) {
     final catalog = choices.fonts.catalog;
     final lower = name.toLowerCase();
+    String use(String family) => switch (lazily) {
+      true => choices.useLazily(family),
+      false => choices.use(family),
+    };
     if (_cssGenerics.contains(lower)) {
       return switch (catalog.genericFamily(lower, lang)) {
         null => '',
-        final family => choices.use(family),
+        final family => use(family),
       };
     }
     if (aliases[lower] case final alias?) return alias;
@@ -454,7 +476,7 @@ final class FontResolver {
           final alternate => catalog.familyFor(alternate),
         };
     if (family == null) return '';
-    return choices.use(family);
+    return use(family);
   }
 
   /// The generic family keywords of CSS the platform resolves itself.

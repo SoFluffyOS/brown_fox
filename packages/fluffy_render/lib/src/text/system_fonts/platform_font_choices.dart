@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:fluffy_render/src/text/system_fonts/emoji_presentation.dart';
 import 'package:fluffy_render/src/text/system_fonts/fontconfig_catalog.dart';
 import 'package:fluffy_render/src/text/system_fonts/hinted_fallback.dart';
@@ -34,6 +36,8 @@ final class PlatformFontChoices {
     _fallbackFaces.clear();
     _seen.clear();
     _emojiFamilies.clear();
+    _familyFaces.clear();
+    _familyLoaded.clear();
   }
 
   /// Forgets which characters were looked at, for when the language
@@ -47,10 +51,44 @@ final class PlatformFontChoices {
   /// name when none of them loads.
   String use(String family) {
     if (!fonts.catalog.loadsFiles) return family;
+    final engineName = useLazily(family);
+    if (engineName.isEmpty || _loadFamily(engineName)) return engineName;
+    return '';
+  }
+
+  /// The engine name of the system [family], or the empty name when the
+  /// system has none of its faces, without loading them: a family a font
+  /// list names after its first is loaded by [prepare] when a character of
+  /// a text needs it, as Chrome opens a font of the list only for a
+  /// character the fonts before it lack. The text engine keeps every font
+  /// it is given, 10.5 MB for the color emoji font that ends many system
+  /// font lists.
+  String useLazily(String family) {
+    if (!fonts.catalog.loadsFiles) return family;
     if (_used[family] case final known?) return known;
+    final faces = fonts.catalog.facesOf(family);
+    if (faces.isEmpty) return _used[family] = '';
+    final engineName = SystemFontFace.engineFamilyOf(family);
+    _familyFaces[engineName] = faces;
+    _usedFaces[engineName] ??= [
+      for (final face in faces)
+        if (!face.bold && !face.italic) face,
+    ];
+    return _used[family] = engineName;
+  }
+
+  /// Every face of each family a name resolved to, by engine name.
+  final Map<String, List<SystemFontFace>> _familyFaces = {};
+
+  /// Whether each family [_loadFamily] was asked for loaded, by engine name.
+  final Map<String, bool> _familyLoaded = {};
+
+  /// Loads the faces of the family [engineName]; whether any loaded.
+  bool _loadFamily(String engineName) {
+    if (_familyLoaded[engineName] case final known?) return known;
     var loaded = false;
     final upright = <SystemFontFace>[];
-    for (final face in fonts.catalog.facesOf(family)) {
+    for (final face in _familyFaces[engineName] ?? const <SystemFontFace>[]) {
       // A family a page names, or a generic family stands for, draws its
       // bold in its own bold face, a CJK collection's too, as Chrome draws
       // it: Noto Sans CJK Bold sets digits wider than the regular face.
@@ -58,12 +96,65 @@ final class PlatformFontChoices {
       loaded = true;
       if (!face.bold && !face.italic) upright.add(face);
     }
-    final engineName = SystemFontFace.engineFamilyOf(family);
     _usedFaces[engineName] = upright;
-    return _used[family] = switch (loaded) {
-      true => engineName,
-      false => '',
-    };
+    return _familyLoaded[engineName] = loaded;
+  }
+
+  final Expando<_NamedLoads> _namedLoads = Expando();
+
+  /// Loads each family of [families], the engine names a font list resolved
+  /// to with its first family loaded, that may draw a character of [text]:
+  /// a family that has it, unless every face of a family before it has it.
+  /// A family of a page's own fonts, whose characters are not known, never
+  /// stands in the way of the families after it. [list] stands for the
+  /// resolved list, which is looked at again once it changes.
+  void _loadNamed(String text, List<String> families, Object list) {
+    if (families.length < 2) return;
+    final loads = _namedLoads[list] ??= _NamedLoads(
+      _plainGaps(_familyFaces[families.first]),
+    );
+    if (loads.done) return;
+    final gaps = loads.plainGaps;
+    for (var index = 0; index < text.length; index++) {
+      final unit = text.codeUnitAt(index);
+      if (unit < _plainEnd && gaps[unit] == 0) continue;
+      var codePoint = unit;
+      if (unit & 0xFC00 == 0xD800 && index + 1 < text.length) {
+        final low = text.codeUnitAt(index + 1);
+        if (low & 0xFC00 == 0xDC00) {
+          codePoint = 0x10000 + ((unit - 0xD800) << 10) + (low - 0xDC00);
+          index++;
+        }
+      }
+      if (!loads.seen.add(codePoint, emoji: false)) continue;
+      for (final family in families) {
+        final faces = _familyFaces[family];
+        if (faces == null) continue;
+        var having = 0;
+        for (final face in faces) {
+          if (face.coverage.contains(codePoint)) having++;
+        }
+        if (having > 0) _loadFamily(family);
+        if (having == faces.length) break;
+      }
+    }
+    loads.done = families.every(
+      (family) =>
+          !_familyFaces.containsKey(family) ||
+          _familyLoaded.containsKey(family),
+    );
+  }
+
+  /// A mark for each plain character the faces of the first family of a
+  /// list, [faces], may not all draw; every one when they are not known.
+  static Uint8List _plainGaps(List<SystemFontFace>? faces) {
+    final gaps = Uint8List(_plainEnd);
+    for (var unit = 0x20; unit < _plainEnd; unit++) {
+      final drawn =
+          faces != null && faces.every((face) => face.coverage.contains(unit));
+      if (!drawn) gaps[unit] = 1;
+    }
+    return gaps;
   }
 
   /// The engine names of the faces characters of text in [lang] fell back
@@ -93,17 +184,20 @@ final class PlatformFontChoices {
   /// Code units below this are Latin letters nearly every text font draws.
   static const int _plainEnd = 0x0300;
 
-  /// Loads the faces that draw the characters of [text] in [lang] none of
-  /// [ownFamilies], the engine names of the families its font list names,
-  /// has; [key] names the list. Whether a face was added, which changes
-  /// the fallbacks of [lang].
+  /// Loads the families of [ownFamilies], the engine names of the families
+  /// its font list names, that may draw a character of [text], and the
+  /// faces that draw the characters of [text] in [lang] none of them has;
+  /// [key] names the list and [list] stands for the list it resolved to.
+  /// Whether a face was added, which changes the fallbacks of [lang].
   bool prepare(
     String text, {
     required String key,
-    required Iterable<String> ownFamilies,
+    required List<String> ownFamilies,
     required String lang,
+    required Object list,
   }) {
     if (!fonts.catalog.loadsFiles) return false;
+    _loadNamed(text, ownFamilies, list);
     final seen = _seenFor(key, lang);
     var index = 0;
     while (index < text.length && text.codeUnitAt(index) < _plainEnd) {
@@ -326,4 +420,16 @@ final class PlatformFontChoices {
     faces.insert(at, face);
     return true;
   }
+}
+
+/// What [PlatformFontChoices] looked at of the text of one resolved font
+/// list, for loading the families it names.
+final class _NamedLoads {
+  _NamedLoads(this.plainGaps);
+
+  final Uint8List plainGaps;
+  final SeenCharacters seen = SeenCharacters();
+
+  /// Whether every family of the list is loaded or failed.
+  bool done = false;
 }

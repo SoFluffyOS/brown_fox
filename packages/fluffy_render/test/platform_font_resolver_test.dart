@@ -28,6 +28,9 @@ void main() {
       final font = resolver.resolve('Ubuntu, sans-serif');
       expect(font.family, 'Ubuntu');
       expect(font.fallbacks, ['LiberationSans']);
+      // The family after it loads when a character needs it.
+      expect(loaded, ['Ubuntu']);
+      resolver.prepareText('\u0250', 'Ubuntu, sans-serif');
       expect(loaded, ['Ubuntu', 'LiberationSans', 'LiberationSans']);
     });
 
