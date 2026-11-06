@@ -1447,6 +1447,23 @@ final class LayoutEngine {
     return groups;
   }
 
+  /// Whether [style] contains the size of its box, as `contain: size` or
+  /// `strict` asks, or, with [inline], its width only, as `inline-size`
+  /// does too: the box is sized as if it held nothing on those axes.
+  bool containsSize(ComputedStyle style, {bool inline = false}) {
+    final atom = style.rawAtom(Prop.contain);
+    if (atom < 0) return false;
+    final words = _containWords[atom] ??= arena.atoms
+        .resolve(atom)
+        .toLowerCase()
+        .split(RegExp(r'\s+'))
+        .toSet();
+    if (words.contains('size') || words.contains('strict')) return true;
+    return inline && words.contains('inline-size');
+  }
+
+  final Map<int, Set<String>> _containWords = {};
+
   /// Whether [node] is text of only white space, which a flex or grid
   /// container never turns into an item, whatever `white-space` says.
   bool isBlankText(int node) {
