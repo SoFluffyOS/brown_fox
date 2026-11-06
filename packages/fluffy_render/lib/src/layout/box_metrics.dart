@@ -119,6 +119,35 @@ final class BoxMetrics {
   /// [height], a border-box height a flex or grid item is stretched to,
   /// kept within the `min-height` and `max-height` of [style], percentages
   /// of [containing].
+  /// The border-box [width] of a box of [style] kept within its min-width
+  /// and max-width lengths, percentages of [containing]: what a stretched
+  /// grid or flex item is given.
+  static double clampWidth(
+    ComputedStyle style,
+    double width,
+    double containing,
+    DeviceUnits units,
+  ) {
+    final extra = BoxMetrics(style, 0, units).extraWidth;
+    double? limit(int prop) {
+      if (style.kindOf(prop) != ValueKind.length) return null;
+      final value = style.lengthOf(prop, containing);
+      return switch (style.sizesBorderBox) {
+        true => value,
+        false => value + extra,
+      };
+    }
+
+    var clamped = width;
+    if (limit(Prop.maxWidth) case final maximum?) {
+      clamped = math.min(clamped, maximum);
+    }
+    if (limit(Prop.minWidth) case final minimum?) {
+      clamped = math.max(clamped, minimum);
+    }
+    return clamped;
+  }
+
   static double clampHeight(
     ComputedStyle style,
     double height,

@@ -960,7 +960,12 @@ final class FlexLayouter {
       item.target = math.max(item.target, item.hypothetical);
     }
     final finalWidth = switch (stretch) {
-      true => math.max(0.0, crossWidth),
+      true => BoxMetrics.clampWidth(
+        item.style,
+        math.max(0.0, crossWidth),
+        contentWidth,
+        engine.units,
+      ),
       false => null,
     };
     // A box measured a moment ago that keeps the height it measured has
@@ -1035,7 +1040,12 @@ final class FlexLayouter {
       item.node,
       contentWidth,
       forcedWidth: switch (stretch) {
-        true => contentWidth - item.crossMarginStart - item.crossMarginEnd,
+        true => BoxMetrics.clampWidth(
+          item.style,
+          contentWidth - item.crossMarginStart - item.crossMarginEnd,
+          contentWidth,
+          engine.units,
+        ),
         false => null,
       },
       shrinkToFit: !stretch,
@@ -1209,7 +1219,12 @@ final class FlexLayouter {
       engine.block.layout(
         item.node,
         contentWidth,
-        forcedWidth: math.max(0.0, available),
+        forcedWidth: BoxMetrics.clampWidth(
+          item.style,
+          math.max(0.0, available),
+          contentWidth,
+          engine.units,
+        ),
         forcedHeight: item.target,
         bfcRoot: true,
       );

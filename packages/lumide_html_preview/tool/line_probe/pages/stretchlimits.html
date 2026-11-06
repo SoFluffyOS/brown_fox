@@ -1,0 +1,14 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>stretched grid and flex items within their min and max widths</title><style>
+body { margin: 0; padding: 8px; width: 784px; font-family: 'Liberation Sans'; font-size: 16px; }
+.g { display: grid; width: 400px; }
+</style></head><body>
+<div class="g"><div id="a" style="max-width:100px">text</div></div>
+<div class="g"><small id="b" style="max-inline-size:20ch">text text</small></div>
+<div class="g"><div id="c" style="max-width:50%">x</div></div>
+<div class="g"><div id="d" style="min-width:500px">x</div></div>
+<div class="g" style="justify-items:start"><div id="e" style="max-width:100px">text</div></div>
+<div class="g"><div id="f" style="max-width:100px;margin:0 10px">text</div></div>
+<div style="display:flex;flex-direction:column;width:400px"><div id="g" style="max-width:100px">text</div><div id="h" style="max-width:50%;padding:0 5px">x</div></div>
+<div style="display:flex;height:60px"><div id="i" style="max-height:20px">text</div></div>
+<div class="g" style="grid-template-columns:200px 200px"><div id="j" style="max-width:150px;box-sizing:border-box;padding:0 10px;border:2px solid">x</div><div id="k">y</div></div>
+</body></html>

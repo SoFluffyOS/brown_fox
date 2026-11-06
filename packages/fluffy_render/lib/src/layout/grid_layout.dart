@@ -1695,7 +1695,12 @@ final class GridLayouter {
       node,
       width,
       forcedWidth: switch (item.stretchesWidth) {
-        true => math.max(0.0, width - metrics.marginWidth),
+        true => BoxMetrics.clampWidth(
+          item.style,
+          math.max(0.0, width - metrics.marginWidth),
+          width,
+          engine.units,
+        ),
         false => null,
       },
       containingHeight: switch (item.style.kindOf(Prop.height) ==
@@ -1744,7 +1749,12 @@ final class GridLayouter {
       return;
     }
     final forcedWidth = switch (item.stretchesWidth) {
-      true => math.max(0.0, width - metrics.marginWidth),
+      true => BoxMetrics.clampWidth(
+        item.style,
+        math.max(0.0, width - metrics.marginWidth),
+        width,
+        engine.units,
+      ),
       false => null,
     };
     final forcedHeight = switch ((height, item.stretchesHeight)) {
