@@ -312,6 +312,25 @@ void main() {
       expect(px.at(25, 27), white);
     });
 
+    test('vertical text along a path runs down it, each character turned '
+        'so its line follows the path', () async {
+      final px = await renderSvg(
+        svg(
+          '<path id="p" d="M10 20H90"/><text writing-mode="tb" '
+          'font-size="10"><textPath href="#p">\u672C\u672C</textPath>'
+          '</text>',
+        ),
+        height: 40,
+      );
+      // Each upright box turned a quarter back, its line along the path:
+      // from 11 to 21 and from 21 to 31, 5 either side of it.
+      expect(px.at(15, 20), black);
+      expect(px.at(26, 20), black);
+      expect(px.at(15, 12), white);
+      expect(px.at(15, 28), white);
+      expect(px.at(36, 20), white);
+    });
+
     test('vertical text runs down the line, Latin turned on its side on '
         'its central baseline', () async {
       final px = await renderSvg(

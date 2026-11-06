@@ -1509,7 +1509,13 @@ final class SvgTextLayout {
         start = _offsetOf(path, total);
       }
       final width = glyph.advance;
-      final middle = start + glyph.left + width / 2;
+      // Down a vertical line, the line runs along the path and `x` is the
+      // distance off it.
+      final (inline, cross) = switch (glyph.vertical) {
+        true => (glyph.top, glyph.left),
+        false => (glyph.left, glyph.top),
+      };
+      final middle = start + inline + width / 2;
       final tangent = _tangentAt(segments, middle);
       if (tangent == null || middle < 0 || middle > total) {
         glyph.hidden = true;
@@ -1517,9 +1523,27 @@ final class SvgTextLayout {
       }
       // Tangent.angle turns the other way, as y grows upwards in it.
       final angle = math.atan2(tangent.vector.dy, tangent.vector.dx);
+      if (glyph.vertical) {
+        // Turned a quarter back, so the line it stands on, which runs
+        // down, runs along the path; its own `rotate` turns it about the
+        // middle of its advance.
+        final line = angle - math.pi / 2;
+        final turned = line + glyph.rotate * math.pi / 180;
+        final off = cross - (_pathBaselines[path] ?? 0);
+        final origin =
+            tangent.position +
+            ui.Offset(math.cos(line), math.sin(line)) * off +
+            ui.Offset(math.sin(turned), -math.cos(turned)) * (width / 2);
+        glyph
+          ..left = origin.dx
+          ..top = origin.dy
+          ..rotate = turned * 180 / math.pi
+          ..rotated = true;
+        continue;
+      }
       final along = ui.Offset(math.cos(angle), math.sin(angle));
       final across = ui.Offset(-along.dy, along.dx);
-      final off = glyph.top - (_pathBaselines[path] ?? 0);
+      final off = cross - (_pathBaselines[path] ?? 0);
       // Its own `rotate` turns it about the middle of its advance too, and
       // its baseline shift raises it as it is turned.
       final turned = angle + glyph.rotate * math.pi / 180;
@@ -2111,7 +2135,7 @@ final class SvgTextLayout {
   /// runs across it, from the glyph's place.
   static Float64List _lineFrame(_Glyph glyph) {
     final frame = SvgAffine.translation(glyph.left, glyph.top)
-      ..rotate(math.pi / 2);
+      ..rotate(glyph.rotate * math.pi / 180 + math.pi / 2);
     if (glyph.scale != 1) frame.scale(glyph.scale, 1);
     return frame.storage;
   }
