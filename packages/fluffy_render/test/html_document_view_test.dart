@@ -76,7 +76,9 @@ void main() {
       find.byType(HtmlDocumentView),
     );
     expect(render.shownText, 'one two\nthree');
-    expect(find.bySemanticsLabel('one two\nthree'), findsOneWidget);
+    expect(find.semantics.byLabel('one two'), findsOne);
+    expect(find.semantics.byLabel('three'), findsOne);
+    expect(find.semantics.byLabel('hidden'), findsNothing);
     semantics.dispose();
   });
 

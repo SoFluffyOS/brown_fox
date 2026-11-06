@@ -47,6 +47,9 @@ Widget _host(
   );
 }
 
+SemanticsNode _byLabel(String label) =>
+    find.semantics.byLabel(label).evaluate().single;
+
 SemanticsNode _documentNode(WidgetTester tester) =>
     tester.getSemantics(find.byType(HtmlDocumentView));
 
@@ -243,6 +246,118 @@ void main() {
       isTrue,
       reason: '$labels',
     );
+    semantics.dispose();
+  });
+
+  testWidgets('headings read as headings, with their level', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(
+      _host(
+        const HtmlDocumentView(
+          html: '<h1>Title</h1><p>Body</p><h3>Small</h3>',
+          styleSheet: _style,
+        ),
+      ),
+    );
+    expect(
+      _byLabel('Title'),
+      matchesSemantics(label: 'Title', isHeader: true),
+    );
+    expect(_byLabel('Title').getSemanticsData().headingLevel, 1);
+    expect(
+      _byLabel('Small'),
+      matchesSemantics(label: 'Small', isHeader: true),
+    );
+    expect(_byLabel('Small').getSemanticsData().headingLevel, 3);
+    expect(
+      _byLabel('Body'),
+      matchesSemantics(label: 'Body'),
+    );
+    semantics.dispose();
+  });
+
+  testWidgets('a link reads as a link in its sentence, and a tap follows it', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    final followed = <String>[];
+    await tester.pumpWidget(
+      _host(
+        HtmlDocumentView(
+          html: '<p>See <a href="https://a.example/">the docs</a> now.</p>',
+          styleSheet: _style,
+          onLinkTap: followed.add,
+        ),
+      ),
+    );
+    expect(_labels(tester), ['See', 'the docs', 'now.']);
+    final link = _byLabel('the docs');
+    expect(
+      link,
+      matchesSemantics(
+        label: 'the docs',
+        isLink: true,
+        hasTapAction: true,
+      ),
+    );
+    expect(link.getSemanticsData().linkUrl, Uri.parse('https://a.example/'));
+    tester.semantics.tap(find.semantics.byLabel('the docs'));
+    expect(followed, ['https://a.example/']);
+    semantics.dispose();
+  });
+
+  testWidgets('a picture reads as its alt text', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(
+      _host(
+        const HtmlDocumentView(
+          html: '<p>Logo: <img alt="A brown fox" width="20" height="20"></p>',
+          styleSheet: _style,
+        ),
+      ),
+    );
+    expect(
+      _byLabel('A brown fox'),
+      matchesSemantics(label: 'A brown fox', isImage: true),
+    );
+    semantics.dispose();
+  });
+
+  testWidgets('a widget scrolled near gets its own semantics back', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    final html = [
+      for (var index = 0; index < 60; index++)
+        '<p>paragraph $index</p><pre>code $index</pre>',
+    ].join();
+    await tester.pumpWidget(
+      _host(
+        controller: controller,
+        HtmlDocumentView(
+          html: html,
+          styleSheet: _style,
+          slotBuilder: (element) => _copyButtons(element, () {}),
+        ),
+      ),
+    );
+    await tester.pump();
+    // Far below what shows, the last widget is read as its element's text.
+    expect(find.semantics.byLabel('code 59'), findsOne);
+    final copiesAtTop = find.semantics.byLabel('Copy').evaluate().length;
+    expect(copiesAtTop, lessThan(60));
+    controller.jumpTo(controller.position.maxScrollExtent);
+    await tester.pump();
+    await tester.pump();
+    final copies = find.semantics.byLabel('Copy');
+    final bottomCopy = copies.evaluate().any(
+      (node) => node.rect.isFinite && node.transform != null,
+    );
+    expect(bottomCopy, isTrue);
+    expect(find.semantics.byLabel('code 0'), findsOne);
+    expect(find.semantics.byLabel('code 59'), findsNothing);
     semantics.dispose();
   });
 }

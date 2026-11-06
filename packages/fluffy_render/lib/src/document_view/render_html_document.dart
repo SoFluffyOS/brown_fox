@@ -6,8 +6,10 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_html/fluffy_html.dart';
 import 'package:fluffy_render/src/document/document.dart';
 import 'package:fluffy_render/src/document_view/document_highlight.dart';
+import 'package:fluffy_render/src/document_view/document_outline.dart';
 import 'package:fluffy_render/src/document_view/document_range.dart';
 import 'package:fluffy_render/src/document_view/document_selection_delegate.dart';
+import 'package:fluffy_render/src/document_view/document_semantics.dart';
 import 'package:fluffy_render/src/document_view/document_source.dart';
 import 'package:fluffy_render/src/document_view/document_table.dart';
 import 'package:fluffy_render/src/document_view/document_text.dart';
@@ -358,6 +360,8 @@ class RenderHtmlDocument extends RenderBox
     markNeedsPaint();
     _signalLayout();
     _readText(keptBefore: keptBefore);
+    _semantics.stale = true;
+    markNeedsSemanticsUpdate();
     // A small page of text alone is drawn and let go of at once, so a frame
     // that lays out many, as a chat does as it opens, holds one document at
     // a time. One with widgets keeps it while they settle, as highlighted
@@ -970,6 +974,8 @@ class RenderHtmlDocument extends RenderBox
       return;
     }
     _shownTextAtRest = shownText;
+    final readsOut = owner?.semanticsOwner != null;
+    if (readsOut && _semantics.stale) _semantics.outline = _readOutline();
     _linksAtRest = _readLinks(document);
     _tablesAtRest = DocumentTables.read(document);
     for (final piece in _pieces) {
@@ -1132,12 +1138,49 @@ class RenderHtmlDocument extends RenderBox
 
   // Semantics.
 
+  /// The page's semantics nodes, kept between builds.
+  late final DocumentSemantics _semantics = DocumentSemantics(
+    reveal: (rect) => showOnScreen(rect: rect),
+    onLink: () => onLinkTap,
+  );
+
+  /// The elements widgets stand in for, in the order [_semantics] numbers
+  /// them.
+  List<int> _outlineSlots = const [];
+
+  /// The band of the page whose widgets have their own semantics built,
+  /// around what shows: a widget outside it is read out as its element's
+  /// text, so a scroll builds the semantics of the few widgets near what
+  /// shows rather than of every widget on the page.
+  Rect _semanticsWindow = Rect.largest;
+  Rect? _nextSemanticsWindow;
+
+  /// How far past what shows, in heights of what shows, the widgets have
+  /// their own semantics built.
+  static const double semanticsReach = 2;
+
+  bool _inSemanticsWindow(Rect rect) =>
+      rect.bottom >= _semanticsWindow.top &&
+      rect.top <= _semanticsWindow.bottom;
+
+  bool _slotBuilt(int slot) {
+    if (slot >= _outlineSlots.length) return false;
+    final child = _slots[_outlineSlots[slot]];
+    if (child == null || !child.hasSize) return false;
+    final data = _dataOf(child);
+    return data.shown && _inSemanticsWindow(data.offset & child.size);
+  }
+
   @override
   void visitChildrenForSemantics(RenderObjectVisitor visitor) {
     var child = firstChild;
     while (child != null) {
       final data = _dataOf(child);
-      if (data.shown) visitor(child);
+      final built =
+          data.shown &&
+          child.hasSize &&
+          _inSemanticsWindow(data.offset & child.size);
+      if (built) visitor(child);
       child = data.nextSibling;
     }
   }
@@ -1147,8 +1190,88 @@ class RenderHtmlDocument extends RenderBox
     super.describeSemanticsConfiguration(config);
     config
       ..isSemanticBoundary = true
-      ..label = shownText
+      ..explicitChildNodes = true
       ..textDirection = textDirection;
+  }
+
+  @override
+  void assembleSemanticsNode(
+    SemanticsNode node,
+    SemanticsConfiguration config,
+    Iterable<SemanticsNode> children,
+  ) {
+    if (_semantics.stale) _semantics.outline = _readOutline();
+    _semantics.assemble(node, config, children, _slotBuilt, textDirection);
+    _followShown(node.parentPaintClipRect);
+  }
+
+  DocumentOutline _readOutline() {
+    final nodes = _slots.keys.toList()..sort();
+    _outlineSlots = nodes;
+    if (!hasSize) return DocumentOutline.empty;
+    if (!_source.isLoaded) {
+      return DocumentOutline.lines(
+        _shownTextAtRest ?? '',
+        Offset.zero & size,
+      );
+    }
+    // An editable page's text is read at each layout with its empty lines.
+    final readText = _editable && _text.runs.isNotEmpty;
+    return DocumentOutline.read(
+      document,
+      nodes,
+      [
+        for (final node in nodes)
+          switch (_slots[node]) {
+            final child? when _dataOf(child).shown && child.hasSize =>
+              _dataOf(child).offset & child.size,
+            _ => null,
+          },
+      ],
+      text: switch (readText) {
+        true => _text,
+        false => null,
+      },
+      prior: _semantics.outline,
+    );
+  }
+
+  /// Moves the band whose widgets have their own semantics when [shown],
+  /// the part of the page that shows, left it: at the next frame, as the
+  /// nodes cannot change while they are being built.
+  void _followShown(Rect? shown) {
+    if (shown == null) {
+      _moveSemanticsWindow(Rect.largest);
+      return;
+    }
+    if (shown.isEmpty) return;
+    final window = _nextSemanticsWindow ?? _semanticsWindow;
+    final reach = semanticsReach * math.max(shown.height, 100);
+    final holds = window.top <= shown.top && window.bottom >= shown.bottom;
+    final wider = window.height > shown.height + 2 * reach + 1;
+    if (holds && !wider) return;
+    _moveSemanticsWindow(
+      Rect.fromLTRB(
+        Rect.largest.left,
+        shown.top - reach,
+        Rect.largest.right,
+        shown.bottom + reach,
+      ),
+    );
+  }
+
+  void _moveSemanticsWindow(Rect window) {
+    if (window == (_nextSemanticsWindow ?? _semanticsWindow)) return;
+    final scheduled = _nextSemanticsWindow != null;
+    _nextSemanticsWindow = window;
+    if (scheduled) return;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      final next = _nextSemanticsWindow;
+      _nextSemanticsWindow = null;
+      if (next == null || !attached) return;
+      _semanticsWindow = next;
+      markNeedsSemanticsUpdate();
+    });
   }
 
   TextDirection _textDirection = TextDirection.ltr;
@@ -1159,6 +1282,7 @@ class RenderHtmlDocument extends RenderBox
   set textDirection(TextDirection value) {
     if (value == _textDirection) return;
     _textDirection = value;
+    _semantics.stale = true;
     markNeedsSemanticsUpdate();
   }
 
