@@ -140,6 +140,11 @@ final class HtmlPainter {
 
   /// Whether scroll containers draw their overlay scrollbars.
   final bool showScrollbars;
+
+  /// Whether the text of each paragraph is recorded once and played back
+  /// after, for a page drawn again frame after frame; a page drawn once
+  /// into a picture of its own and let go of draws its text straight in.
+  bool recordsText = true;
   final ControlPainter _controls;
   final BackgroundPainter _backgrounds;
   final BoxShadowPainter _shadows;
@@ -2041,7 +2046,7 @@ final class HtmlPainter {
     for (final rect in selected) {
       canvas.clipRect(rect, clipOp: ui.ClipOp.difference);
     }
-    switch (_boxesNeedParagraph(run)) {
+    switch (!recordsText || _boxesNeedParagraph(run)) {
       case true:
         _paintLiveText(canvas, run, left, top, textTop);
       case false:

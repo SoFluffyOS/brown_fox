@@ -48,4 +48,39 @@ void main() {
     await tester.tapAt(topLeft + const Offset(5, 15));
     expect(tapped, ['#first']);
   });
+  testWidgets('a page let go of at rest draws its text straight into its '
+      'picture', (tester) async {
+    // A widget keeps the document a while, so what it holds can be read.
+    await tester.pumpWidget(
+      host(
+        HtmlDocumentView(
+          html: '<p>one <b>two</b> three</p><pre>code</pre><p>four</p>',
+          slotBuilder: (element) => switch (element.tag) {
+            'pre' => const HtmlSlot.block(SizedBox(height: 10)),
+            _ => null,
+          },
+        ),
+      ),
+    );
+    final render = tester.renderObject<RenderHtmlDocument>(
+      find.byType(HtmlDocumentView),
+    );
+    expect(render.source.isLoaded, isTrue);
+    expect(render.recordedBytes, greaterThan(0));
+    // Recording each paragraph's text on its own, to play it back into the
+    // page's picture, was work and memory the page let go of kept.
+    expect(render.document.layout.pictures.length, 0);
+    await tester.pump(RenderHtmlDocument.settleTime);
+    expect(render.source.isLoaded, isFalse);
+  });
+
+  testWidgets('a long page keeps its paragraphs\' text recorded', (
+    tester,
+  ) async {
+    await tester.pumpWidget(host(HtmlDocumentView(html: rows)));
+    final render = tester.renderObject<RenderHtmlDocument>(
+      find.byType(HtmlDocumentView),
+    );
+    expect(render.document.layout.pictures.length, greaterThan(0));
+  });
 }

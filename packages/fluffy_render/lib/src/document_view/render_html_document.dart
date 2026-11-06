@@ -649,6 +649,9 @@ class RenderHtmlDocument extends RenderBox
     while (_bands.length > count) {
       _bands.removeLast().picture.dispose();
     }
+    // A page let go of at rest needs its paragraphs' text recorded on its
+    // own no more than it needs the paragraphs.
+    _livePainter.recordsText = !_source.releasable || _editable;
     // The bands are recorded once from top to bottom, so paragraphs rebuilt
     // for them must not push out those they have yet to reach.
     document.layout.paragraphs.pass(
