@@ -222,10 +222,13 @@ final class IntrinsicSizer {
     if (!replaced.ratio || replaced.height <= 0) return replaced.width;
     final (minimum, maximum) = _heightLimits(style, borderBox);
     final perHeight = replaced.width / replaced.height;
-    final kept = math.max(
-      math.min(replaced.width, maximum * perHeight),
-      minimum * perHeight,
-    );
+    // Without a max-height nothing caps the width: a picture 0 wide would
+    // otherwise take infinity times 0, which is no number.
+    final capped = switch (maximum.isFinite) {
+      true => math.min(replaced.width, maximum * perHeight),
+      false => replaced.width,
+    };
+    final kept = math.max(capped, minimum * perHeight);
     return math.max(0.0, kept);
   }
 
