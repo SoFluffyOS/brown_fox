@@ -1716,7 +1716,14 @@ final class InlineBuilder {
         _collapseInto(out, raw, spaceChar);
     }
     var text = out.toString();
-    if (text.isEmpty) return;
+    if (text.isEmpty) {
+      // White space alone that the space waiting to be written belongs to
+      // holds that space where it is written, as Chrome lists its rect: an
+      // empty slice there lets its rects take the space after it.
+      final ownsSpace = _pendingSpace && _pendingOwner == node && !_atLineStart;
+      if (ownsSpace) spans.add(InlineSpan(node, _length, _length));
+      return;
+    }
     text = _transform(text, style.textTransform, node);
     text = _detachedSelector(text);
     // A space the text before ends in, before a mark a line wraps before
