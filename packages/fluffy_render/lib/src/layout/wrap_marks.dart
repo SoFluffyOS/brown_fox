@@ -47,6 +47,12 @@ abstract final class WrapMarks {
         (_isIdeograph(next) || _opens(next));
   }
 
+  /// Whether a line may wrap before [unit] after an atomic inline box: a
+  /// letter, a digit or an ideograph, which no line breaking rule keeps
+  /// with the box before it.
+  static bool startsWord(int unit) =>
+      _isLetter(unit) || (unit >= 0x30 && unit <= 0x39) || _isIdeograph(unit);
+
   static const int _hyphen = 0x2D;
 
   static bool _isLetter(int unit) =>

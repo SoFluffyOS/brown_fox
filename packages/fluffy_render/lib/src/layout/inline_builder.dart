@@ -1036,6 +1036,16 @@ final class InlineBuilder {
     _join();
   }
 
+  /// Marks the wrap the text engine makes before an atomic inline box after
+  /// another or after a word, so a line beside a float can end there.
+  void _markBeforeBox() {
+    if (!wrapMarks) return;
+    final wraps = script.endsInBox || WrapMarks.startsWord(script.lastUnit);
+    if (!wraps) return;
+    script.addText(String.fromCharCode(WrapMarks.zeroWidth));
+    _length++;
+  }
+
   void _join() {
     script
       ..gluesBoxes = true
@@ -1118,6 +1128,7 @@ final class InlineBuilder {
     }
     _flushPending();
     if (glued) _glueBefore(node);
+    if (!glued && !inlineBox) _markBeforeBox();
     final store = engine.store;
     switch (mode) {
       case AtomicMode.layout:
@@ -1725,6 +1736,17 @@ final class InlineBuilder {
       );
       if (mark != 0) {
         script.addText(String.fromCharCode(mark));
+        _length++;
+      }
+      // The text engine wraps between an atomic inline and a word after it;
+      // marked, a line beside a float can end there too.
+      final wrapsAfterBox =
+          mark == 0 &&
+          wrapMarks &&
+          script.endsInBox &&
+          WrapMarks.startsWord(text.codeUnitAt(0));
+      if (wrapsAfterBox) {
+        script.addText(String.fromCharCode(WrapMarks.zeroWidth));
         _length++;
       }
     }

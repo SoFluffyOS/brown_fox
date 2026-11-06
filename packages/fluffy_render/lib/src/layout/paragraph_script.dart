@@ -575,6 +575,10 @@ final class ParagraphScript {
   /// The code unit written before [lastUnit], -1 for none.
   int unitBeforeLast = -1;
 
+  /// Whether an atomic inline box was the last thing written, with no text
+  /// or spacer after it.
+  bool endsInBox = false;
+
   /// Whether the text holds a fullwidth punctuation mark that may be set
   /// half wide (see `PunctuationTrim`).
   bool mayTrimPunctuation = false;
@@ -630,6 +634,7 @@ final class ParagraphScript {
       };
       lastUnit = text.codeUnitAt(text.length - 1);
       endsInSpace = lastUnit == 0x20;
+      endsInBox = false;
     }
     if (!mayTrimPunctuation) mayTrimPunctuation = _holdsTrimmable(text);
     // Characters none of the style's fonts has are drawn by the faces
@@ -1175,6 +1180,7 @@ final class ParagraphScript {
     hasPlaceholders = true;
     hasBoxes = true;
     lastUnit = -1;
+    endsInBox = true;
     _lineKnown = _lineKnown && _tracking;
     if (_lineKnown) _lineX += width;
     _pieces.add((_end, _objectReplacement, null));
@@ -1218,6 +1224,7 @@ final class ParagraphScript {
     hasPlaceholders = true;
     endsInSpace = false;
     lastUnit = -1;
+    endsInBox = false;
     _lineKnown = _lineKnown && _tracking;
     if (_lineKnown) _lineX += width;
     _end++;
