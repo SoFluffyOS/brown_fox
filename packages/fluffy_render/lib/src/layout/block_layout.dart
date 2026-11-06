@@ -157,6 +157,7 @@ final class BlockLayouter {
       (false, _) => true,
     };
     if (reusable &&
+        engine.clampLeft == 0 &&
         _isCached(
           node,
           containingWidth,
@@ -183,6 +184,7 @@ final class BlockLayouter {
       return;
     }
     if (isCandidate &&
+        engine.clampLeft == 0 &&
         deferral.tryDefer(node, style, containingWidth, forcedWidth)) {
       return;
     }
@@ -480,8 +482,9 @@ final class BlockLayouter {
     }
     // A block that forms its own context contains its floats; with a height
     // of its own they still count as its content, which a table cell
-    // aligns within that height.
-    if (ownFloats != null && !ownFloats.isEmpty) {
+    // aligns within that height. A box cut by a line clamp ends after its
+    // last line, below them or not.
+    if (ownFloats != null && !ownFloats.isEmpty && style.lineClamp == 0) {
       contentHeight = math.max(
         contentHeight,
         ownFloats.bottom - metrics.contentTop,
@@ -779,6 +782,15 @@ final class BlockLayouter {
 
   /// Whether [style] asks for columns; such a box is laid out as its own
   /// formatting context.
+  /// Whether the lines in [style]'s box count toward the line clamp of the
+  /// flow it stands in: a box with a formatting context of its own keeps
+  /// them to itself.
+  static bool _flowsLines(ComputedStyle style) {
+    final display = style.display;
+    final flows = display == Kw.block || display == Kw.listItem;
+    return flows && !style.clipsContent && !style.isFloat;
+  }
+
   static bool _isMultiColumn(ComputedStyle style) =>
       !style.isAuto(Prop.columnCount) || !style.isAuto(Prop.columnWidth);
 
@@ -2221,6 +2233,13 @@ final class BlockLayouter {
     var baseline = double.nan;
     var lastBaseline = double.nan;
     var takenNegative = 0.0;
+    // A box cut by `-webkit-line-clamp` counts the lines of its runs and of
+    // the blocks in its flow, and ends after the last it shows, as Chrome
+    // cuts it; what follows is laid out and overflows.
+    final clampLeftOutside = engine.clampLeft;
+    if (blockStyle.lineClamp > 0) engine.clampLeft = blockStyle.lineClamp;
+    double? clampedAt;
+    var clampedBaseline = double.nan;
 
     // A child's margin arrives as its sum and its negative part, so what
     // collapses with its neighbours is the largest positive and the most
@@ -2273,7 +2292,10 @@ final class BlockLayouter {
         engine.floatsMissed.add(node);
         return;
       }
+      final clampState = engine.clampLeft;
+      engine.clampLeft = 0;
       layout(child, contentWidth, shrinkToFit: true, bfcRoot: true);
+      engine.clampLeft = clampState;
       engine.floatX = originX;
       engine.floatY = originY;
       final style = engine.style(child);
@@ -2313,7 +2335,10 @@ final class BlockLayouter {
     // The width of the margin box of the float [child], laid out as
     // [placeFloat] lays it out.
     double floatOuterWidth(int child) {
+      final clampState = engine.clampLeft;
+      engine.clampLeft = 0;
       layout(child, contentWidth, shrinkToFit: true, bfcRoot: true);
+      engine.clampLeft = clampState;
       engine.floatX = originX;
       engine.floatY = originY;
       return engine.width(child) +
@@ -2413,6 +2438,10 @@ final class BlockLayouter {
           index++;
         }
         if (!hasContent) continue;
+        final clamp = math.max(engine.clampLeft, 0);
+        // Boxes in the run lay out their own lines unclamped.
+        final clampState = engine.clampLeft;
+        engine.clampLeft = 0;
         final startTop = bandTop();
         final isFirstRun = runs.isEmpty && paintList.isEmpty;
         final markerRoom = switch (blockStyle.display == Kw.listItem &&
@@ -2457,7 +2486,7 @@ final class BlockLayouter {
             ),
           _ => null,
         };
-        var run = switch (clearOfFloats) {
+        var run = switch (clearOfFloats && clamp == 0) {
           true => _keptRun(node, items, lineWidth, indent, breakIndent),
           false => null,
         };
@@ -2477,6 +2506,7 @@ final class BlockLayouter {
           final narrow = engine.inline.layoutRun(
             node,
             items,
+            clampLines: clamp,
             room,
             indent: indent,
             breakIndent: breakIndent,
@@ -2498,10 +2528,11 @@ final class BlockLayouter {
         run ??= engine.inline.layoutRun(
           node,
           items,
+          clampLines: clamp,
           lineWidth,
           indent: indent,
           breakIndent: breakIndent,
-          previous: switch (clearOfFloats) {
+          previous: switch (clearOfFloats && clamp == 0) {
             true => _previousRun(node, items, lineWidth),
             false => null,
           },
@@ -2547,6 +2578,7 @@ final class BlockLayouter {
                 run = engine.inline.layoutRun(
                   node,
                   items,
+                  clampLines: clamp,
                   lineWidth,
                   indent: indent,
                   breakIndent: breakIndent,
@@ -2559,6 +2591,7 @@ final class BlockLayouter {
               node,
               items,
               math.max(available - indents.shift, 0),
+              clampLines: clamp,
               indent: indent,
               breakIndent: breakIndent,
             );
@@ -2575,6 +2608,7 @@ final class BlockLayouter {
           }
           shift = top - startTop;
         }
+        engine.clampLeft = clampState;
         if (run == null) {
           // Nothing took a line, so the floats stand where they were met.
           for (final waiting in trailing) {
@@ -2598,6 +2632,14 @@ final class BlockLayouter {
         if (baseline.isNaN) baseline = cursor + run.baseline;
         if (run.height > 0) lastBaseline = cursor + run.lastBaseline;
         cursor += run.height;
+        if (clamp > 0) {
+          engine.clampLeft -= run.clampedLines;
+          if (engine.clampLeft <= 0) {
+            engine.clampLeft = -1;
+            clampedAt = cursor;
+            clampedBaseline = lastBaseline;
+          }
+        }
         paintList.add(-1 - runs.length);
         runs.add(run);
         // A run of nothing but empty inline boxes takes no room, so the
@@ -2626,6 +2668,8 @@ final class BlockLayouter {
       }
 
       if (engine.table.isLoosePart(child)) {
+        final clampState = engine.clampLeft;
+        engine.clampLeft = 0;
         index = _layoutLooseParts(
           node,
           children,
@@ -2639,6 +2683,7 @@ final class BlockLayouter {
           (height) => cursor += height,
           paintList,
         );
+        engine.clampLeft = clampState;
         continue;
       }
       final style = engine.style(child);
@@ -2680,6 +2725,11 @@ final class BlockLayouter {
       deferral.flowY =
           ownTop + metrics.contentTop + cursor + positive + negative;
       deferral.candidate = deferral.active;
+      // Lines inside a box with a formatting context of its own are not
+      // counted.
+      final clampBefore = engine.clampLeft;
+      final countsLines = clampBefore > 0 && _flowsLines(style);
+      if (clampBefore > 0 && !countsLines) engine.clampLeft = 0;
       layout(
         child,
         childContaining,
@@ -2693,6 +2743,8 @@ final class BlockLayouter {
       deferral.flowY = ownTop;
       engine.floatX = originX;
       engine.floatY = originY;
+      if (clampBefore > 0 && !countsLines) engine.clampLeft = clampBefore;
+      final clampsHere = countsLines && engine.clampLeft < 0;
       index++;
       final marginTop = store.marginTop[child];
       final marginBottom = store.marginBottom[child];
@@ -2745,8 +2797,15 @@ final class BlockLayouter {
       final childLast = store.lastBaseline[child];
       if (!childLast.isNaN) lastBaseline = cursor + childLast;
       cursor += engine.height(child);
+      if (clampsHere && clampedAt == null) {
+        clampedAt = cursor;
+        clampedBaseline = lastBaseline;
+      }
       paintList.add(child);
       addMargin(marginBottom, negativeBottom);
+    }
+    if (blockStyle.lineClamp > 0 || clampLeftOutside == 0) {
+      engine.clampLeft = clampLeftOutside;
     }
     if (runs.isNotEmpty) store.runs[node] = runs;
     paintList.addAll(floatItems);
@@ -2770,6 +2829,18 @@ final class BlockLayouter {
       bottomEscapeNegative = takenNegative;
     }
     if (!collapsesThrough && !collapseBottom) cursor += takeMargin();
+    if (clampedAt case final at?) {
+      return (
+        height: at,
+        topEscape: topEscape,
+        topEscapeNegative: topEscapeNegative,
+        bottomEscape: 0,
+        bottomEscapeNegative: 0,
+        empty: false,
+        baseline: baseline,
+        lastBaseline: clampedBaseline,
+      );
+    }
     return (
       height: cursor,
       topEscape: topEscape,

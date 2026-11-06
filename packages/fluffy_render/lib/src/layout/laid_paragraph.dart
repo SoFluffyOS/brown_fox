@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -263,6 +264,26 @@ final class LaidParagraph implements ui.Paragraph {
       UprightGlyphs.paint(canvas, this, script, left, top);
     }
     decorations?.paintThrough(canvas);
+    if (script.endsClamped && script.shadowPass == null) {
+      _paintEllipsis(canvas, left, top);
+    }
+  }
+
+  /// The ellipsis drawn after the last line a line clamp keeps.
+  ui.Paragraph? _ellipsis;
+
+  void _paintEllipsis(ui.Canvas canvas, double left, double top) {
+    final line = math.min(script.clampLines, native.numberOfLines) - 1;
+    final metrics = native.getLineMetricsAt(line);
+    if (metrics == null) return;
+    final ellipsis = _ellipsis ??= script.buildEllipsis();
+    canvas.drawParagraph(
+      ellipsis,
+      ui.Offset(
+        left + metrics.left + metrics.width,
+        top + lines.baselineOf(line) - ellipsis.alphabeticBaseline,
+      ),
+    );
   }
 
   /// The decorating boxes around the block whose lines run through its
@@ -788,7 +809,10 @@ final class LaidParagraph implements ui.Paragraph {
       native.getLineNumberAt(codeUnitOffset);
 
   @override
-  void dispose() => native.dispose();
+  void dispose() {
+    _ellipsis?.dispose();
+    native.dispose();
+  }
 
   @override
   bool get debugDisposed => native.debugDisposed;

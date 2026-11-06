@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>lineclamp</title>
+<style>
+body { margin: 0; padding: 8px; width: 300px; font-family: 'Liberation Sans'; font-size: 16px; line-height: 20px; }
+.c { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-bottom: 4px; }
+p { margin: 0; }
+</style></head><body>
+<div id="l1" class="c">One two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty</div>
+<div id="l2" class="c"><p id="l2a" style="margin:10px 0">Para one is short.</p><p id="l2b" style="margin:10px 0">Para two two two two two two two two two two two two two two two two two two two two two</p><p id="l2c">three</p></div>
+<div id="l3" class="c" style="max-height:30px">One two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen</div>
+<div id="l4" class="c">Short</div>
+<div id="l5" class="c" style="padding:5px;border:1px solid">One two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen</div>
+<div id="l6" style="display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2">One two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen</div>
+<div id="l7" style="-webkit-line-clamp:2;overflow:hidden">One two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen</div>
+<div id="l8" class="c" style="padding-bottom:7px"><p id="l8a" style="padding-bottom:5px;margin-bottom:3px">a</p><p id="l8b" style="padding-bottom:5px;margin-bottom:3px">b</p><p>c</p></div>
+<div id="l9" class="c"><div>one</div><div id="l9a" style="overflow:hidden">two</div><div>three</div><div>four</div></div>
+<div id="l10" class="c"><div style="float:left;height:100px">fl</div><div>one</div><div>two</div><div>three</div></div>
+<div id="l11" class="c">one <span id="l11a" style="display:inline-block">two<br>two</span><br>three<br>four</div>
+<div id="l12" class="c"><div id="l12a" class="c" style="-webkit-line-clamp:3">1<br>2<br>3<br>4</div><div>x</div></div>
+<div id="l13" class="c"><div>one</div><div id="l13a" style="display:flex">flex</div><div>three</div></div>
+<span id="l14" style="display:-webkit-inline-box;-webkit-box-orient:vertical;-webkit-line-clamp:1;overflow:hidden;width:100px">One two three four five six seven</span>
+<div id="l15" class="c" style="-webkit-line-clamp:3;font-size:13px;line-height:normal">One two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty twenty-one twenty-two</div>
+</body></html>

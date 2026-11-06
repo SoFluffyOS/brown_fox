@@ -412,6 +412,11 @@ final class LayoutEngine {
   double floatX = 0;
   double floatY = 0;
 
+  /// The lines the `-webkit-line-clamp` of the box being laid out still lets
+  /// its runs take: 0 when none clamps them, negative once the last was
+  /// taken.
+  int clampLeft = 0;
+
   /// Font size of the root element, for `rem` lengths read at layout time.
   double rootFontSize = 16;
 

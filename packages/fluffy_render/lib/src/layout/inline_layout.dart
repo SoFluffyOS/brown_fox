@@ -49,12 +49,14 @@ final class InlineLayouter {
     double breakIndent = 0,
     InlineRun? previous,
     FloatRoom? beside,
+    int clampLines = 0,
   }) {
     engine.runsLaidOut++;
     final run =
         InlineRun(id: engine.store.nextRunId(), items: items, block: block)
           ..indent = indent
-          ..breakIndent = breakIndent;
+          ..breakIndent = breakIndent
+          ..clampLines = clampLines;
     final indented = indent != 0 || breakIndent != 0;
     final found = switch (indented) {
       true => null,
@@ -75,7 +77,8 @@ final class InlineLayouter {
     final measured = switch (indented ||
         head != null ||
         beside != null ||
-        firstLineStyle != null) {
+        firstLineStyle != null ||
+        clampLines > 0) {
       true => null,
       false => engine.measured.take(engine.pass, block, items),
     };
@@ -92,6 +95,7 @@ final class InlineLayouter {
     var cloneBreaks = const <int>{};
     var cloned = const <int>{};
     var clonedRooms = const <int>[];
+    var clampEnd = -1;
     InlineBuilder build() {
       final builder = _build(
         block,
@@ -104,6 +108,8 @@ final class InlineLayouter {
         cloneBreaks: cloneBreaks,
         beside: beside != null,
         firstLine: firstLine,
+        clampLines: clampLines,
+        clampEnd: clampEnd,
       );
       spans = builder.spans;
       boxes = builder.boxes;
@@ -179,6 +185,38 @@ final class InlineLayouter {
           boxesKept: false,
           beside: beside,
         );
+      }
+    }
+    // The text engine fills a clamped last line with what fits before its
+    // ellipsis; Chrome ends it where it breaks unclamped.
+    if (clampLines > 0) {
+      if (_clampEnd(script, shaped.paragraph, clampLines) case final end?) {
+        shaped.paragraph?.dispose();
+        clampEnd = end;
+        script = build().finish();
+        shaped = _shape(
+          script,
+          null,
+          width,
+          noWrap,
+          boxesKept: false,
+          beside: beside,
+        );
+        // A line with no room for the ellipsis after it is cut by the text
+        // engine, which fills it with what fits before the ellipsis.
+        if (!_ellipsisFits(script, shaped.paragraph, width)) {
+          shaped.paragraph?.dispose();
+          clampEnd = -1;
+          script = build().finish();
+          shaped = _shape(
+            script,
+            null,
+            width,
+            noWrap,
+            boxesKept: false,
+            beside: beside,
+          );
+        }
       }
     }
     // The first line is written in its `::first-line` styles: laid out in
@@ -279,6 +317,11 @@ final class InlineLayouter {
       false => script.glyphShift,
     };
     run.plainLines = shaped.plainLines;
+    run.clampEnd = clampEnd;
+    run.clampedLines = switch (clampLines) {
+      0 => 0,
+      _ => shaped.paragraph?.numberOfLines ?? 0,
+    };
     run.layoutWidth = shaped.layoutWidth;
     run.height = shaped.height;
     run.baseline = shaped.baseline;
@@ -390,6 +433,7 @@ final class InlineLayouter {
         previous.floatPlan == null &&
         previous.breakIndent == breakIndent &&
         previous.headItems == 0 &&
+        previous.clampLines == 0 &&
         previous.tailNodes.isEmpty &&
         previous.brokenImages.isEmpty &&
         _sameItems(previous.items, items) &&
@@ -692,6 +736,7 @@ final class InlineLayouter {
     final checked =
         script.edgeSuspects.isNotEmpty ||
         script.holdsClonedBoxes ||
+        script.clampLines > 0 ||
         !free ||
         needsLines;
     final cached =
@@ -824,6 +869,49 @@ final class InlineLayouter {
     return paragraph.getLineBoundary(const ui.TextPosition(offset: 0)).end;
   }
 
+  /// Where the last of [lines] lines of [script] ends when it breaks
+  /// unclamped, as [clamped], cut to them, had text left over; `null` when it
+  /// had none.
+  static int? _clampEnd(
+    ParagraphScript script,
+    ui.Paragraph? clamped,
+    int lines,
+  ) {
+    if (clamped == null || !clamped.didExceedMaxLines) return null;
+    // Lines that read right to left are left to the text engine.
+    if (script.blockStyle.keywordOf(Prop.direction) == Kw.rtl) return null;
+    final natural = script.build(clamped: false)
+      ..layout(ui.ParagraphConstraints(width: clamped.width));
+    var end = 0;
+    for (var line = 0; line < lines; line++) {
+      end = natural.getLineBoundary(ui.TextPosition(offset: end)).end;
+    }
+    natural.dispose();
+    return end;
+  }
+
+  /// Whether the ellipsis [script] ends its clamped last line in fits after
+  /// it on that line of [paragraph], [width] wide.
+  static bool _ellipsisFits(
+    ParagraphScript script,
+    ui.Paragraph? paragraph,
+    double width,
+  ) {
+    if (!script.endsClamped || paragraph == null) return true;
+    final line = math.min(script.clampLines, paragraph.numberOfLines) - 1;
+    final metrics = paragraph.getLineMetricsAt(line);
+    if (metrics == null) return true;
+    final ellipsis = script.buildEllipsis();
+    // Aligned as if the ellipsis were not there, as Chrome aligns it, it may
+    // stand past the end of the line.
+    final room = width - metrics.width;
+    final fits = ellipsis.maxIntrinsicWidth <= room + _ellipsisSlack;
+    ellipsis.dispose();
+    return fits;
+  }
+
+  static const double _ellipsisSlack = 0.01;
+
   InlineBuilder _build(
     int block,
     List<int> items,
@@ -835,6 +923,8 @@ final class InlineLayouter {
     Set<int> cloneBreaks = const {},
     bool beside = false,
     FirstLine? firstLine,
+    int clampLines = 0,
+    int clampEnd = -1,
   }) {
     final rest = switch (head) {
       (:final count, atomics: _, height: _) => items.sublist(count),
@@ -851,6 +941,8 @@ final class InlineLayouter {
       cloneBreaks: cloneBreaks,
       wrapMarks: beside,
       firstLine: firstLine,
+      clampLines: clampLines,
+      clampEnd: clampEnd,
       items: rest,
     );
     if (head != null) builder.addHead(head.height);
@@ -1137,6 +1229,8 @@ final class InlineLayouter {
       isolatedEdges: run.isolatedEdges,
       cloneBreaks: run.cloneBreaks,
       wrapMarks: run.wrapMarks,
+      clampLines: run.clampLines,
+      clampEnd: run.clampEnd,
       items: rest,
     );
     if (run.headItems > 0) builder.addHead(run.headHeight);

@@ -47,6 +47,17 @@ final class InlineRun {
   double layoutWidth = 0;
   double height = 0;
 
+  /// The lines a `-webkit-line-clamp` let the run take, the last cut off
+  /// with an ellipsis when more follows, or 0 when it is not clamped.
+  int clampLines = 0;
+
+  /// The lines the run took under [clampLines].
+  int clampedLines = 0;
+
+  /// Where the last line [clampLines] lets the run take ends as it breaks
+  /// unclamped, which the paragraph ends it at, or -1.
+  int clampEnd = -1;
+
   /// The lines the run broke into in Dart, without a native paragraph, or 0
   /// when a paragraph was shaped for it. The paragraph built to draw it is
   /// checked against this.

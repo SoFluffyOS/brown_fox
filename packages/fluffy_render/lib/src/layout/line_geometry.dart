@@ -428,7 +428,14 @@ final class _LineWalk implements ScriptVisitor {
     if (length <= 0) return;
     final start = _offset;
     final first = _lineOf(start);
-    final last = _lineOf(start + length - 1) ?? first;
+    // Text that runs past lines cut off by a line clamp reaches the last
+    // line kept.
+    final cutOff = switch (script.clampLines) {
+      0 => first,
+      _ when first == null => null,
+      _ => count - 1,
+    };
+    final last = _lineOf(start + length - 1) ?? cutOff;
     _offset += length;
     _markFilled();
     if (first == null || last == null) return;

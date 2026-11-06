@@ -280,6 +280,7 @@
   "stylev.lineClamp.values": "[\"2\",\"\",\"\",\"\",\"none\",\"\",\"calc(3)\",\"\"]",
   "stylev.boxOrient.values": "[\"vertical vertical\",\"horizontal horizontal\",\"inline-axis horizontal\",\"block-axis vertical\",\" horizontal\"]",
   "stylev.display.webkitBox": "[\"-webkit-box -webkit-box\",\"-webkit-inline-box -webkit-inline-box\"]",
+  "layout.lineClamp.heights": "[[40,40],[60,60],[48,48]]",
   "gcs.sheet": "\"1px\"",
   "gcs.class": "\"rgb(255, 0, 0)\"",
   "gcs.getPropertyValue": "[\"3px\",\"3px\"]",

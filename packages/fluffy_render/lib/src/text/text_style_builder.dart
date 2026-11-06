@@ -820,6 +820,7 @@ final class TextStyleBuilder {
   ui.ParagraphStyle paragraphStyle(
     ComputedStyle style, {
     bool ellipsis = false,
+    int maxLines = 1,
     bool strut = true,
     bool forceStrut = false,
     bool justify = true,
@@ -841,7 +842,7 @@ final class TextStyleBuilder {
       false => null,
     },
     maxLines: switch (ellipsis) {
-      true => 1,
+      true => maxLines,
       false => null,
     },
     ellipsis: switch (ellipsis) {

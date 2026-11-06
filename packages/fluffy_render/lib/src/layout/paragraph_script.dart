@@ -69,6 +69,7 @@ final class ParagraphScript {
     this.blockStyle, {
     required this.ellipsis,
     required this.strut,
+    this.clampLines = 0,
     this.quirks = false,
     FirstLine? firstLine,
   }) : _firstLine = firstLine {
@@ -152,6 +153,11 @@ final class ParagraphScript {
   final bool ellipsis;
   final bool strut;
 
+  /// The lines a `-webkit-line-clamp` cuts the paragraph to, the last ending
+  /// in the [ellipsis] when text follows; 0 for one line cut by
+  /// `text-overflow`, or none.
+  final int clampLines;
+
   /// Whether the document is in quirks mode, where the block's strut only
   /// counts on a line through text of the block's own.
   final bool quirks;
@@ -220,7 +226,8 @@ final class ParagraphScript {
   /// Ends a line at the space the line that wrapped at [end] ends with, a
   /// space written as a line separator, so offsets stay as they are; a line
   /// that wrapped elsewhere than at a space is left to the text engine.
-  void endLineAt(int end) {
+  /// Returns whether it was ended.
+  bool endLineAt(int end) {
     final text = plainText;
     var next = end;
     while (next < text.length && text.codeUnitAt(next) == _space) {
@@ -229,9 +236,28 @@ final class ParagraphScript {
     final space = next - 1;
     final wrappedAtSpace =
         next < text.length && space >= 0 && text.codeUnitAt(space) == _space;
-    if (!wrappedAtSpace) return;
+    if (!wrappedAtSpace) return false;
     rewrites[space] = _lineSeparator;
     forcedBreaks = {...forcedBreaks, space}.toList()..sort();
+    return true;
+  }
+
+  /// Whether the last of the [clampLines] lines ends where it breaks
+  /// unclamped, with the ellipsis drawn after it rather than by the text
+  /// engine.
+  bool endsClamped = false;
+
+  /// The ellipsis a clamped last line ends in, in the block's style, as
+  /// Chrome draws it; laid out, for the caller to dispose.
+  ui.Paragraph buildEllipsis() {
+    final builder =
+        ui.ParagraphBuilder(_styles.paragraphStyle(blockStyle, strut: false))
+          ..pushStyle(
+            _styles.cachedTextStyle(blockStyle, decorated: false),
+          )
+          ..addText('\u2026');
+    return builder.build()
+      ..layout(const ui.ParagraphConstraints(width: double.infinity));
   }
 
   static const int _space = 0x20;
@@ -1547,6 +1573,7 @@ final class ParagraphScript {
     }
     if (!_sameShape(blockStyle, other.blockStyle) ||
         ellipsis != other.ellipsis ||
+        clampLines != other.clampLines ||
         strut != other.strut ||
         quirks != other.quirks) {
       return false;
@@ -1752,6 +1779,7 @@ final class ParagraphScript {
     Set<int> emptied = const {},
     bool lastLine = false,
     bool justify = true,
+    bool clamped = true,
   }) {
     final stretches = floatPlan?.stretches ?? const <int, double>{};
     final halves = halfWidths;
@@ -1771,7 +1799,11 @@ final class ParagraphScript {
     final native = ui.ParagraphBuilder(
       _styles.paragraphStyle(
         blockStyle,
-        ellipsis: ellipsis,
+        ellipsis: ellipsis && (clamped || clampLines == 0),
+        maxLines: switch (clampLines) {
+          0 => 1,
+          final lines => lines,
+        },
         strut: strut,
         justify: justify,
       ),

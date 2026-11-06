@@ -53,6 +53,8 @@ final class InlineBuilder {
     this.isolatedEdges = const {},
     this.wrapMarks = false,
     this.minimumBreaks = true,
+    int clampLines = 0,
+    this.clampEnd = -1,
     FirstLine? firstLine,
     Set<int> cloneBreaks = const {},
     List<int> items = const [],
@@ -72,15 +74,17 @@ final class InlineBuilder {
     }
     _blockStyle = blockStyle;
     final clips =
-        blockStyle.keywordOf(Prop.textOverflow) == Kw.ellipsis &&
-        blockStyle.whiteSpace == Kw.nowrap &&
-        blockStyle.clipsContent;
+        clampLines > 0 ||
+        (blockStyle.keywordOf(Prop.textOverflow) == Kw.ellipsis &&
+            blockStyle.whiteSpace == Kw.nowrap &&
+            blockStyle.clipsContent);
     // Quirks mode lets a line of nothing but images ignore the text strut.
     final strut = !(engine.styles.quirksMode && _holdsOnlyImages(items));
     script = ParagraphScript(
       engine.text,
       blockStyle,
       ellipsis: clips,
+      clampLines: clampLines,
       strut: strut,
       quirks: engine.styles.quirksMode,
       firstLine: firstLine,
@@ -164,6 +168,11 @@ final class InlineBuilder {
 
   final LayoutEngine engine;
   final int blockNode;
+
+  /// Where the last line a line clamp keeps ends, written as a line break
+  /// so the ellipsis follows its words as Chrome puts it; -1 for none.
+  final int clampEnd;
+
   final double width;
   final AtomicMode mode;
 
@@ -2494,6 +2503,7 @@ final class InlineBuilder {
     if (_firstLine case (:final end, restyle: _, breaks: true)) {
       script.endLineAt(end);
     }
+    if (clampEnd >= 0) script.endsClamped = script.endLineAt(clampEnd);
     return script;
   }
 }
