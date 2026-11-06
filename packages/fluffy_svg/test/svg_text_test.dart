@@ -689,5 +689,21 @@ void main() {
       expect(px.at(14, 24), black);
       expect(px.at(9, 27), white);
     });
+
+    test('small capitals a font lacks are its capitals at 0.7 of the size, '
+        'as Chrome synthesizes them', () async {
+      final px = await renderSvg(
+        svg(
+          '<text x="10" y="20" font-size="10" font-variant="small-caps">'
+          'Ab</text>',
+        ),
+        height: 40,
+      );
+      // "A" from 10 to 20; "b" a capital 7 wide, rising 5.25.
+      expect(px.at(15, 14), black);
+      expect(px.at(23, 17), black);
+      expect(px.at(23, 13), white);
+      expect(px.at(28, 17), white);
+    });
   });
 }

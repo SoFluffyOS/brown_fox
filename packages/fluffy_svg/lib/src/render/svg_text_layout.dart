@@ -744,9 +744,8 @@ final class SvgTextLayout {
           (face) => face.start <= from && to <= face.end,
         );
         if (face.isNotEmpty) builder.pushStyle(face.first.style);
-        builder
-          ..addText(unit.text.substring(from, to))
-          ..pop();
+        _addCased(builder, unit.text.substring(from, to), style);
+        builder.pop();
         if (face.isNotEmpty) builder.pop();
       }
       builder.pop();
@@ -1164,23 +1163,116 @@ final class SvgTextLayout {
     };
     var done = 0;
     for (final face in faces) {
-      if (face.start > done) builder.addText(text.substring(done, face.start));
-      builder
-        ..pushStyle(face.style)
-        ..addText(text.substring(face.start, face.end))
-        ..pop();
+      if (face.start > done) {
+        _addCased(builder, text.substring(done, face.start), style);
+      }
+      builder.pushStyle(face.style);
+      _addCased(builder, text.substring(face.start, face.end), style);
+      builder.pop();
       done = face.end;
     }
-    if (done < text.length) builder.addText(text.substring(done));
+    if (done < text.length) _addCased(builder, text.substring(done), style);
     return builder.build()
       ..layout(const ui.ParagraphConstraints(width: double.infinity));
   }
+
+  /// Adds [text] in [style]: with `font-variant: small-caps`, in the small
+  /// capitals of its font, or, when it has none, letters that would be
+  /// lowercase (every letter with `all-small-caps`) as capitals at 0.7 of
+  /// the size, as Chrome synthesizes them; a letter whose capital is longer
+  /// stays as it is, so each character keeps its place in the text.
+  void _addCased(
+    ui.ParagraphBuilder builder,
+    String text,
+    ComputedStyle style,
+  ) {
+    final caps = style.fontVariantCaps;
+    if (caps == Kw.normal) {
+      builder.addText(text);
+      return;
+    }
+    if (_hasSmallCaps(style)) {
+      builder
+        ..pushStyle(
+          ui.TextStyle(
+            fontFeatures: [
+              const ui.FontFeature.enable('smcp'),
+              if (caps == Kw.allSmallCaps) const ui.FontFeature.enable('c2sc'),
+            ],
+          ),
+        )
+        ..addText(text)
+        ..pop();
+      return;
+    }
+    final small = ui.TextStyle(fontSize: style.fontSize * 0.7);
+    final piece = StringBuffer();
+    var shrinking = false;
+    void flush() {
+      if (piece.isEmpty) return;
+      if (shrinking) builder.pushStyle(small);
+      builder.addText(piece.toString());
+      if (shrinking) builder.pop();
+      piece.clear();
+    }
+
+    for (var index = 0; index < text.length; index++) {
+      final char = text[index];
+      final upper = char.toUpperCase();
+      final letter = upper != char.toLowerCase();
+      final shrinks =
+          letter &&
+          upper.length == 1 &&
+          (caps == Kw.allSmallCaps || char != upper);
+      if (shrinks != shrinking) {
+        flush();
+        shrinking = shrinks;
+      }
+      piece.write(switch (shrinks) {
+        true => upper,
+        false => char,
+      });
+    }
+    flush();
+  }
+
+  /// Whether the font of [style] has small capitals: its lowercase letters
+  /// set otherwise with its `smcp` feature.
+  bool _hasSmallCaps(ComputedStyle style) {
+    final styler = host.text;
+    if (styler == null) return false;
+    final textStyle = styler.textStyle(style, color: 0xFF000000);
+    final id = SvgShapeCache.idOf(textStyle);
+    if (_smallCaps[id] case final known?) return known;
+    double width(List<ui.FontFeature> features) {
+      final builder =
+          ui.ParagraphBuilder(
+              ui.ParagraphStyle(textDirection: ui.TextDirection.ltr),
+            )
+            ..pushStyle(textStyle)
+            ..pushStyle(ui.TextStyle(fontFeatures: features))
+            ..addText('abcdefghijklmnopqrstuvwxyz');
+      final paragraph = builder.build()
+        ..layout(const ui.ParagraphConstraints(width: double.infinity));
+      final measured = paragraph.longestLine;
+      paragraph.dispose();
+      return measured;
+    }
+
+    return _smallCaps[id] =
+        width(const [ui.FontFeature.enable('smcp')]) != width(const []);
+  }
+
+  /// Whether fonts have small capitals, by the number of their text style.
+  static final Map<int, bool> _smallCaps = {};
 
   /// Gives each character of [run] its advance.
   void _measure(_Run run, ComputedStyle style, SvgTextStyler styler) {
     final text = run.text;
     final textStyle = styler.textStyle(style, color: 0xFF000000);
-    final settled = styler is SvgSettledStyler;
+    // Small capitals are not told apart by the text style alone.
+    final settled =
+        styler is SvgSettledStyler && style.fontVariantCaps == Kw.normal;
     final kept = switch (settled) {
       true => SvgShapeCache.shapeOf(text, textStyle),
       false => null,
@@ -1251,7 +1343,10 @@ final class SvgTextLayout {
       ink.strokeWidth,
       ink.strokeJoin,
     );
-    final settled = styler is SvgSettledStyler && ink.shader == null;
+    final settled =
+        styler is SvgSettledStyler &&
+        ink.shader == null &&
+        style.fontVariantCaps == Kw.normal;
     if (settled) {
       if (SvgShapeCache.paragraphOf(text, textStyle, key) case final kept?) {
         return (kept, false);
