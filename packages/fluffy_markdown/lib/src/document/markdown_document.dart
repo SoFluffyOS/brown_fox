@@ -18,7 +18,12 @@ import 'package:fluffy_markdown/src/text/text.dart';
 /// the link reference definitions or the footnote labels the text defines
 /// change, which reach blocks anywhere.
 final class MarkdownDocument implements PatchingBuilder, EditableSource {
-  MarkdownDocument({this.gfm = true, this.rawHtml = true, this.marker});
+  MarkdownDocument({
+    this.gfm = true,
+    this.rawHtml = true,
+    this.marker,
+    this.forEditing = false,
+  });
 
   /// Whether GitHub's extensions are read: tables, task lists,
   /// strikethrough, extended autolinks, the tag filter and footnotes.
@@ -29,6 +34,12 @@ final class MarkdownDocument implements PatchingBuilder, EditableSource {
 
   /// The host's mark, built as its element, or `null`.
   final MarkdownMarker? marker;
+
+  /// Whether the document is built to be edited where it shows: blank lines
+  /// show the empty paragraphs they hold, as an editor such as Typora
+  /// writes them, each a `<p>` with a `<br>` over its line, so a caret
+  /// stands on it and Enter makes another. Markdown shows none of them.
+  final bool forEditing;
 
   MarkdownBuilder? _builder;
   HtmlParseResult? _result;
@@ -95,6 +106,7 @@ final class MarkdownDocument implements PatchingBuilder, EditableSource {
         gfm: gfm,
         rawHtml: rawHtml,
         marker: marker,
+        forEditing: forEditing,
       ),
     };
     _builder = builder;
@@ -127,6 +139,7 @@ final class MarkdownDocument implements PatchingBuilder, EditableSource {
       gfm: gfm,
       rawHtml: rawHtml,
       marker: marker,
+      forEditing: forEditing,
     );
     scratch.build(text);
     final before = builder.text;

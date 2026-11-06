@@ -16,12 +16,14 @@ class _Host extends StatefulWidget {
     this.controller,
     this.onLink,
     this.slotBuilder,
+    this.format = const MarkdownFormat(),
   });
 
   final String markdown;
   final HtmlDocumentController? controller;
   final void Function(String href)? onLink;
   final HtmlSlotBuilder? slotBuilder;
+  final MarkdownFormat format;
 
   @override
   State<_Host> createState() => _HostState();
@@ -60,7 +62,7 @@ class _HostState extends State<_Host> {
             child: SingleChildScrollView(
               child: HtmlDocumentView(
                 html: markdown,
-                format: const MarkdownFormat(),
+                format: widget.format,
                 styleSheet: _style,
                 controller: widget.controller,
                 editing: editing,
@@ -444,6 +446,41 @@ void main() {
     await _tapAt(tester, 1);
     await _type(tester, '  x  y');
     expect(_markdown(tester), 'a x yb');
+  });
+
+  testWidgets('Enter makes empty lines that show, a caret on each', (
+    tester,
+  ) async {
+    final controller = HtmlDocumentController();
+    await tester.pumpWidget(
+      _Host(
+        'abc\n\ndef',
+        controller: controller,
+        format: const MarkdownFormat(forEditing: true),
+      ),
+    );
+    await _tapAt(tester, 3);
+    final def = _geometry(tester).caretRect(5)?.top ?? 0;
+    await _key(tester, LogicalKeyboardKey.enter);
+    expect(_markdown(tester), 'abc\n\n\n\ndef');
+    final first = _geometry(tester).caretRect(5);
+    expect(first?.top, greaterThan(19));
+    expect(_geometry(tester).caretRect(7)?.top, greaterThan(def));
+    await _key(tester, LogicalKeyboardKey.enter);
+    expect(_markdown(tester), 'abc\n\n\n\n\n\ndef');
+    final second = _geometry(tester).caretRect(7);
+    expect(second?.top, greaterThan((first?.top ?? 0) + 19));
+    await _key(tester, LogicalKeyboardKey.arrowUp);
+    expect(controller.editSelection, (base: 5, extent: 5));
+    await _key(tester, LogicalKeyboardKey.arrowDown);
+    await _key(tester, LogicalKeyboardKey.arrowDown);
+    expect(controller.editSelection, (base: 9, extent: 9));
+    await _key(tester, LogicalKeyboardKey.arrowUp);
+    await _type(tester, 'x');
+    expect(_markdown(tester), 'abc\n\n\n\nx\n\ndef');
+    // A click on an empty line puts the caret on it.
+    await _tapAt(tester, 0, line: 1);
+    expect(controller.editSelection, (base: 5, extent: 5));
   });
 }
 

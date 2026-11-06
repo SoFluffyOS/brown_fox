@@ -19,6 +19,7 @@ final class MarkdownBuilder {
     this.gfm = true,
     this.rawHtml = true,
     this.marker,
+    this.forEditing = false,
   }) : atoms = MarkdownAtoms.of(arena.atoms) {
     _blockParser
       ..gfm = gfm
@@ -48,6 +49,10 @@ final class MarkdownBuilder {
   /// The host's mark, built as its element, or `null`.
   final MarkdownMarker? marker;
   var _markerTag = -1;
+
+  /// Whether the document is built to be edited where it shows: see
+  /// [_writeEmptyLines].
+  final bool forEditing;
   var _markerAttribute = -1;
 
   final BlockTable blocks = BlockTable(8);
@@ -186,8 +191,94 @@ final class MarkdownBuilder {
         parent: _html.insertionParent,
         footnoteMark: footnotes.mark,
       );
-      _writeBlock(block);
-      block = blocks.next[block];
+      final next = blocks.next[block];
+      if (forEditing) {
+        if (block == blocks.firstChild[0]) {
+          _writeEmptyLines(0, blocks.lineStart[block], leading: true);
+        }
+        final to = switch (next) {
+          BlockTable.none => _text.length,
+          _ => blocks.lineStart[next],
+        };
+        _writeBlock(block);
+        _writeEmptyLines(_lineAfter(_endOf(block)), to, leading: false);
+      } else {
+        _writeBlock(block);
+      }
+      block = next;
+    }
+  }
+
+  /// Where [block]'s Markdown ends: an unclosed code block's blank lines at
+  /// the end of the text are its own.
+  int _endOf(int block) {
+    final count = blocks.lineCount[block];
+    if (count == 0) return blocks.end[block];
+    final last = blocks.lineContentEnd[blocks.firstLine[block] + count - 1];
+    return math.max(blocks.end[block], last);
+  }
+
+  /// The start of the line after the one [offset] is on, or past the
+  /// text's end when it is on the last.
+  int _lineAfter(int offset) {
+    var cursor = offset.clamp(0, _text.length);
+    while (cursor < _text.length &&
+        !Chars.isLineEnd(_text.codeUnitAt(cursor))) {
+      cursor++;
+    }
+    if (cursor >= _text.length) return _text.length + 1;
+    final crlf =
+        _text.codeUnitAt(cursor) == Chars.carriageReturn &&
+        cursor + 1 < _text.length &&
+        _text.codeUnitAt(cursor + 1) == Chars.lineFeed;
+    return cursor +
+        switch (crlf) {
+          true => 2,
+          false => 1,
+        };
+  }
+
+  /// Writes an empty paragraph, a `<p>` with a `<br>` that gives it its
+  /// line, for each empty paragraph the blank lines from [from] up to [to]
+  /// hold, as an editor such as Typora writes them: a blank line between
+  /// two blank lines, the paragraphs' own, and at the end of the text one
+  /// after a blank line; before the first block, a blank line before
+  /// another. Each stands over its line, where a caret in it types. Markdown
+  /// shows none of them, so the text stays as any other tool reads it.
+  void _writeEmptyLines(int from, int to, {required bool leading}) {
+    final atEnd = to >= _text.length;
+    final starts = <int>[];
+    var line = from;
+    while (line < to || (atEnd && line == _text.length)) {
+      final end = _lineAfter(line);
+      final lineEnd = math.min(end, _text.length);
+      var blank = true;
+      for (var cursor = line; cursor < lineEnd; cursor++) {
+        final unit = _text.codeUnitAt(cursor);
+        if (Chars.isSpaceOrTab(unit) || Chars.isLineEnd(unit)) continue;
+        blank = false;
+        break;
+      }
+      if (!blank) starts.clear();
+      if (blank) starts.add(line);
+      if (end > _text.length) break;
+      line = end;
+    }
+    final count = starts.length;
+    for (
+      var index = switch (leading) {
+        true => 0,
+        false => 1,
+      };
+      index < count;
+      index += 2
+    ) {
+      final last = index + 1 >= count;
+      if (last && !atEnd) break;
+      final start = starts[index];
+      _html.openElement(Atoms.p, start: start, end: start);
+      _html.openElement(Atoms.br, start: start, end: start);
+      _html.closeElement(Atoms.p, end: start);
     }
   }
 

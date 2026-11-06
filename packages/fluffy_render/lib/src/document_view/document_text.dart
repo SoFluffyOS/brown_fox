@@ -58,12 +58,17 @@ final class DocumentText {
   /// of a long page reads the text of what it changed. With
   /// [changedBlocks], the blocks an update changed the text of in place,
   /// every other paragraph layout kept is taken over.
+  ///
+  /// With [emptyLines], a paragraph that holds no text nor box, as an empty
+  /// one with only a line break does, is read too, as an empty one an
+  /// editor puts its caret on.
   factory DocumentText.read(
     FluffyDocument document,
     List<int> slots, {
     DocumentText? prior,
     int keptBefore = 0,
     Set<int>? changedBlocks,
+    bool emptyLines = false,
   }) {
     final engine = document.layout;
     final arena = document.arena;
@@ -91,7 +96,8 @@ final class DocumentText {
       if (blockRuns == null) continue;
       final box = engine.borderBoxInDocument(block);
       for (final run in blockRuns) {
-        if (run.spans.isEmpty) continue;
+        final emptyLine = emptyLines && run.atomics.isEmpty;
+        if (run.spans.isEmpty && !emptyLine) continue;
         final index = runs.length;
         final origin = ui.Offset(box.left + run.x, box.top + run.y);
         runs.add(switch (kept[run]) {

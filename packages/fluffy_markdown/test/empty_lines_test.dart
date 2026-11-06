@@ -1,0 +1,134 @@
+import 'dart:math';
+
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_html/fluffy_html.dart';
+import 'package:fluffy_markdown/fluffy_markdown.dart';
+import 'package:fluffy_markdown/testing/testing.dart';
+import 'package:test/test.dart';
+
+const _caret = '‸';
+
+String _body(String markdown) {
+  final arena = DocumentArena(AtomTable(), capacity: 64);
+  MarkdownDocument(forEditing: true).build(arena, markdown);
+  final html = normalizedHtml(arena, 0);
+  return html.substring(
+    html.indexOf('<body>') + 6,
+    html.indexOf('</body>'),
+  );
+}
+
+/// The Markdown [marked] reads after [intent], built for editing.
+String _edit(String marked, SourceIntent Function(int caret) intent) {
+  final caret = marked.indexOf(_caret);
+  final markdown = marked.replaceAll(_caret, '');
+  final arena = DocumentArena(AtomTable(), capacity: 64);
+  final document = MarkdownDocument(forEditing: true)..build(arena, markdown);
+  final change = document.change(intent(caret));
+  if (change == null) return 'no change';
+  final edited = change.applyTo(markdown);
+  final at = change.selection?.extent ?? change.mapOffset(caret);
+  return '${edited.substring(0, at)}$_caret${edited.substring(at)}';
+}
+
+String _enter(String marked) => _edit(marked, (at) => SplitBlock(at, at));
+
+String _type(String marked, String text) =>
+    _edit(marked, (at) => ReplaceText(at, at, text));
+
+String _backspace(String marked) =>
+    _edit(marked, (at) => JoinBlock(at, backward: true));
+
+String _delete(String marked) =>
+    _edit(marked, (at) => JoinBlock(at, backward: false));
+
+void main() {
+  group('built for editing, blank lines show the empty paragraphs', () {
+    test('a blank line between two others is one', () {
+      expect(_body('a\n\nb'), '<p>a</p><p>b</p>');
+      expect(_body('a\n\n\nb'), '<p>a</p><p>b</p>');
+      expect(_body('a\n\n\n\nb'), '<p>a</p><p><br></p><p>b</p>');
+      expect(_body('a\n\n\n\n\nb'), '<p>a</p><p><br></p><p>b</p>');
+      expect(_body('a\n\n\n\n\n\nb'), '<p>a</p><p><br></p><p><br></p><p>b</p>');
+    });
+
+    test('at the end, the last line after a blank one is one', () {
+      expect(_body('a\n'), '<p>a</p>');
+      expect(_body('a\n\n'), '<p>a</p><p><br></p>');
+      expect(_body('a\n\n\n\n'), '<p>a</p><p><br></p><p><br></p>');
+    });
+
+    test('at the start too, and after any block', () {
+      expect(_body('\n\na'), '<p><br></p><p>a</p>');
+      expect(_body('- a\n\n\n\nb'), '<ul><li>a</li></ul><p><br></p><p>b</p>');
+      expect(_body('```\nx\n```\n\n\n\nb'), contains('</pre><p><br></p><p>b'));
+    });
+
+    test('not in code, nor when not built for editing', () {
+      expect(_body('```\nx\n\n\n\n'), isNot(contains('<br>')));
+      final arena = DocumentArena(AtomTable(), capacity: 64);
+      MarkdownDocument().build(arena, 'a\n\n\n\nb');
+      expect(normalizedHtml(arena, 0), isNot(contains('<br>')));
+    });
+  });
+
+  group('editing empty paragraphs', () {
+    test('Enter at the end of a block makes one, and again another', () {
+      expect(_enter('abc‸'), 'abc\n\n‸');
+      expect(_enter('abc\n\n‸'), 'abc\n\n\n\n‸');
+      expect(_enter('abc‸\n\ndef'), 'abc\n\n‸\n\ndef');
+      expect(_enter('abc\n\n‸\n\ndef'), 'abc\n\n\n\n‸\n\ndef');
+    });
+
+    test('typing in one makes it a paragraph', () {
+      expect(_type('abc\n\n‸\n\ndef', 'x'), 'abc\n\nx‸\n\ndef');
+      expect(_type('abc\n\n‸', 'x'), 'abc\n\nx‸');
+    });
+
+    test('Backspace and Delete take one away', () {
+      expect(_backspace('abc\n\n‸\n\ndef'), 'abc‸\n\ndef');
+      expect(_backspace('abc\n\n\n\n‸\n\ndef'), 'abc\n\n‸\n\ndef');
+      expect(_delete('abc\n\n‸\n\ndef'), 'abc\n\n‸def');
+      expect(_delete('abc‸\n\n\n\ndef'), 'abc‸\n\ndef');
+      expect(_backspace('abc\n\n\n\n‸def'), 'abc\n\n‸def');
+      expect(_backspace('abc\n\n‸'), 'abc‸');
+    });
+
+    test('a caret on one stands in it', () {
+      final arena = DocumentArena(AtomTable(), capacity: 64);
+      final document = MarkdownDocument(forEditing: true)
+        ..build(arena, 'abc\n\n\n\ndef');
+      final caret = document.caretAt(5);
+      expect(caret, isA<ElementCaret>());
+      final node = (caret as ElementCaret).node;
+      expect(arena.tagAtom[node], Atoms.p);
+    });
+  });
+
+  test('edits in place and updates keep the tree a whole build makes', () {
+    final random = Random(5);
+    const pieces = ['x', '\n', '\n', ' ', '-', '`'];
+    var text = 'a\n\n\n\nb\n\n';
+    final arena = DocumentArena(AtomTable(), capacity: 64);
+    final document = MarkdownDocument(forEditing: true)..build(arena, text);
+    for (var step = 0; step < 300; step++) {
+      final at = random.nextInt(text.length + 1);
+      final removes = random.nextInt(3) == 0 && at < text.length;
+      text = switch (removes) {
+        true => text.substring(0, at) + text.substring(at + 1),
+        false =>
+          text.substring(0, at) +
+              pieces[random.nextInt(pieces.length)] +
+              text.substring(at),
+      };
+      if (document.patch(arena, text) == null) document.update(arena, text);
+      final whole = DocumentArena(AtomTable(), capacity: 64);
+      MarkdownDocument(forEditing: true).build(whole, text);
+      expect(
+        normalizedHtml(arena, 0),
+        normalizedHtml(whole, 0),
+        reason: 'step $step: ${text.replaceAll('\n', r'\n')}',
+      );
+    }
+  });
+}

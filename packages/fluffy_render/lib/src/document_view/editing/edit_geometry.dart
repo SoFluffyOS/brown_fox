@@ -211,7 +211,9 @@ final class EditGeometry {
       final offset = source.caretOffset(span.node, index);
       if (offset != null) return offset;
     }
-    return null;
+    // A line with no text of the source, such as an empty paragraph's,
+    // types where its block's text would start.
+    return source.caretOffset(run.block, 0);
   }
 
   /// The offset of the text an end of a selection at [place] stands for:

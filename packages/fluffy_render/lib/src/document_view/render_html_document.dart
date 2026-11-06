@@ -1310,6 +1310,7 @@ class RenderHtmlDocument extends RenderBox
       prior: prior,
       keptBefore: keptBefore,
       changedBlocks: changedBlocks,
+      emptyLines: _editable,
     );
     if (registrar == null) return;
     final firstChanged = _text.firstChangedRun(prior);
