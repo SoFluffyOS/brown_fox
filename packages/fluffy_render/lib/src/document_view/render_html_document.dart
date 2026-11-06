@@ -3,12 +3,14 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_html/fluffy_html.dart';
 import 'package:fluffy_render/src/document/document.dart';
 import 'package:fluffy_render/src/document_view/document_highlight.dart';
 import 'package:fluffy_render/src/document_view/document_range.dart';
 import 'package:fluffy_render/src/document_view/document_selection_delegate.dart';
 import 'package:fluffy_render/src/document_view/document_source.dart';
 import 'package:fluffy_render/src/document_view/document_text.dart';
+import 'package:fluffy_render/src/document_view/editing/editing.dart';
 import 'package:fluffy_render/src/document_view/highlight_style.dart';
 import 'package:fluffy_render/src/document_view/html_slot.dart';
 import 'package:fluffy_render/src/document_view/slot_sizes.dart';
@@ -358,7 +360,7 @@ class RenderHtmlDocument extends RenderBox
     // a time. One with widgets keeps it while they settle, as highlighted
     // code and diagrams change their size once they are ready.
     _cancelRelease();
-    if (!_source.releasable) return;
+    if (!_source.releasable || _editable) return;
     // A page being streamed into keeps its document between updates, so
     // each parses and lays out only what changed.
     if (_slots.isNotEmpty || _source.streaming) {
@@ -622,6 +624,7 @@ class RenderHtmlDocument extends RenderBox
       canvas.drawPicture(band.picture);
     }
     _paintSelection(canvas);
+    _paintEdit(canvas);
     canvas.restore();
     var child = firstChild;
     while (child != null) {
@@ -789,6 +792,110 @@ class RenderHtmlDocument extends RenderBox
     canvas.restore();
   }
 
+  // Editing.
+
+  var _editable = false;
+
+  /// Whether the page is edited where it is shown: it keeps its document
+  /// and its text between uses, which a caret maps through.
+  bool get editable => _editable;
+
+  set editable(bool value) {
+    if (value == _editable) return;
+    _editable = value;
+    if (value) {
+      _cancelRelease();
+      if (_laidOut) _readText(force: true);
+    }
+    markNeedsPaint();
+  }
+
+  EditPaint? _editPaint;
+
+  /// The caret, selection and composing text drawn over the page.
+  EditPaint? get editPaint => _editPaint;
+
+  set editPaint(EditPaint? value) {
+    if (value == _editPaint) return;
+    _editPaint = value;
+    markNeedsPaint();
+  }
+
+  /// Whether [point], in this box's frame, is over a widget standing in
+  /// for an element.
+  bool isOverSlot(Offset point) {
+    var child = firstChild;
+    while (child != null) {
+      final data = _dataOf(child);
+      if (data.shown && (data.offset & child.size).contains(point)) {
+        return true;
+      }
+      child = data.nextSibling;
+    }
+    return false;
+  }
+
+  final Paint _editSelectionPaint = Paint();
+  final Paint _caretPaint = Paint();
+
+  /// The page's text read in offsets of the text it is built from, when
+  /// the builder of the page can be edited and the page is laid out.
+  EditGeometry? get editGeometry {
+    if (!_laidOut || !attached) return null;
+    final document = _laidOutDocument();
+    if (document == null) return null;
+    if (_source.builder case final EditableSource editable) {
+      if (_text.runs.isEmpty) _readText(force: true);
+      return EditGeometry(
+        document: document,
+        text: _text,
+        source: editable,
+        paragraphOf: paragraphOf,
+        blockSlotRects: _blockRects,
+      );
+    }
+    return null;
+  }
+
+  /// The text the page's builder last built, when it can be edited.
+  String? get editableText => switch (_source.builder) {
+    final EditableSource editable => editable.text,
+    _ => null,
+  };
+
+  void _paintEdit(Canvas canvas) {
+    final paint = _editPaint;
+    if (paint == null) return;
+    final shown = editableText;
+    if (shown == null) return;
+    if (!identical(shown, paint.text) && shown != paint.text) return;
+    final geometry = editGeometry;
+    if (geometry == null) return;
+    if (!paint.collapsed) {
+      _editSelectionPaint.color = paint.selectionColor;
+      for (final rect in geometry.selectionRects(paint.base, paint.extent)) {
+        canvas.drawRect(rect, _editSelectionPaint);
+      }
+    }
+    if (paint.composing case (final start, final end)) {
+      _caretPaint.color = paint.caretColor;
+      for (final rect in geometry.selectionRects(start, end)) {
+        canvas.drawRect(
+          Rect.fromLTWH(rect.left, rect.bottom - 1, rect.width, 1),
+          _caretPaint,
+        );
+      }
+    }
+    if (!paint.collapsed || !paint.showsCaret) return;
+    final caret = geometry.caretRect(paint.extent);
+    if (caret == null) return;
+    _caretPaint.color = paint.caretColor;
+    canvas.drawRect(
+      Rect.fromLTWH(caret.left, caret.top, 2, caret.height),
+      _caretPaint,
+    );
+  }
+
   // Letting the document go at rest.
 
   Timer? _release;
@@ -803,6 +910,7 @@ class RenderHtmlDocument extends RenderBox
   static const Duration settleTime = Duration(seconds: 1);
 
   void _scheduleRelease() {
+    if (_editable) return;
     if (!_source.releasable || !_source.isLoaded || _release != null) return;
     final wait = switch (_slots.isEmpty && !_source.streaming) {
       true => Duration.zero,
@@ -1148,7 +1256,7 @@ class RenderHtmlDocument extends RenderBox
   /// what they worked out.
   void _readText({bool force = false, int keptBefore = 0}) {
     final registrar = _registrar;
-    if (registrar == null && !force) return;
+    if (registrar == null && !force && !_editable) return;
     final nodes = _slots.keys.toList()..sort();
     _slotNodes = nodes;
     final prior = _text;

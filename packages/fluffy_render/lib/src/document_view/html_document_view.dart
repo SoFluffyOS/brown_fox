@@ -4,6 +4,7 @@ import 'package:fluffy_html/fluffy_html.dart';
 import 'package:fluffy_render/src/document_view/document_highlight.dart';
 import 'package:fluffy_render/src/document_view/document_selection_delegate.dart';
 import 'package:fluffy_render/src/document_view/document_source.dart';
+import 'package:fluffy_render/src/document_view/editing/editing.dart';
 import 'package:fluffy_render/src/document_view/highlight_style.dart';
 import 'package:fluffy_render/src/document_view/html_document_controller.dart';
 import 'package:fluffy_render/src/document_view/html_slot.dart';
@@ -12,6 +13,7 @@ import 'package:fluffy_render/src/document_view/render_html_document.dart';
 import 'package:fluffy_render/src/document_view/text_style_sheet.dart';
 import 'package:fluffy_render/src/text/text.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 /// Picks the widget to draw in place of [element] and everything in it, or
@@ -37,6 +39,7 @@ class HtmlDocumentView extends StatefulWidget {
     this.controller,
     this.highlight,
     this.highlightStyle = const HighlightStyle.boxModel(),
+    this.editing,
     super.key,
   });
 
@@ -60,6 +63,11 @@ class HtmlDocumentView extends StatefulWidget {
 
   /// How [highlight] is drawn.
   final HighlightStyle highlightStyle;
+
+  /// Makes the document editable where it is shown, when its [format]'s
+  /// builder is an `EditableSource`: each edit comes back to the host as a
+  /// change of [html]. A link then opens with Control or Command held.
+  final DocumentEditing? editing;
 
   /// The host's CSS, after the user agent's and the text style's.
   final String styleSheet;
@@ -134,7 +142,11 @@ class _HtmlDocumentViewState extends State<HtmlDocumentView> {
         current.format != widget.format;
     if (!remake) {
       final builderChanged = !identical(_builtWith, widget.slotBuilder);
-      if (current.html != widget.html) {
+      // The editor shows its edits before the host gives them back: only a
+      // text the host gives that it did not give before replaces them.
+      final given = widget.html != _givenHtml;
+      _givenHtml = widget.html;
+      if (given && current.html != widget.html) {
         final kept = current.update(widget.html);
         current.setSheets(sheets);
         _collectSlots(
@@ -163,7 +175,31 @@ class _HtmlDocumentViewState extends State<HtmlDocumentView> {
     _slots = const [];
     _collectSlots(source);
     _source = source;
+    _givenHtml = widget.html;
     return source;
+  }
+
+  /// The text the host last gave.
+  String? _givenHtml;
+
+  /// Shows [text], an edit the editor made, before the host gives it back.
+  void _showEdit(String text) {
+    final source = _source;
+    if (source == null || source.html == text) return;
+    final kept = source.update(text);
+    _collectSlots(source, from: kept);
+    setState(() {});
+  }
+
+  void _linkTapped(String href) {
+    final onLinkTap = widget.onLinkTap;
+    if (onLinkTap == null) return;
+    final keyboard = HardwareKeyboard.instance;
+    final opens =
+        widget.editing == null ||
+        keyboard.isControlPressed ||
+        keyboard.isMetaPressed;
+    if (opens) onLinkTap(href);
   }
 
   List<String> _sheetsFor(BuildContext context) {
@@ -253,13 +289,39 @@ class _HtmlDocumentViewState extends State<HtmlDocumentView> {
   @override
   Widget build(BuildContext context) {
     final source = _sourceFor(context);
-    final selectable = SelectionContainer.maybeOf(context) != null;
+    if (widget.editing case final editing?) {
+      return DocumentEditor(
+        editing: editing,
+        text: source.html,
+        onText: _showEdit,
+        onAttach: widget.controller?.attachEditor,
+        builder: (context, paint, renderKey) =>
+            _render(context, source, editPaint: paint, renderKey: renderKey),
+      );
+    }
+    return _render(context, source);
+  }
+
+  Widget _render(
+    BuildContext context,
+    DocumentSource source, {
+    EditPaint? editPaint,
+    GlobalKey? renderKey,
+  }) {
+    final editable = renderKey != null;
+    final selectable = !editable && SelectionContainer.maybeOf(context) != null;
     final selectionColor =
         DefaultSelectionStyle.of(context).selectionColor ??
         const Color(0x663390FF);
     final view = _DocumentRender(
+      key: renderKey,
       source: source,
-      onLinkTap: widget.onLinkTap,
+      onLinkTap: switch (widget.onLinkTap) {
+        null => null,
+        _ => _linkTapped,
+      },
+      editable: editable,
+      editPaint: editPaint,
       selectionDelegate: switch (selectable) {
         true => _selection,
         false => null,
@@ -292,8 +354,14 @@ class _DocumentRender extends MultiChildRenderObjectWidget {
     required this.controller,
     required this.highlight,
     required this.highlightStyle,
+    required this.editable,
+    required this.editPaint,
+    super.key,
     super.children,
   });
+
+  final bool editable;
+  final EditPaint? editPaint;
 
   final DocumentSource source;
   final void Function(String href)? onLinkTap;
@@ -322,7 +390,9 @@ class _DocumentRender extends MultiChildRenderObjectWidget {
           )
           ..textDirection = Directionality.maybeOf(context) ?? TextDirection.ltr
           ..highlight = highlight
-          ..highlightStyle = highlightStyle;
+          ..highlightStyle = highlightStyle
+          ..editable = editable
+          ..editPaint = editPaint;
     controller?.attach(render);
     return render;
   }
@@ -346,7 +416,9 @@ class _DocumentRender extends MultiChildRenderObjectWidget {
       ..viewportHeight = MediaQuery.maybeSizeOf(context)?.height ?? 600
       ..textDirection = Directionality.maybeOf(context) ?? TextDirection.ltr
       ..highlight = highlight
-      ..highlightStyle = highlightStyle;
+      ..highlightStyle = highlightStyle
+      ..editable = editable
+      ..editPaint = editPaint;
     controller?.attach(renderObject);
   }
 }
