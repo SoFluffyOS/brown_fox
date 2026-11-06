@@ -649,6 +649,16 @@ class RenderHtmlDocument extends RenderBox
     while (_bands.length > count) {
       _bands.removeLast().picture.dispose();
     }
+    // The bands are recorded once from top to bottom, so paragraphs rebuilt
+    // for them must not push out those they have yet to reach.
+    document.layout.paragraphs.pass(
+      () => _recordBands(count, dirtyTop, dirtyBottom),
+    );
+    _pictureStale = false;
+    document.markPainted();
+  }
+
+  void _recordBands(int count, double dirtyTop, double dirtyBottom) {
     for (var index = 0; index < count; index++) {
       final top = index * bandHeight;
       final bottom = switch (index == count - 1) {
@@ -673,8 +683,6 @@ class RenderHtmlDocument extends RenderBox
       kept.picture.dispose();
       _bands[index] = band;
     }
-    _pictureStale = false;
-    document.markPainted();
   }
 
   /// Records what the page draws from [top] to [bottom], clipped to it:
@@ -702,11 +710,7 @@ class RenderHtmlDocument extends RenderBox
       size.width,
       math.max(top, math.min(bottom, size.height)),
     );
-    // A band is recorded once from top to bottom, so paragraphs rebuilt
-    // for it must not push out those it has yet to reach.
-    document.layout.paragraphs.pass(
-      () => _livePainter.paint(canvas, visible, scrollY: 0),
-    );
+    _livePainter.paint(canvas, visible, scrollY: 0);
     return recorder.endRecording();
   }
 
