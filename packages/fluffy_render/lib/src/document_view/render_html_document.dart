@@ -702,7 +702,11 @@ class RenderHtmlDocument extends RenderBox
       size.width,
       math.max(top, math.min(bottom, size.height)),
     );
-    _livePainter.paint(canvas, visible, scrollY: 0);
+    // A band is recorded once from top to bottom, so paragraphs rebuilt
+    // for it must not push out those it has yet to reach.
+    document.layout.paragraphs.pass(
+      () => _livePainter.paint(canvas, visible, scrollY: 0),
+    );
     return recorder.endRecording();
   }
 

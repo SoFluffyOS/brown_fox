@@ -58,6 +58,16 @@ final class ParagraphPool {
       _store(_slots.length - 1, key, paragraph, pinned);
       return;
     }
+    if (_passing) {
+      _putInTurn(key, paragraph, pinned);
+      return;
+    }
+    _replace(_clockVictim(), key, paragraph, pinned);
+  }
+
+  /// The slot the clock gives up next: one not read since the hand last
+  /// passed it and not pinned.
+  int _clockVictim() {
     // Pinned ones are passed by; the bound only guards a pool pinned full.
     var steps = 0;
     while ((_used[_hand] != 0 || _pinned[_hand] != 0) && steps < capacity * 2) {
@@ -66,11 +76,74 @@ final class ParagraphPool {
       steps++;
     }
     final victim = _hand;
-    _slotOf.remove(_keys[victim]);
-    _slots[victim]?.dispose();
-    evictions++;
     _hand = (_hand + 1) % capacity;
-    _store(victim, key, paragraph, pinned);
+    return victim;
+  }
+
+  /// Disposes the paragraph in [slot] and keeps [paragraph] there instead.
+  void _replace(int slot, int key, ui.Paragraph paragraph, bool pinned) {
+    _slotOf.remove(_keys[slot]);
+    _slots[slot]?.dispose();
+    evictions++;
+    _store(slot, key, paragraph, pinned);
+  }
+
+  /// How many slots the paragraphs put during a [pass] take turns in: a
+  /// paragraph is still in use while the next ones of the pass are made.
+  static const int passSlots = 4;
+
+  var _passing = false;
+
+  /// The slots paragraphs put during the pass took, with the key each was
+  /// put under.
+  final List<int> _passSlots = [];
+  final List<int> _passKeys = [];
+  var _passTurn = 0;
+
+  /// Runs [body], a pass over the paragraphs that reaches each once, such
+  /// as recording a whole page: paragraphs it puts into a full pool take
+  /// turns in [passSlots] slots instead of each evicting one, so a pass
+  /// over more paragraphs than the pool holds keeps finding those already
+  /// there rather than evicting each before it reaches it.
+  T pass<T>(T Function() body) {
+    if (_passing) return body();
+    _passing = true;
+    try {
+      return body();
+    } finally {
+      _passing = false;
+      _endPass();
+    }
+  }
+
+  void _endPass() {
+    _passSlots.clear();
+    _passKeys.clear();
+    _passTurn = 0;
+  }
+
+  void _putInTurn(int key, ui.Paragraph paragraph, bool pinned) {
+    final turn = _passTurn;
+    _passTurn = (_passTurn + 1) % passSlots;
+    if (turn >= _passSlots.length) {
+      final slot = _clockVictim();
+      _passSlots.add(slot);
+      _passKeys.add(key);
+      _replace(slot, key, paragraph, pinned);
+      return;
+    }
+    // A slot whose paragraph was let go of or pinned since its turn may
+    // hold another's now, so the clock gives one instead.
+    final slot = _passSlots[turn];
+    final stillOurs =
+        _slotOf[_passKeys[turn]] == slot && _pinned[slot] == 0 && !pinned;
+    final taken = switch (stillOurs) {
+      true => slot,
+      false => _clockVictim(),
+    };
+    _passSlots[turn] = taken;
+    _passKeys[turn] = key;
+    _replace(taken, key, paragraph, pinned);
   }
 
   static int _flag(bool value) => switch (value) {
@@ -120,5 +193,6 @@ final class ParagraphPool {
     _used.fillRange(0, _used.length, 0);
     _pinned.fillRange(0, _pinned.length, 0);
     _hand = 0;
+    _endPass();
   }
 }

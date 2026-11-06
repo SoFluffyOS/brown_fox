@@ -1109,10 +1109,15 @@ final class InlineLayouter {
   ui.Paragraph shadowParagraphFor(InlineRun run, TextShadowPass pass) =>
       _built(run, pass: pass).$2;
 
+  /// Paragraphs built from their runs since this layouter was made, for
+  /// tests and profiling.
+  int paragraphsBuilt = 0;
+
   (ParagraphScript, LaidParagraph) _built(
     InlineRun run, {
     TextShadowPass? pass,
   }) {
+    paragraphsBuilt++;
     final rest = run.items.sublist(run.headItems);
     final builder = InlineBuilder(
       engine,
