@@ -1,6 +1,6 @@
 // Samples the CPU while a scenario loops on a saved page and prints the
 // hottest functions. PROFILE_HTML is the page, PROFILE_SCENARIO one of
-// edit, scroll, layout, coldlayout, viewportlayout, toggle, click, animate, style, reload, sheetadd, reloadframe, cold, state, load or firstframe,
+// edit, scroll, layout, coldlayout, viewportlayout, resize, toggle, click, animate, style, reload, sheetadd, reloadframe, cold, state, load, pagereload or firstframe,
 // PROFILE_FONTS=1 shapes real fonts, PROFILE_SECONDS the
 // sampling time. The state scenario flips :hover and :active on the element
 // with id `go` and its ancestors.
@@ -51,6 +51,9 @@ void main() {
             ),
           },
         );
+        // The view gives the session its size before the page loads, so
+        // the page is styled for it once.
+        session.document.pump(width, height);
         session.reload(source);
         if (laidOut) session.document.pump(width, height);
         return session;
@@ -74,18 +77,37 @@ void main() {
           'rss=${ProcessInfo.currentRss ~/ 1048576}MB',
         );
         final profile = await service.getAllocationProfile(isolate);
+        // What closing the page frees, class by class: the page's own
+        // structures, apart from what the process keeps.
+        session.dispose();
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        final closed = await service.getAllocationProfile(isolate, gc: true);
+        final after = {
+          for (final member in [...?closed.members])
+            member.classRef?.id: member,
+        };
+        int bytesFreed(vms.ClassHeapStats member) =>
+            (member.bytesCurrent ?? 0) -
+            (after[member.classRef?.id]?.bytesCurrent ?? 0);
         final members = [...?profile.members]
-          ..sort(
-            (a, b) => (b.bytesCurrent ?? 0).compareTo(a.bytesCurrent ?? 0),
-          );
-        for (final member in members.take(25)) {
+          ..sort((a, b) => bytesFreed(b).compareTo(bytesFreed(a)));
+        final freed = members.fold<int>(
+          0,
+          (sum, member) => sum + bytesFreed(member),
+        );
+        stdout.writeln(
+          'HOT page holds ${(freed / 1048576).toStringAsFixed(1)}MB',
+        );
+        for (final member in members.take(40)) {
+          final count =
+              (member.instancesCurrent ?? 0) -
+              (after[member.classRef?.id]?.instancesCurrent ?? 0);
           stdout.writeln(
-            'HOT ${((member.bytesCurrent ?? 0) / 1048576).toStringAsFixed(2)}MB '
-            '${member.instancesCurrent} ${member.classRef?.name}',
+            'HOT ${(bytesFreed(member) / 1048576).toStringAsFixed(2)}MB '
+            '$count ${member.classRef?.name}',
           );
         }
         await service.dispose();
-        session.dispose();
         return;
       }
       final document = session.document;
@@ -145,6 +167,17 @@ void main() {
               height,
               until: height * (1 + FluffyDocument.aheadScreens),
             );
+          case 'resize':
+            // The view resized 10 px a step, 100 px in and back out, as a
+            // split pane dragged by its divider.
+            final phase = (counter++) % 20;
+            final inward = switch (phase < 10) {
+              true => phase + 1,
+              false => 19 - phase,
+            };
+            final pumpWatch = Stopwatch()..start();
+            document.pump(width - inward * 10, height);
+            pumpMicros += pumpWatch.elapsedMicroseconds;
           case 'click':
             // The page's own click handler on #bench-btn, then the frame:
             // styles, layout and paint, as a click on the page costs.
@@ -220,6 +253,20 @@ void main() {
             document.styles.resolveAll();
           case 'load':
             open().dispose();
+          case 'pagereload':
+            // The page loaded again in the session that shows it, as an
+            // edit to its file reloads the preview.
+            session.reload(source);
+            final reloaded = session.document;
+            final pumpWatch = Stopwatch()..start();
+            reloaded.pump(width, height);
+            pumpMicros += pumpWatch.elapsedMicroseconds;
+            final recorder = ui.PictureRecorder();
+            HtmlPainter(reloaded).paint(
+              ui.Canvas(recorder),
+              const ui.Rect.fromLTWH(0, 0, width, height),
+            );
+            recorder.endRecording().dispose();
           case 'coldpaint':
             // A page just laid out in full, its view recorded by a new
             // painter, as the benchmark's paint phase does.
@@ -283,6 +330,10 @@ void main() {
       final service = await vmServiceConnectUri(socket);
       final isolate = Service.getIsolateId(Isolate.current);
       if (isolate == null) return;
+      // With PROFILE_ALLOC=1 the classes allocated most over the sampled
+      // iterations are printed too, what the collector spends its time on.
+      final allocations = env['PROFILE_ALLOC'] == '1';
+      if (allocations) await service.getAllocationProfile(isolate, reset: true);
       final styleBefore = document.styleMicros;
       final layoutBefore = document.layoutMicros;
       final engine = document.layout;
@@ -318,6 +369,23 @@ void main() {
         'HOT scenario=$scenario iterations=$iterations '
         'perIteration=${(watch.elapsedMicroseconds / iterations / 1000).toStringAsFixed(3)}ms',
       );
+      if (allocations) {
+        final profile = await service.getAllocationProfile(isolate);
+        final members = [...?profile.members]
+          ..sort(
+            (a, b) =>
+                (b.accumulatedSize ?? 0).compareTo(a.accumulatedSize ?? 0),
+          );
+        stdout.writeln('HOT --- allocated per iteration');
+        for (final member in members.take(30)) {
+          final bytes = (member.accumulatedSize ?? 0) / iterations;
+          final count = (member.instancesAccumulated ?? 0) / iterations;
+          stdout.writeln(
+            'HOT ${(bytes / 1024).toStringAsFixed(0).padLeft(8)} KB '
+            '${count.toStringAsFixed(0).padLeft(8)}  ${member.classRef?.name}',
+          );
+        }
+      }
       final samples = await service.getCpuSamples(isolate, start, span);
       final functions = samples.functions ?? const [];
       final list = samples.samples ?? const [];
