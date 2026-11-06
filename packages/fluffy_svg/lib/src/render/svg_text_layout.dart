@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -116,6 +117,33 @@ final class _Glyph {
   /// At the start of a text chunk, the point `text-anchor` aligns the chunk
   /// to: its `x`, moved by its `dx`.
   double anchor = 0;
+
+  /// This character, laid out alike, held by [owner].
+  _Glyph copyFor(int owner) => _Glyph(text, owner)
+    ..x = x
+    ..y = y
+    ..dx = dx
+    ..dy = dy
+    ..rotate = rotate
+    ..rotated = rotated
+    ..left = left
+    ..top = top
+    ..advance = advance
+    ..spacing = spacing
+    ..scale = scale
+    ..startsChunk = startsChunk
+    ..shift = shift
+    ..path = path
+    ..hidden = hidden
+    ..vertical = vertical
+    ..upright = upright
+    ..width = width
+    ..ascent = ascent
+    ..descent = descent
+    ..inkLeft = inkLeft
+    ..middle = middle
+    ..rtl = rtl
+    ..anchor = anchor;
 }
 
 /// A run of glyphs drawn as one paragraph: alone, or, in a [unit] set as a
@@ -127,7 +155,7 @@ final class _Run {
   final int element;
   final _Unit? unit;
 
-  String get text => glyphs.map((glyph) => glyph.text).join();
+  late final String text = glyphs.map((glyph) => glyph.text).join();
 }
 
 /// Characters shaped together, from a character placed at an `x` or `y` of
@@ -200,7 +228,18 @@ final class SvgTextLayout {
 
   /// Forgets the text shaped for every picture (see [SvgShapeCache]), as
   /// when the fonts it was set in changed.
-  static void forgetShapes() => SvgShapeCache.clear();
+  static void forgetShapes() {
+    SvgShapeCache.clear();
+    _plainLayouts.clear();
+  }
+
+  /// Layouts of plain texts, a `<text>` holding characters alone, set in
+  /// fonts that do not change, kept for every picture that sets the same
+  /// characters at the same positions in the same style: badges set the
+  /// same few words again and again. Least recently used first out.
+  static final LinkedHashMap<Object, List<_Glyph>> _plainLayouts =
+      LinkedHashMap();
+  static const int _keptPlainLayouts = 256;
 
   DocumentArena get _arena => host.arena;
   late final AtomTable _atoms = _arena.atoms;
@@ -377,6 +416,68 @@ final class SvgTextLayout {
   }
 
   (List<_Glyph>, List<_Run>)? _layoutAnew(int node, SvgTextStyler styler) {
+    final key = switch (styler) {
+      SvgSettledStyler() => _plainKey(node, styler),
+      _ => null,
+    };
+    if (key == null) return _laidOut(node, styler);
+    if (_plainLayouts.remove(key) case final known?) {
+      _plainLayouts[key] = known;
+      if (known.isEmpty) return null;
+      final glyphs = [for (final glyph in known) glyph.copyFor(node)];
+      return (glyphs, _runs(glyphs));
+    }
+    final laid = _laidOut(node, styler);
+    _plainLayouts[key] = switch (laid) {
+      null => const [],
+      (final glyphs, _) => [for (final glyph in glyphs) glyph.copyFor(node)],
+    };
+    if (_plainLayouts.length > _keptPlainLayouts) {
+      _plainLayouts.remove(_plainLayouts.keys.first);
+    }
+    return laid;
+  }
+
+  /// What the layout of the plain `<text>` [node] depends on, or `null`
+  /// when it holds more than characters set across a line in Latin script,
+  /// or its style reads names of the document's own.
+  Object? _plainKey(int node, SvgTextStyler styler) {
+    final style = host.styleOf(node);
+    final vertical = switch (style.keywordOf(Prop.writingMode)) {
+      Kw.verticalRl || Kw.verticalLr || Kw.sidewaysRl || Kw.sidewaysLr => true,
+      _ => false,
+    };
+    final across =
+        !vertical &&
+        style.keywordOf(Prop.direction) != Kw.rtl &&
+        style.keywordOf(Prop.unicodeBidi) != Kw.bidiOverride &&
+        style.rawAtom(Prop.baselineShift) < 0;
+    if (!across) return null;
+    final text = StringBuffer();
+    var child = _arena.firstChildIdx[node];
+    while (child != DocumentArena.noNode) {
+      if (_arena.tagAtom[child] != Atoms.text) return null;
+      text.write(_arena.textOf(child));
+      child = _arena.nextSiblingIdx[child];
+    }
+    final characters = text.toString();
+    for (var index = 0; index < characters.length; index++) {
+      if (characters.codeUnitAt(index) >= 0x300) return null;
+    }
+    String? attribute(int name) => _arena.attribute(node, name);
+    return (
+      characters,
+      (attribute(_x), attribute(_y), attribute(_dx), attribute(_dy)),
+      (attribute(_rotate), attribute(_textLength), attribute(_lengthAdjust)),
+      _preserves(node),
+      style,
+      SvgShapeCache.idOf(styler.textStyle(style, color: 0xFF000000)),
+      host.viewportWidth,
+      host.viewportHeight,
+    );
+  }
+
+  (List<_Glyph>, List<_Run>)? _laidOut(int node, SvgTextStyler styler) {
     laidOut++;
     final glyphs = <_Glyph>[];
     final owners = <(int, int, int)>[];

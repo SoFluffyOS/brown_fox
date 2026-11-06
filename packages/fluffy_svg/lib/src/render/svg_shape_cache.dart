@@ -34,6 +34,9 @@ final class SvgShapeCache {
   static final Expando<int> _ids = Expando();
   static final Map<ui.TextStyle, int> _idsByStyle = {};
 
+  /// The number of [style] (see [_ids]).
+  static int idOf(ui.TextStyle style) => _idOf(style);
+
   static int _idOf(ui.TextStyle style) =>
       _ids[style] ??= _idsByStyle.putIfAbsent(style, () => _idsByStyle.length);
 

@@ -652,5 +652,26 @@ void main() {
       await renderSvg(source);
       expect(PlatformSvgFonts.stylesMade, before);
     });
+
+    test('a plain text is laid out once for every picture that sets the same '
+        'characters at the same positions in the same style', () async {
+      SvgTextLayout.forgetShapes();
+      const source =
+          '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="40">'
+          '<text x="5" y="20" font-size="10" textLength="40">passing</text>'
+          '<text x="5" y="30" font-size="10">pass<tspan>ing</tspan></text>'
+          '</svg>';
+      final before = SvgTextLayout.laidOut;
+      final first = await renderSvg(source);
+      expect(SvgTextLayout.laidOut - before, 2);
+      final second = await renderSvg(source);
+      // The plain one is laid out once; the one holding a tspan again.
+      expect(SvgTextLayout.laidOut - before, 3);
+      for (var y = 0; y < 40; y += 2) {
+        for (var x = 0; x < 100; x += 2) {
+          expect(second.at(x, y), first.at(x, y));
+        }
+      }
+    });
   });
 }
