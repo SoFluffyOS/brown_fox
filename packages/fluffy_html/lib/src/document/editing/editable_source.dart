@@ -26,6 +26,10 @@ abstract interface class EditableSource {
   /// and Delete take whole; `null` when there is none.
   (int, int)? atomNextTo(int offset, {required bool backward});
 
+  /// The HTML of what the text from [start] to [end] shows, for the
+  /// clipboard's `text/html`, or `''` when nothing shows there.
+  String htmlOfSource(int start, int end);
+
   /// Where a caret at [offset] of the text shows.
   DocumentCaret caretAt(int offset);
 

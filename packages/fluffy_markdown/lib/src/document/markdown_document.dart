@@ -89,6 +89,30 @@ final class MarkdownDocument implements PatchingBuilder, EditableSource {
   SourceChange? change(SourceIntent intent) =>
       editing?.change(intent)?.forIntent(intent);
 
+  /// The HTML of the document between the places [start] and [end], as
+  /// the elements the range crosses, cut at its ends (see [RangeHtml]).
+  String htmlBetween({required ArenaPoint start, required ArenaPoint end}) =>
+      switch (sourceMap) {
+        final map? => RangeHtml.of(map.arena, start: start, end: end),
+        null => '',
+      };
+
+  /// The HTML of what the Markdown from offset [start] to [end] shows, or
+  /// `''` when an end stands where nothing shows, such as between blocks.
+  @override
+  String htmlOfSource(int start, int end) {
+    final from = _pointAt(start);
+    final to = _pointAt(end);
+    if (from == null || to == null || end <= start) return '';
+    return htmlBetween(start: from, end: to);
+  }
+
+  ArenaPoint? _pointAt(int offset) => switch (caretAt(offset)) {
+    TextCaret(:final node, offset: final index) => (node: node, offset: index),
+    ElementCaret(:final node) => (node: node, offset: 0),
+    GapCaret() => null,
+  };
+
   /// What the last build or update made.
   HtmlParseResult? get result => _result;
 
