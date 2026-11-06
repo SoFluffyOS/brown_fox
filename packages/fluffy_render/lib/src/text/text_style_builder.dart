@@ -537,6 +537,7 @@ final class TextStyleBuilder {
         false => ui.TextLeadingDistribution.even,
       },
       textBaseline: ui.TextBaseline.alphabetic,
+      locale: fonts.documentLocale,
       // Decorations are drawn apart from the text (see `TextDecorations`).
       decoration: ui.TextDecoration.none,
       decorationColor: ui.Color(

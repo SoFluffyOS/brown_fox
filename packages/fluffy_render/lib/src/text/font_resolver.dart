@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:fluffy_render/src/text/font_char_widths.dart';
 import 'package:fluffy_render/src/text/font_underline.dart';
 import 'package:fluffy_render/src/text/font_x_height.dart';
@@ -260,6 +262,34 @@ final class FontResolver {
   /// The language the document names, if any.
   String? get documentLang => _lang;
 
+  /// The locale text is shaped in, the language the document names: a font
+  /// that writes a language its own way, as the Korean forms of the Noto
+  /// CJK fonts with their wider space, is shaped so, as Chrome shapes it.
+  ui.Locale? get documentLocale => _locale;
+  ui.Locale? _locale;
+
+  static ui.Locale? _localeOf(String? tag) {
+    if (tag == null) return null;
+    final parts = tag.split('-');
+    final language = parts.first;
+    if (language.length < 2 || language.length > 3) return null;
+    String? script;
+    String? country;
+    for (final part in parts.skip(1)) {
+      switch (part.length) {
+        case 4 when script == null && country == null:
+          script = '${part[0].toUpperCase()}${part.substring(1)}';
+        case 2 || 3 when country == null:
+          country = part.toUpperCase();
+      }
+    }
+    return ui.Locale.fromSubtags(
+      languageCode: language,
+      scriptCode: script,
+      countryCode: country,
+    );
+  }
+
   set documentLang(String? value) {
     final normalized = switch (value?.trim().toLowerCase()) {
       null || '' => null,
@@ -267,6 +297,7 @@ final class FontResolver {
     };
     if (normalized == _lang) return;
     _lang = normalized;
+    _locale = _localeOf(normalized);
     final choices = _choices;
     if (choices == null) return;
     choices.fonts.catalog.prepare(lang);

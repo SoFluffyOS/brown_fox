@@ -5,13 +5,19 @@ import 'package:fluffy_render/fluffy_render.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumide_html_preview/lumide_html_preview.dart';
 
-double _width(String text, ResolvedFont font) {
-  final builder = ui.ParagraphBuilder(ui.ParagraphStyle(fontSize: 16))
+double _width(
+  String text,
+  ResolvedFont font, {
+  double size = 16,
+  ui.Locale? locale,
+}) {
+  final builder = ui.ParagraphBuilder(ui.ParagraphStyle(fontSize: size))
     ..pushStyle(
       ui.TextStyle(
-        fontSize: 16,
+        fontSize: size,
         fontFamily: font.family,
         fontFamilyFallback: font.fallbacks,
+        locale: locale,
       ),
     )
     ..addText(text);
@@ -43,6 +49,20 @@ void main() {
     expect(fonts.documentLang, 'ar');
     session.reload('<html><p>x</p>');
     expect(fonts.documentLang, isNull);
+  });
+
+  test("a page's language is the locale its text is shaped in", () {
+    final fonts = FontResolver()..documentLang = 'zh-hant-tw';
+    expect(
+      fonts.documentLocale,
+      const ui.Locale.fromSubtags(
+        languageCode: 'zh',
+        scriptCode: 'Hant',
+        countryCode: 'TW',
+      ),
+    );
+    fonts.documentLang = null;
+    expect(fonts.documentLocale, isNull);
   });
 
   group('the app on this machine', () {
@@ -83,6 +103,23 @@ void main() {
         resolver.resolve('Liberation Sans').fallbacks,
         contains('NotoSansArabic'),
       );
+    });
+
+    test('shapes a Korean page with the Korean space, as Chrome does', () {
+      final platform = fonts;
+      if (platform == null || !has('Noto Sans CJK KR')) {
+        markTestSkipped('no fontconfig or no Noto Sans CJK here');
+        return;
+      }
+      final resolver = FontResolver()
+        ..usePlatformFonts(platform)
+        ..documentLang = 'ko';
+      final font = resolver.resolve('Noto Sans CJK KR');
+      final locale = resolver.documentLocale;
+      final apart = _width('한 국', font, size: 100, locale: locale);
+      final together = _width('한국', font, size: 100, locale: locale);
+      // Chrome: 0.28em, where the font's own space is 0.224em.
+      expect(apart - together, closeTo(28, 0.02));
     });
 
     test('sets symbols as wide as Chrome does', () {
