@@ -511,9 +511,13 @@ final class SvgTextLayout {
     // Chrome shapes them, kerning included, wherever `dx`, `dy` and
     // `rotate` then put them; drawn, a run ends where any character is
     // placed or turned.
-    final units = _units(glyphs);
+    final units = _units(glyphs, vertical: vertical);
     for (final unit in units) {
-      if (!vertical && _isComplex(unit, rootStyle)) {
+      final complex = switch (vertical) {
+        true => _isComplexDown(unit, rootStyle),
+        false => _isComplex(unit, rootStyle),
+      };
+      if (complex) {
         _measureComplex(unit, rootStyle, styler);
         continue;
       }
@@ -806,13 +810,21 @@ final class SvgTextLayout {
     _ => false,
   };
 
-  /// Splits the characters into units shaped as one (see [_Unit]).
-  List<_Unit> _units(List<_Glyph> glyphs) {
+  /// Splits the characters into units shaped as one (see [_Unit]); down a
+  /// [vertical] line, characters standing upright are apart from those
+  /// turned on their side.
+  List<_Unit> _units(List<_Glyph> glyphs, {required bool vertical}) {
     final units = <_Unit>[];
     List<_Glyph>? current;
     for (final glyph in glyphs) {
+      final turnsApart =
+          vertical &&
+          current != null &&
+          _standsUpright(glyph.text.runes.first) !=
+              _standsUpright(current.last.text.runes.first);
       final breaks =
           current == null ||
+          turnsApart ||
           glyph.x != null ||
           glyph.y != null ||
           glyph.path != current.last.path;
@@ -848,6 +860,21 @@ final class SvgTextLayout {
       if (glyph.text.codeUnitAt(0) >= 0x300) return true;
     }
     return false;
+  }
+
+  /// Whether [unit], down a vertical line, is set as a whole: characters
+  /// turned on their side, as across a line, when they are joined or set
+  /// right to left; upright ones each stand alone.
+  bool _isComplexDown(_Unit unit, ComputedStyle rootStyle) {
+    final upright = unit.glyphs.any(
+      (glyph) => _standsUpright(glyph.text.runes.first),
+    );
+    if (upright) return false;
+    final forced =
+        rootStyle.keywordOf(Prop.direction) == Kw.rtl ||
+        rootStyle.keywordOf(Prop.unicodeBidi) == Kw.bidiOverride;
+    return forced ||
+        unit.glyphs.any((glyph) => glyph.text.codeUnitAt(0) >= 0x300);
   }
 
   /// Readies [glyphs] to be laid out down a line: each advances by its

@@ -331,6 +331,27 @@ void main() {
       expect(px.at(36, 20), white);
     });
 
+    test('right-to-left characters down a vertical line are set as across '
+        'one, in their order there, each turned by its own rotate', () async {
+      final px = await renderSvg(
+        svg(
+          '<text x="50" y="0" writing-mode="tb" rotate="45 0" '
+          'font-size="10">\u05D0\u05D1</text>',
+        ),
+        height: 40,
+      );
+      // Read right to left, the second character comes first down the
+      // line, unturned: the edge of its box (the test font draws it as a
+      // frame) stands upright, the first's turned below it.
+      expect(
+        [
+          for (final y in [3, 5, 7]) px.at(48, y),
+        ],
+        [black, black, black],
+      );
+      expect(px.at(48, 15), white);
+    });
+
     test('vertical text runs down the line, Latin turned on its side on '
         'its central baseline', () async {
       final px = await renderSvg(
