@@ -672,7 +672,7 @@ final class AnimationEngine {
       if (driven == null && noTime && _at(fills, index, 'none') == 'none') {
         continue;
       }
-      final tracks = _tracks(frames, next);
+      final tracks = _tracks(node, frames, next);
       if (tracks.isEmpty) continue;
       final created = _Item.animation(
         key: key,
@@ -720,19 +720,27 @@ final class AnimationEngine {
   }
 
   Map<int, List<(double, CssValue)>> _tracks(
+    int node,
     List<Keyframe> frames,
     ComputedStyle base,
   ) {
     final tracks = <int, List<(double, CssValue)>>{};
+    void add(double offset, int prop, CssValue value) =>
+        tracks.putIfAbsent(prop, () => []).add((offset, value));
     for (final frame in frames) {
       for (final declaration in frame.declarations) {
-        if (declaration.kind != DeclarationKind.longhand) continue;
-        final value = declaration.value;
-        if (value == null) continue;
-        tracks.putIfAbsent(declaration.prop, () => []).add((
-          frame.offset,
-          value,
-        ));
+        switch (declaration.kind) {
+          case DeclarationKind.longhand:
+            if (declaration.value case final value?) {
+              add(frame.offset, declaration.prop, value);
+            }
+          case DeclarationKind.deferred:
+            for (final (prop, value) in _deferredFrame(node, declaration)) {
+              add(frame.offset, prop, value);
+            }
+          case DeclarationKind.custom:
+            break;
+        }
       }
     }
     final result = <int, List<(double, CssValue)>>{};
@@ -750,6 +758,25 @@ final class AnimationEngine {
       result[entry.key] = points;
     }
     return result;
+  }
+
+  /// The longhands a keyframe [declaration] that holds `var()` sets on
+  /// [node], with the node's variables put in. One whose variable is
+  /// missing is `unset`, as in a rule: its initial value for a property that
+  /// is not inherited, which Chrome animates from (csstricks' bytes start
+  /// with no margin below them).
+  List<(int, CssValue)> _deferredFrame(int node, Declaration declaration) {
+    if (_styles.resolveDeferred(node, declaration) case final longhands?) {
+      return [
+        for (final longhand in longhands) (longhand.prop, longhand.value),
+      ];
+    }
+    final unset = _styles.resolveDeferredAs(declaration, 'initial') ?? const [];
+    return [
+      for (final longhand in unset)
+        if (!PropertyTable.infos[longhand.prop].inherited)
+          (longhand.prop, PropertyTable.infos[longhand.prop].initial),
+    ];
   }
 
   // ───────────── transitions ─────────────

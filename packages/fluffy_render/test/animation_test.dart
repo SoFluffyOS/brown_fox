@@ -67,6 +67,25 @@ void main() {
       );
     });
 
+    test('a keyframe value takes the element\'s variables, and one whose '
+        'variable is missing is unset', () {
+      final doc = layoutHtml(
+        '<div id="a">x</div>',
+        css:
+            '@keyframes slide { from { margin-bottom: var(--none) } '
+            'to { margin-bottom: var(--end) } }'
+            '#a { --end: 40px; margin-bottom: 100px; '
+            'animation: slide 1s linear both }',
+      );
+      step(doc, 0);
+      step(doc, 500);
+      doc.commitAnimations();
+      expect(
+        doc.styles.styleOf(doc.byId('a')).pxOf(Prop.marginBottom),
+        closeTo(20, 0.1),
+      );
+    });
+
     test('without a fill mode the end returns to the style', () {
       final doc = layoutHtml(
         '<div id="a" style="opacity:0.8">x</div>',

@@ -1363,6 +1363,13 @@ final class StyleEngine implements StyleInvalidation {
     return _expand(declaration, substituted);
   }
 
+  /// The longhands [declaration] sets when its value reads [text] whatever
+  /// its variables are, as `initial` to learn the properties it covers.
+  List<LonghandValue>? resolveDeferredAs(
+    Declaration declaration,
+    String text,
+  ) => _expand(declaration, text);
+
   /// The properties an `!important` declaration of a rule [node] matches
   /// or of its style attribute sets, as longhands on the sides the
   /// element's writing mode gives flow-relative ones. Declarations that
