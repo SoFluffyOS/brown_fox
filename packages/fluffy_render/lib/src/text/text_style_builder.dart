@@ -709,7 +709,9 @@ final class TextStyleBuilder {
     final key = (style.fontFamilyAtom, style.fontWeight, style.isItalic, size);
     if (_zeros[key] case final known?) return known;
     if (_zeros.length > 256) _zeros.clear();
-    final font = fonts.resolve(_familyList(style));
+    // The first font alone has the `0` Chrome measures; the families after
+    // it are left unloaded until text needs them.
+    final font = fonts.primary(_familyList(style));
     final zero =
         (ui.ParagraphBuilder(
                 ui.ParagraphStyle(textDirection: ui.TextDirection.ltr),
@@ -728,7 +730,6 @@ final class TextStyleBuilder {
                     false => ui.FontStyle.normal,
                   },
                   fontFamily: font.family,
-                  fontFamilyFallback: font.fallbacks,
                   locale: fonts.documentLocale,
                 ),
               )

@@ -161,12 +161,23 @@ final class FontResolver {
     return _cache.putIfAbsent(cssList, () => _build(cssList));
   }
 
-  ResolvedFont _build(String cssList) {
+  /// The first family [resolve] gives [cssList], found without loading
+  /// the families after it, which text in the list may never draw with: a
+  /// measure of the first font alone, as the `0` that `ch` stands for, is
+  /// taken in it. Its fallbacks are empty.
+  ResolvedFont primary(String? cssList) {
+    if (_cache[cssList ?? ''] case final known?) return known;
+    return _build(cssList ?? '', firstOnly: true);
+  }
+
+  ResolvedFont _build(String cssList, {bool firstOnly = false}) {
     final names = <String>[];
     var blocked = false;
     var decided = false;
     var isWebFont = false;
     for (final raw in cssList.split(',')) {
+      final hasFirst = decided && names.any((name) => name.isNotEmpty);
+      if (firstOnly && hasFirst) break;
       final name = raw.trim().replaceAll('"', '').replaceAll("'", '');
       if (name.isEmpty) continue;
       final mapped = _map(name);
@@ -185,6 +196,17 @@ final class FontResolver {
       for (final name in names)
         if (name.isNotEmpty) name,
     ];
+    if (firstOnly) {
+      return ResolvedFont(
+        switch (real.isEmpty) {
+          true => _standard(),
+          false => real.first,
+        },
+        const [],
+        blocked: blocked,
+        isWebFont: isWebFont,
+      );
+    }
     final platformFallbacks = _platformFallbacks();
     if (real.isEmpty) {
       return ResolvedFont(_standard(), [
