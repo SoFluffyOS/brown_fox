@@ -25,7 +25,9 @@ final class FluffyDocument extends ChangeNotifier {
     AtomTable? atoms,
     StylePool? stylePool,
     TextStyleBuilder? textStyles,
+    SheetTexts? sheetTexts,
   }) : _textStyles = textStyles,
+       _sheetTexts = sheetTexts ?? SheetTexts(keep: SheetCache.shared.kept),
        _sharedAtoms = atoms != null,
        arena = DocumentArena(atoms ?? documentAtoms(), capacity: capacity),
        _stylePool = stylePool,
@@ -616,8 +618,11 @@ final class FluffyDocument extends ChangeNotifier {
     return null;
   }
 
-  /// The texts sheets were made into, read again on every sheet change.
-  final SheetTexts _sheetTexts = SheetTexts(keep: SheetCache.shared.kept);
+  /// The texts sheets were made into, read again on every sheet change. A
+  /// host that loads a page again, as each edit of a previewed file does,
+  /// gives each of its documents the same, so a sheet read as before is
+  /// neither scanned nor rewritten again, nor the copy looked up again.
+  final SheetTexts _sheetTexts;
 
   /// How many sheet reads found the text made before, for tests.
   int get sheetTextHits => _sheetTexts.hits;

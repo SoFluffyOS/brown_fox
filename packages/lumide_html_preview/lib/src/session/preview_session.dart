@@ -505,6 +505,10 @@ class PreviewSession extends ChangeNotifier {
     arriving.listen(body, onEnded: ended);
   }
 
+  /// What the session's documents made of the sheets they read, kept from
+  /// one load to the next.
+  final SheetTexts _sheetTexts = SheetTexts(keep: SheetCache.shared.kept);
+
   /// A body [reloadStream] waits for, until it is all here.
   ArrivingBody? _arriving;
 
@@ -707,6 +711,7 @@ class PreviewSession extends ChangeNotifier {
       fonts: _fonts,
       replacedSizes: images,
       environment: _environmentFor(_current),
+      sheetTexts: _sheetTexts,
     );
     images.document = document;
     // Once shown, a restyle runs over the view's frames as the cascade of
