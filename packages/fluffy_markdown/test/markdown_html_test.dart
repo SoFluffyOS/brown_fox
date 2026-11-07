@@ -55,7 +55,7 @@ void main() {
       ).readAsStringSync();
       expect(
         htmlBody(MarkdownHtml.of(file.readAsStringSync())),
-        htmlBody(reference),
+        htmlBody(withGitHubAlerts(reference)),
       );
     });
   }

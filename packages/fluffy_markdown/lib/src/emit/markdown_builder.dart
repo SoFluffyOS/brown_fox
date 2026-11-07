@@ -332,6 +332,10 @@ final class MarkdownBuilder {
         _writeLines(block);
         _close(tag, block);
       case BlockKind.blockQuote:
+        if (_alertOf(block) case final alert?) {
+          _writeAlert(block, alert);
+          return;
+        }
         _open(Atoms.blockquote, block);
         _writeChildren(block);
         _close(Atoms.blockquote, block);
@@ -350,6 +354,64 @@ final class MarkdownBuilder {
       case BlockKind.footnoteDefinition:
         break;
     }
+  }
+
+  /// The alert [quote] is, as GitHub reads one: a quote at the top of the
+  /// document whose first paragraph starts with a line that is only the
+  /// alert's marker, with more in the quote than that line.
+  MarkdownAlert? _alertOf(int quote) {
+    if (!gfm) return null;
+    final parent = blocks.parent[quote];
+    final isTopLevel =
+        parent != BlockTable.none && blocks.kind[parent] == BlockKind.document;
+    final paragraph = blocks.firstChild[quote];
+    final startsWithParagraph =
+        paragraph != BlockTable.none &&
+        blocks.kind[paragraph] == BlockKind.paragraph &&
+        blocks.lineCount[paragraph] > 0;
+    if (!isTopLevel || !startsWithParagraph) return null;
+    final holdsMore =
+        blocks.lineCount[paragraph] > 1 ||
+        blocks.next[paragraph] != BlockTable.none;
+    if (!holdsMore) return null;
+    final line = blocks.firstLine[paragraph];
+    return MarkdownAlert.markedBy(
+      _text,
+      blocks.lineContentStart[line],
+      blocks.lineContentEnd[line],
+    );
+  }
+
+  /// An alert as GitHub writes it: a box over the quote's Markdown with the
+  /// alert's title and icon, then the quote's content without its marker.
+  void _writeAlert(int quote, MarkdownAlert alert) {
+    final box = _open(Atoms.div, quote);
+    arena.addAttributeValue(
+      box,
+      name: Atoms.classAttr,
+      value: 'markdown-alert ${alert.className}',
+    );
+    _parseCopy(alert.titleMarkup);
+    final paragraph = blocks.firstChild[quote];
+    if (blocks.lineCount[paragraph] > 1) _writeParagraphAfterMarker(paragraph);
+    var child = blocks.next[paragraph];
+    while (child != BlockTable.none) {
+      _writeBlock(child);
+      child = blocks.next[child];
+    }
+    _close(Atoms.div, quote);
+  }
+
+  /// The paragraph an alert's marker starts, from the line after it.
+  void _writeParagraphAfterMarker(int paragraph) {
+    final second = blocks.firstLine[paragraph] + 1;
+    final start = blocks.lineContentStart[second];
+    _pendingBreakLine = -1;
+    _html.openElement(Atoms.p, start: start, end: start);
+    _writeLines(paragraph, paragraph: true, skippedLines: 1);
+    final backrefs = footnotes.backrefsInParagraph(blocks, paragraph);
+    if (backrefs >= 0) _writeBackrefs(backrefs);
+    _close(Atoms.p, paragraph);
   }
 
   bool _isTight(int paragraph) {
@@ -669,10 +731,19 @@ final class MarkdownBuilder {
 
   /// Parses and writes the inlines of a leaf block's lines; a [paragraph]
   /// built for editing ends with its pending line break, if any.
-  void _writeLines(int block, {bool paragraph = false}) {
-    final count = blocks.lineCount[block];
-    if (count == 0) return;
-    _subject.readLines(_text, blocks, blocks.firstLine[block], count);
+  void _writeLines(
+    int block, {
+    bool paragraph = false,
+    int skippedLines = 0,
+  }) {
+    final count = blocks.lineCount[block] - skippedLines;
+    if (count <= 0) return;
+    _subject.readLines(
+      _text,
+      blocks,
+      blocks.firstLine[block] + skippedLines,
+      count,
+    );
     if (_subject.end <= _subject.start) return;
     final pending = switch (forEditing && paragraph) {
       true => _pendingBreak(block),

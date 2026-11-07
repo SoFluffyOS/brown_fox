@@ -4,7 +4,8 @@ import 'package:fluffy_markdown/testing/testing.dart';
 import 'package:test/test.dart';
 
 /// Each README of the corpus (test/corpus/sources.tsv) makes the tree that
-/// cmark-gfm's HTML for it parses to.
+/// cmark-gfm's HTML for it parses to, with the alerts GitHub makes of its
+/// quotes.
 void main() {
   final files =
       Directory('test/corpus')
@@ -18,7 +19,10 @@ void main() {
       final reference = File(
         file.path.replaceAll(RegExp(r'\.md$'), '.cmark.html'),
       ).readAsStringSync();
-      expect(markdownBody(file.readAsStringSync()), htmlBody(reference));
+      expect(
+        markdownBody(file.readAsStringSync()),
+        htmlBody(withGitHubAlerts(reference)),
+      );
     });
   }
 }
