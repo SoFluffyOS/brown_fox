@@ -499,7 +499,11 @@ abstract final class Prop {
   /// generic families and fallback, and how text is shaped.
   static const int webkitLocale = 240;
 
-  static const int count = 241;
+  /// `background-attachment`: per layer, `scroll`, `fixed` (placed against
+  /// the viewport) or `local`, as written.
+  static const int backgroundAttachment = 241;
+
+  static const int count = 242;
 }
 
 abstract final class PropertyTable {
@@ -2712,6 +2716,14 @@ abstract final class PropertyTable {
       inherited: true,
       affectsLayout: true,
       initial: CssValue.keyword(Kw.auto),
+      keywords: null,
+    ),
+    PropertyInfo(
+      'background-attachment',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.keyword(Kw.scroll),
       keywords: null,
     ),
   ];

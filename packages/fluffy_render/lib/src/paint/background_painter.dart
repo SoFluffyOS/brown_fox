@@ -66,6 +66,10 @@ final class _Resolved {
 final class BackgroundPainter {
   BackgroundPainter(this.atoms, {this.zeroAdvance, this.rootFontSize});
 
+  /// The viewport where the page is drawn, the area a layer with
+  /// `background-attachment: fixed` is placed and sized against.
+  ui.Rect Function()? viewport;
+
   final AtomTable atoms;
 
   /// The advance of `0` in the font of a style, what `ch` stands for.
@@ -526,10 +530,20 @@ final class BackgroundPainter {
     final sizes = _perLayer(style.rawAtom(sizeProp));
     final positions = _perLayer(style.rawAtom(positionProp));
     final repeats = _perLayer(style.rawAtom(repeatProp));
+    final attachments = switch (imageProp == Prop.backgroundImage) {
+      true => _perLayer(style.rawAtom(Prop.backgroundAttachment)),
+      false => const <String>[],
+    };
+    final boxArea = origin;
     canvas.save();
     canvas.clipRRect(clip, doAntiAlias: true);
     for (var index = layers.length - 1; index >= 0; index--) {
       final layer = layers[index];
+      final fixed = _at(attachments, index, 'scroll') == 'fixed';
+      final origin = switch ((fixed, viewport)) {
+        (true, final area?) => area(),
+        _ => boxArea,
+      };
       final size = _at(sizes, index, 'auto');
       final position = _at(positions, index, '0% 0%');
       final repeat = _at(repeats, index, 'repeat');

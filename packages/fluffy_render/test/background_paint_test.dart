@@ -355,6 +355,17 @@ void main() {
       expect(pixels.at(70, 20), nearColor(0xFFFF0000));
       expect(pixels.at(90, 20), nearColor(0xFFFFFFFF));
     });
+
+    test('a fixed background is placed against the viewport', () async {
+      final pixels = await render(
+        '<div id="t"></div>',
+        css:
+            'body { margin: 0 } #t { margin-top: 50px; height: 50px; '
+            'background: linear-gradient(#ff0000 50%, #0000ff 50%) fixed }',
+      );
+      expect(pixels.at(100, 55), nearColor(0xFF0000FF));
+      expect(pixels.at(100, 95), nearColor(0xFF0000FF));
+    });
   });
 
   group('filter', () {

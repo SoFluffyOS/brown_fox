@@ -396,6 +396,7 @@ final class DeclarationParser {
         'background-position',
         'background-size',
         'background-repeat',
+        'background-attachment',
       ]),
       'outline' => ids(['outline-width', 'outline-style', 'outline-color']),
       'mask' => ids([
@@ -1593,8 +1594,10 @@ final class DeclarationParser {
     final positions = <String>[];
     final sizes = <String>[];
     final repeats = <String>[];
+    final attachments = <String>[];
     for (final layer in layers) {
       var image = 'none';
+      var attachment = 'scroll';
       final position = <String>[];
       final size = <String>[];
       final repeat = <String>[];
@@ -1625,10 +1628,9 @@ final class DeclarationParser {
               'space' ||
               'round':
             repeat.add(lower);
-          case 'fixed' ||
-              'local' ||
-              'scroll' ||
-              'border-box' ||
+          case 'fixed' || 'local' || 'scroll':
+            attachment = lower;
+          case 'border-box' ||
               'padding-box' ||
               'content-box' ||
               'text':
@@ -1645,6 +1647,7 @@ final class DeclarationParser {
       positions.add(position.isEmpty ? '0% 0%' : position.join(' '));
       sizes.add(size.isEmpty ? 'auto' : size.join(' '));
       repeats.add(repeat.isEmpty ? 'repeat' : repeat.join(' '));
+      attachments.add(attachment);
     }
     return [
       (prop: Prop.backgroundColor, value: color),
@@ -1652,6 +1655,10 @@ final class DeclarationParser {
       (prop: Prop.backgroundPosition, value: _rawValue(positions.join(', '))),
       (prop: Prop.backgroundSize, value: _rawValue(sizes.join(', '))),
       (prop: Prop.backgroundRepeat, value: _rawValue(repeats.join(', '))),
+      (
+        prop: Prop.backgroundAttachment,
+        value: _rawValue(attachments.join(', ')),
+      ),
     ];
   }
 

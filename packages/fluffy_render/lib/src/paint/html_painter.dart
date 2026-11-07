@@ -139,7 +139,22 @@ final class HtmlPainter {
         ),
       ),
       _borderImages = BorderImagePainter(document.arena.atoms),
-      _svgEmbeds = _PageSvgEmbeds(document.layout);
+      _svgEmbeds = _PageSvgEmbeds(document.layout) {
+    _backgrounds.viewport = _fixedBackgroundArea;
+  }
+
+  /// The view a fixed background is placed against: it stands still as the
+  /// page scrolls, so a page recorded to be replayed at any scroll offset
+  /// no longer is.
+  ui.Rect _fixedBackgroundArea() {
+    if (_splitsMoving) _scrollBound = true;
+    return ui.Rect.fromLTWH(
+      _engine.scrolledAcross,
+      _scrollY,
+      _engine.viewportWidth,
+      _engine.viewportHeight,
+    );
+  }
 
   final FluffyDocument document;
 
