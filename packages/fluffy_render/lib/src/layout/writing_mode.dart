@@ -395,6 +395,7 @@ final class WritingModes {
     };
     final container = switch (style.display) {
       Kw.block || Kw.inlineBlock || Kw.listItem => true,
+      Kw.flex || Kw.inlineFlex || Kw.grid || Kw.inlineGrid => true,
       Kw.inline => blockified,
       _ => false,
     };

@@ -94,6 +94,43 @@ void main() {
     expect(pixels.at(25, 5), 0xFFFFFFFF);
   });
 
+  test('a vertical-rl flex container lays its items down its lines', () {
+    final document = layoutHtml(
+      '<!DOCTYPE html><div id="f" style="display:flex;writing-mode:'
+      'vertical-rl;height:100px;font:10px/10px Ahem"><div id="a">ab</div>'
+      '<div id="b">cde</div></div><div id="after">x</div>',
+    );
+    expect(document.rect('f'), [0, 0, 10, 100]);
+    final rects = ClientRects(document.layout);
+    _near(rects.of(document.byId('a')).single, [0, 0, 10, 20]);
+    _near(rects.of(document.byId('b')).single, [0, 20, 10, 30]);
+    expect(document.boxOf('after').y, 100);
+  });
+
+  test('a vertical-lr flex column stacks its items from the left', () {
+    final document = layoutHtml(
+      '<!DOCTYPE html><div id="f" style="display:flex;flex-direction:column;'
+      'writing-mode:vertical-lr;height:100px;font:10px/10px Ahem">'
+      '<div id="a">ab</div><div id="b">cde</div></div>',
+    );
+    expect(document.rect('f'), [0, 0, 20, 100]);
+    final rects = ClientRects(document.layout);
+    _near(rects.of(document.byId('a')).single, [0, 0, 10, 100]);
+    _near(rects.of(document.byId('b')).single, [10, 0, 10, 100]);
+  });
+
+  test('a vertical-rl grid lays its columns down its lines', () {
+    final document = layoutHtml(
+      '<!DOCTYPE html><div id="g" style="display:grid;writing-mode:'
+      'vertical-rl;height:100px;grid-template-columns:30px 30px;'
+      'font:10px/10px Ahem"><div id="a">ab</div><div id="b">c</div></div>',
+    );
+    expect(document.rect('g'), [0, 0, 10, 100]);
+    final rects = ClientRects(document.layout);
+    _near(rects.of(document.byId('a')).single, [0, 0, 10, 30]);
+    _near(rects.of(document.byId('b')).single, [0, 30, 10, 30]);
+  });
+
   test('vertical-lr blocks stack from the left with their sides as '
       'written, and script and the pointer find their lines', () {
     final document = layoutHtml(
