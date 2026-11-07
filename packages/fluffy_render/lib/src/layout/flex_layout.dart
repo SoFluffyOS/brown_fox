@@ -103,12 +103,27 @@ final class FlexLayouter {
       true => style.lengthOf(Prop.columnGap, 0),
       false => 0.0,
     };
+    // A row of known height gives a picture of auto width that height
+    // through its ratio, a percentage of it too.
+    final ownHeight = switch (isRow &&
+        style.kindOf(Prop.height) == ValueKind.length &&
+        style.percentOf(Prop.height) == 0) {
+      true => math.max(
+        0.0,
+        style.pxOf(Prop.height) -
+            switch (style.sizesBorderBox) {
+              true => BoxMetrics(style, 0, engine.units).extraHeight,
+              false => 0.0,
+            },
+      ),
+      false => null,
+    };
     for (final group in engine.anonymousItems(node)) {
       final child = group.first;
       final isText = engine.joinsAnonymousItem(child);
       final (childMin, childMax) = switch (isText) {
         true => engine.intrinsic.runIntrinsic(node, group),
-        false => _elementIntrinsic(child),
+        false => _elementIntrinsic(child, ownHeight),
       };
       count++;
       if (isRow) {
@@ -129,8 +144,18 @@ final class FlexLayouter {
     return (minimum, maximum);
   }
 
-  (double, double) _elementIntrinsic(int child) {
-    final metrics = BoxMetrics(engine.style(child), 0, engine.units);
+  (double, double) _elementIntrinsic(int child, double? rowHeight) {
+    final style = engine.style(child);
+    final metrics = BoxMetrics(style, 0, engine.units);
+    final autoWidth =
+        style.kindOf(Prop.width) == ValueKind.auto &&
+        style.kindOf(Prop.flexBasis) == ValueKind.auto;
+    if (rowHeight != null && autoWidth) {
+      if (_widthThroughRatio(child, style, metrics, rowHeight)
+          case final width?) {
+        return (width + metrics.marginWidth, width + metrics.marginWidth);
+      }
+    }
     return (
       engine.intrinsic.minContent(child) + metrics.marginWidth,
       engine.intrinsic.maxContent(child) + metrics.marginWidth,

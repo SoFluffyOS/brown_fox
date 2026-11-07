@@ -23,4 +23,15 @@ void main() {
     );
     expect(page.boxOf('g').height, 50);
   });
+
+  test('an inline-flex row of set height is as wide as the picture its '
+      'height gives through its ratio', () {
+    final page = layoutHtml(
+      '<a id="a" style="display:inline-flex;height:30px"><svg id="s" '
+      'style="height:100%;width:auto" width="28" height="28" '
+      'viewBox="0 0 28 28"></svg></a>',
+    );
+    expect(page.boxOf('s').width, 30);
+    expect(page.boxOf('a').width, 30);
+  });
 }
