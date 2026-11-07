@@ -491,7 +491,10 @@ abstract final class Prop {
   /// `-webkit-box-orient`: `horizontal` or `vertical`.
   static const int webkitBoxOrient = 238;
 
-  static const int count = 239;
+  /// `quotes`: the marks `open-quote` and `close-quote` write, as written.
+  static const int quotes = 239;
+
+  static const int count = 240;
 }
 
 abstract final class PropertyTable {
@@ -2689,6 +2692,14 @@ abstract final class PropertyTable {
       affectsLayout: true,
       initial: CssValue.keyword(Kw.horizontal),
       keywords: {Kw.horizontal, Kw.vertical},
+    ),
+    PropertyInfo(
+      'quotes',
+      Grammar.raw,
+      inherited: true,
+      affectsLayout: true,
+      initial: CssValue.keyword(Kw.auto),
+      keywords: null,
     ),
   ];
 

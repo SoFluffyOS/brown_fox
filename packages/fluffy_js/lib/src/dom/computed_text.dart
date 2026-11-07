@@ -366,6 +366,30 @@ final class ComputedText {
     };
   }
 
+  /// `quotes` as Chrome reports it: each mark a double-quoted string with
+  /// its escapes resolved.
+  static String _quotes(String text) {
+    final marks =
+        RegExp(
+              r'"((?:[^"\\]|\\.)*)"|'
+              "'((?:[^'\\\\]|\\\\.)*)'",
+            )
+            .allMatches(text)
+            .map((match) => _unescaped(match.group(1) ?? match.group(2) ?? ''))
+            .map((mark) => '"$mark"')
+            .toList();
+    if (marks.isEmpty) return text.trim();
+    return marks.join(' ');
+  }
+
+  static String _unescaped(String text) => text.replaceAllMapped(
+    RegExp(r'\\([0-9a-fA-F]{1,6}) ?|\\(.)'),
+    (match) => switch (match.group(1)) {
+      final hex? => String.fromCharCode(int.parse(hex, radix: 16)),
+      null => match.group(2) ?? '',
+    },
+  );
+
   String _atom(int prop, String name) {
     final text = atoms.resolve(style.numberOf(prop).toInt());
     switch (name) {
@@ -375,6 +399,8 @@ final class ComputedText {
         return _fontRelative(text);
       case 'aspect-ratio':
         return text.replaceAll(RegExp(r'\s*/\s*'), ' / ');
+      case 'quotes':
+        return _quotes(text);
       case 'font-family':
         return ComputedValue.families(text);
       case 'box-shadow' || 'text-shadow':

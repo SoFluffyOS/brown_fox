@@ -3664,14 +3664,40 @@ final class StyleEngine implements StyleInvalidation {
       _contentTexts[atom] = const _ContentText(null);
       return null;
     }
+    // Quotes are those the element's `quotes` names.
     final readsAttributes =
-        lower.contains('attr(') || lower.contains('counter');
-    final text = _contentText(element, raw, null);
+        lower.contains('attr(') ||
+        lower.contains('counter') ||
+        lower.contains('quote');
+    final text = _contentText(element, raw, null, quotes: _quotesOf(style));
     if (!readsAttributes) _contentTexts[atom] = _ContentText(text);
     return text;
   }
 
-  String _contentText(int element, String raw, CounterScopes? scopes) {
+  /// The open and close marks of the first level of `quotes` in [style]:
+  /// curly double quotes for `auto`, none for `none`.
+  (String, String) _quotesOf(ComputedStyle style) {
+    const curly = ('\u201C', '\u201D');
+    final atom = style.rawAtom(Prop.quotes);
+    if (atom < 0) return curly;
+    final marks = [
+      for (final token in ValueParser.tokens(arena.atoms.resolve(atom)))
+        if (token.startsWith('"') || token.startsWith("'"))
+          _unescape(token.substring(1, token.length - 1))
+        else if (token.toLowerCase() == 'none')
+          '',
+    ];
+    if (marks.length == 1) return ('', '');
+    if (marks.length < 2) return curly;
+    return (marks[0], marks[1]);
+  }
+
+  String _contentText(
+    int element,
+    String raw,
+    CounterScopes? scopes, {
+    (String, String) quotes = ('\u201C', '\u201D'),
+  }) {
     final buffer = StringBuffer();
     for (final token in ValueParser.tokens(raw)) {
       if (token.startsWith('"') || token.startsWith("'")) {
@@ -3694,9 +3720,9 @@ final class StyleEngine implements StyleInvalidation {
       }
       switch (word) {
         case 'open-quote':
-          buffer.write('\u201C');
+          buffer.write(quotes.$1);
         case 'close-quote':
-          buffer.write('\u201D');
+          buffer.write(quotes.$2);
       }
     }
     return buffer.toString();
