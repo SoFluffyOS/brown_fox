@@ -343,6 +343,20 @@ void main() {
     });
   });
 
+  group('units and attachment', () {
+    test('em and ch in a background size are those of the element', () async {
+      final pixels = await render(
+        '<div id="t"></div>',
+        css:
+            '#t { font-size: 40px; width: 200px; height: 40px; '
+            'background: linear-gradient(#ff0000, #ff0000) no-repeat; '
+            'background-size: 2em 1em }',
+      );
+      expect(pixels.at(70, 20), nearColor(0xFFFF0000));
+      expect(pixels.at(90, 20), nearColor(0xFFFFFFFF));
+    });
+  });
+
   group('filter', () {
     test('blur softens an edge', () async {
       final pixels = await render(
@@ -362,16 +376,14 @@ void main() {
     test('invert flips colours and grayscale removes them', () async {
       final inverted = await render(
         '<div id="b"></div>',
-        css:
-            '#b { width: 40px; height: 40px; background: #ff0000; filter: invert(1) }',
+        css: '#b { width: 40px; height: 40px; background: #ff0000; filter: invert(1) }',
         width: 60,
         height: 60,
       );
       expect(inverted.at(10, 10), nearColor(0xFF00FFFF));
       final gray = await render(
         '<div id="b"></div>',
-        css:
-            '#b { width: 40px; height: 40px; background: #ff0000; filter: grayscale(1) }',
+        css: '#b { width: 40px; height: 40px; background: #ff0000; filter: grayscale(1) }',
         width: 60,
         height: 60,
       );
@@ -504,43 +516,40 @@ void main() {
     );
   });
 
-  test(
-    'a painter that keeps gradient shaders draws the same at any scroll',
-    () async {
-      final doc = layoutHtml(
-        '<div style="height:300px;background:linear-gradient(#f00,#00f)"></div>'
-        '<div style="height:300px;background:radial-gradient(#0f0,#000)"></div>',
-        width: 200,
-        height: 100,
-      );
-      final kept = HtmlPainter(doc);
-      Future<ByteData?> frame(HtmlPainter painter, double scroll) async {
-        final recorder = ui.PictureRecorder();
-        final canvas = ui.Canvas(recorder)
-          ..drawRect(
-            const ui.Rect.fromLTWH(0, 0, 200, 100),
-            ui.Paint()..color = const ui.Color(0xFFFFFFFF),
-          )
-          ..translate(0, -scroll);
-        painter.paint(canvas, ui.Rect.fromLTWH(0, scroll, 200, 100));
-        final image = await recorder.endRecording().toImage(200, 100);
-        final data = await image.toByteData();
-        image.dispose();
-        return data;
-      }
+  test('a painter that keeps gradient shaders draws the same at any scroll', () async {
+    final doc = layoutHtml(
+      '<div style="height:300px;background:linear-gradient(#f00,#00f)"></div>'
+      '<div style="height:300px;background:radial-gradient(#0f0,#000)"></div>',
+      width: 200,
+      height: 100,
+    );
+    final kept = HtmlPainter(doc);
+    Future<ByteData?> frame(HtmlPainter painter, double scroll) async {
+      final recorder = ui.PictureRecorder();
+      final canvas = ui.Canvas(recorder)
+        ..drawRect(
+          const ui.Rect.fromLTWH(0, 0, 200, 100),
+          ui.Paint()..color = const ui.Color(0xFFFFFFFF),
+        )
+        ..translate(0, -scroll);
+      painter.paint(canvas, ui.Rect.fromLTWH(0, scroll, 200, 100));
+      final image = await recorder.endRecording().toImage(200, 100);
+      final data = await image.toByteData();
+      image.dispose();
+      return data;
+    }
 
-      for (final scroll in [0.0, 40.0, 250.0, 40.0, 0.0]) {
-        final reused = await frame(kept, scroll);
-        final fresh = await frame(HtmlPainter(doc), scroll);
-        expect(
-          reused?.buffer.asUint8List(),
-          fresh?.buffer.asUint8List(),
-          reason: 'scroll $scroll',
-        );
-      }
-      kept.dispose();
-    },
-  );
+    for (final scroll in [0.0, 40.0, 250.0, 40.0, 0.0]) {
+      final reused = await frame(kept, scroll);
+      final fresh = await frame(HtmlPainter(doc), scroll);
+      expect(
+        reused?.buffer.asUint8List(),
+        fresh?.buffer.asUint8List(),
+        reason: 'scroll $scroll',
+      );
+    }
+    kept.dispose();
+  });
 
   test('a ::first-line background is painted behind the first line\'s '
       'text, as tall as its font', () async {

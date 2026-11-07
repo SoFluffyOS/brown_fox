@@ -125,7 +125,11 @@ final class MovingBoxes {
 final class HtmlPainter {
   HtmlPainter(this.document, {this.showScrollbars = true})
     : _controls = ControlPainter(document.layout),
-      _backgrounds = BackgroundPainter(document.arena.atoms),
+      _backgrounds = BackgroundPainter(
+        document.arena.atoms,
+        zeroAdvance: document.layout.text.zeroAdvance,
+        rootFontSize: () => document.layout.rootFontSize,
+      ),
       _shadows = BoxShadowPainter(
         document.arena.atoms,
         () => (

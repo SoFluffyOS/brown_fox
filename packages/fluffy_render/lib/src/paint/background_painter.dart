@@ -64,9 +64,20 @@ final class _Resolved {
 /// and the sizing properties around them. Each raw value is parsed once and
 /// remembered by its atom.
 final class BackgroundPainter {
-  BackgroundPainter(this.atoms);
+  BackgroundPainter(this.atoms, {this.zeroAdvance, this.rootFontSize});
 
   final AtomTable atoms;
+
+  /// The advance of `0` in the font of a style, what `ch` stands for.
+  final double Function(ComputedStyle style)? zeroAdvance;
+
+  /// The font size of the root element, what `rem` stands for.
+  final double Function()? rootFontSize;
+
+  // The units of the style whose layers are being drawn.
+  double _em = 16;
+  double _ch = 16 * defaultChEms;
+  double _rem = 16;
 
   /// Gradient shaders reused from frame to frame.
   final ShaderCache shaders = ShaderCache();
@@ -498,6 +509,12 @@ final class BackgroundPainter {
     if (atom < 0) return;
     final layers = _layersOf(atom);
     if (layers.isEmpty) return;
+    _em = style.fontSize;
+    _ch = switch (zeroAdvance) {
+      final advance? => advance(style),
+      null => style.fontSize * defaultChEms,
+    };
+    _rem = rootFontSize?.call() ?? 16;
     final blendAtom = switch (blendProp) {
       final prop? => style.rawAtom(prop),
       null => -1,
@@ -588,8 +605,9 @@ final class BackgroundPainter {
     if (value == null) return null;
     return value.percent * available / 100 +
         value.px +
-        (value.em + value.ch * defaultChEms) * 16 +
-        value.rem * 16;
+        value.em * _em +
+        value.ch * _ch +
+        value.rem * _rem;
   }
 
   (double, double) _tileSize(
