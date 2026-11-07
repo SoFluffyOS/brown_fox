@@ -283,10 +283,13 @@ final class BlockLayouter {
     // A table is never narrower than its columns need, even where a flex or
     // grid container gives it its width.
     if (isTableBox) {
-      borderBoxWidth = math.max(
-        borderBoxWidth,
-        engine.intrinsic.contentMinContent(node),
-      );
+      // A table laid out turned, the root of an orthogonal flow, needs the
+      // least room of its turned columns, not how wide it stands.
+      final least = switch (turnedStyle) {
+        null => engine.intrinsic.contentMinContent(node),
+        _ => engine.intrinsic.contentWidths(node).$1 + extraWidth,
+      };
+      borderBoxWidth = math.max(borderBoxWidth, least);
     }
     final contentWidth = borderBoxWidth - extraWidth;
     // The height an aspect-ratio gives a box of no height of its own, which

@@ -117,6 +117,21 @@ void main() {
     expect(document.rect('p')[3], 30);
   });
 
+  test('a table writing down in a page writing across is as tall as its '
+      'turned columns need, its width taken as its block size', () {
+    final document = layoutHtml(
+      '<!DOCTYPE html><div style="width:300px"><table id="t" style="'
+      'writing-mode:vertical-rl;width:100%;border-spacing:0;'
+      'font:10px/10px Ahem"><tr><td id="a" style="padding:0">x</td>'
+      '<td style="padding:0">yy</td></tr></table></div><p id="after">x</p>',
+    );
+    final rects = ClientRects(document.layout);
+    final table = rects.of(document.byId('t')).single;
+    expect([table.width, table.height], [300, 30]);
+    final cell = rects.of(document.byId('a')).single;
+    expect([cell.width, cell.height], [300, 10]);
+  });
+
   test('a vertical-rl flex container lays its items down its lines', () {
     final document = layoutHtml(
       '<!DOCTYPE html><div id="f" style="display:flex;writing-mode:'
