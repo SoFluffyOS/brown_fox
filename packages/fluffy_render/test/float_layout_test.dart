@@ -37,6 +37,31 @@ void main() {
     expect(box(doc, 'b').height, 60);
   });
 
+  test('the anonymous table around a loose cell keeps beside a float, as '
+      'a table does', () {
+    final doc = layoutHtml(
+      '<div style="width:300px"><div style="float:left;width:72px;'
+      'height:50px;margin-right:12px"></div><div><strong id="c" '
+      'style="display:table-cell">some words that wrap around</strong>'
+      '</div></div>',
+    );
+    final cell = box(doc, 'c');
+    expect(cell.left, 84);
+    expect(cell.width, lessThanOrEqualTo(216));
+  });
+
+  test('the anonymous table around a loose cell goes below a float it does '
+      'not fit beside', () {
+    final doc = layoutHtml(
+      '<div style="width:300px"><div style="float:left;width:300px;'
+      'height:50px"></div><div><strong id="c" style="display:table-cell">'
+      'words</strong></div></div>',
+    );
+    final cell = box(doc, 'c');
+    expect(cell.left, 0);
+    expect(cell.top, 50);
+  });
+
   test('a left float sits at the left edge and takes its own size', () {
     final doc = layoutHtml(
       '<div class="l" id="f" style="width:50px;height:30px"></div><p id="p">x</p>',

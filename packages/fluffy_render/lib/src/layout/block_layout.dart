@@ -2200,8 +2200,15 @@ final class BlockLayouter {
     double left,
     double Function() top,
     void Function(double) advance,
-    List<int> paintList,
-  ) {
+    List<int> paintList, {
+    ({
+      FloatContext floats,
+      double minX,
+      double maxX,
+      double Function() bandTop,
+    })?
+    beside,
+  }) {
     final parts = <int>[];
     var at = index;
     while (at < children.length) {
@@ -2217,17 +2224,41 @@ final class BlockLayouter {
       if (!between) break;
       at++;
     }
+    // The anonymous table around loose cells forms a context of its own:
+    // it keeps beside the floats it meets, lower down where it does not fit
+    // beside them, as a table does.
+    var room = contentWidth;
+    var shiftX = 0.0;
+    var drop = 0.0;
+    if (beside case (:final floats, :final minX, :final maxX, :final bandTop)) {
+      final least = engine.table.looseMinWidth(node, parts);
+      final start = bandTop();
+      var at = start;
+      for (var step = 0; step < _floatSteps; step++) {
+        final (from, to) = floats.span(at, 1, minX, maxX);
+        room = math.max(0.0, to - from);
+        shiftX = from - minX;
+        if (room >= least) break;
+        final below = floats.nextBottomBelow(at);
+        if (below == null) break;
+        at = below;
+      }
+      drop = at - start;
+    }
     final height = engine.table.layoutLoose(
       node,
       parts,
-      contentWidth,
-      left,
-      top(),
+      room,
+      left + shiftX,
+      top() + drop,
     );
-    advance(height);
+    advance(height + drop);
     paintList.addAll(parts);
     return at;
   }
+
+  /// How many float edges a box looks past for room.
+  static const int _floatSteps = 64;
 
   _FlowResult _flow(
     int node,
@@ -2734,6 +2765,15 @@ final class BlockLayouter {
           index,
           contentWidth,
           metrics.contentLeft,
+          beside: switch (floats) {
+            final context? when !context.isEmpty => (
+              floats: context,
+              minX: minX,
+              maxX: maxX,
+              bandTop: bandTop,
+            ),
+            _ => null,
+          },
           () {
             advanceBeforeContent();
             return metrics.contentTop + cursor;

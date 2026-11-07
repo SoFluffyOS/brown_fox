@@ -411,6 +411,13 @@ final class TableLayouter {
   /// table around them, as the anonymous table CSS wraps them in: as wide
   /// as its columns ask within [available], its boxes placed from [left]
   /// and [top] in [parent]. Returns its height.
+  /// The least width the anonymous table around the loose [parts] of
+  /// [parent] needs.
+  double looseMinWidth(int parent, List<int> parts) {
+    final (_, columns, spacing) = _looseTable(parent, parts);
+    return _columnSums(columns, spacing).$1;
+  }
+
   double layoutLoose(
     int parent,
     List<int> parts,
