@@ -77,6 +77,27 @@ void main() {
       expect(linesText(doc, 'p'), ['ab', 'Extraordinarily', 'x yz w', 'abc']);
     });
 
+    test('overflows with the punctuation around it, which no line breaks '
+        'from it', () {
+      final doc = layoutHtml(
+        '<p id="p">ab Extraordinarily: x yz w abc</p>'
+        '<p id="q">ab ("Extraordinarily") x yz w abc</p>',
+        css: 'p { margin: 0; width: 100px; font: 16px sans-serif }',
+      );
+      expect(linesText(doc, 'p'), [
+        'ab',
+        'Extraordinarily:',
+        'x yz w',
+        'abc',
+      ]);
+      expect(linesText(doc, 'q'), [
+        'ab',
+        '("Extraordinarily")',
+        'x yz w',
+        'abc',
+      ]);
+    });
+
     test('overflows two long words, each on a line of its own', () {
       final doc = layoutHtml(
         '<p id="p">ab Extraordinarily x Extraordinarily yz w abc</p>',

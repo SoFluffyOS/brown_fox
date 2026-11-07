@@ -188,12 +188,14 @@ final class LongWordLines {
       final lineEnd = _lineEnd(paragraph, lineStart);
       if (lineEnd <= lineStart) return null;
       if (_cutsWord(units, lineEnd) || _cutsGlued(units, lineEnd)) {
+        // Punctuation that closes a word or opens one is no place to break
+        // either: `WordPress:`, `(word` and `rock'n'roll` are words whole.
         var end = lineEnd;
-        while (end < units.length && _inWord(units, end)) {
+        while (end < units.length && _inPunctuatedWord(units, end)) {
           end++;
         }
         var start = lineEnd;
-        while (start > 0 && _inWord(units, start - 1)) {
+        while (start > 0 && _inPunctuatedWord(units, start - 1)) {
           start--;
         }
         return (start, end);
@@ -284,6 +286,23 @@ final class LongWordLines {
     }
     return widest;
   }
+
+  static bool _inPunctuatedWord(Uint16List units, int at) =>
+      _inWord(units, at) || _closes(units[at]) || _opens(units[at]);
+
+  /// Whether a line may not break before [unit], which closes what comes
+  /// before it.
+  static bool _closes(int unit) => switch (unit) {
+    0x21 || 0x22 || 0x25 || 0x27 || 0x29 || 0x2C || 0x2E => true,
+    0x3A || 0x3B || 0x3F || 0x5D || 0x7D || 0x2019 || 0x201D => true,
+    _ => false,
+  };
+
+  /// Whether a line may not break after [unit], which opens what follows.
+  static bool _opens(int unit) => switch (unit) {
+    0x22 || 0x27 || 0x28 || 0x5B || 0x7B || 0x2018 || 0x201C => true,
+    _ => false,
+  };
 
   static int _wordStart(Uint16List units, int inside) {
     var start = math.max(inside - 1, 0);
