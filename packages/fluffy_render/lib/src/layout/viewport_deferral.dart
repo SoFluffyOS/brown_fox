@@ -269,6 +269,53 @@ final class ViewportDeferral {
     return !_chain.any(isDeferred);
   }
 
+  /// Whether a float before [target], or before a box holding it, may
+  /// reach it: a box beside a float is narrowed by it, and a width pass,
+  /// which estimates what is before the target, cannot tell where the
+  /// float ends, so [widthSettled] would not hold after it.
+  bool floatsMayReach(int target) {
+    if (!engine.styles.usesFloats) return false;
+    ensure(engine.arena.length);
+    _checkScans();
+    final arena = engine.arena;
+    var cursor = target;
+    while (cursor != DocumentArena.noNode && arena.isElement(cursor)) {
+      final parent = arena.flatParent(cursor);
+      if (parent == DocumentArena.noNode) return false;
+      // Floats are shared only among the boxes of a block flow: flex,
+      // grid and table boxes lay each child out in a context of its own,
+      // and a box out of the flow is placed past them.
+      final outOfFlow = engine.style(cursor).isOutOfFlow;
+      if (outOfFlow || !_sharesFloats(parent)) {
+        cursor = parent;
+        continue;
+      }
+      final before = arena.pseudoOf(parent, before: true);
+      if (before != DocumentArena.noNode && before != cursor) {
+        _scan(before);
+        if (_scanFloats[before] != 0) return true;
+      }
+      var sibling = arena.flatFirstChild(parent);
+      while (sibling != DocumentArena.noNode && sibling != cursor) {
+        _scan(sibling);
+        if (_scanFloats[sibling] != 0) return true;
+        sibling = arena.flatNextSibling(sibling);
+      }
+      cursor = parent;
+    }
+    return false;
+  }
+
+  /// Whether the children of [node] lay out in one block flow, where a
+  /// float among them reaches those after it.
+  bool _sharesFloats(int node) {
+    if (!engine.arena.isElement(node)) return true;
+    final display = engine.style(node).display;
+    return display == Kw.block ||
+        display == Kw.listItem ||
+        display == Kw.inline;
+  }
+
   /// Called as the block [node] is laid out among floats of its formatting
   /// context: a box beside a float is narrowed by it, and where it ends up
   /// against the float follows from the heights before it, which a width

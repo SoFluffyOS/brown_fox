@@ -1314,6 +1314,7 @@ final class FluffyDocument extends ChangeNotifier {
     // The width of a box in a line is its fragments', which only a layout
     // of what places it gives.
     if (!_widthFollowsFromAbove(node)) return false;
+    if (_floatsLeaveWidthOpen(node)) return false;
     final waiting = arena.pipelineDirtyMask & DirtyFlags.layout != 0;
     final deferral = layout.deferral;
     final settled = deferral.isExact(node) || deferral.widthSettled(node);
@@ -1336,6 +1337,15 @@ final class FluffyDocument extends ChangeNotifier {
     widthReads++;
     return true;
   }
+
+  /// Whether a width or offset pass for [node] would end unsure of its
+  /// width: before the first frame what is before the box is not laid out,
+  /// so a float there may reach it, and the read lays out what places the
+  /// box anyway. troyhunt.com read the offsetWidth of a box after its
+  /// floated columns, and the pass laid out the columns for nothing, then
+  /// again with what places the box, 15 ms.
+  bool _floatsLeaveWidthOpen(int node) =>
+      paintCount == 0 && layout.deferral.floatsMayReach(node);
 
   /// Whether the width of [node] follows from the boxes holding it alone:
   /// each is a block-level box laid out in the page's own writing mode,
@@ -1394,6 +1404,7 @@ final class FluffyDocument extends ChangeNotifier {
     styleMicros += styleClock.elapsedMicroseconds;
     final parent = ClientRects(layout).offsetParent(node);
     if (!_placeFollowsFrom(node, parent)) return false;
+    if (_floatsLeaveWidthOpen(node)) return false;
     final deferral = layout.deferral;
     final waiting = arena.pipelineDirtyMask & DirtyFlags.layout != 0;
     final exact = deferral.isExact(node) && deferral.isExact(parent);

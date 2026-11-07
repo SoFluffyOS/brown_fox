@@ -94,6 +94,38 @@ void main() {
     expect(doc.rect('beside'), fresh.rect('beside'));
   });
 
+  test('before the first frame, a box after a float has its width and its '
+      'place read with one layout of what places it', () {
+    // As troyhunt.com reads the offsetWidth and then the offsetTop of a box
+    // its script puts after the floated columns of the page.
+    final page =
+        '<div style="float:right;width:100px">${'<p>s</p>' * 60}</div>'
+        '<div>${'<p>m</p>' * 200}</div><div id="box">x</div>';
+    FluffyDocument load() =>
+        FluffyDocument(
+            fonts: FontResolver(
+              sansSerif: 'Ahem',
+              monospace: 'Ahem',
+              serif: 'Ahem',
+            ),
+          )
+          ..extraSheets.add('html { font-size: 10px } $_css')
+          ..pump(400, 600)
+          ..loadString(page);
+    final once = load();
+    final start = once.layout.blocksLaidOut;
+    once.layoutFor(once.byId('box'));
+    final placing = once.layout.blocksLaidOut - start;
+    final doc = load();
+    final box = doc.byId('box');
+    final before = doc.layout.blocksLaidOut;
+    if (!doc.layoutWidthFor(box)) doc.layoutFor(box);
+    if (!doc.layoutOffsetFor(box)) doc.layoutFor(box);
+    expect(doc.layout.blocksLaidOut - before, placing);
+    final fresh = layoutHtml(page, css: _css)..pump(400, 600);
+    expect(doc.rect('box'), fresh.rect('box'));
+  });
+
   test('a box sized by a ratio or in a line is left to a layout of what '
       'places it', () {
     final doc = _grown(
