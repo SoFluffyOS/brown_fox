@@ -4,7 +4,6 @@ import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
-
 import 'package:fluffy_render/src/layout/baseline_shift.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/cloned_edges.dart';
@@ -22,6 +21,7 @@ import 'package:fluffy_render/src/layout/line_geometry.dart';
 import 'package:fluffy_render/src/layout/long_word_lines.dart';
 import 'package:fluffy_render/src/layout/mixed_line_ends.dart';
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
+import 'package:fluffy_render/src/layout/pretty_lines.dart';
 import 'package:fluffy_render/src/layout/punctuation_trim.dart';
 import 'package:fluffy_render/src/layout/script_cache.dart';
 import 'package:fluffy_render/src/layout/static_points.dart';
@@ -41,6 +41,8 @@ final class InlineLayouter {
   /// [previous] run of the same items may let the new one start from one of
   /// its lines far above the part of the page being laid out. With room
   /// [beside] floats, each line stands in the room left at its height.
+  /// With [scoreBalance] off, `text-wrap: balance` text keeps the lines
+  /// the text engine breaks, for trials at narrower widths.
   InlineRun? layoutRun(
     int block,
     List<int> items,
@@ -50,6 +52,38 @@ final class InlineLayouter {
     InlineRun? previous,
     FloatRoom? beside,
     int clampLines = 0,
+    bool scoreBalance = true,
+  }) {
+    // Boxes laid out inside the run lay out runs of their own.
+    final outer = _scoresBalance;
+    _scoresBalance = scoreBalance;
+    final run = _layoutRun(
+      block,
+      items,
+      width,
+      indent: indent,
+      breakIndent: breakIndent,
+      previous: previous,
+      beside: beside,
+      clampLines: clampLines,
+    );
+    _scoresBalance = outer;
+    return run;
+  }
+
+  /// Whether the run being shaped breaks `text-wrap: balance` text as
+  /// Chrome scores its lines.
+  bool _scoresBalance = true;
+
+  InlineRun? _layoutRun(
+    int block,
+    List<int> items,
+    double width, {
+    required double indent,
+    required double breakIndent,
+    required InlineRun? previous,
+    required FloatRoom? beside,
+    required int clampLines,
   }) {
     engine.runsLaidOut++;
     final run =
@@ -73,10 +107,18 @@ final class InlineLayouter {
     };
     final firstLineStyle = FirstLineStyles.of(engine, block, items);
     FirstLine? firstLine;
+    // Lines broken as `text-wrap: pretty` or `balance` asks may end at the
+    // places marked for floats.
+    final marksWraps =
+        beside != null ||
+        switch (engine.style(block).keywordOf(Prop.textWrapStyle)) {
+          Kw.pretty || Kw.balance => true,
+          _ => false,
+        };
     // Measuring a stretch of plain text shaped its paragraph already.
     final measured = switch (indented ||
         head != null ||
-        beside != null ||
+        marksWraps ||
         firstLineStyle != null ||
         clampLines > 0) {
       true => null,
@@ -107,7 +149,7 @@ final class InlineLayouter {
         head: head,
         isolated: isolated,
         cloneBreaks: cloneBreaks,
-        beside: beside != null,
+        marksWraps: marksWraps,
         firstLine: firstLine,
         clampLines: clampLines,
         clampEnd: clampEnd,
@@ -292,7 +334,8 @@ final class InlineLayouter {
     run.isolatedEdges = isolated;
     run.alignedApart = script.alignedApart;
     run.floatPlan = script.floatPlan;
-    run.wrapMarks = beside != null;
+    run.wrapMarks = marksWraps;
+    run.scoreBalanced = script.scoreBalanced;
     run.width = width;
     run.keepsAbove = shaped.keepsAbove;
     run.keepsBelow = shaped.keepsBelow;
@@ -728,6 +771,7 @@ final class InlineLayouter {
         script.edgeSuspects.isNotEmpty ||
         script.holdsClonedBoxes ||
         script.clampLines > 0 ||
+        PrettyLines.applies(script) ||
         !free ||
         needsLines;
     final cached =
@@ -796,7 +840,19 @@ final class InlineLayouter {
         script,
         MixedLineEnds.hung(
           script,
-          GluedLines.kept(script, broken, layoutWidth),
+          GluedLines.kept(
+            script,
+            switch (layoutWidth == width) {
+              true => PrettyLines.broken(
+                script,
+                broken,
+                width,
+                balance: _scoresBalance,
+              ),
+              false => broken,
+            },
+            layoutWidth,
+          ),
           layoutWidth,
         ),
         layoutWidth,
@@ -890,7 +946,7 @@ final class InlineLayouter {
     ({int count, int atomics, double height})? head,
     Set<int> isolated = const {},
     Set<int> cloneBreaks = const {},
-    bool beside = false,
+    bool marksWraps = false,
     FirstLine? firstLine,
     int clampLines = 0,
     int clampEnd = -1,
@@ -908,7 +964,7 @@ final class InlineLayouter {
       breakIndent: breakIndent,
       isolatedEdges: isolated,
       cloneBreaks: cloneBreaks,
-      wrapMarks: beside,
+      wrapMarks: marksWraps,
       firstLine: firstLine,
       clampLines: clampLines,
       clampEnd: clampEnd,
@@ -1230,7 +1286,15 @@ final class InlineLayouter {
           script,
           GluedLines.kept(
             script,
-            _rebuilt(run, script, builder.blockNoWrap),
+            switch (run.layoutWidth == run.width) {
+              true => PrettyLines.broken(
+                script,
+                _rebuilt(run, script, builder.blockNoWrap),
+                run.width,
+                balance: !run.balanced,
+              ),
+              false => _rebuilt(run, script, builder.blockNoWrap),
+            },
             run.layoutWidth,
           ),
           run.layoutWidth,

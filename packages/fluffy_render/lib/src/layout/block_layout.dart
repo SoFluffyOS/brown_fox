@@ -1510,7 +1510,7 @@ final class BlockLayouter {
     double indent,
     double breakIndent,
   ) {
-    if (run.balanced || run.width != width) return run;
+    if (run.balanced || run.scoreBalanced || run.width != width) return run;
     if (run.blockStyle?.textAlign == Kw.justify) return run;
     final lines = switch (run.plainLines > 0) {
       true => run.plainLines,
@@ -1528,6 +1528,7 @@ final class BlockLayouter {
         middle,
         indent: indent,
         breakIndent: breakIndent,
+        scoreBalance: false,
       );
       if (trial == null) break;
       final fits =

@@ -247,6 +247,10 @@ final class ParagraphScript {
     return true;
   }
 
+  /// Whether the lines of `text-wrap: balance` text were broken as Chrome
+  /// scores them, which leaves nothing for halving the width to do.
+  bool scoreBalanced = false;
+
   /// Whether the last of the [clampLines] lines ends where it breaks
   /// unclamped, with the ellipsis drawn after it rather than by the text
   /// engine.
@@ -1370,6 +1374,24 @@ final class ParagraphScript {
       }
     }
     return out.toString();
+  }
+
+  /// The offsets of the inline boxes in [plainText], leaving out the
+  /// spacers and the room of edges and tabs written there as boxes too.
+  Set<int> get boxOffsets {
+    final out = <int>{};
+    var offset = 0;
+    for (var index = 0; index < _ops.length; index++) {
+      final arg = _args[index];
+      switch (_ops[index]) {
+        case _text when arg is String:
+          offset += arg.length;
+        case _placeholder when arg is _Placeholder:
+          if (!arg.spacer) out.add(offset);
+          offset++;
+      }
+    }
+    return out;
   }
 
   /// The paragraph's text as the text engine reads its directions: a

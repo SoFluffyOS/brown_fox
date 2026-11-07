@@ -170,6 +170,10 @@ final class InlineRun {
   /// lines, for `text-wrap: balance`; [layoutWidth] is then that width.
   bool balanced = false;
 
+  /// Whether the run's `text-wrap: balance` lines were broken as Chrome
+  /// scores them, at the run's own width.
+  bool scoreBalanced = false;
+
   /// The widths, exclusive, between which the run breaks into the same
   /// lines; a run whose breaks are not known holds only at its own width.
   double keepsAbove = double.infinity;

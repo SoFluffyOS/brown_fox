@@ -28,11 +28,13 @@ void main() {
   });
 
   test('balanced lines sit where text-align puts them in the full width', () {
-    final centred = laidOut('text-wrap: balance; text-align: center');
-    expect(centred.run.layoutWidth.round(), 110);
-    expect(centred.run.x.round(), 25);
-    final right = laidOut('text-wrap: balance; text-align: right');
-    expect(right.run.x.round(), 50);
+    List<int> lefts(String css) {
+      final (:run, :lines) = laidOut(css);
+      return [for (final line in lines) (run.x + line.left).round()];
+    }
+
+    expect(lefts('text-wrap: balance; text-align: center'), [25, 45]);
+    expect(lefts('text-wrap: balance; text-align: right'), [50, 90]);
   });
 
   test('a paragraph of more lines than Chrome balances is left as it is', () {
