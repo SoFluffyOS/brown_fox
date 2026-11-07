@@ -1,6 +1,8 @@
 import 'dart:typed_data';
 
 import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_html/src/parser/formatting_list.dart';
+import 'package:fluffy_html/src/parser/formatting_tags.dart';
 import 'package:fluffy_html/src/parser/parse_result.dart';
 import 'package:fluffy_html/src/parser/tag_rules.dart';
 
@@ -31,6 +33,8 @@ final class HtmlParser {
   var _styleNodes = <int>[];
   var _scriptNodes = <int>[];
   var _linkNodes = <int>[];
+  late final FormattingTags _kinds = FormattingTags(arena.atoms);
+  late final FormattingList _formats = FormattingList(arena);
 
   /// Parses [source] into the arena, which should be empty or [DocumentArena.reset].
   HtmlParseResult parse(SourceText source) {
@@ -54,6 +58,7 @@ final class HtmlParser {
     _linkNodes = [];
     _scanStart = 0;
     _cursor = 0;
+    _formats.clear();
 
     _root = arena.openNode(tag: Atoms.document, buffer: _buffer);
     _push(_root, Atoms.document);
@@ -84,6 +89,7 @@ final class HtmlParser {
     _fosterTable = DocumentArena.noNode;
     _scanStart = offset;
     _cursor = offset;
+    _formats.clear();
     for (final node in open) {
       final tag = arena.tagAtom[node];
       _push(node, tag);
@@ -200,16 +206,17 @@ final class HtmlParser {
     _final = true;
     _scanStart = 0;
     _cursor = 0;
+    _formats.clear();
     final firstNew = arena.length;
     final before = _lastChild(context);
     _push(context, arena.tagAtom[context]);
     _scan();
     _flushText(_scanStart, _length);
     while (_depth > 1) {
-      _depth--;
-      arena.closeNode(_stack[_depth]);
+      _closeTop();
     }
     _depth = 0;
+    _formats.clear();
     arena.isLinear = false;
     arena.structureVersion++;
     final created = <int>[];
@@ -260,13 +267,16 @@ final class HtmlParser {
 
   /// Opens a [tag] element of the host's, whose source runs from [start]
   /// to [end] up to its content, where the markup's rules put it: it
-  /// closes an open paragraph when a start tag of its kind would. A void
-  /// element is closed at once. Returns the node.
+  /// closes an open paragraph when a start tag of its kind would, and a
+  /// block goes in the formatting that raw HTML left open, as it would
+  /// after the line break markup writes between blocks. A void element is
+  /// closed at once. Returns the node.
   int openElement(int tag, {required int start, required int end}) {
     _tagStart = start;
+    if (!_kinds.reopensFormatting(tag)) breakBeforeBlock();
     final node = arena.openNode(
       tag: tag,
-      parent: _placeFor(tag),
+      parent: _placeForElement(tag),
       buffer: _buffer,
       start: start,
       length: end - start,
@@ -276,12 +286,24 @@ final class HtmlParser {
     return node;
   }
 
+  /// Stands for the line break markup writes before a block: as white
+  /// space does, it opens again the formatting raw HTML left open, which
+  /// the block then goes in.
+  void breakBeforeBlock() {
+    final reopens =
+        _mode == _Mode.inBody && !TagRules.fostersContent(_tags[_depth - 1]);
+    if (reopens) _reopenFormatting();
+  }
+
   /// Closes the nearest open [tag] element and what is open inside it, as
   /// its end tag would; the element ends at [end]. A paragraph markup
   /// closed before its end leaves an empty one, as `</p>` does.
   void closeElement(int tag, {required int end}) {
     if (tag == Atoms.p && !_isOpen(Atoms.p)) {
       _emptyParagraph(end, end);
+      return;
+    }
+    if (_kinds.isFormatting(tag) && _adopt(tag, after: end, before: end)) {
       return;
     }
     _popTo(tag, after: end, before: end);
@@ -568,12 +590,13 @@ final class HtmlParser {
       _ => DocumentArena.noNode,
     };
     final isDuplicate = existing != DocumentArena.noNode;
-    if (tag == Atoms.a) _adoptOpenLink();
+    if (tag == Atoms.a) _closeOpenLink();
+    if (tag == _kinds.nobr && _isOpen(tag)) _adoptAt(tag, lessThan);
     final node = switch (isDuplicate) {
       true => existing,
       false => arena.openNode(
         tag: tag,
-        parent: _placeFor(tag),
+        parent: _placeForElement(tag),
         buffer: _buffer,
         start: lessThan,
       ),
@@ -670,9 +693,63 @@ final class HtmlParser {
       _emptyParagraph(lessThan, after);
       return after;
     }
+    if (_kinds.isFormatting(tag)) {
+      if (!_adopt(tag, after: after, before: lessThan)) {
+        _closeOther(tag, after: after, before: lessThan);
+      }
+      return after;
+    }
+    if (tag == Atoms.form) {
+      _closeForm(after: after, before: lessThan);
+      return after;
+    }
+    if (!_kinds.isSpecial(tag)) {
+      _closeOther(tag, after: after, before: lessThan);
+      return after;
+    }
     _popTo(tag, after: after, before: lessThan);
     return after;
   }
+
+  /// An end tag of no special element closes the innermost element of its
+  /// name, unless a special element is open inside that one, as the tree
+  /// builder has it: `</span>` does not close a `<div>` opened in the span.
+  void _closeOther(int tag, {required int after, required int before}) {
+    for (var depth = _depth - 1; depth > 0; depth--) {
+      final open = _tags[depth];
+      if (open == tag) {
+        _popTo(tag, after: after, before: before);
+        return;
+      }
+      if (_kinds.isSpecial(open)) return;
+    }
+  }
+
+  /// `</form>` takes the form out of the open elements, and only the form:
+  /// the elements opened in it stay open, as the tree builder has it.
+  void _closeForm({required int after, required int before}) {
+    if (!_isOpen(Atoms.form)) return;
+    arena.pendingEnd = before;
+    while (_depth > 1 && _endsImplicitly(_tags[_depth - 1])) {
+      _closeTop();
+    }
+    arena.pendingEnd = -1;
+    for (var depth = _depth - 1; depth > 0; depth--) {
+      if (_tags[depth] != Atoms.form) continue;
+      _dropOpen(depth, after);
+      return;
+    }
+  }
+
+  static bool _endsImplicitly(int tag) => switch (tag) {
+    Atoms.p ||
+    Atoms.li ||
+    Atoms.dd ||
+    Atoms.dt ||
+    Atoms.option ||
+    Atoms.optgroup => true,
+    _ => false,
+  };
 
   /// The empty `<p>` an end p with no p open makes, as the tree builder
   /// makes one: `<p>a<div>b</div></p>` ends in one, which takes the
@@ -788,7 +865,7 @@ final class HtmlParser {
     final isBlank = _isBlank(start, end);
     if (isBlank && _mode != _Mode.inBody) return;
     final parent = switch (isBlank) {
-      true => _stack[_depth - 1],
+      true => _placeForBlank(),
       false => _placeForText(),
     };
     final leaf = arena.addLeaf(
@@ -890,6 +967,7 @@ final class HtmlParser {
     final tableInTable =
         tag == Atoms.table && TagRules.fostersContent(_tags[_depth - 1]);
     if (tableInTable) _closeOpenTable();
+    if (_isTablePart(tag)) _closeFostered();
     _closeImplied(tag);
     _openImpliedTableParts(tag);
     if (!TagRules.staysInTable(tag)) return _fosterParent();
@@ -909,7 +987,10 @@ final class HtmlParser {
     if (!TagRules.fostersContent(_tags[_depth - 1])) return current;
     for (var depth = _depth - 1; depth > 0; depth--) {
       if (_tags[depth] != Atoms.table) continue;
-      _fosterTable = _stack[depth];
+      final table = _stack[depth];
+      _fosterTable = table;
+      final parent = arena.parentIdx[table];
+      if (parent != DocumentArena.noNode) return parent;
       return _stack[depth - 1];
     }
     return current;
@@ -958,12 +1039,51 @@ final class HtmlParser {
       if (_tags[depth] != Atoms.table) continue;
       arena.pendingEnd = _tagStart;
       while (_depth > depth) {
-        _depth--;
-        arena.closeNode(_stack[_depth]);
+        _closeTop();
       }
       arena.pendingEnd = -1;
       return;
     }
+  }
+
+  static bool _isTablePart(int tag) => switch (tag) {
+    Atoms.caption ||
+    Atoms.colgroup ||
+    Atoms.col ||
+    Atoms.tbody ||
+    Atoms.thead ||
+    Atoms.tfoot ||
+    Atoms.tr ||
+    Atoms.td ||
+    Atoms.th => true,
+    _ => false,
+  };
+
+  /// Closes what was fostered out of the innermost open table, row group or
+  /// row, so a table part that follows goes in it, as the tree builder
+  /// clears the stack back to a table context.
+  void _closeFostered() {
+    for (var depth = _depth - 1; depth > 0; depth--) {
+      final open = _tags[depth];
+      if (TagRules.fostersContent(open)) {
+        _closeFrom(depth + 1);
+        return;
+      }
+      final stops = switch (open) {
+        Atoms.td || Atoms.th || Atoms.caption || Atoms.template => true,
+        _ => false,
+      };
+      if (stops) return;
+    }
+  }
+
+  /// Closes the open elements from [depth] up.
+  void _closeFrom(int depth) {
+    arena.pendingEnd = _tagStart;
+    while (_depth > depth) {
+      _closeTop();
+    }
+    arena.pendingEnd = -1;
   }
 
   void _closeImplied(int incoming) {
@@ -972,8 +1092,7 @@ final class HtmlParser {
       if (TagRules.impliedEndCloses(incoming, open)) {
         arena.pendingEnd = _tagStart;
         while (_depth > depth) {
-          _depth--;
-          arena.closeNode(_stack[_depth]);
+          _closeTop();
         }
         arena.pendingEnd = -1;
         if (!TagRules.impliedEndContinues(incoming)) return;
@@ -985,6 +1104,27 @@ final class HtmlParser {
 
   int _placeForText() {
     _ensureBody();
+    _reopenFormatting();
+    return _fosterParent();
+  }
+
+  /// Where white space goes: in a table, row group or row it stays there;
+  /// elsewhere it is set in the formatting elements closed early, as text
+  /// is.
+  int _placeForBlank() {
+    if (!TagRules.fostersContent(_tags[_depth - 1])) _reopenFormatting();
+    return _stack[_depth - 1];
+  }
+
+  /// Where a new element [tag] goes, after the formatting elements it
+  /// reopens.
+  int _placeForElement(int tag) {
+    final parent = _placeFor(tag);
+    final reopens =
+        _mode == _Mode.inBody &&
+        _kinds.reopensFormatting(tag) &&
+        _reopenFormatting();
+    if (!reopens) return parent;
     return _fosterParent();
   }
 
@@ -1019,6 +1159,9 @@ final class HtmlParser {
       return;
     }
     _push(node, tag);
+    if (_mode != _Mode.inBody) return;
+    if (_kinds.isFormatting(tag)) _formats.push(node);
+    if (_kinds.isMarker(tag)) _formats.pushMarker();
   }
 
   void _ensureHtml() {
@@ -1079,146 +1222,251 @@ final class HtmlParser {
     _push(node, Atoms.body);
   }
 
-  /// Closes the link a new `<a>` meets still open, as the HTML tree
-  /// builder's adoption agency does: a block opened inside it moves out to
-  /// stand after it, with a copy of the link around what the block holds so
-  /// far, which closes too, so the new link opens in the block. Elements of
-  /// text formatting between the two links are left as they are.
-  void _adoptOpenLink() {
+  /// Closes the link a new `<a>` meets still open since the last marker,
+  /// as the tree builder does: the adoption agency closes it, and it
+  /// leaves the open elements and the formatting list if it is still in
+  /// either.
+  void _closeOpenLink() {
+    final entry = _formats.lastWithTag(Atoms.a);
+    if (entry < 0) return;
+    final link = _formats[entry];
+    _adoptAt(Atoms.a, _tagStart);
+    _formats.remove(link);
+    final depth = _depthOf(link);
+    if (depth >= 0) _dropOpen(depth, _tagStart);
+  }
+
+  void _adoptAt(int subject, int offset) {
+    _adopt(subject, after: offset, before: offset);
+  }
+
+  /// The tree builder's adoption agency for an end tag (or the `a` or
+  /// `nobr` start tag that closes an open one) named [subject]: the
+  /// formatting element it closes ends there, and a block opened inside it
+  /// moves out after it, holding a copy of it around what the block held,
+  /// so formatting closed in the wrong order still nests. False when no
+  /// formatting element of that name is open, for the end tag to close what
+  /// any other end tag closes.
+  bool _adopt(int subject, {required int after, required int before}) {
+    final current = _stack[_depth - 1];
+    final closesCurrent =
+        _tags[_depth - 1] == subject && _formats.indexOf(current) < 0;
+    if (closesCurrent) {
+      arena.pendingEnd = after;
+      _closeTop();
+      arena.pendingEnd = -1;
+      return true;
+    }
     for (var round = 0; round < _adoptionRounds; round++) {
-      var link = -1;
-      for (var depth = _depth - 1; depth > 0; depth--) {
-        final open = _tags[depth];
-        if (open == Atoms.a) {
-          link = depth;
-          break;
+      final entry = _formats.lastWithTag(subject);
+      if (entry < 0) return round > 0;
+      final formatting = _formats[entry];
+      final depth = _depthOf(formatting);
+      if (depth < 0) {
+        _formats.removeAt(entry);
+        return true;
+      }
+      if (!_inScopeAt(depth) || _holdsSelect(depth)) return true;
+      var furthest = -1;
+      for (var above = depth + 1; above < _depth; above++) {
+        if (!_kinds.isSpecial(_tags[above])) continue;
+        furthest = above;
+        break;
+      }
+      if (furthest < 0) {
+        while (_depth > depth) {
+          arena.pendingEnd = switch (_depth - 1 == depth) {
+            true => after,
+            false => before,
+          };
+          _closeTop();
         }
-        if (_isMarker(open)) return;
+        arena.pendingEnd = -1;
+        _formats.remove(formatting);
+        return true;
       }
-      if (link < 1) return;
-      var block = -1;
-      for (var depth = link + 1; depth < _depth; depth++) {
-        final open = _tags[depth];
-        if (_isFormatting(open)) return;
-        if (block < 0 && _isSpecial(open)) block = depth;
+      _moveOutOf(entry, depth, furthest, after: after, before: before);
+    }
+    return true;
+  }
+
+  /// One round of the adoption agency for the formatting element at
+  /// [entry] in the list and [depth] in the open elements, with the block
+  /// [furthest] open inside it.
+  void _moveOutOf(
+    int entry,
+    int depth,
+    int furthest, {
+    required int after,
+    required int before,
+  }) {
+    final formatting = _stack[depth];
+    final common = _stack[depth - 1];
+    final block = _stack[furthest];
+    var bookmark = entry;
+    var last = block;
+    var at = furthest;
+    for (var round = 1; ; round++) {
+      at--;
+      final node = _stack[at];
+      if (node == formatting) break;
+      var listed = _formats.indexOf(node);
+      if (round > 3 && listed >= 0) {
+        _formats.removeAt(listed);
+        if (listed < bookmark) bookmark--;
+        listed = -1;
       }
-      if (block < 0) {
-        _closeFrom(link);
+      if (listed < 0) {
+        _dropOpen(at, before);
+        continue;
+      }
+      final copy = _copyOf(node);
+      _formats[listed] = copy;
+      _stack[at] = copy;
+      if (last == block) bookmark = listed + 1;
+      arena.placeLast(last, copy);
+      last = copy;
+    }
+    _placeIn(last, common);
+    final copy = _copyOf(formatting);
+    while (arena.firstChildIdx[block] != DocumentArena.noNode) {
+      arena.placeLast(arena.firstChildIdx[block], copy);
+    }
+    arena.placeLast(copy, block);
+    _formats.insertAt(bookmark, copy);
+    _formats.remove(formatting);
+    _dropOpen(_depthOf(formatting), after);
+    final tag = arena.tagAtom[copy];
+    final blockDepth = _depthOf(block);
+    _insertOpen(blockDepth + 1, copy, tag);
+  }
+
+  /// Puts [node] last in [target], or, when [target] is a table part that
+  /// holds no such content, before the table, as content fostered out of
+  /// it goes.
+  void _placeIn(int node, int target) {
+    if (!TagRules.fostersContent(arena.tagAtom[target])) {
+      arena.placeLast(node, target);
+      return;
+    }
+    for (var depth = _depth - 1; depth > 0; depth--) {
+      if (_tags[depth] != Atoms.table) continue;
+      final table = _stack[depth];
+      final parent = arena.parentIdx[table];
+      if (parent == DocumentArena.noNode) {
+        arena.placeLast(node, _stack[depth - 1]);
         return;
       }
-      final anchor = _stack[link];
-      final moved = _stack[block];
-      arena.placeLast(moved, _stack[link - 1]);
-      final copy = arena.openNode(
-        tag: Atoms.a,
-        buffer: arena.bufferId[anchor],
-        start: arena.sourceStart[anchor],
-        length: arena.sourceLength[anchor],
-      );
-      arena.copyAttributes(anchor, copy);
-      while (arena.firstChildIdx[moved] != DocumentArena.noNode) {
-        arena.placeLast(arena.firstChildIdx[moved], copy);
-      }
-      arena.placeLast(copy, moved);
-      // The link and what stood between it and the block leave the stack;
-      // the copy opens right inside the block.
-      for (var depth = link; depth < block; depth++) {
-        arena.closeNode(_stack[depth]);
-      }
-      final above = _depth - block - 1;
-      final kept = Int32List.sublistView(_stack, block + 1, _depth).toList();
-      final keptTags = Int32List.sublistView(_tags, block + 1, _depth).toList();
-      _depth = link;
-      _push(moved, _tags[block]);
-      _push(copy, Atoms.a);
-      for (var index = 0; index < above; index++) {
-        _push(kept[index], keptTags[index]);
-      }
+      arena.placeLast(node, parent);
+      arena.placeBefore(node, table);
+      return;
     }
+    arena.placeLast(node, target);
+  }
+
+  /// A new element as [node]'s start tag made it, last in [parent] or in
+  /// no tree yet.
+  int _copyOf(int node, {int parent = DocumentArena.noNode}) {
+    final copy = arena.openNode(
+      tag: arena.tagAtom[node],
+      parent: parent,
+      buffer: arena.bufferId[node],
+      start: arena.sourceStart[node],
+      length: arena.sourceLength[node],
+    );
+    arena.copyAttributes(node, copy);
+    return copy;
+  }
+
+  /// Opens again the formatting elements closed before their end tags
+  /// since the last marker, as the tree builder reconstructs them before
+  /// text and most start tags in a body: copies of them nest at the
+  /// insertion point. Whether any opened.
+  bool _reopenFormatting() {
+    final length = _formats.length;
+    if (length == 0) return false;
+    if (_isOpenEntry(length - 1)) return false;
+    var index = length - 1;
+    while (index > 0 && !_isOpenEntry(index - 1)) {
+      index--;
+    }
+    for (; index < length; index++) {
+      final copy = _copyOf(_formats[index], parent: _fosterParent());
+      _foster(copy);
+      _push(copy, arena.tagAtom[copy]);
+      _formats[index] = copy;
+    }
+    return true;
+  }
+
+  /// Whether the list's entry at [index] is a marker or an open element.
+  bool _isOpenEntry(int index) {
+    final node = _formats[index];
+    return node == FormattingList.marker || _depthOf(node) >= 0;
+  }
+
+  /// Where [node] stands in the open elements, or -1.
+  int _depthOf(int node) {
+    for (var depth = _depth - 1; depth > 0; depth--) {
+      if (_stack[depth] == node) return depth;
+    }
+    return -1;
+  }
+
+  /// Whether a select is open inside the element at [depth], where the
+  /// tree builder ignores the end tags of formatting elements.
+  bool _holdsSelect(int depth) {
+    for (var above = depth + 1; above < _depth; above++) {
+      if (_tags[above] == Atoms.select) return true;
+    }
+    return false;
+  }
+
+  /// Whether the open element at [depth] is in scope: no table, cell,
+  /// caption, template or object is open inside it.
+  bool _inScopeAt(int depth) {
+    for (var above = depth + 1; above < _depth; above++) {
+      if (_kinds.isScopeBoundary(_tags[above])) return false;
+    }
+    return true;
+  }
+
+  /// Takes the element at [depth] out of the open elements, ending at
+  /// [end]; with elements still open in it, its subtree no longer ends
+  /// where the arena does.
+  void _dropOpen(int depth, int end) {
+    arena.pendingEnd = end;
+    arena.closeNode(_stack[depth]);
+    arena.pendingEnd = -1;
+    if (depth < _depth - 1) arena.isLinear = false;
+    _removeOpen(depth);
+  }
+
+  void _removeOpen(int depth) {
+    _stack.setRange(depth, _depth - 1, _stack, depth + 1);
+    _tags.setRange(depth, _depth - 1, _tags, depth + 1);
+    _depth--;
+  }
+
+  void _insertOpen(int depth, int node, int tag) {
+    _push(node, tag);
+    _stack.setRange(depth + 1, _depth, _stack, depth);
+    _tags.setRange(depth + 1, _depth, _tags, depth);
+    _stack[depth] = node;
+    _tags[depth] = tag;
   }
 
   static const int _adoptionRounds = 8;
 
-  /// Closes the open elements from [depth] up.
-  void _closeFrom(int depth) {
-    arena.pendingEnd = _tagStart;
-    while (_depth > depth) {
-      _depth--;
-      arena.closeNode(_stack[_depth]);
+  /// Closes the open element on top; a cell, caption or object takes the
+  /// formatting opened in it along.
+  void _closeTop() {
+    _depth--;
+    if (_kinds.isMarker(_tags[_depth]) && !_formats.isEmpty) {
+      _formats.clearToMarker();
     }
-    arena.pendingEnd = -1;
+    arena.closeNode(_stack[_depth]);
   }
-
-  late final Set<int> _formatting = {
-    Atoms.b,
-    Atoms.code,
-    Atoms.em,
-    Atoms.i,
-    Atoms.small,
-    Atoms.strong,
-    Atoms.u,
-    for (final name in const ['big', 'font', 'nobr', 's', 'strike', 'tt'])
-      arena.atoms.intern(name),
-  };
-
-  late final Set<int> _markers = {
-    Atoms.td,
-    Atoms.th,
-    Atoms.caption,
-    Atoms.template,
-    for (final name in const ['applet', 'object', 'marquee'])
-      arena.atoms.intern(name),
-  };
-
-  late final Set<int> _special = {
-    Atoms.address,
-    Atoms.article,
-    Atoms.aside,
-    Atoms.blockquote,
-    Atoms.body,
-    Atoms.button,
-    Atoms.center,
-    Atoms.dd,
-    Atoms.details,
-    Atoms.div,
-    Atoms.dl,
-    Atoms.dt,
-    Atoms.fieldset,
-    Atoms.figcaption,
-    Atoms.figure,
-    Atoms.footer,
-    Atoms.form,
-    Atoms.h1,
-    Atoms.h2,
-    Atoms.h3,
-    Atoms.h4,
-    Atoms.h5,
-    Atoms.h6,
-    Atoms.header,
-    Atoms.iframe,
-    Atoms.li,
-    Atoms.main,
-    Atoms.menu,
-    Atoms.nav,
-    Atoms.noscript,
-    Atoms.ol,
-    Atoms.p,
-    Atoms.pre,
-    Atoms.section,
-    Atoms.select,
-    Atoms.summary,
-    Atoms.table,
-    Atoms.textarea,
-    Atoms.ul,
-    for (final name in const ['hgroup', 'listing', 'search', 'xmp'])
-      arena.atoms.intern(name),
-  };
-
-  bool _isFormatting(int tag) => _formatting.contains(tag);
-
-  bool _isMarker(int tag) => _markers.contains(tag);
-
-  bool _isSpecial(int tag) => _special.contains(tag);
 
   void _push(int node, int tag) {
     if (_depth == _stack.length) {
@@ -1254,12 +1502,11 @@ final class HtmlParser {
     }
     if (depth <= 0) return;
     while (_depth > depth) {
-      _depth--;
-      arena.pendingEnd = switch (_depth == depth) {
+      arena.pendingEnd = switch (_depth - 1 == depth) {
         true => after,
         false => before,
       };
-      arena.closeNode(_stack[_depth]);
+      _closeTop();
     }
     arena.pendingEnd = -1;
   }

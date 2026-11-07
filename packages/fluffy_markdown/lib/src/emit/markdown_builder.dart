@@ -533,6 +533,7 @@ final class MarkdownBuilder {
     if (count == 0) return;
     final subject = _subject..readLines(_text, blocks, first, count);
     final end = blocks.lineContentEnd[first + count - 1];
+    _html.breakBeforeBlock();
     if (subject.isSource) {
       // The block's text ends with its line ending, as cmark-gfm writes it.
       final endsWithLineFeed =

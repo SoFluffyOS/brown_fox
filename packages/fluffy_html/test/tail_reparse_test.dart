@@ -109,6 +109,12 @@ void main() {
     _expectSameAsWhole('<P>a</P><p>b', '<P>a</P><p>bc');
   });
 
+  test('a block that closed formatting before its end tag is parsed '
+      'again, the text after it set in that formatting', () {
+    _expectSameAsWhole('<div><b>x</div><p>a', '<div><b>x</div><p>ab');
+    _expectSameAsWhole('<p><a>x</p>y<p>a', '<p><a>x</p>y<p>ab');
+  });
+
   test('markup that shrinks or changes early is parsed again from there', () {
     _expectSameAsWhole('<p>a</p><p>b</p>', '<p>a</p>');
     _expectSameAsWhole('<h1>A</h1><p>b</p>', '<h1>B</h1><p>b</p>');

@@ -132,6 +132,26 @@ final RegExp _aroundBlockTag = RegExp(
   r'\s*(</?(?:' + _blockTags.join('|') + r')(?:\s[^>]*)?>)\s*',
 );
 
+const String _formattingTags =
+    'a|b|big|code|em|font|i|nobr|s|small|strike|strong|tt|u';
+
+/// Formatting elements holding no more than a space between two blocks,
+/// or after the last: the line breaks the spec's HTML writes between
+/// blocks make them, a browser setting that white space in the formatting
+/// an unclosed tag of raw HTML left open, and the Markdown makes no text
+/// there.
+final RegExp _formattingBetweenBlocks = RegExp(
+  r'(?<=</(?:' +
+      _blockTags.join('|') +
+      r')>)(?:<(?:' +
+      _formattingTags +
+      r')(?:\s[^>]*)?>)+ ?(?:</(?:' +
+      _formattingTags +
+      r')>)+(?=</?(?:' +
+      _blockTags.join('|') +
+      r')[\s>]|$)',
+);
+
 String _tidy(String html) {
   final pieces = <String>[];
   // Leave the text of <pre> as it is.
@@ -146,6 +166,7 @@ String _tidy(String html) {
   return pieces
       .join()
       .replaceAllMapped(_aroundBlockTag, (match) => match.group(1) ?? '')
+      .replaceAll(_formattingBetweenBlocks, '')
       .replaceAll(RegExp(r'<br>\s+'), '<br>')
       .trim();
 }

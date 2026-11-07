@@ -116,9 +116,13 @@ void main() {
       expect(dumpBody('a</p>b'), 'body("a"p()"b")');
     });
 
-    test('li closes the previous li, even through inline elements', () {
+    test('li closes the previous li, even through inline elements, whose '
+        'formatting goes on in the next', () {
       expect(dumpBody('<ul><li>a<li>b</ul>'), 'body(ul(li("a")li("b")))');
-      expect(dumpBody('<ul><li><b>a<li>b</ul>'), 'body(ul(li(b("a"))li("b")))');
+      expect(
+        dumpBody('<ul><li><b>a<li>b</ul>'),
+        'body(ul(li(b("a"))li(b("b"))))',
+      );
     });
 
     test('an li closes no li past a template or another special element', () {
@@ -237,8 +241,10 @@ void main() {
       expect(dumpBody('<div>a</span></div>b'), 'body(div("a")"b")');
     });
 
-    test('an end tag closes intermediate open elements', () {
-      expect(dumpBody('<div><b><i>x</div>y'), 'body(div(b(i("x")))"y")');
+    test('an end tag closes intermediate open elements, and the formatting '
+        'among them opens again for the text after it', () {
+      expect(dumpBody('<div><b><i>x</div>y'), 'body(div(b(i("x")))b(i("y")))');
+      expect(dumpBody('<div><span>x</div>y'), 'body(div(span("x"))"y")');
     });
 
     test('an end tag does not cross a table cell', () {

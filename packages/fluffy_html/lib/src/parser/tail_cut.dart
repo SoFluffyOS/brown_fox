@@ -1,4 +1,5 @@
 import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_html/src/parser/formatting_tags.dart';
 import 'package:fluffy_html/src/parser/tag_rules.dart';
 
 /// Where a parsed document can take new markup that shares a beginning with
@@ -11,7 +12,8 @@ import 'package:fluffy_html/src/parser/tag_rules.dart';
 /// nothing that follows can reach into it: an element closed by its own end
 /// tag, a void element, text that the next tag ended, or a comment. An
 /// element closed only by what came after it, or by the end of the markup,
-/// is parsed again with what follows.
+/// is parsed again with what follows, and so is one holding a formatting
+/// element closed before its end tag, which text after it is set in again.
 abstract final class TailCut {
   /// The first child of the body of the document [root], parsed from
   /// [before], that [after] must parse again, or [DocumentArena.noNode]
@@ -26,9 +28,10 @@ abstract final class TailCut {
     final body = _bodyOf(arena, root);
     if (body == DocumentArena.noNode) return DocumentArena.noNode;
     final shared = sharedLength(before, after);
+    final kinds = FormattingTags(arena.atoms);
     var child = arena.firstChildIdx[body];
     while (child != DocumentArena.noNode &&
-        _keeps(arena, child, before, shared)) {
+        _keeps(arena, kinds, child, before, shared)) {
       child = arena.nextSiblingIdx[child];
     }
     if (child == DocumentArena.noNode) return DocumentArena.noNode;
@@ -58,6 +61,7 @@ abstract final class TailCut {
 
   static bool _keeps(
     DocumentArena arena,
+    FormattingTags kinds,
     int node,
     SourceText before,
     int shared,
@@ -67,7 +71,18 @@ abstract final class TailCut {
     final tag = arena.tagAtom[node];
     if (!arena.isElement(node)) return true;
     if (TagRules.isVoid(tag)) return true;
-    return _endsWithEndTag(arena.atoms.resolve(tag), before, end);
+    if (!_endsWithEndTag(arena.atoms.resolve(tag), before, end)) return false;
+    for (final inner in arena.descendants(node)) {
+      final innerTag = arena.tagAtom[inner];
+      if (!kinds.isFormatting(innerTag)) continue;
+      final closed = _endsWithEndTag(
+        arena.atoms.resolve(innerTag),
+        before,
+        arena.sourceEnd[inner],
+      );
+      if (!closed) return false;
+    }
+    return true;
   }
 
   /// Whether the text before [end] is `</name>`, in any case.
