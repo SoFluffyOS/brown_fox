@@ -106,6 +106,17 @@ void main() {
     expect([rect.width, rect.height], [18, 28]);
   });
 
+  test('a cell writing down in a table writing across lays its lines out '
+      'down, as wide as they stack', () {
+    final document = layoutHtml(
+      '<!DOCTYPE html><table style="font:10px/10px Ahem;border-spacing:0">'
+      '<tr><td id="o" style="writing-mode:vertical-rl;padding:0">abc</td>'
+      '<td id="p" style="padding:0">x</td></tr></table>',
+    );
+    expect(document.rect('o').sublist(2), [10, 30]);
+    expect(document.rect('p')[3], 30);
+  });
+
   test('a vertical-rl flex container lays its items down its lines', () {
     final document = layoutHtml(
       '<!DOCTYPE html><div id="f" style="display:flex;writing-mode:'
