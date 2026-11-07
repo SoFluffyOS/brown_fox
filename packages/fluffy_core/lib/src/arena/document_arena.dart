@@ -1023,6 +1023,33 @@ final class DocumentArena {
     }
   }
 
+  /// Moves [node], which a parse added, to the end of [parent]'s children,
+  /// as the HTML parser's adoption agency moves a block out of a link it
+  /// stands in. Nothing is told: the parse is still writing the tree.
+  void placeLast(int node, int parent) {
+    final old = parentIdx[node];
+    if (old != noNode) {
+      final previous = prevSiblingIdx[node];
+      final next = nextSiblingIdx[node];
+      switch (previous == noNode) {
+        case true:
+          firstChildIdx[old] = next;
+        case false:
+          nextSiblingIdx[previous] = next;
+      }
+      switch (next == noNode) {
+        case true:
+          lastChildIdx[old] = previous;
+        case false:
+          prevSiblingIdx[next] = previous;
+      }
+    }
+    isLinear = false;
+    structureVersion++;
+    parentIdx[node] = parent;
+    _linkLast(parent, node);
+  }
+
   /// Unlinks [node] from its parent. Its slot stays until [reset].
   void detach(int node) {
     final parent = parentIdx[node];

@@ -568,6 +568,7 @@ final class HtmlParser {
       _ => DocumentArena.noNode,
     };
     final isDuplicate = existing != DocumentArena.noNode;
+    if (tag == Atoms.a) _adoptOpenLink();
     final node = switch (isDuplicate) {
       true => existing,
       false => arena.openNode(
@@ -1077,6 +1078,147 @@ final class HtmlParser {
     _mode = _Mode.inBody;
     _push(node, Atoms.body);
   }
+
+  /// Closes the link a new `<a>` meets still open, as the HTML tree
+  /// builder's adoption agency does: a block opened inside it moves out to
+  /// stand after it, with a copy of the link around what the block holds so
+  /// far, which closes too, so the new link opens in the block. Elements of
+  /// text formatting between the two links are left as they are.
+  void _adoptOpenLink() {
+    for (var round = 0; round < _adoptionRounds; round++) {
+      var link = -1;
+      for (var depth = _depth - 1; depth > 0; depth--) {
+        final open = _tags[depth];
+        if (open == Atoms.a) {
+          link = depth;
+          break;
+        }
+        if (_isMarker(open)) return;
+      }
+      if (link < 1) return;
+      var block = -1;
+      for (var depth = link + 1; depth < _depth; depth++) {
+        final open = _tags[depth];
+        if (_isFormatting(open)) return;
+        if (block < 0 && _isSpecial(open)) block = depth;
+      }
+      if (block < 0) {
+        _closeFrom(link);
+        return;
+      }
+      final anchor = _stack[link];
+      final moved = _stack[block];
+      arena.placeLast(moved, _stack[link - 1]);
+      final copy = arena.openNode(
+        tag: Atoms.a,
+        buffer: arena.bufferId[anchor],
+        start: arena.sourceStart[anchor],
+        length: arena.sourceLength[anchor],
+      );
+      arena.copyAttributes(anchor, copy);
+      while (arena.firstChildIdx[moved] != DocumentArena.noNode) {
+        arena.placeLast(arena.firstChildIdx[moved], copy);
+      }
+      arena.placeLast(copy, moved);
+      // The link and what stood between it and the block leave the stack;
+      // the copy opens right inside the block.
+      for (var depth = link; depth < block; depth++) {
+        arena.closeNode(_stack[depth]);
+      }
+      final above = _depth - block - 1;
+      final kept = Int32List.sublistView(_stack, block + 1, _depth).toList();
+      final keptTags = Int32List.sublistView(_tags, block + 1, _depth).toList();
+      _depth = link;
+      _push(moved, _tags[block]);
+      _push(copy, Atoms.a);
+      for (var index = 0; index < above; index++) {
+        _push(kept[index], keptTags[index]);
+      }
+    }
+  }
+
+  static const int _adoptionRounds = 8;
+
+  /// Closes the open elements from [depth] up.
+  void _closeFrom(int depth) {
+    arena.pendingEnd = _tagStart;
+    while (_depth > depth) {
+      _depth--;
+      arena.closeNode(_stack[_depth]);
+    }
+    arena.pendingEnd = -1;
+  }
+
+  late final Set<int> _formatting = {
+    Atoms.b,
+    Atoms.code,
+    Atoms.em,
+    Atoms.i,
+    Atoms.small,
+    Atoms.strong,
+    Atoms.u,
+    for (final name in const ['big', 'font', 'nobr', 's', 'strike', 'tt'])
+      arena.atoms.intern(name),
+  };
+
+  late final Set<int> _markers = {
+    Atoms.td,
+    Atoms.th,
+    Atoms.caption,
+    Atoms.template,
+    for (final name in const ['applet', 'object', 'marquee'])
+      arena.atoms.intern(name),
+  };
+
+  late final Set<int> _special = {
+    Atoms.address,
+    Atoms.article,
+    Atoms.aside,
+    Atoms.blockquote,
+    Atoms.body,
+    Atoms.button,
+    Atoms.center,
+    Atoms.dd,
+    Atoms.details,
+    Atoms.div,
+    Atoms.dl,
+    Atoms.dt,
+    Atoms.fieldset,
+    Atoms.figcaption,
+    Atoms.figure,
+    Atoms.footer,
+    Atoms.form,
+    Atoms.h1,
+    Atoms.h2,
+    Atoms.h3,
+    Atoms.h4,
+    Atoms.h5,
+    Atoms.h6,
+    Atoms.header,
+    Atoms.iframe,
+    Atoms.li,
+    Atoms.main,
+    Atoms.menu,
+    Atoms.nav,
+    Atoms.noscript,
+    Atoms.ol,
+    Atoms.p,
+    Atoms.pre,
+    Atoms.section,
+    Atoms.select,
+    Atoms.summary,
+    Atoms.table,
+    Atoms.textarea,
+    Atoms.ul,
+    for (final name in const ['hgroup', 'listing', 'search', 'xmp'])
+      arena.atoms.intern(name),
+  };
+
+  bool _isFormatting(int tag) => _formatting.contains(tag);
+
+  bool _isMarker(int tag) => _markers.contains(tag);
+
+  bool _isSpecial(int tag) => _special.contains(tag);
 
   void _push(int node, int tag) {
     if (_depth == _stack.length) {

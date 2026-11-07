@@ -191,6 +191,26 @@ void main() {
       );
     });
 
+    test('a link opened in an open link closes it, a block between them '
+        'moving out with a copy of the link, as the adoption agency does', () {
+      expect(
+        dumpBody('<a>one<a>two</a>three'),
+        'body(a("one")a("two")"three")',
+      );
+      expect(
+        dumpBody('<nav><a><img><div><a><p>t</p></a></div></nav>'),
+        'body(nav(a(img())div(a()a(p("t")))))',
+      );
+      expect(
+        dumpBody('<a><span>s<div>b<p>p<a>in</a></p></div></span></a>e'),
+        'body(a(span("s"))div(a("b")p(a("p")a("in")))"e")',
+      );
+      expect(
+        dumpBody('<ul><li><a>1<li><a>2</ul>'),
+        'body(ul(li(a("1"))li(a("2"))))',
+      );
+    });
+
     test('a table started outside a cell closes the open table', () {
       expect(
         dumpBody('<table><tr><table><tr><td>a</td></tr></table></tr></table>b'),
