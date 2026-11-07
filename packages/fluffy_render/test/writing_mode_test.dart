@@ -94,6 +94,18 @@ void main() {
     expect(pixels.at(25, 5), 0xFFFFFFFF);
   });
 
+  test('a cell of a vertical table whose borders collapse takes half of '
+      'each border, as across', () {
+    final document = layoutHtml(
+      '<!DOCTYPE html><div style="writing-mode:vertical-rl;height:100px;'
+      'font:10px/10px Ahem"><table style="border-collapse:collapse"><tr>'
+      '<td id="c" style="border:2px solid;padding:3px">ab</td>'
+      '<td style="border:2px solid;padding:3px">c</td></tr></table></div>',
+    );
+    final rect = ClientRects(document.layout).of(document.byId('c')).single;
+    expect([rect.width, rect.height], [18, 28]);
+  });
+
   test('a vertical-rl flex container lays its items down its lines', () {
     final document = layoutHtml(
       '<!DOCTYPE html><div id="f" style="display:flex;writing-mode:'

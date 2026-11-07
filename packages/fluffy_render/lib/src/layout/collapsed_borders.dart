@@ -68,6 +68,9 @@ final class CollapsedBorders {
   /// the style it was made from, so it stops counting when that changes.
   final Map<int, (int, ComputedStyle)> _styles = {};
 
+  /// The pool ids of the styles of [_styles], by node.
+  final Map<int, int> _ids = {};
+
   /// The boxes each table gave a style to.
   final Map<int, List<int>> _members = {};
 
@@ -82,6 +85,7 @@ final class CollapsedBorders {
   void forgetFrom(int first, int end) {
     for (var node = first; node < end; node++) {
       _styles.remove(node);
+      _ids.remove(node);
     }
     _members.removeWhere((table, _) => table >= first);
     _passes.removeWhere((table, _) => table >= first);
@@ -120,6 +124,16 @@ final class CollapsedBorders {
     return null;
   }
 
+  /// The pool id of the style [node] is laid out with: that of its own
+  /// borders when its table's collapse, else its cascaded one.
+  int styleIdOf(int node) {
+    final own = engine.arena.styleId[node];
+    if (_styles[node] case (final id, _) when id == own) {
+      return _ids[node] ?? own;
+    }
+    return own;
+  }
+
   /// Whether [table] was worked out since anything changed.
   bool isCurrent(int table) {
     final epoch = engine.deferral.scanEpoch;
@@ -151,6 +165,7 @@ final class CollapsedBorders {
     if (before != null) {
       for (final node in before) {
         _styles.remove(node);
+        _ids.remove(node);
       }
     }
     if (!collapses || rows.isEmpty || columns == 0) return;
@@ -168,7 +183,9 @@ final class CollapsedBorders {
     final members = <int>[];
     void give(int node, List<BorderSide?> sides) {
       final id = engine.arena.styleId[node];
-      _styles[node] = (id, pool[pool.withBorders(id, sides)]);
+      final bordered = pool.withBorders(id, sides);
+      _styles[node] = (id, pool[bordered]);
+      _ids[node] = bordered;
       members.add(node);
     }
 

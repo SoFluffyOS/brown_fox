@@ -791,7 +791,13 @@ final class LayoutEngine {
   final Map<int, (int, ComputedStyle)> anchoredStyles = {};
 
   /// Boxes whose lines run across their parent's.
-  late final WritingModes writing = WritingModes(arena, styles);
+  late final WritingModes writing = WritingModes(arena, styles)
+    ..baseStyleId = _layoutStyleId;
+
+  int _layoutStyleId(int node) {
+    if (!collapsed.inUse) return arena.styleId[node];
+    return collapsed.styleIdOf(node);
+  }
 
   /// The lines of `vertical-lr` flows, drawn flipped within their bands.
   late final FlippedLines flippedLines = FlippedLines(this);

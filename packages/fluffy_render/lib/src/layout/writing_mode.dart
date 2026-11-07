@@ -254,8 +254,14 @@ final class WritingModes {
   /// The style of [node] with its sides read through [table].
   ComputedStyle turnedBy(int node, List<int> table) {
     final pool = _styles.pool;
-    return pool[pool.permuted(_arena.styleId[node], table)];
+    final id = baseStyleId?.call(node) ?? _arena.styleId[node];
+    return pool[pool.permuted(id, table)];
   }
+
+  /// The pool id of the style [node] is laid out with before it is turned,
+  /// as a cell of a table whose borders collapse has borders of its own;
+  /// its cascaded style when `null`.
+  int Function(int node)? baseStyleId;
 
   /// The style of [node] turned for the frame of writing [mode].
   ComputedStyle turned(int node, int mode) => turnedBy(node, switch (mode) {
