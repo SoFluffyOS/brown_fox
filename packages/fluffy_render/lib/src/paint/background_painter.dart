@@ -615,6 +615,7 @@ final class BackgroundPainter {
   double? _measure(String token, double available) {
     final lower = token.toLowerCase();
     if (lower == 'auto') return null;
+    if (_mathOf(lower, available) case final worked?) return worked;
     final value = ValueParser.length(lower);
     if (value == null) return null;
     return value.percent * available / 100 +
@@ -623,6 +624,28 @@ final class BackgroundPainter {
         value.ch * _ch +
         value.rem * _rem;
   }
+
+  /// A math function of relative lengths, such as `max(calc(1rem + 4px),
+  /// 10px)`, worked out with this style's units and [available] for a
+  /// percentage; `null` when it is none.
+  double? _mathOf(String token, double available) {
+    if (!MathFold.startsMath(token)) return null;
+    final absolute = token.replaceAllMapped(_relative, (match) {
+      final number = double.tryParse(match.group(1) ?? '') ?? 0;
+      final px = switch (match.group(2)) {
+        'rem' => number * _rem,
+        'em' => number * _em,
+        'ch' => number * _ch,
+        _ => number * available / 100,
+      };
+      return '${px}px';
+    });
+    final result = MathFold.evaluate(absolute);
+    if (result == null || result.unit != 'px') return null;
+    return result.value;
+  }
+
+  static final RegExp _relative = RegExp(r'(\d*\.?\d+)(rem|em|ch|%)');
 
   (double, double) _tileSize(
     String size,

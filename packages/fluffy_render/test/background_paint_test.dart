@@ -381,6 +381,19 @@ void main() {
       expect(pixels.at(90, 20), nearColor(0xFFFFFFFF));
     });
 
+    test('a math function of relative lengths in a background size is '
+        'worked out', () async {
+      final pixels = await render(
+        '<div id="t"></div>',
+        css:
+            '#t { font-size: 40px; width: 200px; height: 40px; '
+            'background: linear-gradient(#ff0000, #ff0000) no-repeat; '
+            'background-size: max(calc(1em + 4px), 10px) 100% }',
+      );
+      expect(pixels.at(42, 20), nearColor(0xFFFF0000));
+      expect(pixels.at(46, 20), nearColor(0xFFFFFFFF));
+    });
+
     test('a fixed background is placed against the viewport', () async {
       final pixels = await render(
         '<div id="t"></div>',
