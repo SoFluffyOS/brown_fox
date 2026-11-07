@@ -49,6 +49,14 @@ void main() {
     expect(metricsOf().lineHeight(half), 22.5);
   });
 
+  test('a number line height is multiplied in single precision, as in '
+      'Chrome', () {
+    // 14 * 1.5714285 is 21.999999 in double precision, 22 in single
+    // (MediaWiki's line height of content, checked with Chrome).
+    final vector = styled('font-size: 14px; line-height: 1.5714285');
+    expect(metricsOf().lineHeight(vector), 22);
+  });
+
   test('a length line height rounds to the nearest sixty-fourth', () {
     // 19.2 is 1228.8 sixty-fourths, 19.19 is 1228.16; 120% of 16px and
     // 1.1em of 21.3px are lengths too (checked with Chrome).

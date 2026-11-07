@@ -1,4 +1,5 @@
 import 'dart:collection';
+import 'dart:typed_data';
 
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/text/device_units.dart';
@@ -216,11 +217,20 @@ final class InlineMetrics {
   double lineHeight(ComputedStyle style) =>
       switch (style.kindOf(Prop.lineHeight)) {
         ValueKind.number => units.truncate(
-          units.truncate(style.fontSize) * style.numberOf(Prop.lineHeight),
+          _single(
+            units.truncate(style.fontSize) *
+                _single(style.numberOf(Prop.lineHeight)),
+          ),
         ),
         ValueKind.length => units.round(style.pxOf(Prop.lineHeight)),
         _ => _normal(font(style)),
       };
+
+  /// [value] as a single-precision float, as Chrome multiplies a line
+  /// height number: 1.5714285 times 14px is 22px there, not a hair less.
+  static double _single(double value) => (_float..[0] = value)[0];
+
+  static final Float32List _float = Float32List(1);
 
   /// The normal line height of the font of [style], read without keeping
   /// it, so a style still being built may be asked: what `lh` stands for
