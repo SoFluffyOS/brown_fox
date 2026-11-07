@@ -131,6 +131,18 @@ void main() {
     _near(rects.of(document.byId('b')).single, [0, 30, 10, 30]);
   });
 
+  test('a box written down in a block of definite height wraps its lines '
+      'at that height, in block flow and as a flex item', () {
+    final document = layoutHtml(
+      '<!DOCTYPE html><div style="height:30px"><p id="p" style="margin:0;'
+      'writing-mode:vertical-rl;font:10px/10px Ahem">aaa bbb ccc</p></div>'
+      '<div style="display:flex;height:30px"><p id="q" style="margin:0;'
+      'writing-mode:vertical-rl;font:10px/10px Ahem">aaa bbb ccc</p></div>',
+    );
+    expect(document.rect('p'), [0, 0, 30, 30]);
+    expect(document.rect('q'), [0, 30, 30, 30]);
+  });
+
   test('vertical-lr blocks stack from the left with their sides as '
       'written, and script and the pointer find their lines', () {
     final document = layoutHtml(

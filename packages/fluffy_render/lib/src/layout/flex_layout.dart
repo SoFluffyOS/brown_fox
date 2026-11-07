@@ -515,7 +515,8 @@ final class FlexLayouter {
     if (autoBasis) {
       final transferred =
           _widthFromHeight(item, percentHeight) ??
-          _widthFromStretch(item, percentHeight, containerStyle);
+          _widthFromStretch(item, percentHeight, containerStyle) ??
+          _widthOfTurned(item, percentHeight, contentWidth, containerStyle);
       if (transferred != null) basis = transferred;
     }
     if (basis.isNaN) {
@@ -651,6 +652,49 @@ final class FlexLayouter {
     );
     final height = math.max(0.0, stretched - metrics.extraHeight);
     return height * replaced.width / replaced.height + metrics.extraWidth;
+  }
+
+  /// The width of an item whose lines run down, laid out with them as long
+  /// as the container's definite height lets them run, stretched to it when
+  /// the item stretches: its lines wrap at that height, and the columns
+  /// they make are its width.
+  double? _widthOfTurned(
+    _Item item,
+    double? percentHeight,
+    double contentWidth,
+    ComputedStyle containerStyle,
+  ) {
+    if (percentHeight == null) return null;
+    final writing = engine.writing;
+    if (!writing.inUse || !writing.isRoot(item.node)) return null;
+    final style = item.style;
+    final stretches =
+        style.isAuto(Prop.height) &&
+        containerStyle.keywordOf(Prop.flexWrap) == Kw.nowrap &&
+        _align(item, containerStyle) == Kw.stretch &&
+        !item.autoCrossStart &&
+        !item.autoCrossEnd;
+    final forcedHeight = switch (stretches) {
+      true => BoxMetrics.clampHeight(
+        style,
+        math.max(
+          0.0,
+          percentHeight - item.crossMarginStart - item.crossMarginEnd,
+        ),
+        percentHeight,
+        engine.units,
+      ),
+      false => null,
+    };
+    engine.block.layout(
+      item.node,
+      contentWidth,
+      shrinkToFit: true,
+      forcedHeight: forcedHeight,
+      containingHeight: percentHeight,
+      bfcRoot: true,
+    );
+    return engine.width(item.node);
   }
 
   double _contentMain(_Item item, double contentWidth) {

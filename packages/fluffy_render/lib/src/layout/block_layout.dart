@@ -2747,9 +2747,12 @@ final class BlockLayouter {
         );
       }
       final style = engine.style(child);
+      // The lines of a box written the other way run along the block's
+      // height, which bounds them when it is definite.
       final childMetricsNeedHeight =
           style.kindOf(Prop.height) == ValueKind.length ||
-          _offsetByHeight(style);
+          _offsetByHeight(style) ||
+          (engine.writing.inUse && engine.writing.isRoot(child));
       var childContaining = contentWidth;
       double? fillWidth;
       var shiftX = 0.0;
