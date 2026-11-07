@@ -36,6 +36,19 @@ void main() {
     expect(px.at(10, 25), 0xFFFFFFFF);
   });
 
+  test('it stops at the padding of its parent, not its border box', () {
+    // A box sticking to the bottom taller than the view would move up; it
+    // may not leave its parent's content box, so it stays where it is.
+    final doc = layoutHtml(
+      '<div style="padding-top:12px"><div id="s" style="position:sticky;'
+      'bottom:0;height:500px"></div></div>',
+      width: 200,
+      height: 100,
+    );
+    final rect = ClientRects(doc.layout).of(doc.byId('s')).single;
+    expect(rect.top, 12);
+  });
+
   test('hits follow the stuck box', () {
     final doc = layoutHtml(html, width: 200, height: 100);
     final controller = InteractionController(doc);

@@ -531,8 +531,21 @@ final class LayoutEngine {
       true => maxScroll(parent).dy,
       false => 0.0,
     };
-    final below = math.max(0.0, parentBottom + reach - (top + height));
-    final above = math.min(0.0, parentTop - top);
+    // The box keeps its margin box inside its parent's content box.
+    var inner = (top: parentTop, bottom: parentBottom);
+    if (parent != DocumentArena.noNode && arena.isElement(parent)) {
+      final around = BoxMetrics(this.style(parent), 0, units);
+      final own = BoxMetrics(style, 0, units);
+      inner = (
+        top: parentTop + around.contentTop + own.marginTop,
+        bottom:
+            parentBottom -
+            (around.extraHeight - around.contentTop) -
+            own.marginBottom,
+      );
+    }
+    final below = math.max(0.0, inner.bottom + reach - (top + height));
+    final above = math.min(0.0, inner.top - top);
     return shift.clamp(above, below);
   }
 
