@@ -130,6 +130,66 @@ void main() {
     expect(doc.rect('p250'), fresh.rect('p250'));
   });
 
+  test('before the first frame, a read of a box in a page that is a flex '
+      'column lays out only what is before the box', () {
+    // As go.dev, whose body is a column of the header, the main part and
+    // the footer, reads where a slide of a carousel is.
+    const css =
+        'body { display: flex; flex-direction: column; min-height: 100vh } '
+        '.row { display: flex } .row > div { flex: 1 }';
+    final page =
+        '<main>${_paragraphs(0, 20)}'
+        '<div class="row"><div id="slide">a</div><div>b</div></div>'
+        '${_paragraphs(20, 300)}</main><footer>${_paragraphs(300, 400)}'
+        '</footer>';
+    final doc =
+        FluffyDocument(
+            fonts: FontResolver(
+              sansSerif: 'Ahem',
+              monospace: 'Ahem',
+              serif: 'Ahem',
+            ),
+          )
+          ..extraSheets.add('html { font-size: 10px } $_css $css')
+          ..pump(400, 600)
+          ..loadString(page);
+    final before = doc.layout.blocksLaidOut;
+    doc.layoutFor(doc.byId('slide'));
+    expect(doc.layout.blocksLaidOut - before, lessThan(40));
+    final fresh = layoutHtml(page, css: '$_css $css')..pump(400, 600);
+    expect(doc.rect('slide'), fresh.rect('slide'));
+    doc.pump(400, 600, visibleBottom: 600);
+    for (final id in ['slide', 'p25', 'p350']) {
+      doc.layoutFor(doc.byId(id));
+      expect(doc.rect(id), fresh.rect(id), reason: id);
+    }
+  });
+
+  test('before the first frame, a read of a box in a flex column that '
+      'places its items as a whole lays out the column', () {
+    const css =
+        '.col { display: flex; flex-direction: column; '
+        'justify-content: flex-end; aspect-ratio: 1 / 8 }';
+    final page =
+        '<div class="col">${_paragraphs(0, 20)}'
+        '<div id="box">a</div><div>${_paragraphs(20, 100)}</div></div>';
+    final doc =
+        FluffyDocument(
+            fonts: FontResolver(
+              sansSerif: 'Ahem',
+              monospace: 'Ahem',
+              serif: 'Ahem',
+            ),
+          )
+          ..extraSheets.add('html { font-size: 10px } $_css $css')
+          ..pump(400, 600)
+          ..loadString(page);
+    doc.layoutFor(doc.byId('box'));
+    final fresh = layoutHtml(page, css: '$_css $css')..pump(400, 600);
+    expect(doc.rect('box'), fresh.rect('box'));
+    expect(doc.fullReads, 0);
+  });
+
   test('without a view the read lays out the view as a frame would', () {
     final doc = _grown();
     final before = doc.layout.blocksLaidOut;

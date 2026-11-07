@@ -195,6 +195,15 @@ final class FlexLayouter {
       false => contentWidth,
     };
 
+    // Items placed one after another down the page, each line below the
+    // one before, can be estimated where they start below what layout
+    // reaches: nothing after them moves them. Told before the items are
+    // measured, so a pass held for a box among them knows how far to hold.
+    final stacksItems = !isRow && !reverse && containerMain.isInfinite;
+    final stacksLines =
+        isRow && wraps && !wrapReverse && containerCross == null;
+    final deferral = engine.deferral;
+    deferral.setFlowLike(node, value: stacksItems || stacksLines);
     final items = _collect(node, style, contentWidth, isRow, percentHeight);
     // Flexing down a column of known height needs each item's content
     // height before any item is placed.
@@ -207,14 +216,6 @@ final class FlexLayouter {
     for (final line in lines) {
       _resolveFlexibleLengths(line, containerMain, mainGap, isRow);
     }
-    // Items placed one after another down the page, each line below the
-    // one before, can be estimated where they start below what layout
-    // reaches: nothing after them moves them.
-    final stacksItems = !isRow && !reverse && containerMain.isInfinite;
-    final stacksLines =
-        isRow && wraps && !wrapReverse && containerCross == null;
-    final deferral = engine.deferral;
-    deferral.setFlowLike(node, value: stacksItems || stacksLines);
     final flowY = deferral.flowY;
     final top = flowY + metrics.contentTop;
     switch ((stacksItems || stacksLines) && deferral.active) {

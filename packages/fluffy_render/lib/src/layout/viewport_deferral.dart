@@ -76,6 +76,11 @@ final class ViewportDeferral {
   var _holding = false;
   final Set<int> _hold = {};
 
+  /// Flex columns above the target that the pass took to stack their
+  /// items before laying them out once had told, see [setFlowLike].
+  final Set<int> _guessedStacks = {};
+  var _holdTarget = DocumentArena.noNode;
+
   /// Whether the current pass may estimate anything at all.
   var _passDefers = false;
 
@@ -140,6 +145,7 @@ final class ViewportDeferral {
       _ownViewScroll.fillRange(first, end, 0);
     }
     _hold.removeWhere((node) => node >= first);
+    _guessedStacks.removeWhere((node) => node >= first);
     _chain.removeWhere((node) => node >= first);
     _before.removeWhere((node) => node >= first);
   }
@@ -154,6 +160,7 @@ final class ViewportDeferral {
     candidate = false;
     flowY = 0;
     _hold.clear();
+    _guessedStacks.clear();
     _holding = false;
     _wholeOutOfFlow = false;
     _mayRise = false;
@@ -178,6 +185,7 @@ final class ViewportDeferral {
       }
     }
     if (target != DocumentArena.noNode && limit.isFinite && !_widthPass) {
+      _holdTarget = target;
       final (:root, :viaOutOfFlow) = _holdRoot(target);
       var cursor = root;
       while (cursor != DocumentArena.noNode) {
@@ -398,7 +406,10 @@ final class ViewportDeferral {
         cursor = arena.flatParent(cursor);
         continue;
       }
-      final places = cursor != target && !_stacksInOrder(cursor, style);
+      final places =
+          cursor != target &&
+          !_stacksInOrder(cursor, style) &&
+          !_guessStacks(cursor, style);
       if (places) root = cursor;
       cursor = arena.flatParent(cursor);
     }
@@ -687,9 +698,41 @@ final class ViewportDeferral {
   /// order down the page, so an estimate after an item cannot move it.
   void setFlowLike(int node, {required bool value}) {
     _flowLike[node] = switch (value) {
-      true => 1,
-      false => 0,
+      true => _stacks,
+      false => _placesItems,
     };
+    if (!value && _guessedStacks.remove(node)) _holdThrough(node);
+  }
+
+  static const int _stacks = 1;
+  static const int _placesItems = 2;
+
+  /// Whether the flex box [node], never laid out yet, is taken to stack
+  /// its items down the page: a column of no set height, as a page whose
+  /// body is a column of its header, main part and footer is. A pass
+  /// held for a box below it would otherwise lay out the whole page:
+  /// go.dev read where a slide of its carousel was before its first frame,
+  /// and the read laid out the footer and all below the slide, 494 boxes
+  /// where the view took 273.
+  bool _guessStacks(int node, ComputedStyle style) {
+    if (_flowLike[node] != 0 || style.display != Kw.flex) return false;
+    final column = style.keywordOf(Prop.flexDirection) == Kw.column;
+    if (!column || !style.isAuto(Prop.height)) return false;
+    _guessedStacks.add(node);
+    return true;
+  }
+
+  /// Holds the pass until [node] is laid out: it was taken to stack its
+  /// items, and places them as a whole instead.
+  void _holdThrough(int node) {
+    final arena = engine.arena;
+    var cursor = _holdTarget;
+    while (cursor != DocumentArena.noNode && cursor != node) {
+      _hold.remove(cursor);
+      cursor = arena.flatParent(cursor);
+    }
+    _hold.add(node);
+    _holding = true;
   }
 
   /// A table row whose cells were all estimated, or [estimated] false for
@@ -1008,7 +1051,7 @@ final class ViewportDeferral {
   bool _stacksInOrder(int node, ComputedStyle style) {
     final display = style.display;
     final passesOn = display == Kw.contents || display == Kw.tableRow;
-    return passesOn || _flowLike[node] != 0 || _isBlockFlow(node, style);
+    return passesOn || _flowLike[node] == _stacks || _isBlockFlow(node, style);
   }
 
   /// Whether [node] stacks its children in block flow, where an estimate
