@@ -105,6 +105,7 @@ abstract final class FloatLines {
         TextStyleBuilder.textAlign(script.blockStyle.textAlign) ==
         ui.TextAlign.justify;
     final stretches = <int, double>{};
+    final stretched = <({int start, double width})>[];
     final starts = <int>[];
     final shifts = <double>[];
     final gaps = <double>[];
@@ -271,19 +272,59 @@ abstract final class FloatLines {
       }
       if (justified) {
         _stretch(text, paragraph, start, lineEnd, available, stretches);
+        stretched.add((start: start, width: available));
       }
       breaks.add(next - 1);
       start = next;
     }
     trial?.dispose();
     if (!planned) return null;
-    return LinePlan(
+    final plan = LinePlan(
       starts: Int32List.fromList(starts),
       shifts: Float64List.fromList(shifts),
       gaps: Float64List.fromList(gaps),
       breaks: breaks,
       stretches: stretches,
     );
+    if (stretched.isNotEmpty) _fitStretches(script, plan, stretched);
+    return plan;
+  }
+
+  /// Sets the stretched spaces of each line [stretched] lists so the line
+  /// is as wide as its room: a stretched space is shaped apart from the
+  /// letters around it, which loses their kerning, so the line laid out
+  /// with them is not quite as wide as the sum of its pieces, and one a
+  /// little too wide wraps its last word.
+  static void _fitStretches(
+    ParagraphScript script,
+    LinePlan plan,
+    List<({int start, double width})> stretched,
+  ) {
+    final outer = script.floatPlan;
+    script.floatPlan = plan;
+    final laid = script.build(
+      rewritten: {for (final at in plan.breaks) at: LinePlan.separator},
+      justify: false,
+    )..layout(const ui.ParagraphConstraints(width: double.infinity));
+    script.floatPlan = outer;
+    for (final (:start, :width) in stretched) {
+      final line = laid.getLineNumberAt(start);
+      if (line == null) continue;
+      final laidWidth = laid.getLineMetricsAt(line)?.width;
+      if (laidWidth == null) continue;
+      final end = laid.getLineBoundary(ui.TextPosition(offset: start)).end;
+      final spaces = [
+        for (var at = start; at < end; at++)
+          if (plan.stretches.containsKey(at)) at,
+      ];
+      if (spaces.isEmpty) continue;
+      final off = (width - laidWidth) / spaces.length;
+      for (final at in spaces) {
+        final extra = (plan.stretches[at] ?? 0) + off;
+        plan.stretches[at] = math.max(extra, 0);
+      }
+    }
+    laid.dispose();
   }
 
   /// Notes in [stretches] how much wider each space of the line from

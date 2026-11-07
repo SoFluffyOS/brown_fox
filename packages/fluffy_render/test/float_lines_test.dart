@@ -175,6 +175,19 @@ void main() {
     ]);
   });
 
+  test('justified lines beside a float fill their room exactly, the text '
+      'engine keeping each on one line', () {
+    final doc = layoutHtml(
+      '<div id="d" style="width:100px;text-align:justify"><span class="l" '
+      'style="width:40px;height:20px"></span>aa bb <b id="b" style="padding:0 2px">'
+      'c</b> dd ee ff gg hh</div>',
+      css: css,
+    );
+    expect(lines(doc, 'd'), [(40, 100, 0)]);
+    final bold = ClientRects(doc.layout).of(doc.byId('b')).single;
+    expect([bold.left.round(), bold.top.round()], [40, 10]);
+  });
+
   test('a justified line beside a float ended by <br> is not stretched', () {
     final doc = layoutHtml(
       '<div id="d" style="width:100px;text-align:justify"><span class="r" '
