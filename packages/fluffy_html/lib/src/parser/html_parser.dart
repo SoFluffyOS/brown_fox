@@ -967,7 +967,7 @@ final class HtmlParser {
     final tableInTable =
         tag == Atoms.table && TagRules.fostersContent(_tags[_depth - 1]);
     if (tableInTable) _closeOpenTable();
-    if (_isTablePart(tag)) _closeFostered();
+    if (_isTablePart(tag)) _closeFostered(tag);
     _closeImplied(tag);
     _openImpliedTableParts(tag);
     if (!TagRules.staysInTable(tag)) return _fosterParent();
@@ -1006,10 +1006,15 @@ final class HtmlParser {
 
   var _tagStart = 0;
 
-  /// Opens the `<tbody>` that a row straight in a table implies, and the
+  /// Opens the `<colgroup>` a column straight in a table implies, the
+  /// `<tbody>` that a row straight in a table implies, and the
   /// row that a cell straight in a table or row group implies, as the HTML
   /// tree builder does; selectors and the UA sheet see them as Chrome does.
   void _openImpliedTableParts(int tag) {
+    if (tag == Atoms.col && _tags[_depth - 1] == Atoms.table) {
+      _openImplied(Atoms.colgroup);
+      return;
+    }
     final isCell = tag == Atoms.td || tag == Atoms.th;
     if (tag != Atoms.tr && !isCell) return;
     if (_tags[_depth - 1] == Atoms.table) _openImplied(Atoms.tbody);
@@ -1062,9 +1067,11 @@ final class HtmlParser {
   /// Closes what was fostered out of the innermost open table, row group or
   /// row, so a table part that follows goes in it, as the tree builder
   /// clears the stack back to a table context.
-  void _closeFostered() {
+  void _closeFostered(int tag) {
     for (var depth = _depth - 1; depth > 0; depth--) {
       final open = _tags[depth];
+      // A column goes in the column group open for it.
+      if (open == Atoms.colgroup && tag == Atoms.col) return;
       if (TagRules.fostersContent(open)) {
         _closeFrom(depth + 1);
         return;

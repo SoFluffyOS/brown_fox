@@ -211,6 +211,18 @@ const _cases = <(String, String)>[
     'body(a(table(tbody(tr(td(a("x")))))"y"))',
   ),
   ('<i>a<p>b<i>c<p>d', 'body(i("a"p("b"i("c"))p(i("d"))))'),
+  (
+    '<table><colgroup><col span=2><col></colgroup><tr><td>a</table>',
+    'body(table(colgroup(col()col())tbody(tr(td("a")))))',
+  ),
+  (
+    '<table><colgroup><col><tr><td>a</table>',
+    'body(table(colgroup(col())tbody(tr(td("a")))))',
+  ),
+  (
+    '<table><col><col><tr><td>a</table>',
+    'body(table(colgroup(col()col())tbody(tr(td("a")))))',
+  ),
 ];
 
 void main() {
