@@ -34,4 +34,14 @@ void main() {
     expect(page.boxOf('s').width, 30);
     expect(page.boxOf('a').width, 30);
   });
+
+  test('the width a picture takes from the height of its flex row is kept '
+      'within its max-width', () {
+    final page = layoutHtml(
+      '<a id="a" style="display:flex;width:fit-content;height:16px">'
+      '<svg style="height:16px;width:auto;max-width:16px" width="209" '
+      'height="94" viewBox="0 0 209 94"></svg></a>',
+    );
+    expect(page.boxOf('a').width, 16);
+  });
 }

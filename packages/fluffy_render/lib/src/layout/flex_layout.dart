@@ -152,7 +152,27 @@ final class FlexLayouter {
         style.kindOf(Prop.flexBasis) == ValueKind.auto;
     if (rowHeight != null && autoWidth) {
       if (_widthThroughRatio(child, style, metrics, rowHeight)
-          case final width?) {
+          case final transferred?) {
+        // Kept within its own min-width and max-width.
+        double? limit(int prop) {
+          final fixed =
+              style.kindOf(prop) == ValueKind.length &&
+              style.percentOf(prop) == 0;
+          if (!fixed) return null;
+          return style.pxOf(prop) +
+              switch (style.sizesBorderBox) {
+                true => 0.0,
+                false => metrics.extraWidth,
+              };
+        }
+
+        var width = transferred;
+        if (limit(Prop.maxWidth) case final maximum?) {
+          width = math.min(width, maximum);
+        }
+        if (limit(Prop.minWidth) case final minimum?) {
+          width = math.max(width, minimum);
+        }
         return (width + metrics.marginWidth, width + metrics.marginWidth);
       }
     }
