@@ -216,6 +216,56 @@ abstract final class LineBreakRules {
     return out.toString();
   }
 
+  /// For text that does not wrap in a paragraph that does, as an inline
+  /// box under `white-space: nowrap`: a word joiner after each ASCII mark
+  /// the Unicode rules let a line break after, such as a hyphen or a slash,
+  /// and between ideographs, so the text engine keeps the box on one line.
+  static String keepWhole(String text) {
+    StringBuffer? out;
+    for (var index = 0; index < text.length; index++) {
+      final unit = text.codeUnitAt(index);
+      final next = switch (index + 1 < text.length) {
+        true => text.codeUnitAt(index + 1),
+        false => -1,
+      };
+      if (!joinsAfter(unit, next)) {
+        out?.writeCharCode(unit);
+        continue;
+      }
+      (out ??= StringBuffer(text.substring(0, index)))
+        ..writeCharCode(unit)
+        ..writeCharCode(_wordJoiner);
+    }
+    return keepWords(out?.toString() ?? text);
+  }
+
+  /// Whether [keepWhole] writes a word joiner after [unit], before [next]
+  /// (-1 at the end).
+  static bool joinsAfter(int unit, int next) =>
+      unit < 0x80 &&
+      unit != 0x20 &&
+      !_holds(unit) &&
+      next > 0x20 &&
+      next != 0xA0;
+
+  /// How many word joiners [keepWhole] writes in [text] before offset [end].
+  static int wholeBefore(String text, int end) {
+    var joins = 0;
+    final stop = end < text.length ? end : text.length;
+    for (var index = 0; index < stop; index++) {
+      final unit = text.codeUnitAt(index);
+      final next = switch (index + 1 < text.length) {
+        true => text.codeUnitAt(index + 1),
+        false => -1,
+      };
+      if (joinsAfter(unit, next)) joins++;
+      if (index > 0 && joinsIdeographs(text.codeUnitAt(index - 1), unit)) {
+        joins++;
+      }
+    }
+    return joins;
+  }
+
   /// For `word-break: keep-all`: a word joiner between two letters or
   /// digits when either is Chinese, Japanese or Korean, where the Unicode
   /// rules the text engine follows would let a line break, so lines end only

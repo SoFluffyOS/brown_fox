@@ -1190,6 +1190,9 @@ final class ClientRects {
     final wordBreak = engine.style(node).keywordOf(Prop.wordBreak);
     final breaksAll = wordBreak == Kw.breakAll;
     final keepsAll = wordBreak == Kw.keepAll;
+    // Text kept on its line in a paragraph that wraps has a word joiner
+    // wherever the text engine could break it (LineBreakRules.keepWhole).
+    final keepsWhole = _keptWhole(node);
     // Text beside floats has a mark where it may wrap without a space.
     final marksWraps = marked && wordBreak == Kw.normal;
     var shown = 0;
@@ -1244,6 +1247,15 @@ final class ClientRects {
       };
       shown += _casedExtra(transform, unit);
       if (marksWraps && WrapMarks.follows(raw, index)) shown++;
+      final next = switch (index + 1 < raw.length) {
+        true => raw.codeUnitAt(index + 1),
+        false => -1,
+      };
+      if (keepsWhole) {
+        if (LineBreakRules.joinsAfter(unit, next)) shown++;
+        if (next >= 0 && LineBreakRules.joinsIdeographs(unit, next)) shown++;
+        continue;
+      }
       final paired =
           !breaksAll &&
           index + 1 < raw.length &&
@@ -1339,9 +1351,25 @@ final class ClientRects {
     final wordBreak = engine.style(node).keywordOf(Prop.wordBreak);
     if (wordBreak == Kw.breakAll) return 0;
     final text = _arena.textOf(node);
+    if (_keptWhole(node)) return LineBreakRules.wholeBefore(text, offset);
     final marks = LineBreakRules.marksBefore(text, offset);
     if (wordBreak != Kw.keepAll) return marks;
     return marks + LineBreakRules.keptBefore(text, offset);
+  }
+
+  /// Whether the text [node] is kept on its line in a paragraph that wraps,
+  /// as `white-space: nowrap` keeps an inline box's.
+  bool _keptWhole(int node) {
+    if (engine.style(node).whiteSpace != Kw.nowrap) return false;
+    var block = _arena.flatParent(node);
+    while (block != DocumentArena.noNode &&
+        _arena.isElement(block) &&
+        engine.style(block).display == Kw.inline) {
+      block = _arena.flatParent(block);
+    }
+    if (block == DocumentArena.noNode || !_arena.isElement(block)) return false;
+    return engine.style(block).whiteSpace != Kw.nowrap &&
+        engine.style(block).whiteSpace != Kw.pre;
   }
 
   /// How many of the new lines of [node] before data offset [offset] follow

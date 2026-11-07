@@ -1,0 +1,28 @@
+import 'package:fluffy_render/fluffy_render.dart';
+import 'package:fluffy_render/testing/testing.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+/// An inline box under `white-space: nowrap` in a paragraph that wraps
+/// breaks nowhere, after a hyphen or a slash neither, as in Chrome: it moves
+/// to the next line whole (shoelace's `<sl-icon-button>` code).
+List<double> _ltrb(dynamic rect) => [
+  for (final value in [rect.left, rect.top, rect.right, rect.bottom])
+    (value as double).roundToDouble(),
+];
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('a no-wrap box with a hyphen moves to the next line whole', () {
+    final page = layoutHtml(
+      '<div style="width:230px;font:10px/10px Ahem">aaaa bbbb cccc ddd '
+      '<code id="c" style="white-space:nowrap">&lt;sl-icon-button&gt;</code>'
+      '. <span id="d" style="white-space:nowrap">a/b-c d</span></div>',
+    );
+    final rects = ClientRects(page.layout);
+    expect(_ltrb(rects.of(page.byId('c')).single), [0, 10, 160, 20]);
+    expect(rects.of(page.byId('d')).single.width, 70);
+    final text = page.arena.flatFirstChild(page.byId('c'));
+    expect(_ltrb(rects.textRects(text, 4, 8).single), [40, 10, 80, 20]);
+  });
+}

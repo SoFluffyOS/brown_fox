@@ -2456,6 +2456,9 @@ final class InlineBuilder {
             style.keywordOf(Prop.wordBreak) == Kw.breakWord);
     final wordBreak = style.keywordOf(Prop.wordBreak);
     final breakAll = wordBreak == Kw.breakAll;
+    // Text kept on its line in a paragraph that wraps breaks nowhere.
+    final keptWhole = style.whiteSpace == Kw.nowrap && !blockNoWrap;
+    if (keptWhole) return LineBreakRules.keepWhole(text);
     if (!breakAll && !leastBreaks) {
       final spaced = switch (style.whiteSpace == Kw.normal) {
         true => LineBreakRules.markSpaceWraps(text),
