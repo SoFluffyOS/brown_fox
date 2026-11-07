@@ -2157,6 +2157,7 @@ final class StyleEngine implements StyleInvalidation {
         _building = null;
         _finishIndex(_borrowingShared(shared), shared: shared);
         _borrowReaches(shared);
+        _borrowInvalidation(shared);
         return true;
       }
       build = _building = _startIndex();
@@ -2229,6 +2230,40 @@ final class StyleEngine implements StyleInvalidation {
     _reachesStale = false;
   }
 
+  /// Reads the invalidation sets an engine let go of with [shared], unless
+  /// this one read its own already: a page loaded again whose scripts
+  /// change a class before its first frame read every rule into them,
+  /// 6 ms of each reload of ghreadme.
+  void _borrowInvalidation(_SharedIndex shared) {
+    _borrowedIndex = shared;
+    final kept = shared.invalidation;
+    if (kept == null || _invalidatedRules != 0) return;
+    _invalidation = kept.sets;
+    _invalidationBorrowed = true;
+    _invalidatedSheets
+      ..clear()
+      ..addAll(kept.sheets);
+    _invalidatedScoped
+      ..clear()
+      ..addAll(kept.scoped);
+    _invalidatedRules = kept.rules;
+    _invalidatedQuirks = kept.quirks;
+  }
+
+  /// The invalidation sets this engine read, for the engines after it over
+  /// the same sheets, or `null` when it read none.
+  _KeptInvalidation? _lentInvalidation() {
+    if (_invalidationStale || _invalidatedRules == 0) return null;
+    _invalidationBorrowed = true;
+    return _KeptInvalidation(
+      _invalidation,
+      Set.identity()..addAll(_invalidatedSheets),
+      Set.identity()..addAll(_invalidatedScoped),
+      _invalidatedRules,
+      _invalidatedQuirks,
+    );
+  }
+
   /// A build reading [shared]'s sets as they are.
   _IndexBuild _borrowingShared(_SharedIndex shared) {
     final from = shared.build;
@@ -2261,6 +2296,13 @@ final class StyleEngine implements StyleInvalidation {
   /// rule was filed into it since it was built, is kept for the next
   /// engine over the same sheets.
   void dispose() {
+    // An index taken from those kept gets the sets this engine read, if
+    // the one that kept it had read none.
+    if (_borrowedIndex case final borrowed?
+        when borrowed.invalidation == null) {
+      borrowed.invalidation = _lentInvalidation();
+    }
+    _borrowedIndex = null;
     final build = _builtIndex;
     _builtIndex = null;
     if (build == null || _indexStale || _building != null) return;
@@ -2271,12 +2313,15 @@ final class StyleEngine implements StyleInvalidation {
       set.forgetCopier();
     }
     _sharedIndexes.remove(key);
-    _sharedIndexes[key] = _SharedIndex(
-      build,
-      _builtRules,
-      _builtFootprint,
-      _footprintAtoms,
-    )..reaches = _lentReaches();
+    _sharedIndexes[key] =
+        _SharedIndex(
+            build,
+            _builtRules,
+            _builtFootprint,
+            _footprintAtoms,
+          )
+          ..reaches = _lentReaches()
+          ..invalidation = _lentInvalidation();
     while (_sharedIndexes.length > keptIndexes || keptRules > keptIndexRules) {
       _sharedIndexes.remove(_sharedIndexes.keys.first);
     }
@@ -2873,7 +2918,14 @@ final class StyleEngine implements StyleInvalidation {
             after.numberOf(Prop.containerName);
   }
 
-  final InvalidationSets _invalidation = InvalidationSets();
+  var _invalidation = InvalidationSets();
+
+  /// Whether [_invalidation] is one an engine let go of, kept with the
+  /// rule index this one took, which it copies before it changes it.
+  var _invalidationBorrowed = false;
+
+  /// The kept index this engine took, see [_buildIndex].
+  _SharedIndex? _borrowedIndex;
 
   /// Whether [_invalidation] waits to be read from the rules in use, which
   /// happens on the first change it is asked about: most pages are styled
@@ -2907,7 +2959,11 @@ final class StyleEngine implements StyleInvalidation {
         _invalidatedRules > present * 2 ||
         (_invalidatedQuirks && !_quirksMode);
     if (fresh) {
-      _invalidation.clear();
+      _invalidation = switch (_invalidationBorrowed) {
+        true => InvalidationSets(),
+        false => _invalidation..clear(),
+      };
+      _invalidationBorrowed = false;
       _invalidatedSheets.clear();
       _invalidatedScoped.clear();
       _invalidatedRules = 0;
@@ -2930,6 +2986,10 @@ final class StyleEngine implements StyleInvalidation {
   }
 
   void _invalidateRules(List<StyleRule> rules, {required bool scoped}) {
+    if (_invalidationBorrowed) {
+      _invalidation = _invalidation.copy();
+      _invalidationBorrowed = false;
+    }
     for (final rule in rules) {
       _invalidation.addRule(rule, scoped: scoped);
     }
@@ -5316,6 +5376,27 @@ final class _SharedIndex {
   /// What the engine that let the index go worked out from it for styling
   /// left for later, if it did.
   ({EstimateRisk risk, RuleReach before, RuleReach after})? reaches;
+
+  /// The invalidation sets an engine over the index read, if one did.
+  _KeptInvalidation? invalidation;
+}
+
+/// Invalidation sets kept with a rule index, with the sheets and rules
+/// they were read from.
+final class _KeptInvalidation {
+  _KeptInvalidation(
+    this.sets,
+    this.sheets,
+    this.scoped,
+    this.rules,
+    this.quirks,
+  );
+
+  final InvalidationSets sets;
+  final Set<StyleSheet> sheets;
+  final Set<StyleSheet> scoped;
+  final int rules;
+  final bool quirks;
 }
 
 /// The parsed sheets an index was built from, by identity, with what else

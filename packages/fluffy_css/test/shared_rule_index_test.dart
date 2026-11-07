@@ -175,4 +175,56 @@ void main() {
     final third = lazy();
     expect(waits(third), expected);
   });
+  test('the sets a change of class reads are read by the next engine over '
+      'the same sheets, not again from every rule', () {
+    // Text no other test parses.
+    const classSheet =
+        '.open .lead { margin-left: 7px } .shut p { margin-top: 1px }';
+    StyleEngine open() {
+      final arena = DocumentArena(documentAtoms(), capacity: 64);
+      HtmlParser(arena).parse(const StringSourceText(_page));
+      return StyleEngine(arena)
+        ..addAuthorSheet(classSheet)
+        ..resolveAll();
+    }
+
+    /// Sets the classes of the page's first div and restyles; answers
+    /// each paragraph's left and top margins added up.
+    List<double> margins(StyleEngine engine, String classes) {
+      final arena = engine.arena;
+      bool named(int node, String tag) =>
+          arena.isElement(node) &&
+          arena.atoms.resolve(arena.tagAtom[node]) == tag;
+      var div = 0;
+      while (!named(div, 'div')) {
+        div++;
+      }
+      arena.setAttribute(div, Atoms.classAttr, classes);
+      engine.resolveDirty();
+      return [
+        for (var node = 0; node < arena.length; node++)
+          if (named(node, 'p'))
+            engine.styleOf(node).pxOf(Prop.marginLeft) +
+                engine.styleOf(node).pxOf(Prop.marginTop),
+      ];
+    }
+
+    open().dispose();
+    final first = open();
+    final expected = margins(first, 'wide open');
+    expect(first.invalidationRulesRead, greaterThan(0));
+    first.dispose();
+    final second = open();
+    expect(margins(second, 'wide open'), expected);
+    expect(second.invalidationRulesRead, 0);
+    // One that reads a sheet of its own reads it into its own copy.
+    second.addAuthorSheet('.shut .lead { margin-left: 9px }');
+    second.resolveAll();
+    expect(margins(second, 'shut'), [10.0, 1.0, 16.0]);
+    expect(second.invalidationRulesRead, 1);
+    second.dispose();
+    final third = open();
+    expect(margins(third, 'wide open'), expected);
+    expect(third.invalidationRulesRead, 0);
+  });
 }

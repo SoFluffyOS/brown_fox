@@ -87,6 +87,25 @@ final class InvalidationSets {
   final Map<int, int> _states = {};
   final Map<int, InvalidationSubjects> _stateSubjects = {};
 
+  /// A copy that can change without changing this one.
+  InvalidationSets copy() {
+    Map<int, InvalidationSubjects> subjects(
+      Map<int, InvalidationSubjects> map,
+    ) => {
+      for (final entry in map.entries)
+        entry.key: InvalidationSubjects()..addAll(entry.value),
+    };
+    return InvalidationSets()
+      .._classes.addAll(_classes)
+      .._ids.addAll(_ids)
+      .._attributes.addAll(_attributes)
+      .._states.addAll(_states)
+      .._classSubjects.addAll(subjects(_classSubjects))
+      .._idSubjects.addAll(subjects(_idSubjects))
+      .._attributeSubjects.addAll(subjects(_attributeSubjects))
+      .._stateSubjects.addAll(subjects(_stateSubjects));
+  }
+
   void clear() {
     _classes.clear();
     _ids.clear();
