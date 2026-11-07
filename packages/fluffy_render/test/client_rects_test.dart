@@ -512,4 +512,30 @@ void main() {
       0,
     ]);
   });
+
+  test('an inline holding only a block puts edges that take room on lines '
+      'of their own above and below it', () {
+    final doc = layoutHtml(
+      '<!DOCTYPE html><body style="margin:0;font:10px/10px Ahem">'
+      '<div id="d" style="width:200px"><a id="a" style="padding:0 4px">'
+      '<div>blk</div></a></div>'
+      '<div id="e" style="width:200px"><a id="b" style="margin-right:3px">'
+      '<div>blk</div></a></div>'
+      '<div id="f" style="width:200px"><a id="c"><div>blk</div></a></div>',
+    );
+    expect(doc.rect('d'), [0, 0, 200, 30]);
+    expect(_all(ClientRects(doc.layout).of(doc.byId('a'))), [
+      [0, 0, 4, 10],
+      [0, 10, 200, 10],
+      [0, 20, 4, 10],
+    ]);
+    expect(doc.rect('e'), [0, 30, 200, 20]);
+    expect(_all(ClientRects(doc.layout).of(doc.byId('b'))).last, [
+      0,
+      40,
+      0,
+      10,
+    ]);
+    expect(doc.rect('f'), [0, 50, 200, 10]);
+  });
 }

@@ -16,6 +16,7 @@ import 'package:fluffy_render/src/layout/margin_escape.dart';
 import 'package:fluffy_render/src/layout/multi_column.dart';
 import 'package:fluffy_render/src/layout/quirk_margins.dart';
 import 'package:fluffy_render/src/layout/replaced.dart';
+import 'package:fluffy_render/src/layout/split_edge_lines.dart';
 import 'package:fluffy_render/src/layout/transform_style.dart';
 
 typedef _FlowResult = ({
@@ -2371,6 +2372,35 @@ final class BlockLayouter {
     var index = 0;
     // The first child past the out-of-flow boxes last looked past.
     var flowAt = -1;
+    // Whether a line stands between the last block and what comes next.
+    var linedSinceBlock = false;
+
+    // A line holding only the edges of [inlines] split around a block.
+    void addEdgeLine(List<int> inlines) {
+      if (inlines.isEmpty) return;
+      final line = SplitEdgeLines.lineOf(engine, node, inlines);
+      advanceBeforeContent();
+      if (baseline.isNaN) baseline = cursor + line.baseline;
+      lastBaseline = cursor + line.baseline;
+      cursor += line.height;
+    }
+
+    // Whether text follows the block at [at] before the next block.
+    bool textFollows(int at) {
+      for (var next = at; next < children.length; next++) {
+        final child = children[next];
+        switch (engine.classify(child)) {
+          case FlowKind.block:
+            return false;
+          case FlowKind.inline when !engine.isCollapsibleBlank(child):
+            return true;
+          default:
+            continue;
+        }
+      }
+      return false;
+    }
+
     while (index < children.length) {
       final child = children[index];
       final kind = engine.classify(child);
@@ -2666,6 +2696,7 @@ final class BlockLayouter {
         }
         paintList.add(-1 - runs.length);
         runs.add(run);
+        if (run.height > 0) linedSinceBlock = true;
         // A run of nothing but empty inline boxes takes no room, so the
         // floats after it stand where they were met.
         final empty = run.height <= 0;
@@ -2709,6 +2740,11 @@ final class BlockLayouter {
         );
         engine.clampLeft = clampState;
         continue;
+      }
+      if (!linedSinceBlock && split.isNotEmpty) {
+        addEdgeLine(
+          SplitEdgeLines.edgesAt(engine, child, node, start: true),
+        );
       }
       final style = engine.style(child);
       final childMetricsNeedHeight =
@@ -2830,6 +2866,12 @@ final class BlockLayouter {
       }
       paintList.add(child);
       addMargin(marginBottom, negativeBottom);
+      linedSinceBlock = false;
+      if (split.isNotEmpty && !textFollows(index)) {
+        final edges = SplitEdgeLines.edgesAt(engine, child, node, start: false);
+        addEdgeLine(edges);
+        linedSinceBlock = edges.isNotEmpty;
+      }
     }
     if (blockStyle.lineClamp > 0 || clampLeftOutside == 0) {
       engine.clampLeft = clampLeftOutside;

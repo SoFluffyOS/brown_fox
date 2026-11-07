@@ -11,6 +11,7 @@ import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
 import 'package:fluffy_render/src/layout/line_break_rules.dart';
 import 'package:fluffy_render/src/layout/preserved_space.dart';
+import 'package:fluffy_render/src/layout/split_edge_lines.dart';
 import 'package:fluffy_render/src/layout/text_transform.dart';
 import 'package:fluffy_render/src/layout/three_d_space.dart';
 import 'package:fluffy_render/src/layout/transform_list.dart';
@@ -307,6 +308,8 @@ final class ClientRects {
     double? above;
     double? bottom;
     double? below;
+    var firstBlock = DocumentArena.noNode;
+    var lastBlock = DocumentArena.noNode;
     var child = _arena.flatFirstChild(node);
     while (child != DocumentArena.noNode) {
       if (_arena.tagAtom[child] == Atoms.text) {
@@ -316,6 +319,8 @@ final class ClientRects {
         final placedOff = style.isDisplayNone || style.isOutOfFlow;
         if (!placedOff) {
           if (engine.classify(child) != FlowKind.block) return null;
+          if (firstBlock == DocumentArena.noNode) firstBlock = child;
+          lastBlock = child;
           final box = engine.borderBoxInDocument(child);
           above ??= box.top - _finite(engine.store.marginTop[child]);
           top ??= box.top;
@@ -345,17 +350,78 @@ final class ClientRects {
               before: true,
               edge: edges.borderLeft + edges.paddingLeft,
             ) ??
-            ui.Rect.fromLTWH(left, start, 0, 0),
+            _pieceOnEdgeLine(
+              node,
+              firstBlock,
+              _lineStartX(node, left, width, room: _edgeRoom(node, true)),
+              margin,
+              start: true,
+            ) ??
+            ui.Rect.fromLTWH(_lineStartX(node, left, width), start, 0, 0),
         ui.Rect.fromLTRB(left, first, left + width, last),
         _pieceOnLine(
               node,
               before: false,
               edge: edges.borderRight + edges.paddingRight,
             ) ??
+            _pieceOnEdgeLine(
+              node,
+              lastBlock,
+              _lineStartX(node, left, width, room: _edgeRoom(node, false)),
+              end,
+              start: false,
+            ) ??
             ui.Rect.fromLTWH(_lineStartX(node, left, width), end, 0, 0),
       ];
     }
     return null;
+  }
+
+  /// The room the edge of [node] on its [start] side takes on its line.
+  double _edgeRoom(int node, bool start) =>
+      SplitEdgeLines.sideOf(engine, node, start: start, withMargin: true);
+
+  /// The piece of the inline [node] on the line of its own Chrome makes for
+  /// its edge before its first [block] ([start]) or after its last (see
+  /// `SplitEdgeLines`): that line ends where the block's margin starts, or
+  /// starts at [at], where it ends; `null` when there is no such line.
+  ui.Rect? _pieceOnEdgeLine(
+    int node,
+    int block,
+    double x,
+    double at, {
+    required bool start,
+  }) {
+    if (block == DocumentArena.noNode) return null;
+    var container = _arena.flatParent(node);
+    while (container != DocumentArena.noNode &&
+        _arena.isElement(container) &&
+        engine.style(container).display == Kw.inline) {
+      container = _arena.flatParent(container);
+    }
+    final edges = SplitEdgeLines.edgesAt(
+      engine,
+      block,
+      container,
+      start: start,
+    );
+    if (!edges.contains(node)) return null;
+    final line = SplitEdgeLines.lineOf(engine, container, edges);
+    final top = switch (start) {
+      true => at - line.height,
+      false => at,
+    };
+    final style = engine.style(node);
+    final area = engine.text.freshBoxes.contentArea(style);
+    final box = BoxMetrics(style, 0, engine.units);
+    final above = box.borderTop + box.paddingTop;
+    final below = box.borderBottom + box.paddingBottom;
+    return ui.Rect.fromLTWH(
+      x,
+      top + line.baseline - area.ascent - above,
+      SplitEdgeLines.sideOf(engine, node, start: start, withMargin: false),
+      above + area.ascent + area.descent + below,
+    );
   }
 
   /// The empty piece of the inline [node], which holds only blocks, on the
@@ -445,8 +511,9 @@ final class ClientRects {
   }
 
   /// Where a line of the block the inline [node] stands in starts across,
-  /// by its alignment, in its content [left] and [width] wide.
-  double _lineStartX(int node, double left, double width) {
+  /// by its alignment, in its content [left] and [width] wide, for what
+  /// [room] wide stands on it.
+  double _lineStartX(int node, double left, double width, {double room = 0}) {
     var block = _arena.flatParent(node);
     while (block != DocumentArena.noNode &&
         _arena.isElement(block) &&
@@ -455,8 +522,8 @@ final class ClientRects {
     }
     if (block == DocumentArena.noNode) return left;
     return switch (engine.style(block).textAlign) {
-      Kw.center || Kw.webkitCenter => left + width / 2,
-      Kw.right || Kw.end || Kw.webkitRight => left + width,
+      Kw.center || Kw.webkitCenter => left + (width - room) / 2,
+      Kw.right || Kw.end || Kw.webkitRight => left + width - room,
       _ => left,
     };
   }
