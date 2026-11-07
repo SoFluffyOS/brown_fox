@@ -139,6 +139,22 @@ void main() {
     expect(m.width, 200);
   });
 
+  test('a box filling its line beside a float keeps its margins over the '
+      'float and resolves them against the whole width', () {
+    final doc = layoutHtml(
+      '<div class="r" style="width:100px;height:50px"></div>'
+      '<div id="m" style="display:flex;height:20px;margin:0 30% 0 10px">'
+      '</div><div class="l" style="width:40px;height:50px"></div>'
+      '<div id="n" style="overflow:hidden;height:20px;margin-left:10px"></div>',
+      css: css,
+      width: 400,
+    );
+    final m = box(doc, 'm');
+    expect([m.left, m.width], [10, 270]);
+    final n = box(doc, 'n');
+    expect([n.left, n.width], [40, 260]);
+  });
+
   test('a float inside a floated container stays inside it', () {
     final doc = layoutHtml(
       '<div class="l" id="outer"><div class="l" style="width:30px;height:20px"></div>'

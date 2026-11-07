@@ -2751,6 +2751,7 @@ final class BlockLayouter {
           style.kindOf(Prop.height) == ValueKind.length ||
           _offsetByHeight(style);
       var childContaining = contentWidth;
+      double? fillWidth;
       var shiftX = 0.0;
       var clearTo = double.negativeInfinity;
       if (floats != null) {
@@ -2775,8 +2776,29 @@ final class BlockLayouter {
         if (formsContext && !floats.isEmpty) {
           final (left, right) = floats.span(top, 1, minX, maxX);
           if (right - left < contentWidth) {
-            childContaining = math.max(0.0, right - left);
-            shiftX = left - minX;
+            // A box that fills its line keeps its margins, which may reach
+            // over the floats, and percentages of the block's width: only
+            // its border box keeps clear of them, as Chrome places it.
+            final fills =
+                (display == Kw.block ||
+                    display == Kw.flex ||
+                    display == Kw.grid ||
+                    display == Kw.flowRoot ||
+                    display == Kw.listItem) &&
+                style.isAuto(Prop.width) &&
+                !childBox.autoMarginLeft &&
+                !childBox.autoMarginRight &&
+                style.isAuto(Prop.minWidth) &&
+                style.isNone(Prop.maxWidth);
+            if (fills) {
+              final startRoom = math.max(childBox.marginLeft, left - minX);
+              final endRoom = math.max(childBox.marginRight, maxX - right);
+              fillWidth = math.max(0.0, contentWidth - startRoom - endRoom);
+              shiftX = startRoom - childBox.marginLeft;
+            } else {
+              childContaining = math.max(0.0, right - left);
+              shiftX = left - minX;
+            }
           }
         }
         engine.floatX = minX + shiftX + childBox.marginLeft;
@@ -2793,6 +2815,7 @@ final class BlockLayouter {
       layout(
         child,
         childContaining,
+        forcedWidth: fillWidth,
         containingHeight: switch (childMetricsNeedHeight &&
             !heightWithoutPercents.contains(node)) {
           true => definiteHeight,
