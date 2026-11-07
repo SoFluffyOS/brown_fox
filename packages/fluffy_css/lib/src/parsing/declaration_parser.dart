@@ -1630,10 +1630,7 @@ final class DeclarationParser {
             repeat.add(lower);
           case 'fixed' || 'local' || 'scroll':
             attachment = lower;
-          case 'border-box' ||
-              'padding-box' ||
-              'content-box' ||
-              'text':
+          case 'border-box' || 'padding-box' || 'content-box' || 'text':
             break;
           default:
             if (afterSlash) {
