@@ -6,6 +6,7 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/arabic_joining.dart';
 import 'package:fluffy_render/src/layout/first_line_styles.dart';
 import 'package:fluffy_render/src/layout/line_plan.dart';
+import 'package:fluffy_render/src/layout/middle_dots.dart';
 import 'package:fluffy_render/src/layout/punctuation_trim.dart';
 import 'package:fluffy_render/src/layout/reading_direction.dart';
 import 'package:fluffy_render/src/text/bidi/bidi.dart';
@@ -698,6 +699,23 @@ final class ParagraphScript {
   Set<int> _adjacentHalves = const {};
   int _adjacentAt = -1;
 
+  /// Whether the text holds a middle dot (see [MiddleDots]).
+  bool holdsMiddleDot = false;
+
+  /// The offsets of the middle dots Chrome shapes in a run of their own,
+  /// without the language's forms (see [MiddleDots]).
+  Set<int> get ownRunDots {
+    if (!holdsMiddleDot) return const {};
+    if (_dotsAt != _end) {
+      _dots = MiddleDots.ownRuns(plainText);
+      _dotsAt = _end;
+    }
+    return _dots;
+  }
+
+  Set<int> _dots = const {};
+  int _dotsAt = -1;
+
   void addText(String text) {
     if (_firstLine case final line?) {
       final cut = line.end - _end;
@@ -723,6 +741,7 @@ final class ParagraphScript {
       endsInBox = false;
     }
     if (!mayTrimPunctuation) mayTrimPunctuation = _holdsTrimmable(text);
+    if (!holdsMiddleDot) holdsMiddleDot = MiddleDots.holdsDot(text);
     // Characters none of the style's fonts has are drawn by the faces
     // Chrome falls back to, loaded before the paragraph is built.
     final fonts = _styles.fonts;
@@ -1818,7 +1837,10 @@ final class ParagraphScript {
     bool clamped = true,
   }) {
     final stretches = floatPlan?.stretches ?? const <int, double>{};
-    final halves = halfWidths;
+    final marks = <int, ui.TextStyle>{
+      for (final offset in ownRunDots) offset: MiddleDots.unlocalized,
+      for (final offset in halfWidths) offset: PunctuationTrim.halfWide,
+    };
     final changes = switch (floatPlan) {
       final plan? when plan.breaks.isNotEmpty => {
         for (final offset in plan.breaks) offset: LinePlan.separator,
@@ -1919,7 +1941,7 @@ final class ParagraphScript {
               ),
             );
           }
-          _addFaced(builder, added, start, inside, halves, stretches);
+          _addFaced(builder, added, start, inside, marks, stretches);
           if (extra != 0 && inside != null) builder.pop();
         case _placeholder when arg is _Placeholder:
           at++;
@@ -1946,7 +1968,7 @@ final class ParagraphScript {
     String text,
     int from,
     (ComputedStyle, bool)? inside,
-    Set<int> halves,
+    Map<int, ui.TextStyle> marks,
     Map<int, double> stretches,
   ) {
     final faced = hintedFaces;
@@ -1963,7 +1985,7 @@ final class ParagraphScript {
             text.substring(done, a),
             from + done,
             inside,
-            halves,
+            marks,
             stretches,
           );
         }
@@ -1976,7 +1998,7 @@ final class ParagraphScript {
           text.substring(a, b),
           from + a,
           inside,
-          halves,
+          marks,
           stretches,
         );
         builder.pop();
@@ -1984,7 +2006,7 @@ final class ParagraphScript {
       }
     }
     if (done == 0) {
-      _addShown(builder, text, from, inside, halves, stretches);
+      _addShown(builder, text, from, inside, marks, stretches);
       return;
     }
     if (done < text.length) {
@@ -1993,7 +2015,7 @@ final class ParagraphScript {
         text.substring(done),
         from + done,
         inside,
-        halves,
+        marks,
         stretches,
       );
     }
@@ -2004,11 +2026,11 @@ final class ParagraphScript {
     String text,
     int from,
     (ComputedStyle, bool)? inside,
-    Set<int> halves,
+    Map<int, ui.TextStyle> marks,
     Map<int, double> stretches,
   ) {
-    if (stretches.isEmpty && halves.isNotEmpty) {
-      _addHalved(builder, text, from, inside, halves);
+    if (stretches.isEmpty && marks.isNotEmpty) {
+      _addMarked(builder, text, from, inside, marks);
       return;
     }
     if (stretches.isEmpty) {
@@ -2097,22 +2119,24 @@ final class ParagraphScript {
   /// Adds [text]. A zero-width space, which lets a line end where `break-spaces`
   /// text has a space, takes none of the letter spacing, as Chrome has no
   /// character there, so it is set in a style of its own.
-  /// Adds [text], which starts at offset [from], with the marks [halves]
-  /// names set half wide.
-  void _addHalved(
+  /// Adds [text], which starts at offset [from], with the characters
+  /// [marks] names each in the style it gives: punctuation set half wide,
+  /// a middle dot without the language's forms.
+  void _addMarked(
     ui.ParagraphBuilder builder,
     String text,
     int from,
     (ComputedStyle, bool)? inside,
-    Set<int> halves,
+    Map<int, ui.TextStyle> marks,
   ) {
     var start = 0;
     for (var index = 0; index < text.length; index++) {
-      if (!halves.contains(from + index)) continue;
+      final mark = marks[from + index];
+      if (mark == null) continue;
       if (index > start) {
         _addText(builder, text.substring(start, index), inside);
       }
-      builder.pushStyle(PunctuationTrim.halfWide);
+      builder.pushStyle(mark);
       _addText(builder, text.substring(index, index + 1), inside);
       builder.pop();
       start = index + 1;

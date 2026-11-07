@@ -9,6 +9,7 @@ abstract final class UnicodeScripts {
   static const int arabic = 2;
   static const int armenian = 3;
   static const int bopomofo = 5;
+  static const int coptic = 7;
   static const int devanagari = 10;
   static const int georgian = 12;
   static const int gothic = 13;
