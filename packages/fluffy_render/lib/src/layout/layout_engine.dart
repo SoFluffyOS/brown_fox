@@ -1458,7 +1458,7 @@ final class LayoutEngine {
         open.add(child);
         continue;
       }
-      if (isBlankText(child)) continue;
+      if (isBlankItemText(child)) continue;
       final group = [child];
       open = group;
       groups.add(group);
@@ -1482,6 +1482,12 @@ final class LayoutEngine {
   }
 
   final Map<int, Set<String>> _containWords = {};
+
+  /// Whether [node] is text of only white space that a flex container
+  /// passes over: any but the text a `::before` or `::after` box generates,
+  /// of which Chrome makes an item even when it is empty.
+  bool isBlankItemText(int node) =>
+      isBlankText(node) && !arena.isPseudo(arena.parentIdx[node]);
 
   /// Whether [node] is text of only white space, which a flex or grid
   /// container never turns into an item, whatever `white-space` says.

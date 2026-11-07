@@ -54,6 +54,10 @@ final class _Item {
   double crossPosition = 0;
   int alignSelf = Kw.auto;
 
+  /// Where an anonymous item that shows no line stands, from the
+  /// container's border box.
+  double emptyTop = 0;
+
   /// Estimated rather than laid out: it starts below what layout reaches.
   bool estimated = false;
 
@@ -311,7 +315,7 @@ final class FlexLayouter {
       mainTotal = math.max(mainTotal, lineMain);
     }
     _longestLine = mainTotal;
-    _recordBaseline(node, lines, metrics, isRow);
+    _recordBaseline(node, lines, metrics, isRow, style);
     if (definiteHeight == null) {
       final natural = switch (isRow) {
         true => crossTotal,
@@ -415,7 +419,7 @@ final class FlexLayouter {
         open.textItems = [...open.textItems, child];
         continue;
       }
-      if (isText && engine.isBlankText(child)) continue;
+      if (isText && engine.isBlankItemText(child)) continue;
       final style = switch (isText) {
         true => containerStyle,
         false => engine.style(child),
@@ -1626,7 +1630,10 @@ final class FlexLayouter {
       engine.inline.placeRun(run);
       return;
     }
-    if (item.textItems.isNotEmpty) return;
+    if (item.textItems.isNotEmpty) {
+      item.emptyTop = y;
+      return;
+    }
     engine.setPosition(item.node, x, y);
   }
 
@@ -1657,10 +1664,28 @@ final class FlexLayouter {
     List<_Line> lines,
     BoxMetrics metrics,
     bool isRow,
+    ComputedStyle style,
   ) {
     engine.store.baseline[node] = double.nan;
     if (lines.isEmpty || lines.first.items.isEmpty) return;
     final item = lines.first.items.first;
+    // An anonymous item with no line, as the empty text a `::before`
+    // generates, synthesizes its baseline from its bottom edge: that of its
+    // line when it stretches across a row, else its top.
+    if (item.textItems.isNotEmpty && item.run == null) {
+      final stretched =
+          isRow &&
+          switch (style.keywordOf(Prop.alignItems)) {
+            Kw.stretch || Kw.normal || Kw.auto => true,
+            _ => false,
+          };
+      final bottom = switch (stretched) {
+        true => lines.first.cross,
+        false => 0.0,
+      };
+      engine.store.baseline[node] = item.emptyTop - metrics.contentTop + bottom;
+      return;
+    }
     final top = switch (item.run) {
       final run? => run.y,
       null => engine.y(item.node),
