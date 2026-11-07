@@ -43,6 +43,22 @@ final class _OneSvg extends ReplacedSizes {
   SvgImage? svgForUrl(String url) => vector;
 }
 
+/// Parses an SVG data URL as a page's image loader does.
+final class _DataSvg extends ReplacedSizes {
+  const _DataSvg();
+
+  static const _prefix = 'data:image/svg+xml;utf8,';
+
+  @override
+  SvgImage? svgForUrl(String url) {
+    if (!url.startsWith(_prefix)) return null;
+    return SvgImage.parse(
+      Uri.decodeFull(url.substring(_prefix.length)),
+      fonts: FontResolver().svg,
+    );
+  }
+}
+
 final class _OneImage extends ReplacedSizes {
   _OneImage(this.picture);
 
@@ -282,6 +298,28 @@ void main() {
       );
       expect(px.at(2, 10) & 0xFF, lessThan(80));
       expect(px.at(97, 10), nearColor(0xFFFFFFFF));
+    });
+
+    test('the escaped quotes of a double-quoted data URL are quotes', () async {
+      final doc = FluffyDocument(
+        fonts: FontResolver(
+          sansSerif: 'Ahem',
+          monospace: 'Ahem',
+          serif: 'Ahem',
+        ),
+        replacedSizes: const _DataSvg(),
+      );
+      doc.extraSheets.add(
+        'body { margin: 0 } #m { width: 40px; height: 40px; '
+        'background: #0000ff; mask-size: 40px 40px; mask-image: '
+        r'url("data:image/svg+xml;utf8,<svg xmlns=\"http://www.w3.org/2000/svg\" '
+        r'viewBox=\"0 0 10 10\"><rect width=\"5\" height=\"10\"/></svg>") }',
+      );
+      doc.loadString('<div id="m"></div>');
+      doc.pump(200, 100);
+      final px = await renderPixels(doc, width: 200, height: 100);
+      expect(px.at(10, 20), nearColor(0xFF0000FF));
+      expect(px.at(30, 20), nearColor(0xFFFFFFFF));
     });
 
     test('an svg mask cuts a shape out of a solid color', () async {

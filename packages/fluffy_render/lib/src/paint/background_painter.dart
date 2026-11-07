@@ -133,13 +133,32 @@ final class BackgroundPainter {
     return _layerCache[atom] = result;
   }
 
+  /// The text of a quoted CSS string with its escapes undone: `\"` is a
+  /// quote, as in the data URLs of icons written in double quotes.
+  static String _unescaped(String text) {
+    if (!text.contains(r'\')) return text;
+    return text.replaceAllMapped(_escape, (match) {
+      final hex = match.group(1);
+      if (hex != null) {
+        final code = int.parse(hex, radix: 16);
+        return String.fromCharCode(switch (code == 0 || code > 0x10FFFF) {
+          true => 0xFFFD,
+          false => code,
+        });
+      }
+      return match.group(2) ?? '';
+    });
+  }
+
+  static final RegExp _escape = RegExp(r'\\(?:([0-9a-fA-F]{1,6})\s?|(.))');
+
   _Layer _parseLayer(String text) {
     final lower = text.toLowerCase();
     if (lower.startsWith('url(')) {
       var inner = text.substring(4, text.length - 1).trim();
       if (inner.length >= 2 &&
           (inner.startsWith('"') || inner.startsWith("'"))) {
-        inner = inner.substring(1, inner.length - 1);
+        inner = _unescaped(inner.substring(1, inner.length - 1));
       }
       return _Layer(_Kind.url)..url = inner;
     }
