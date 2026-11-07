@@ -341,6 +341,31 @@ void main() {
       expect(inside.where((c) => c == 0xFFFFFFFF).length, greaterThan(2000));
       expect(other, lessThan(green));
     });
+
+    test('a child clipping its own background to its text shows it over '
+        'the one it is clipped in', () async {
+      final pixels = await render(
+        '<div id="t"><span id="c">MMMM</span></div>',
+        css:
+            '#t { font-size: 40px; background: #00ff00; '
+            'background-clip: text; -webkit-text-fill-color: transparent } '
+            '#c { display: inline-block; background: #ff0000; '
+            'background-clip: text }',
+        width: 200,
+        height: 80,
+      );
+      var reds = 0;
+      var greens = 0;
+      for (var y = 0; y < 60; y++) {
+        for (var x = 0; x < 160; x++) {
+          final c = pixels.at(x, y);
+          if (red(c) > 200 && green(c) < 60) reds++;
+          if (green(c) > 200 && red(c) < 60) greens++;
+        }
+      }
+      expect(reds, greaterThan(200));
+      expect(greens, lessThan(20));
+    });
   });
 
   group('units and attachment', () {
@@ -387,14 +412,16 @@ void main() {
     test('invert flips colours and grayscale removes them', () async {
       final inverted = await render(
         '<div id="b"></div>',
-        css: '#b { width: 40px; height: 40px; background: #ff0000; filter: invert(1) }',
+        css:
+            '#b { width: 40px; height: 40px; background: #ff0000; filter: invert(1) }',
         width: 60,
         height: 60,
       );
       expect(inverted.at(10, 10), nearColor(0xFF00FFFF));
       final gray = await render(
         '<div id="b"></div>',
-        css: '#b { width: 40px; height: 40px; background: #ff0000; filter: grayscale(1) }',
+        css:
+            '#b { width: 40px; height: 40px; background: #ff0000; filter: grayscale(1) }',
         width: 60,
         height: 60,
       );
@@ -527,40 +554,43 @@ void main() {
     );
   });
 
-  test('a painter that keeps gradient shaders draws the same at any scroll', () async {
-    final doc = layoutHtml(
-      '<div style="height:300px;background:linear-gradient(#f00,#00f)"></div>'
-      '<div style="height:300px;background:radial-gradient(#0f0,#000)"></div>',
-      width: 200,
-      height: 100,
-    );
-    final kept = HtmlPainter(doc);
-    Future<ByteData?> frame(HtmlPainter painter, double scroll) async {
-      final recorder = ui.PictureRecorder();
-      final canvas = ui.Canvas(recorder)
-        ..drawRect(
-          const ui.Rect.fromLTWH(0, 0, 200, 100),
-          ui.Paint()..color = const ui.Color(0xFFFFFFFF),
-        )
-        ..translate(0, -scroll);
-      painter.paint(canvas, ui.Rect.fromLTWH(0, scroll, 200, 100));
-      final image = await recorder.endRecording().toImage(200, 100);
-      final data = await image.toByteData();
-      image.dispose();
-      return data;
-    }
-
-    for (final scroll in [0.0, 40.0, 250.0, 40.0, 0.0]) {
-      final reused = await frame(kept, scroll);
-      final fresh = await frame(HtmlPainter(doc), scroll);
-      expect(
-        reused?.buffer.asUint8List(),
-        fresh?.buffer.asUint8List(),
-        reason: 'scroll $scroll',
+  test(
+    'a painter that keeps gradient shaders draws the same at any scroll',
+    () async {
+      final doc = layoutHtml(
+        '<div style="height:300px;background:linear-gradient(#f00,#00f)"></div>'
+        '<div style="height:300px;background:radial-gradient(#0f0,#000)"></div>',
+        width: 200,
+        height: 100,
       );
-    }
-    kept.dispose();
-  });
+      final kept = HtmlPainter(doc);
+      Future<ByteData?> frame(HtmlPainter painter, double scroll) async {
+        final recorder = ui.PictureRecorder();
+        final canvas = ui.Canvas(recorder)
+          ..drawRect(
+            const ui.Rect.fromLTWH(0, 0, 200, 100),
+            ui.Paint()..color = const ui.Color(0xFFFFFFFF),
+          )
+          ..translate(0, -scroll);
+        painter.paint(canvas, ui.Rect.fromLTWH(0, scroll, 200, 100));
+        final image = await recorder.endRecording().toImage(200, 100);
+        final data = await image.toByteData();
+        image.dispose();
+        return data;
+      }
+
+      for (final scroll in [0.0, 40.0, 250.0, 40.0, 0.0]) {
+        final reused = await frame(kept, scroll);
+        final fresh = await frame(HtmlPainter(doc), scroll);
+        expect(
+          reused?.buffer.asUint8List(),
+          fresh?.buffer.asUint8List(),
+          reason: 'scroll $scroll',
+        );
+      }
+      kept.dispose();
+    },
+  );
 
   test('a ::first-line background is painted behind the first line\'s '
       'text, as tall as its font', () async {

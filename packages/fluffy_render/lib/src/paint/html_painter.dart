@@ -1088,19 +1088,16 @@ final class HtmlPainter {
       }
       target.restore();
     } else {
-      final sums = switch (engine.writing.inUse) {
-        true => engine.mirrorSums(node),
-        false => (block: null, lines: null),
-      };
-      final mirrors = sums.block != null || sums.lines != null;
-      if (mirrors) _mirror(target, sums.block, sums.lines, x, y);
-      _paintChildren(target, node, x, y, contentArea, active);
-      if (mirrors) target.restore();
+      _paintMirrored(target, node, x, y, contentArea, active);
     }
     if (textClip) {
       canvas
         ..restore()
         ..restore();
+      // The text cut the background out; then the boxes in it are drawn as
+      // they are, so a child with a clipped background of its own shows it
+      // over this one, as Chrome draws the content over such a background.
+      if (!turns) _paintChildBoxes(canvas, node, x, y, contentArea, active);
     }
     if (!turns) _deferOutOfFlow(node, x, y, active);
     _absoluteTarget = savedAbsolute;
@@ -1316,6 +1313,60 @@ final class HtmlPainter {
       viewportWidth: _engine.viewportWidth,
       viewportHeight: _engine.viewportHeight,
     );
+  }
+
+  /// Paints the child boxes of [node], not its own lines of text, which
+  /// only cut out its background.
+  void _paintChildBoxes(
+    ui.Canvas canvas,
+    int node,
+    double x,
+    double y,
+    ui.Rect area,
+    _Context active,
+  ) {
+    final items = _engine.store.paintItems[node];
+    if (items == null) return;
+    final runs = _engine.store.runs[node];
+    final boxes = [
+      for (final item in items)
+        if (item >= 0)
+          item
+        else if (runs?[-1 - item] case final run?)
+          ...run.atomics,
+    ];
+    if (boxes.isEmpty) return;
+    final engine = _engine;
+    final sums = switch (engine.writing.inUse) {
+      true => engine.mirrorSums(node),
+      false => (block: null, lines: null),
+    };
+    final mirrors = sums.block != null || sums.lines != null;
+    if (mirrors) _mirror(canvas, sums.block, sums.lines, x, y);
+    for (final box in boxes) {
+      _paintBox(canvas, box, x, y, area, active, inFlow: true);
+    }
+    if (mirrors) canvas.restore();
+  }
+
+  /// Paints the children of [node], mirrored as its writing mode asks.
+  void _paintMirrored(
+    ui.Canvas canvas,
+    int node,
+    double x,
+    double y,
+    ui.Rect area,
+    _Context active,
+  ) {
+    final engine = _engine;
+    final sums = switch (engine.writing.inUse) {
+      true => engine.mirrorSums(node),
+      false => (block: null, lines: null),
+    };
+    final mirrors = sums.block != null || sums.lines != null;
+    if (mirrors) _mirror(canvas, sums.block, sums.lines, x, y);
+    _paintChildren(canvas, node, x, y, area, active);
+    if (mirrors) canvas.restore();
   }
 
   bool _clipsToText(ComputedStyle style) {
