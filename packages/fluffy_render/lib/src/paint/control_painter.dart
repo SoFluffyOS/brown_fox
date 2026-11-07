@@ -156,9 +156,105 @@ final class ControlPainter {
     }
   }
 
+  /// The corners Chrome's theme gives a button it draws.
+  static const double nativeButtonRadius = 3;
+
+  /// Whether [node] is a button whose face and border the user agent gave
+  /// it, which Chrome's theme draws as a rounded thin line. A page that
+  /// sets its background, a background image ([hasImages]), its border or
+  /// its corners ([cornered]) has it drawn by its CSS instead, as Chrome
+  /// tells a styled control apart.
+  bool drawsNativeButton(
+    int node,
+    ComputedStyle style, {
+    required bool hasImages,
+    required bool cornered,
+  }) {
+    if (hasImages || cornered) return false;
+    if (style.keywordOf(Prop.appearance) == Kw.none) return false;
+    final arena = engine.arena;
+    final button = switch (arena.tagAtom[node]) {
+      Atoms.button => true,
+      Atoms.input => switch ((arena.attribute(node, Atoms.typeAttr) ?? '')
+          .toLowerCase()) {
+        'submit' || 'button' || 'reset' => true,
+        _ => false,
+      },
+      _ => false,
+    };
+    if (!button) return false;
+    if (!_nativeButtonFaces.contains(style.backgroundColor)) return false;
+    final color = style.numberOf(Prop.borderTopColor).toInt();
+    if (!_nativeButtonBorders.contains(color)) return false;
+    for (final (widthProp, colorProp, styleProp) in _sides) {
+      final same =
+          style.pxOf(widthProp) == 2 &&
+          style.numberOf(colorProp).toInt() == color &&
+          style.keywordOf(styleProp) == Kw.outset;
+      if (!same) return false;
+    }
+    return true;
+  }
+
+  /// Whether [node] is an input of a kind other than a text field or a
+  /// button, as a date, whose field and 2px inset border the user agent
+  /// gave it, which Chrome's theme draws as a thin line; a page that gives
+  /// it a background image, a shadow or corners ([decorated]) has it drawn
+  /// by its CSS.
+  bool drawsNativeInputLine(
+    int node,
+    ComputedStyle style, {
+    required bool decorated,
+  }) {
+    if (decorated) return false;
+    if (style.keywordOf(Prop.appearance) == Kw.none) return false;
+    if (engine.arena.tagAtom[node] != Atoms.input) return false;
+    if (_fields.isTextField(node)) return false;
+    if (!_nativeBackgrounds.contains(style.backgroundColor)) return false;
+    final color = style.numberOf(Prop.borderTopColor).toInt();
+    if (!_nativeBorders.contains(color)) return false;
+    for (final (widthProp, colorProp, styleProp) in _sides) {
+      final same =
+          style.pxOf(widthProp) == 2 &&
+          style.numberOf(colorProp).toInt() == color &&
+          style.keywordOf(styleProp) == Kw.inset;
+      if (!same) return false;
+    }
+    return true;
+  }
+
+  static const _sides = [
+    (Prop.borderTopWidth, Prop.borderTopColor, Prop.borderTopStyle),
+    (Prop.borderRightWidth, Prop.borderRightColor, Prop.borderRightStyle),
+    (Prop.borderBottomWidth, Prop.borderBottomColor, Prop.borderBottomStyle),
+    (Prop.borderLeftWidth, Prop.borderLeftColor, Prop.borderLeftStyle),
+  ];
+
+  /// The faces and borders of the user-agent sheet's buttons, light and
+  /// dark, enabled and disabled.
+  static const Set<int> _nativeButtonFaces = {
+    0xFFEFEFEF,
+    0xFF6B6B6B,
+    0x4DEFEFEF,
+    0x4D6B6B6B,
+  };
+  static const Set<int> _nativeButtonBorders = {
+    0xFF767676,
+    0xFF6B6B6B,
+    0x4D767676,
+    0x4D6B6B6B,
+  };
+
   /// Whether [node] is a text field, text area or select whose border and
-  /// field the user agent gave it, which Chrome's theme draws itself.
-  bool drawsNativeField(int node, ComputedStyle style) {
+  /// field the user agent gave it, which Chrome's theme draws itself. A
+  /// text field or text area the page gives a background image, a shadow
+  /// or corners ([decorated]) is drawn by its CSS, as Chrome draws a
+  /// styled control.
+  bool drawsNativeField(
+    int node,
+    ComputedStyle style, {
+    bool decorated = false,
+  }) {
     if (style.keywordOf(Prop.appearance) == Kw.none) return false;
     final tag = engine.arena.tagAtom[node];
     final field = switch (tag) {
@@ -168,6 +264,7 @@ final class ControlPainter {
       _ => false,
     };
     if (!field) return false;
+    if (decorated && tag != Atoms.select) return false;
     final backgrounds = switch (tag) {
       Atoms.select => _nativeSelectBackgrounds,
       _ => _nativeBackgrounds,
@@ -181,11 +278,7 @@ final class ControlPainter {
         _nativeBorders.contains(color) &&
         (lineStyle == Kw.inset || lineStyle == Kw.solid);
     if (!native) return false;
-    for (final (widthProp, colorProp, styleProp) in const [
-      (Prop.borderRightWidth, Prop.borderRightColor, Prop.borderRightStyle),
-      (Prop.borderBottomWidth, Prop.borderBottomColor, Prop.borderBottomStyle),
-      (Prop.borderLeftWidth, Prop.borderLeftColor, Prop.borderLeftStyle),
-    ]) {
+    for (final (widthProp, colorProp, styleProp) in _sides.skip(1)) {
       final same =
           style.pxOf(widthProp) == width &&
           style.numberOf(colorProp).toInt() == color &&

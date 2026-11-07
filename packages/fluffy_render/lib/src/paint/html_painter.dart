@@ -632,24 +632,46 @@ final class HtmlPainter {
 
   /// Draws the border of a box: its `border-image` once the image is there,
   /// the plain border before that or when there is none.
-  /// The colours Chrome's theme draws [node] in instead of its own, when
-  /// it is a button in the look the user-agent sheet gives it that is
-  /// disabled or that the mouse holds down; `null` for any other box.
-  Map<int, int>? _buttonTheme(int node, ComputedStyle style) {
+  /// The border box [box] of [node] as it is drawn, with the corners
+  /// Chrome's theme gives a button it draws; whether it is such a button;
+  /// and whether the page gave the text field or button a background
+  /// image, a shadow or corners, which have Chrome draw it by its CSS.
+  (ui.RRect, bool, bool) _controlBox(
+    int node,
+    ComputedStyle style,
+    ui.RRect box,
+  ) {
+    final control = switch (_engine.arena.tagAtom[node]) {
+      Atoms.input || Atoms.button || Atoms.textarea => true,
+      _ => false,
+    };
+    if (!control) return (box, false, false);
+    final cornered = !box.isRect;
+    final hasImages = _backgrounds.hasImages(style);
+    final decorated = cornered || hasImages || _shadows.hasShadow(style);
+    final nativeButton = _controls.drawsNativeButton(
+      node,
+      style,
+      hasImages: hasImages,
+      cornered: cornered,
+    );
+    if (!nativeButton) return (box, false, decorated);
+    final shaped = ui.RRect.fromRectAndRadius(
+      box.outerRect,
+      const ui.Radius.circular(ControlPainter.nativeButtonRadius),
+    );
+    return (shaped, true, decorated);
+  }
+
+  /// The colours Chrome's theme draws [node], a button it draws
+  /// ([nativeButton]), in instead of its own while it is disabled or the
+  /// mouse holds it down; `null` for any other box.
+  Map<int, int>? _buttonTheme(int node, {required bool nativeButton}) {
+    if (!nativeButton) return null;
     final arena = _engine.arena;
     final disabled = arena.hasAttribute(node, Atoms.disabled);
     final pressed = arena.stateFlags[node] & StateFlags.active != 0;
     if (!disabled && !pressed) return null;
-    final button = switch (arena.tagAtom[node]) {
-      Atoms.button => true,
-      Atoms.input => switch ((arena.attribute(node, Atoms.typeAttr) ?? '')
-          .toLowerCase()) {
-        'submit' || 'button' || 'reset' => true,
-        _ => false,
-      },
-      _ => false,
-    };
-    if (!button || !ControlMetrics.isNativeButton(style)) return null;
     return switch (disabled) {
       true => BoxDecorationPainter.disabledColors,
       false => BoxDecorationPainter.pressedColors,
@@ -660,6 +682,7 @@ final class HtmlPainter {
     ui.Canvas canvas,
     ComputedStyle style,
     ui.RRect box, {
+    bool nativeLine = false,
     Map<int, int>? themed,
   }) {
     if (_borderImages.urlOf(style) case final source?) {
@@ -676,6 +699,7 @@ final class HtmlPainter {
       style,
       box,
       scale: _engine.deviceScale,
+      nativeLine: nativeLine,
       themed: themed,
     );
   }
@@ -950,7 +974,12 @@ final class HtmlPainter {
     final (captionAbove, captionBelow) = store.captionRoom[node] ?? (0.0, 0.0);
     final boxY = y + captionAbove;
     final boxHeight = height - captionAbove - captionBelow;
-    final rounded = _decoration.roundedBox(style, x, boxY, width, boxHeight);
+    final (rounded, nativeButton, decorated) = _controlBox(
+      node,
+      style,
+      _decoration.roundedBox(style, x, boxY, width, boxHeight),
+    );
+    final themed = _buttonTheme(node, nativeButton: nativeButton);
     final propagated = _backgroundPropagated(node);
     // `background-clip: text` shows the background only where the text is:
     // the background goes into a layer, and the text cuts it out.
@@ -961,7 +990,9 @@ final class HtmlPainter {
         ui.Paint(),
       );
     }
-    final nativeField = visibleBox && _controls.drawsNativeField(node, style);
+    final nativeField =
+        visibleBox &&
+        _controls.drawsNativeField(node, style, decorated: decorated);
     if (nativeField) {
       _shadows.paintOuter(canvas, style, rounded);
       _controls.paintNativeField(canvas, node, style, rounded.outerRect);
@@ -977,7 +1008,7 @@ final class HtmlPainter {
           canvas,
           style,
           rounded,
-          themed: _buttonTheme(node, style),
+          themed: themed,
         );
         if (_backgrounds.hasImages(style)) {
           final box = BoxMetrics(style, width, engine.units);
@@ -1006,7 +1037,10 @@ final class HtmlPainter {
         canvas,
         style,
         rounded,
-        themed: _buttonTheme(node, style),
+        nativeLine:
+            nativeButton ||
+            _controls.drawsNativeInputLine(node, style, decorated: decorated),
+        themed: themed,
       );
       // A marker outside the box is cut away by the box's own clip, as in
       // a browser, where a list item that hides its overflow shows none.

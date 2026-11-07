@@ -57,6 +57,63 @@ void main() {
       expect(px.at(1, 10), 0xFFEFEFEF);
     });
 
+    test('a button whose background the page sets draws its user-agent '
+        'border as a square outset border, as Chrome draws a styled '
+        'control', () async {
+      for (final css in [
+        'background:#fdffe3',
+        'background-color:#efefef;background-image:linear-gradient(#fdffe3,#fdffe3)',
+      ]) {
+        final px = await render(
+          '<button style="width:40px;height:20px;margin:0;$css"></button>',
+          css: 'body { margin: 0 }',
+        );
+        final left = px.at(0, 10);
+        expect(left, px.at(1, 10), reason: css);
+        expect((left >> 16) & 0xFF, greaterThan(0xB0), reason: css);
+        expect((px.at(39, 10) >> 16) & 0xFF, lessThan(0x40), reason: css);
+        expect(px.at(0, 0), isNot(0xFFFFFFFF), reason: css);
+        expect(px.at(5, 10), 0xFFFDFFE3, reason: css);
+      }
+    });
+
+    test('a button with corners of its own draws its user-agent border as '
+        'an outset border', () async {
+      final px = await render(
+        '<button style="width:40px;height:20px;margin:0;'
+        'border-radius:4px"></button>',
+        css: 'body { margin: 0 }',
+      );
+      expect((px.at(0, 10) >> 16) & 0xFF, greaterThan(0xB0));
+      expect((px.at(39, 10) >> 16) & 0xFF, lessThan(0x40));
+    });
+
+    test('a native button keeps its rounded thin line', () async {
+      final px = await render(
+        '<button style="width:40px;height:20px;margin:0"></button>',
+        css: 'body { margin: 0 }',
+      );
+      expect(px.at(0, 0), isNot(0xFF767676));
+      expect(px.at(39, 10), 0xFF767676);
+    });
+
+    test('a text field whose background, corners or shadow the page sets '
+        'draws its user-agent border as an inset border', () async {
+      for (final css in [
+        'background:#fdffe3',
+        'border-radius:4px',
+        'box-shadow:0 0 0 1px #ffffff',
+      ]) {
+        final px = await render(
+          '<input style="width:40px;height:16px;margin:0;padding:0;$css">',
+          css: 'body { margin: 0 }',
+        );
+        expect(px.at(0, 10), px.at(1, 10), reason: css);
+        expect((px.at(0, 10) >> 16) & 0xFF, lessThan(0x40), reason: css);
+        expect((px.at(43, 10) >> 16) & 0xFF, greaterThan(0xB0), reason: css);
+      }
+    });
+
     test('a background fills its box', () async {
       final px = await render(
         '<div style="margin:10px 20px;width:50px;height:30px;background:#ff0000"></div>',

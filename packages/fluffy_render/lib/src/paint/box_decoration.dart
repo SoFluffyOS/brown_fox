@@ -135,16 +135,6 @@ final class BoxDecorationPainter {
     _width(style, Prop.borderBottomWidth),
   );
 
-  /// The borders the user-agent sheet gives buttons and fields, light and
-  /// dark, enabled and disabled, which Chrome's theme draws as a thin line.
-  static const Set<int> _nativeColors = {
-    0xFF767676,
-    0x4D767676,
-    0xFF6B6B6B,
-    0x4D6B6B6B,
-    0xFF858585,
-  };
-
   /// The face and border colours of a native button, light and dark, and
   /// those Chrome's theme draws while it is pressed.
   static const Map<int, int> pressedColors = {
@@ -163,12 +153,14 @@ final class BoxDecorationPainter {
   };
 
   /// Draws the border of [style] round [box], on a device [scale] pixels to
-  /// the pixel; a native button's line in the colour [themed] maps it to.
+  /// the pixel. The 2px user-agent border of a control Chrome's theme draws
+  /// ([nativeLine]) is a thin line, in the colour [themed] maps it to.
   void paintBorders(
     ui.Canvas canvas,
     ComputedStyle style,
     ui.RRect box, {
     double scale = 1,
+    bool nativeLine = false,
     Map<int, int>? themed,
   }) {
     final top = _width(style, Prop.borderTopWidth);
@@ -189,16 +181,9 @@ final class BoxDecorationPainter {
       style.numberOf(Prop.borderLeftColor).toInt(),
     ];
     final widths = [top, right, bottom, left];
-    final nativeColor = _nativeColors.contains(colors[0]);
-    final native =
-        nativeColor &&
-        widths.every((value) => value == 2) &&
-        colors.every((value) => value == colors[0]) &&
-        (styles.every((value) => value == Kw.outset) ||
-            styles.every((value) => value == Kw.inset));
-    // The user-agent border of a button or text field takes 2px, as in
-    // Chrome, which draws it as a thin grey line, fainter when disabled.
-    if (native) {
+    // The user-agent border of a button or field takes 2px, as in Chrome,
+    // which draws it as a thin grey line, fainter when disabled.
+    if (nativeLine) {
       box = snapToScreen(box);
       _fill.color = ui.Color(themed?[colors[0]] ?? colors[0]);
       canvas.drawDRRect(box, box.deflate(1), _fill);

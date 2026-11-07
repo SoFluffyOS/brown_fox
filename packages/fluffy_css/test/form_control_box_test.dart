@@ -33,6 +33,10 @@ void main() {
       expect(style.pxOf(Prop.borderLeftWidth), 2, reason: id);
     }
     expect(doc.styleOfId('b').pxOf(Prop.paddingLeft), 6);
+    // Chrome's sheet gives buttons no corners; its theme rounds them.
+    for (final id in ['b', 's']) {
+      expect(doc.styleOfId(id).pxOf(Prop.borderTopLeftRadius), 0, reason: id);
+    }
     expect(doc.styleOfId('t').pxOf(Prop.paddingLeft), 2);
     for (final id in ['c', 'r']) {
       expect(doc.styleOfId(id).pxOf(Prop.borderTopWidth), 0, reason: id);
