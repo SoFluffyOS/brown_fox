@@ -72,6 +72,19 @@ void main() {
       expect(resolver.resolve('Ubuntu').family, 'fx_Ubuntu');
     });
 
+    test('text in another language than the page gets the generic '
+        'families of its own', () {
+      final (resolver, _) = _resolver();
+      expect(
+        resolver.resolve('sans-serif', lang: 'ja').family,
+        'NotoSansCJKJP',
+      );
+      expect(resolver.resolve('serif', lang: 'ja').family, 'NotoSerifCJKJP');
+      expect(resolver.resolve('sans-serif').family, isNot('NotoSansCJKJP'));
+      expect(resolver.localeFor('ja')?.languageCode, 'ja');
+      expect(resolver.localeFor(null), isNull);
+    });
+
     test('Japanese pages get the CJK fonts for generic families', () {
       final (resolver, _) = _resolver(lang: 'ja');
       expect(resolver.resolve('sans-serif').family, 'NotoSansCJKJP');
@@ -147,6 +160,14 @@ void main() {
       final (resolver, _) = _resolver(lang: 'ar');
       resolver.prepareText('ქართული', 'Liberation Sans');
       expect(resolver.resolve('Liberation Sans').fallbacks, ['DejaVuSans']);
+    });
+
+    test("follow the text's own language over the document's", () {
+      final (resolver, _) = _resolver();
+      resolver.prepareText('ქართული', 'Liberation Sans', lang: 'ar');
+      expect(resolver.resolve('Liberation Sans', lang: 'ar').fallbacks, [
+        'DejaVuSans',
+      ]);
     });
 
     test('emoji go to the color emoji font', () {

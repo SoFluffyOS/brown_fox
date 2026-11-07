@@ -727,7 +727,7 @@ final class ParagraphScript {
     // Chrome falls back to, loaded before the paragraph is built.
     final fonts = _styles.fonts;
     if (fonts.platform != null) {
-      fonts.prepareText(text, _styles.familyList(_fontStyle));
+      _styles.prepareText(text, _fontStyle);
       if (text.isNotEmpty) _pieces.add((_end, text, _fontStyle));
     }
     _record(_text, text, text.hashCode);

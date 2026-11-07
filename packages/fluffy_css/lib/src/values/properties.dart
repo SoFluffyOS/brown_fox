@@ -494,7 +494,12 @@ abstract final class Prop {
   /// `quotes`: the marks `open-quote` and `close-quote` write, as written.
   static const int quotes = 239;
 
-  static const int count = 240;
+  /// `-webkit-locale`: the language of the text, `auto` or a quoted tag,
+  /// which an element's `lang` attribute gives it; it picks the fonts of
+  /// generic families and fallback, and how text is shaped.
+  static const int webkitLocale = 240;
+
+  static const int count = 241;
 }
 
 abstract final class PropertyTable {
@@ -2695,6 +2700,14 @@ abstract final class PropertyTable {
     ),
     PropertyInfo(
       'quotes',
+      Grammar.raw,
+      inherited: true,
+      affectsLayout: true,
+      initial: CssValue.keyword(Kw.auto),
+      keywords: null,
+    ),
+    PropertyInfo(
+      '-webkit-locale',
       Grammar.raw,
       inherited: true,
       affectsLayout: true,

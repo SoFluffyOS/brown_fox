@@ -162,24 +162,49 @@ final class FontResolver {
 
   final Map<String, ResolvedFont> _cache = {};
 
-  /// Resolves a raw family list like `"Helvetica Neue", Arial, sans-serif`.
-  ResolvedFont resolve(String? cssList) {
-    if (cssList == null || cssList.isEmpty) {
-      return _cache.putIfAbsent('', () => _build(''));
-    }
-    return _cache.putIfAbsent(cssList, () => _build(cssList));
+  /// Resolves a raw family list like `"Helvetica Neue", Arial, sans-serif`
+  /// for text in [lang], the document's language when `null`.
+  ResolvedFont resolve(String? cssList, {String? lang}) {
+    final list = cssList ?? '';
+    final language = _languageOf(lang);
+    final key = _keyOf(list, lang);
+    if (_cache[key] case final known?) return known;
+    return _cache[key] = _build(list, language);
   }
 
   /// The first family [resolve] gives [cssList], found without loading
   /// the families after it, which text in the list may never draw with: a
   /// measure of the first font alone, as the `0` that `ch` stands for, is
   /// taken in its [ResolvedFont.metricsFamily]. Its fallbacks are empty.
-  ResolvedFont primary(String? cssList) {
-    if (_cache[cssList ?? ''] case final known?) return known;
-    return _build(cssList ?? '', firstOnly: true);
+  ResolvedFont primary(String? cssList, {String? lang}) {
+    if (_cache[_keyOf(cssList ?? '', lang)] case final known?) return known;
+    return _build(cssList ?? '', _languageOf(lang), firstOnly: true);
   }
 
-  ResolvedFont _build(String cssList, {bool firstOnly = false}) {
+  static String _keyOf(String cssList, String? lang) => switch (lang) {
+    null => cssList,
+    final language => '$language\u0000$cssList',
+  };
+
+  /// [lang], or the document's language when `null`; a language seen for
+  /// the first time starts the platform learning what its text needs.
+  String _languageOf(String? lang) {
+    if (lang == null) return this.lang;
+    if (_prepared.add(lang)) _choices?.fonts.catalog.prepare(lang);
+    return lang;
+  }
+
+  final Set<String> _prepared = {};
+
+  /// The locale text in [lang] is shaped in, the document's when `null`.
+  ui.Locale? localeFor(String? lang) => switch (lang) {
+    null => _locale,
+    final language => _locales[language] ??= _localeOf(language),
+  };
+
+  final Map<String, ui.Locale?> _locales = {};
+
+  ResolvedFont _build(String cssList, String lang, {bool firstOnly = false}) {
     final names = <String>[];
     var blocked = false;
     var decided = false;
@@ -194,7 +219,11 @@ final class FontResolver {
       if (name.isEmpty) continue;
       // The families after the first that loads are loaded as characters of
       // a text need them (see [prepareText]).
-      final mapped = _map(name, lazily: names.any((name) => name.isNotEmpty));
+      final mapped = _map(
+        name,
+        lang,
+        lazily: names.any((name) => name.isNotEmpty),
+      );
       names.add(mapped);
       if (mapped.isNotEmpty) firstOwn ??= mapped;
       final lower = name.toLowerCase();
@@ -214,12 +243,12 @@ final class FontResolver {
     final ownFirst = real.isEmpty || real.first == firstOwn;
     final metricsFamily = switch (ownFirst) {
       true => null,
-      false => firstOwn ?? _standard(),
+      false => firstOwn ?? _standard(lang),
     };
     if (firstOnly) {
       return ResolvedFont(
         switch (real.isEmpty) {
-          true => _standard(),
+          true => _standard(lang),
           false => metricsFamily ?? real.first,
         },
         const [],
@@ -227,9 +256,9 @@ final class FontResolver {
         isWebFont: isWebFont,
       );
     }
-    final platformFallbacks = _platformFallbacks();
+    final platformFallbacks = _platformFallbacks(lang);
     if (real.isEmpty) {
-      return ResolvedFont(_standard(), [
+      return ResolvedFont(_standard(lang), [
         ...fallbacks,
         ...platformFallbacks,
       ], blocked: blocked);
@@ -245,11 +274,11 @@ final class FontResolver {
 
   /// The family of a list none of whose names the system has: the
   /// browser's standard font.
-  String _standard() {
+  String _standard(String lang) {
     final choices = _choices;
-    if (choices == null) return _map('serif');
+    if (choices == null) return _map('serif', lang);
     final family = choices.fonts.catalog.genericFamily('standard', lang);
-    if (family == null) return _map('serif');
+    if (family == null) return _map('serif', lang);
     return choices.use(family);
   }
 
@@ -272,6 +301,7 @@ final class FontResolver {
     fonts.catalog
       ..addListener(_platformChanged)
       ..prepare(lang);
+    _prepared.forEach(fonts.catalog.prepare);
     _changed();
   }
 
@@ -348,20 +378,23 @@ final class FontResolver {
     _changed();
   }
 
-  List<String> _platformFallbacks() => _choices?.fallbacksFor(lang) ?? const [];
+  List<String> _platformFallbacks(String lang) =>
+      _choices?.fallbacksFor(lang) ?? const [];
 
-  /// Loads the faces that draw the characters of [text] none of the fonts of
-  /// [cssList] has, as Chrome falls back for them, so paragraphs built
-  /// after it draw them as Chrome does. Cheap for text that needs none.
-  void prepareText(String text, String? cssList) {
+  /// Loads the faces that draw the characters of [text] in [lang] none of
+  /// the fonts of [cssList] has, as Chrome falls back for them, so
+  /// paragraphs built after it draw them as Chrome does. Cheap for text
+  /// that needs none.
+  void prepareText(String text, String? cssList, {String? lang}) {
     final choices = _choices;
     if (choices == null) return;
-    final font = resolve(cssList);
+    final font = resolve(cssList, lang: lang);
+    final language = _languageOf(lang);
     final added = choices.prepare(
       text,
       key: cssList ?? '',
-      ownFamilies: _namedOf(font),
-      lang: lang,
+      ownFamilies: _namedOf(font, language),
+      lang: language,
       list: font,
     );
     if (!added) return;
@@ -378,32 +411,35 @@ final class FontResolver {
 
   /// The engine names of the families [cssList] resolves to, without the
   /// faces characters fell back to.
-  Iterable<String> _namedFamilies(String? cssList) sync* {
-    final font = resolve(cssList);
+  Iterable<String> _namedFamilies(String? cssList, String? lang) sync* {
+    final font = resolve(cssList, lang: lang);
     if (font.family case final family?) yield family;
-    final named = font.fallbacks.length - _platformFallbacks().length;
+    final named =
+        font.fallbacks.length - _platformFallbacks(_languageOf(lang)).length;
     yield* font.fallbacks.take(named);
   }
 
   /// The engine names of the families [font] names, its first first.
   final Expando<List<String>> _named = Expando();
 
-  List<String> _namedOf(ResolvedFont font) => _named[font] ??= [
+  List<String> _namedOf(ResolvedFont font, String lang) => _named[font] ??= [
     ?font.family,
-    ...font.fallbacks.take(font.fallbacks.length - _platformFallbacks().length),
+    ...font.fallbacks.take(
+      font.fallbacks.length - _platformFallbacks(lang).length,
+    ),
   ];
 
   /// What [cssList] resolves to for emoji: the families it names, then the
   /// faces emoji fell back to ahead of the other fallbacks, as Chrome looks
   /// for an emoji in the color emoji font before the fonts of other text.
   /// `null` when no emoji fell back.
-  ResolvedFont? resolveEmoji(String? cssList) {
+  ResolvedFont? resolveEmoji(String? cssList, {String? lang}) {
     final choices = _choices;
     if (choices == null) return null;
-    final platformFallbacks = _platformFallbacks();
+    final platformFallbacks = _platformFallbacks(_languageOf(lang));
     final reordered = choices.emojiFirst(platformFallbacks);
     if (reordered == null) return null;
-    final font = resolve(cssList);
+    final font = resolve(cssList, lang: lang);
     final named = (font.fallbacks.length - platformFallbacks.length).clamp(
       0,
       font.fallbacks.length,
@@ -417,13 +453,17 @@ final class FontResolver {
   /// The stretches of [text], in the fonts of [cssList], that Chrome draws
   /// with another face than the font list of [resolve] gives them, each
   /// with that face's engine name (see [PlatformFontChoices.hintedFaces]).
-  List<(int, int, String)> hintedFaces(String text, String? cssList) {
+  List<(int, int, String)> hintedFaces(
+    String text,
+    String? cssList, {
+    String? lang,
+  }) {
     final choices = _choices;
     if (choices == null) return const [];
     final (stretches, added) = choices.hintedFaces(
       text,
-      ownFamilies: _namedFamilies(cssList),
-      lang: lang,
+      ownFamilies: _namedFamilies(cssList, lang),
+      lang: _languageOf(lang),
     );
     if (added) {
       fallbackVersion++;
@@ -435,9 +475,9 @@ final class FontResolver {
   /// What [cssList] resolves to for characters Chrome draws with the face
   /// [face]: the families it names, then [face] ahead of the other faces
   /// characters fell back to.
-  ResolvedFont resolveFaced(String? cssList, String face) {
-    final font = resolve(cssList);
-    final platformFallbacks = _platformFallbacks();
+  ResolvedFont resolveFaced(String? cssList, String face, {String? lang}) {
+    final font = resolve(cssList, lang: lang);
+    final platformFallbacks = _platformFallbacks(_languageOf(lang));
     final named = (font.fallbacks.length - platformFallbacks.length).clamp(
       0,
       font.fallbacks.length,
@@ -450,9 +490,9 @@ final class FontResolver {
     ], blocked: font.blocked);
   }
 
-  String _map(String name, {bool lazily = false}) {
+  String _map(String name, String lang, {bool lazily = false}) {
     if (_choices case final choices?) {
-      return _mapPlatform(choices, name, lazily: lazily);
+      return _mapPlatform(choices, name, lang, lazily: lazily);
     }
     final lower = name.toLowerCase();
     final mapped = _generic(name);
@@ -472,7 +512,8 @@ final class FontResolver {
 
   String _mapPlatform(
     PlatformFontChoices choices,
-    String name, {
+    String name,
+    String lang, {
     required bool lazily,
   }) {
     final catalog = choices.fonts.catalog;

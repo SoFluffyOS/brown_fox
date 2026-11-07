@@ -103,4 +103,22 @@ void main() {
     expect(plain.color, blue.color);
     expect(auto.color, red.color);
   });
+
+  test('lang gives the language its text is in, inherited, as Chrome maps '
+      'it to -webkit-locale', () {
+    String localeOf(String html) {
+      final document = StyledDocument(html);
+      return switch (document.styleOfId('t').rawAtom(Prop.webkitLocale)) {
+        < 0 => 'auto',
+        final atom => document.arena.atoms.resolve(atom),
+      };
+    }
+
+    expect(
+      localeOf('<div lang="ja-JP"><p><span id="t">x</span></p></div>'),
+      '"ja-JP"',
+    );
+    expect(localeOf('<div lang="ko"><p id="t" lang="">x</p></div>'), 'auto');
+    expect(localeOf('<p id="t">x</p>'), 'auto');
+  });
 }

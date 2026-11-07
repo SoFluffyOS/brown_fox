@@ -50,7 +50,7 @@ final class UprightStyles {
   /// The paragraph style of a column of upright glyphs in [style], one a
   /// line, each line [advance] tall.
   ui.ParagraphStyle column(ComputedStyle style, double advance) {
-    final family = _builder.fonts.resolve(_builder.familyList(style)).family;
+    final family = _builder.fontOf(style).family;
     final size = style.fontSize;
     return ui.ParagraphStyle(
       textAlign: ui.TextAlign.center,
@@ -80,8 +80,7 @@ final class UprightStyles {
   }
 
   bool _cjk(ComputedStyle style) {
-    final family =
-        _builder.fonts.resolve(_builder.familyList(style)).family ?? '';
+    final family = _builder.fontOf(style).family ?? '';
     return _cjkFamilies[family] ??= _namesCjk(family.toLowerCase());
   }
 

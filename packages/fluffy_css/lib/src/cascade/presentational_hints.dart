@@ -31,6 +31,7 @@ final class PresentationalHints {
       _tfoot = atoms.intern('tfoot'),
       _caption = atoms.intern('caption'),
       _dir = atoms.intern('dir'),
+      _lang = atoms.intern('lang'),
       _bdi = atoms.intern('bdi'),
       _bdo = atoms.intern('bdo'),
       _svg = atoms.intern('svg'),
@@ -162,6 +163,7 @@ final class PresentationalHints {
   final int _tfoot;
   final int _caption;
   final int _dir;
+  final int _lang;
   final int _bdi;
   final int _bdo;
   final int _svg;
@@ -253,6 +255,7 @@ final class PresentationalHints {
     }
     final out = StringBuffer();
     _direction(arena, node, tag, out);
+    _locale(arena, node, out);
     switch (tag) {
       case Atoms.body:
         _color(arena, node, _bgcolor, 'background-color', out);
@@ -413,6 +416,19 @@ final class PresentationalHints {
       false => 'isolate',
     };
     out.write('direction:$named;unicode-bidi:$isolation;');
+  }
+
+  /// The language a `lang` attribute names, as Chrome maps it to
+  /// `-webkit-locale`: an empty one is no language.
+  void _locale(DocumentArena arena, int node, StringBuffer out) {
+    final value = arena.attribute(node, _lang)?.trim();
+    if (value == null) return;
+    if (value.isEmpty) {
+      out.write('-webkit-locale:auto;');
+      return;
+    }
+    final escaped = value.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '');
+    out.write('-webkit-locale:"$escaped";');
   }
 
   String _auto(DocumentArena arena, int node) =>

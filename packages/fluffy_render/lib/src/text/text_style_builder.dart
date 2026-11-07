@@ -38,7 +38,7 @@ final class TextStyleBuilder {
   final Map<ComputedStyle, CharWidths> _chars = HashMap.identity();
 
   /// The advance of `0` by font list, weight, slant and size.
-  final Map<(int, double, bool, double), double> _zeros = {};
+  final Map<(int, double, bool, double, int), double> _zeros = {};
   final Map<ComputedStyle, ui.TextStyle?> _emoji = HashMap.identity();
   var _fontVersion = 0;
   var _fallbackVersion = 0;
@@ -55,11 +55,11 @@ final class TextStyleBuilder {
   /// The inline boxes of lines, measured as Chrome measures them.
   late final InlineMetrics boxes = InlineMetrics(
     units,
-    (style) => _spacing.emsOf(fonts.resolve(_familyList(style)).metricsFamily),
+    (style) => _spacing.emsOf(fontOf(style).metricsFamily),
     (style, group, sample, face) {
       final font = switch (face) {
-        null => fonts.resolve(_familyList(style)),
-        _ => fonts.resolveFaced(_familyList(style), face),
+        null => fontOf(style),
+        _ => fonts.resolveFaced(_familyList(style), face, lang: langOf(style)),
       };
       return _spacing.emsDrawing(font.family, font.fallbacks, group, sample);
     },
@@ -91,14 +91,14 @@ final class TextStyleBuilder {
   /// fonts of [style] lack, before a text style for it is made.
   void prepareText(String text, ComputedStyle style) {
     if (fonts.platform == null) return;
-    fonts.prepareText(text, _familyList(style));
+    fonts.prepareText(text, _familyList(style), lang: langOf(style));
   }
 
   /// The stretches of [text] in [style] Chrome draws with another face
   /// than the text style of [style] does (see [FontResolver.hintedFaces]).
   List<(int, int, String)> hintedFaces(String text, ComputedStyle style) {
     if (fonts.platform == null) return const [];
-    return fonts.hintedFaces(text, _familyList(style));
+    return fonts.hintedFaces(text, _familyList(style), lang: langOf(style));
   }
 
   /// The style characters of [style] Chrome draws with the face [face] are
@@ -108,7 +108,11 @@ final class TextStyleBuilder {
     _dropStaleStyles();
     final kept = _faced[style] ??= {};
     if (kept[face] case final known?) return known;
-    final faced = fonts.resolveFaced(_familyList(style), face);
+    final faced = fonts.resolveFaced(
+      _familyList(style),
+      face,
+      lang: langOf(style),
+    );
     return kept[face] = ui.TextStyle(
       fontFamily: faced.family,
       fontFamilyFallback: faced.fallbacks,
@@ -126,7 +130,7 @@ final class TextStyleBuilder {
     _dropStaleStyles();
     final kept = _leadingFaced[style] ??= {};
     if (kept[face] case final known?) return known;
-    final font = fonts.resolve(_familyList(style));
+    final font = fontOf(style);
     return kept[face] = ui.TextStyle(
       fontFamily: face,
       fontFamilyFallback: [
@@ -154,7 +158,7 @@ final class TextStyleBuilder {
   final Map<ComputedStyle, double> _loneSpaces = HashMap.identity();
 
   double _loneSpaceExtra(ComputedStyle style) {
-    final sample = switch (fonts.documentLocale?.languageCode) {
+    final sample = switch (fonts.localeFor(langOf(style))?.languageCode) {
       'ko' => '\uD55C',
       'ja' => '\u3042',
       'zh' => '\u4E2D',
@@ -189,7 +193,7 @@ final class TextStyleBuilder {
   ui.TextStyle? cachedEmojiStyle(ComputedStyle style) {
     _dropStaleStyles();
     if (_emoji.containsKey(style)) return _emoji[style];
-    final font = fonts.resolveEmoji(_familyList(style));
+    final font = fonts.resolveEmoji(_familyList(style), lang: langOf(style));
     return _emoji[style] = switch (font) {
       null => null,
       final emoji => ui.TextStyle(
@@ -424,6 +428,7 @@ final class TextStyleBuilder {
     if (_fallbackVersion != fonts.fallbackVersion) _dropFontLists();
     if (_fontVersion == fonts.version) return;
     _fontVersion = fonts.version;
+    _langs.clear();
     _decorated.clear();
     _plain.clear();
     _rooms.clear();
@@ -487,8 +492,7 @@ final class TextStyleBuilder {
     TextShadowPass pass,
     double alpha,
   ) {
-    final hidden =
-        !style.isVisible || fonts.resolve(_familyList(style)).blocked;
+    final hidden = !style.isVisible || fontOf(style).blocked;
     final color = switch (hidden) {
       true => 0,
       false => _faded(shadows.colorIn(style, pass), alpha),
@@ -503,7 +507,7 @@ final class TextStyleBuilder {
   /// over the text style [style] gives, for text in an inline box with
   /// `opacity`: the box is no layer of its own, so its glyphs fade instead.
   ui.TextStyle fadedStyle(ComputedStyle style, double alpha) {
-    final waiting = fonts.resolve(_familyList(style)).blocked;
+    final waiting = fontOf(style).blocked;
     final hidden = !style.isVisible || waiting;
     final color = switch (hidden) {
       true => 0,
@@ -562,7 +566,7 @@ final class TextStyleBuilder {
     List<ui.FontFeature>? fontFeatures,
     bool nativeShadows = false,
   }) {
-    final font = fonts.resolve(_familyList(style));
+    final font = fontOf(style);
     // A shrunken run (small-caps) keeps its natural height: the block's strut
     // sets the line, and a run with the line height scaled up would stand on
     // a different baseline and grow the line.
@@ -616,7 +620,7 @@ final class TextStyleBuilder {
         false => ui.TextLeadingDistribution.even,
       },
       textBaseline: ui.TextBaseline.alphabetic,
-      locale: fonts.documentLocale,
+      locale: fonts.localeFor(langOf(style)),
       // Decorations are drawn apart from the text (see `TextDecorations`).
       decoration: ui.TextDecoration.none,
       decorationColor: ui.Color(
@@ -644,7 +648,7 @@ final class TextStyleBuilder {
   /// another size and height is chosen to land on those two numbers.
   ui.StrutStyle strut(ComputedStyle style, {bool force = false}) {
     _dropStaleStyles();
-    final font = fonts.resolve(_familyList(style));
+    final font = fontOf(style);
     final box = boxes.box(style);
     final ems = _spacing.emsOf(font.family);
     final spread = ems.ascent - ems.descent;
@@ -718,12 +722,18 @@ final class TextStyleBuilder {
     _dropStaleStyles();
     final size = style.fontSize;
     if (size <= 0) return 0;
-    final key = (style.fontFamilyAtom, style.fontWeight, style.isItalic, size);
+    final key = (
+      style.fontFamilyAtom,
+      style.fontWeight,
+      style.isItalic,
+      size,
+      style.rawAtom(Prop.webkitLocale),
+    );
     if (_zeros[key] case final known?) return known;
     if (_zeros.length > 256) _zeros.clear();
     // The first font alone has the `0` Chrome measures; the families after
     // it are left unloaded until text needs them.
-    final font = fonts.primary(_familyList(style));
+    final font = fonts.primary(_familyList(style), lang: langOf(style));
     final zero =
         (ui.ParagraphBuilder(
                 ui.ParagraphStyle(textDirection: ui.TextDirection.ltr),
@@ -742,7 +752,7 @@ final class TextStyleBuilder {
                     false => ui.FontStyle.normal,
                   },
                   fontFamily: font.metricsFamily,
-                  locale: fonts.documentLocale,
+                  locale: fonts.localeFor(langOf(style)),
                 ),
               )
               ..addText('0'))
@@ -786,7 +796,7 @@ final class TextStyleBuilder {
       zero.dispose();
       return (average: width, widest: 0);
     }
-    final widths = switch (fonts.resolve(list).family) {
+    final widths = switch (fonts.resolve(list, lang: langOf(style)).family) {
       final family? => fonts.charWidthsOf(family),
       null => FontCharWidths.fallback,
     };
@@ -795,7 +805,7 @@ final class TextStyleBuilder {
 
   /// The x-height of the font of [style], in pixels.
   double xHeight(ComputedStyle style) {
-    final family = fonts.resolve(_familyList(style)).family;
+    final family = fontOf(style).family;
     final ems = switch (family) {
       null => FontXHeight.fallback,
       final name => fonts.xHeightOf(name),
@@ -824,7 +834,7 @@ final class TextStyleBuilder {
   /// The underline thickness the font of [style] gives, in ems, or `null`
   /// when it gives none.
   double? underlineThicknessOf(ComputedStyle style) =>
-      switch (fonts.resolve(_familyList(style)).family) {
+      switch (fontOf(style).family) {
         final family? => fonts.underlineOf(family),
         null => null,
       };
@@ -865,6 +875,36 @@ final class TextStyleBuilder {
 
   /// The comma-separated families of [style], or `null` for none.
   String? familyList(ComputedStyle style) => _familyList(style);
+
+  /// The font list of [style] resolved for its language.
+  ResolvedFont fontOf(ComputedStyle style) =>
+      fonts.resolve(_familyList(style), lang: langOf(style));
+
+  /// The language of [style]'s text when it is not the document's, as its
+  /// `lang` attribute or an ancestor's gives it, lower-case: generic
+  /// families, fallback and shaping follow it. `null` for the document's.
+  String? langOf(ComputedStyle style) {
+    final atom = style.rawAtom(Prop.webkitLocale);
+    if (atom < 0) return null;
+    if (_langs[atom] case final known?) return known.$1;
+    final raw = atoms.resolve(atom).trim();
+    final unquoted = switch (raw.length >= 2 &&
+        (raw.startsWith('"') || raw.startsWith("'"))) {
+      true => raw.substring(1, raw.length - 1),
+      false => raw,
+    };
+    final tag = unquoted.toLowerCase().replaceAll('_', '-');
+    final lang = switch (tag.isEmpty ||
+        tag == 'auto' ||
+        tag == fonts.documentLang) {
+      true => null,
+      false => tag,
+    };
+    _langs[atom] = (lang,);
+    return lang;
+  }
+
+  final Map<int, (String?,)> _langs = {};
 
   String? _familyList(ComputedStyle style) {
     final atom = style.fontFamilyAtom;
