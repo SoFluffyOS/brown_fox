@@ -48,6 +48,23 @@ void main() {
     expect(image.width, 50);
   });
 
+  test('the alt text of a picture in a link is underlined as the link '
+      'text is, under its spaces too', () async {
+    final document = _page(
+      '<!doctype html><a href="x" style="color:#0000ff">'
+      '<img id="i" alt="a b" src="x"></a>',
+    );
+    final pixels = await renderPixels(document, width: 300, height: 200);
+    final box = document.layout.borderBoxInDocument(document.byId('i'));
+    // The space after the icon and the first letter.
+    final x = (box.right - 15).round();
+    final blue = [
+      for (var y = 0; y < box.bottom.ceil() + 4; y++)
+        if (pixels.at(x, y) & 0xFFFFFF == 0x0000FF) y,
+    ];
+    expect(blue, isNotEmpty);
+  });
+
   test("the alt text's lines stand a line height apart in the screen's "
       'pixels, as Chrome stacks them', () {
     final document = _page(
