@@ -220,6 +220,44 @@ void main() {
       expect(engine.isBlockTag(arena.tagAtom[plain]), isTrue);
     });
 
+    test('a rule for every element that stops its animations keeps none '
+        'from waiting', () {
+      // As github.com/pricing's sheet stops every animation for readers who
+      // ask for less motion.
+      const sheets = [
+        '@media (prefers-reduced-motion: reduce) { *, :before, :after { '
+            'scroll-behavior: auto !important; transition: none !important; '
+            'animation: none !important } }',
+        '* { animation-name: none, none }',
+      ];
+      for (final sheet in sheets) {
+        final rows = [
+          for (var index = 0; index < 900; index++) '<p>$index</p>',
+        ].join();
+        final arena = DocumentArena(AtomTable());
+        HtmlParser(
+          arena,
+        ).parse(StringSourceText('<html><body>$rows<p id="last">end</p>'));
+        final engine = StyleEngine(arena)
+          ..styleOnDemand = true
+          ..onDemandBudget = 50
+          ..addAuthorSheet('$sheet p { color: red }')
+          ..resolveAll();
+        final last = arena.elementById(arena.atoms.intern('last'));
+        expect(engine.hasStyle(last), isFalse, reason: sheet);
+        expect(engine.waitsUnstyled(last), isTrue, reason: sheet);
+      }
+      // An animation that runs still keeps every element from waiting.
+      final arena = DocumentArena(AtomTable());
+      HtmlParser(arena).parse(const StringSourceText('<p id="last">end</p>'));
+      final engine = StyleEngine(arena)
+        ..styleOnDemand = true
+        ..addAuthorSheet('* { animation: none, spin 1s }')
+        ..resolveAll();
+      final last = arena.elementById(arena.atoms.intern('last'));
+      expect(engine.waitsUnstyled(last), isFalse);
+    });
+
     test('a :host rule a shadow tree brings keeps only the hosts from '
         'waiting', () {
       final rows = [

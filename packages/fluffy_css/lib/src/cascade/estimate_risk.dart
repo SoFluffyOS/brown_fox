@@ -307,22 +307,30 @@ final class RuleReach {
 /// elements; an element none of these rules matches changes neither what
 /// shows nor where, so it can wait unstyled until it scrolls near.
 final class EstimateRisk {
-  EstimateRisk(SelectorMatcher matcher) : _rules = RuleReach(matcher);
+  EstimateRisk(SelectorMatcher matcher)
+    : _rules = RuleReach(matcher),
+      _atoms = matcher.arena.atoms;
 
   /// A risk that reads what [other] filed, as [RuleReach.borrowing] does.
   EstimateRisk.borrowing(EstimateRisk other, SelectorMatcher matcher)
-    : _rules = RuleReach.borrowing(other._rules, matcher);
+    : _rules = RuleReach.borrowing(other._rules, matcher),
+      _atoms = matcher.arena.atoms;
 
   /// What [other] filed, held for engines to come, as [RuleReach.lent].
-  EstimateRisk.lent(EstimateRisk other) : _rules = RuleReach.lent(other._rules);
+  EstimateRisk.lent(EstimateRisk other)
+    : _rules = RuleReach.lent(other._rules),
+      _atoms = other._atoms;
 
   final RuleReach _rules;
+
+  /// The names the sheets' list values were written with.
+  final AtomTable _atoms;
 
   void clear() => _rules.clear();
 
   /// Records [rule] if its declarations set what an estimate reads.
   void addRule(StyleRule rule) {
-    if (_matters(rule.block)) _rules.add(rule.selector);
+    if (_matters(rule.block, _atoms)) _rules.add(rule.selector);
   }
 
   /// Whether every element is at risk, so nothing can wait.
@@ -377,14 +385,14 @@ final class EstimateRisk {
     'all',
   };
 
-  static bool _matters(DeclarationBlock block) =>
-      _known[block] ??= _blockMatters(block);
+  static bool _matters(DeclarationBlock block, AtomTable atoms) =>
+      _known[block] ??= _blockMatters(block, atoms);
 
   /// What [_matters] found per block: a sheet parsed once is read again for
   /// every page that uses it.
   static final Expando<bool> _known = Expando('estimate risk');
 
-  static bool _blockMatters(DeclarationBlock block) {
+  static bool _blockMatters(DeclarationBlock block, AtomTable atoms) {
     for (final declaration in block.declarations) {
       switch (declaration.kind) {
         case DeclarationKind.custom:
@@ -394,7 +402,9 @@ final class EstimateRisk {
           final isMargin = declaration.name.startsWith('margin');
           if (!isMargin || _mayBeNegative(declaration.raw)) return true;
         case DeclarationKind.longhand:
-          if (_longhandMatters(declaration.prop, declaration.value)) {
+          final value = declaration.value;
+          if (_stopsAnimations(declaration.prop, value, atoms)) continue;
+          if (_longhandMatters(declaration.prop, value)) {
             return true;
           }
       }
@@ -412,6 +422,17 @@ final class EstimateRisk {
   }
 
   static final RegExp _customName = RegExp(r'--[\w-]*');
+
+  /// Whether [value] of [prop] is an `animation-name` of `none` alone, as
+  /// a sheet writes to stop every animation for readers who ask for less
+  /// motion: `* { animation: none !important }` on github.com/pricing kept
+  /// every element of the page from waiting unstyled.
+  static bool _stopsAnimations(int prop, CssValue? value, AtomTable atoms) {
+    if (prop != Prop.animationName || value == null) return false;
+    if (value.kind != ValueKind.atom) return false;
+    final names = atoms.resolve(value.number.toInt()).split(',');
+    return names.every((name) => name.trim().toLowerCase() == 'none');
+  }
 
   static bool _longhandMatters(int prop, CssValue? value) {
     if (value == null) return false;
