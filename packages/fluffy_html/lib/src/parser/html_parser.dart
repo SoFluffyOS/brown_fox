@@ -13,7 +13,13 @@ enum _Mode { initial, beforeHead, inHead, afterHead, inBody }
 /// `(sourceStart, sourceLength)` spans, copying no text. Entities decode
 /// lazily when a node's text is read.
 final class HtmlParser {
-  HtmlParser(this.arena);
+  HtmlParser(this.arena)
+    : _kinds = _sharedKinds[arena.atoms] ??= FormattingTags(arena.atoms),
+      _formats = FormattingList(arena);
+
+  /// The tag kinds of each atom table, made once for the parsers of the
+  /// documents that share it.
+  static final Expando<FormattingTags> _sharedKinds = Expando();
 
   final DocumentArena arena;
 
@@ -33,8 +39,8 @@ final class HtmlParser {
   var _styleNodes = <int>[];
   var _scriptNodes = <int>[];
   var _linkNodes = <int>[];
-  late final FormattingTags _kinds = FormattingTags(arena.atoms);
-  late final FormattingList _formats = FormattingList(arena);
+  final FormattingTags _kinds;
+  final FormattingList _formats;
 
   /// Parses [source] into the arena, which should be empty or [DocumentArena.reset].
   HtmlParseResult parse(SourceText source) {
@@ -1111,7 +1117,7 @@ final class HtmlParser {
 
   int _placeForText() {
     _ensureBody();
-    _reopenFormatting();
+    if (!_formats.isEmpty) _reopenFormatting();
     return _fosterParent();
   }
 
@@ -1119,6 +1125,7 @@ final class HtmlParser {
   /// elsewhere it is set in the formatting elements closed early, as text
   /// is.
   int _placeForBlank() {
+    if (_formats.isEmpty) return _stack[_depth - 1];
     if (!TagRules.fostersContent(_tags[_depth - 1])) _reopenFormatting();
     return _stack[_depth - 1];
   }
@@ -1128,6 +1135,7 @@ final class HtmlParser {
   int _placeForElement(int tag) {
     final parent = _placeFor(tag);
     final reopens =
+        !_formats.isEmpty &&
         _mode == _Mode.inBody &&
         _kinds.reopensFormatting(tag) &&
         _reopenFormatting();
@@ -1166,7 +1174,7 @@ final class HtmlParser {
       return;
     }
     _push(node, tag);
-    if (_mode != _Mode.inBody) return;
+    if (_mode != _Mode.inBody || !_kinds.isListed(tag)) return;
     if (_kinds.isFormatting(tag)) _formats.push(node);
     if (_kinds.isMarker(tag)) _formats.pushMarker();
   }
@@ -1256,6 +1264,18 @@ final class HtmlParser {
   /// any other end tag closes.
   bool _adopt(int subject, {required int after, required int before}) {
     final current = _stack[_depth - 1];
+    // Closing the formatting element opened last, nested as it should be.
+    final closesLast =
+        _tags[_depth - 1] == subject &&
+        !_formats.isEmpty &&
+        _formats[_formats.length - 1] == current;
+    if (closesLast) {
+      arena.pendingEnd = after;
+      _closeTop();
+      arena.pendingEnd = -1;
+      _formats.removeAt(_formats.length - 1);
+      return true;
+    }
     final closesCurrent =
         _tags[_depth - 1] == subject && _formats.indexOf(current) < 0;
     if (closesCurrent) {
@@ -1469,7 +1489,7 @@ final class HtmlParser {
   /// formatting opened in it along.
   void _closeTop() {
     _depth--;
-    if (_kinds.isMarker(_tags[_depth]) && !_formats.isEmpty) {
+    if (!_formats.isEmpty && _kinds.isMarker(_tags[_depth])) {
       _formats.clearToMarker();
     }
     arena.closeNode(_stack[_depth]);
