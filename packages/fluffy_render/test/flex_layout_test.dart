@@ -320,6 +320,22 @@ void main() {
     });
   });
 
+  test('a column that wraps at its max-height is as tall as its longest '
+      'line', () {
+    const items =
+        '<div style="height:100px;width:50px"></div>'
+        '<div style="height:100px;width:50px"></div>'
+        '<div style="height:100px;width:50px"></div>';
+    final doc = layoutHtml(
+      '<!DOCTYPE html><div id="a" style="display:flex;flex-direction:column;'
+      'flex-wrap:wrap;max-height:250px;width:300px">$items</div>'
+      '<div id="b" style="display:flex;flex-direction:column;flex-wrap:wrap;'
+      'max-height:250px;min-height:220px;width:300px">$items</div>',
+    );
+    expect(doc.rect('a')[3], 200);
+    expect(doc.rect('b')[3], 220);
+  });
+
   test('an inline-flex box takes its baseline from the first item bottom', () {
     final doc = layoutHtml(
       '<!DOCTYPE html><div id="c"><span style="display:inline-flex;padding-bottom:10px">'

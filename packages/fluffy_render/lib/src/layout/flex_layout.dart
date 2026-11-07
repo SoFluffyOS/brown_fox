@@ -145,6 +145,9 @@ final class FlexLayouter {
   /// Lays out the children of the flex container [node] and returns the
   /// content height. [definiteHeight] is the container's content height when
   /// it is specified.
+  /// The main size of the longest line of the last layout.
+  double _longestLine = 0;
+
   /// [minHeight] and [maxHeight] clamp a content height that is not
   /// specified; the items flex within the clamped height.
   double layout(
@@ -262,6 +265,7 @@ final class FlexLayouter {
       }
       mainTotal = math.max(mainTotal, lineMain);
     }
+    _longestLine = mainTotal;
     _recordBaseline(node, lines, metrics, isRow);
     if (definiteHeight == null) {
       final natural = switch (isRow) {
@@ -277,10 +281,23 @@ final class FlexLayouter {
       // within that height, as if it were set.
       final resized = (clamped - natural).abs() > 0.01;
       if (resized) {
-        return layout(
+        final height = layout(
           node,
           contentWidth,
           clamped,
+          metrics,
+          heightIsClamped: true,
+        );
+        // A column that wraps at its max-height is as tall as its longest
+        // line, as Chrome sizes it, not the height it wrapped at.
+        final longest = math.max(_longestLine, minHeight ?? 0.0);
+        final shrinks =
+            !isRow && wraps && clamped < natural && longest < clamped - 0.01;
+        if (!shrinks) return height;
+        return layout(
+          node,
+          contentWidth,
+          longest,
           metrics,
           heightIsClamped: true,
         );
@@ -588,16 +605,22 @@ final class FlexLayouter {
   /// The border-box width a picture in a row takes from a height it is
   /// given through its ratio, or `null` when it has no ratio or no height
   /// that resolves, a percentage needing the row's [percentHeight].
-  double? _widthFromHeight(_Item item, double? percentHeight) {
-    final style = item.style;
+  double? _widthFromHeight(_Item item, double? percentHeight) =>
+      _widthThroughRatio(item.node, item.style, item.metrics, percentHeight);
+
+  double? _widthThroughRatio(
+    int node,
+    ComputedStyle style,
+    BoxMetrics metrics,
+    double? percentHeight,
+  ) {
     if (style.kindOf(Prop.height) != ValueKind.length) return null;
     final percent = style.percentOf(Prop.height) != 0;
     if (percent && percentHeight == null) return null;
-    final replaced = engine.measureReplaced(item.node, style);
+    final replaced = engine.measureReplaced(node, style);
     if (replaced == null || !replaced.ratio || replaced.height <= 0) {
       return null;
     }
-    final metrics = item.metrics;
     final borderBox = style.boxSizing == Kw.borderBox;
     var height = style.lengthOf(Prop.height, percentHeight ?? 0);
     if (borderBox) height -= metrics.extraHeight;
