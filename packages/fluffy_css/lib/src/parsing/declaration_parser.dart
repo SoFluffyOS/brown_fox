@@ -140,6 +140,8 @@ final class DeclarationParser {
             property == '-webkit-box-decoration-break')) {
       property = property.substring(8);
     }
+    // The legacy spelling's `avoid` is `break-inside: avoid`.
+    if (property == 'page-break-inside') property = 'break-inside';
     property = _logical[property] ?? property;
     var value = raw.trim();
     if (value.isEmpty) return null;

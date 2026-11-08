@@ -257,6 +257,12 @@ abstract final class MultiColumn {
         style.kindOf(Prop.minHeight) == ValueKind.length ||
         style.kindOf(Prop.maxHeight) == ValueKind.length;
     if (sized) return false;
+    // A box asked to stay whole in a column stays whole.
+    final breakInside = style.rawAtom(Prop.breakInside);
+    if (breakInside >= 0) {
+      final keyword = engine.arena.atoms.resolve(breakInside).trim();
+      if (keyword == 'avoid' || keyword == 'avoid-column') return false;
+    }
     return MultiColumn.of(style, engine.width(box)) == null;
   }
 

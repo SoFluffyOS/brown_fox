@@ -513,7 +513,12 @@ abstract final class Prop {
   /// color (`currentcolor`) unless set; it inherits apart from `color`.
   static const int textFillColor = 243;
 
-  static const int count = 244;
+  /// `break-inside`: whether a box may be split between columns or pages,
+  /// `auto`, or `avoid`, `avoid-column`, `avoid-page`, `avoid-region`, as
+  /// written; `page-break-inside` sets it too.
+  static const int breakInside = 244;
+
+  static const int count = 245;
 }
 
 abstract final class PropertyTable {
@@ -2750,6 +2755,14 @@ abstract final class PropertyTable {
       inherited: true,
       affectsLayout: false,
       initial: CssValue.currentColor,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'break-inside',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.keyword(Kw.auto),
       keywords: null,
     ),
   ];
