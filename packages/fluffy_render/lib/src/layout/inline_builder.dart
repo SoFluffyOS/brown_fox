@@ -1707,7 +1707,14 @@ final class InlineBuilder {
     }
     _afterSpace = true;
     final at = _length;
-    _emitSpace(switch (_needsNbsp(_blockStyle.whiteSpace)) {
+    // The space is of the text it came from: one between two elements of
+    // a no-wrap box breaks no more than the text inside them.
+    final owner = _pendingOwner;
+    final whiteSpace = switch (owner == DocumentArena.noNode) {
+      true => _blockStyle.whiteSpace,
+      false => engine.style(owner).whiteSpace,
+    };
+    _emitSpace(switch (_needsNbsp(whiteSpace)) {
       true => '\u00A0',
       false => ' ',
     }, _boxStyle);

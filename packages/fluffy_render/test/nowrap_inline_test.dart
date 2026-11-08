@@ -41,4 +41,20 @@ void main() {
     final text = page.arena.flatFirstChild(page.byId('c'));
     expect(_ltrb(rects.textRects(text, 5, 9).single), [50, 10, 90, 20]);
   });
+
+  test('a space between two elements of a no-wrap box breaks no more than '
+      'one inside them', () {
+    // The space waited for the element after it and was written in the
+    // block's white space, where a line may break: the second `<a>` of
+    // w3.org's `<span style="white-space:nowrap">[ <a>…</a> <a>…</a> ]`
+    // grammar lines ended up on the next line alone.
+    final page = layoutHtml(
+      '<!DOCTYPE html><div style="width:245px;font:10px/10px Ahem">'
+      'aaaa bbbb cccc ddd <span id="s" style="white-space:nowrap">'
+      '<b id="e">eeee</b> <b id="f">ffff</b></span></div>',
+    );
+    final rects = ClientRects(page.layout);
+    expect(_ltrb(rects.of(page.byId('e')).single), [0, 10, 40, 20]);
+    expect(_ltrb(rects.of(page.byId('f')).single), [50, 10, 90, 20]);
+  });
 }
