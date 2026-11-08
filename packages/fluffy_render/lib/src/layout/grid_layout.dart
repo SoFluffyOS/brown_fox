@@ -1719,8 +1719,45 @@ final class GridLayouter {
       columnNames: columns.names,
       rowNames: rows.names,
     );
-    engine.store.baseline[node] = double.nan;
+    _recordBaseline(node, items, metrics);
     return definiteHeight ?? rowsUsed;
+  }
+
+  /// Records the baseline of the grid container [node]: that of its first
+  /// item in grid order, the first across the first row that holds one,
+  /// or the bottom edge of that item when it has no line, as the grid spec
+  /// and Chrome take it. A grid with no item has none.
+  void _recordBaseline(int node, List<_GridItem> items, BoxMetrics metrics) {
+    final store = engine.store;
+    store.baseline[node] = double.nan;
+    _GridItem? first;
+    for (final item in items) {
+      final row = item.row ?? 0;
+      final column = item.column ?? 0;
+      final earlier = switch (first) {
+        null => true,
+        final chosen =>
+          row < (chosen.row ?? 0) ||
+              (row == (chosen.row ?? 0) && column < (chosen.column ?? 0)),
+      };
+      if (earlier) first = item;
+    }
+    if (first == null) return;
+    if (first.run case final run?) {
+      final inRun = switch (run.baseline.isNaN) {
+        true => run.height,
+        false => run.baseline,
+      };
+      store.baseline[node] = run.y - metrics.contentTop + inRun;
+      return;
+    }
+    if (first.textItems.isNotEmpty) return;
+    final own = store.baseline[first.node];
+    final inItem = switch (own.isNaN) {
+      true => engine.height(first.node),
+      false => own,
+    };
+    store.baseline[node] = engine.y(first.node) - metrics.contentTop + inItem;
   }
 
   /// Whether auto tracks share the room left, which only `normal` and
