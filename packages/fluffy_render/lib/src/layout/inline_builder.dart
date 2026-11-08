@@ -760,6 +760,17 @@ final class InlineBuilder {
     final left = metrics.marginLeft + metrics.borderLeft + metrics.paddingLeft;
     final right =
         metrics.marginRight + metrics.borderRight + metrics.paddingRight;
+    // A box with an inline margin, border or padding makes its line, empty
+    // as the box is, as Chrome keeps it (CSS 2.1 counts a line as empty
+    // only while its boxes have none).
+    if (metrics.marginLeft != 0 ||
+        metrics.borderLeft != 0 ||
+        metrics.paddingLeft != 0 ||
+        metrics.marginRight != 0 ||
+        metrics.borderRight != 0 ||
+        metrics.paddingRight != 0) {
+      hasContent = true;
+    }
     // The edges at the two ends of a box stand on the sides they name,
     // whichever way the box reads, as Chrome puts the edges of a box that
     // stands on one line. An edge written as room in the text is placed as
