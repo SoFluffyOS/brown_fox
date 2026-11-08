@@ -1023,6 +1023,7 @@ final class HtmlPainter {
             ),
             _lookupImage,
             _lookupSvg,
+            fixedScrolls: _fixedScrolls(node, style),
           );
         }
         if (blendsLayers) canvas.restore();
@@ -2826,7 +2827,7 @@ final class HtmlPainter {
       if (textClip) {
         canvas.saveLayer(rect, ui.Paint());
         _decoration.paintBackground(canvas, style, rounded);
-        _paintInlineImages(canvas, style, rounded, rect);
+        _paintInlineImages(canvas, box.node, style, rounded, rect);
         canvas.saveLayer(rect, ui.Paint()..blendMode = ui.BlendMode.dstIn);
         canvas.clipRect(rect);
         paintParagraph(canvas, maskOf?.call() ?? paragraph, left, textTop);
@@ -2836,7 +2837,7 @@ final class HtmlPainter {
         taken.add(rect);
       } else {
         _decoration.paintBackground(canvas, style, rounded);
-        _paintInlineImages(canvas, style, rounded, rect);
+        _paintInlineImages(canvas, box.node, style, rounded, rect);
       }
       if (shadowed case (final whole, final stretch)) {
         _shadows.paintInset(
@@ -3005,6 +3006,7 @@ final class HtmlPainter {
 
   void _paintInlineImages(
     ui.Canvas canvas,
+    int node,
     ComputedStyle style,
     ui.RRect rounded,
     ui.Rect rect,
@@ -3017,7 +3019,30 @@ final class HtmlPainter {
       rect,
       _lookupImage,
       _lookupSvg,
+      fixedScrolls: _fixedScrolls(node, style),
     );
+  }
+
+  /// Whether a `background-attachment: fixed` layer of [node] is placed
+  /// against its box rather than the viewport: when it or a box around it
+  /// is transformed, or says it will be, as Chrome places it.
+  bool _fixedScrolls(int node, ComputedStyle style) {
+    if (!_backgrounds.hasFixedLayer(style)) return false;
+    final arena = _engine.arena;
+    for (
+      var box = node;
+      box != DocumentArena.noNode && arena.isElement(box);
+      box = arena.flatParent(box)
+    ) {
+      final own = _engine.style(box);
+      if (own.hasTransform) return true;
+      final willChange = own.rawAtom(Prop.willChange);
+      if (willChange >= 0 &&
+          arena.atoms.resolve(willChange).contains('transform')) {
+        return true;
+      }
+    }
+    return false;
   }
 
   late final int _altAtom = _engine.arena.atoms.intern('alt');

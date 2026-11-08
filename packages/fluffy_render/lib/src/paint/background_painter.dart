@@ -477,14 +477,19 @@ final class BackgroundPainter {
 
   /// Paints the `background-image` layers of [style] inside the padding box
   /// [origin], clipped to the border box [clip], last layer first.
+  ///
+  /// A layer with `background-attachment: fixed` is placed against the
+  /// viewport, unless [fixedScrolls]: in a transformed box Chrome places it
+  /// against the box, as `scroll` does.
   void paintImages(
     ui.Canvas canvas,
     ComputedStyle style,
     ui.RRect clip,
     ui.Rect origin,
     ImageLookup lookup,
-    SvgLookup svgLookup,
-  ) => _paintLayers(
+    SvgLookup svgLookup, {
+    bool fixedScrolls = false,
+  }) => _paintLayers(
     canvas,
     style,
     clip,
@@ -496,7 +501,15 @@ final class BackgroundPainter {
     Prop.backgroundPosition,
     Prop.backgroundRepeat,
     blendProp: Prop.backgroundBlendMode,
+    fixedScrolls: fixedScrolls,
   );
+
+  /// Whether a layer of [style] has `background-attachment: fixed`.
+  bool hasFixedLayer(ComputedStyle style) {
+    final atom = style.rawAtom(Prop.backgroundAttachment);
+    if (atom < 0) return false;
+    return _perLayer(atom).contains('fixed');
+  }
 
   final Map<int, List<ui.BlendMode?>> _blendModes = {};
 
@@ -559,6 +572,7 @@ final class BackgroundPainter {
     int positionProp,
     int repeatProp, {
     int? blendProp,
+    bool fixedScrolls = false,
   }) {
     final atom = style.rawAtom(imageProp);
     if (atom < 0) return;
@@ -590,7 +604,8 @@ final class BackgroundPainter {
     _clipLayers(canvas, clip);
     for (var index = layers.length - 1; index >= 0; index--) {
       final layer = layers[index];
-      final fixed = _at(attachments, index, 'scroll') == 'fixed';
+      final fixed =
+          !fixedScrolls && _at(attachments, index, 'scroll') == 'fixed';
       final origin = switch ((fixed, viewport)) {
         (true, final area?) => area(),
         _ => boxArea,
