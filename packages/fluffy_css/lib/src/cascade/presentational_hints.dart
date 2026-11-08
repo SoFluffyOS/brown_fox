@@ -485,6 +485,21 @@ final class PresentationalHints {
     out.write('$property:${match.group(1)}$unit;');
   }
 
+  /// [attribute] as [property] when it is a percentage.
+  void _percentage(
+    DocumentArena arena,
+    int node,
+    int attribute,
+    String property,
+    StringBuffer out,
+  ) {
+    final raw = arena.attribute(node, attribute);
+    if (raw == null) return;
+    final match = _dimension.firstMatch(raw);
+    if (match == null || match.group(2) != '%') return;
+    out.write('$property:${match.group(1)}%;');
+  }
+
   /// The `width` or `height` of an `<svg>`, a presentation attribute any
   /// length or percentage may fill, a bare number in pixels.
   void _svgLength(
@@ -524,8 +539,12 @@ final class PresentationalHints {
 
   /// `align`, `hspace` and `vspace` of a picture or an embedded object:
   /// `left` and `right` float it, the others align it in its line, as
-  /// Chrome reads them.
+  /// Chrome reads them. A `width` or `height` that is a percentage is its
+  /// CSS width or height (one in pixels sizes the box as its natural size
+  /// does, see ReplacedSizes).
   void _embedded(DocumentArena arena, int node, StringBuffer out) {
+    _percentage(arena, node, Atoms.width, 'width', out);
+    _percentage(arena, node, Atoms.height, 'height', out);
     final align = arena.attribute(node, _align)?.trim().toLowerCase();
     switch (align) {
       case 'left' || 'right':
