@@ -262,7 +262,7 @@ final class IntrinsicSizer {
     final extra = BoxMetrics(style, 0, engine.units).extraWidth;
     if (replaced != null) {
       final follows =
-          (_isCompressible(style) && !_showsAlt(node)) ||
+          (_isCompressible(node, style) && !_showsAlt(node)) ||
           engine.replaced.fillsContainer(engine.arena, node);
       if (follows) return extra;
       return _naturalWidth(style, replaced, style.sizesBorderBox) + extra;
@@ -354,7 +354,7 @@ final class IntrinsicSizer {
       maximum = minimum;
       // Its width follows the container, so it can shrink to nothing; an
       // svg that fills its container asks for nothing either, as in Chrome.
-      if (_isCompressible(style) && !_showsAlt(node)) minimum = extra;
+      if (_isCompressible(node, style) && !_showsAlt(node)) minimum = extra;
       if (engine.replaced.fillsContainer(engine.arena, node)) {
         minimum = extra;
         maximum = extra;
@@ -363,7 +363,7 @@ final class IntrinsicSizer {
       // as for a logo sized by `height` alone in a flex row.
       if (_widthFromOwnHeight(style, replaced, borderBox) case final width?) {
         maximum = width + extra;
-        if (!_isCompressible(style)) minimum = maximum;
+        if (!_isCompressible(node, style)) minimum = maximum;
       }
     }
     final transferred = switch (hasDefiniteWidth || replaced != null) {
@@ -389,8 +389,6 @@ final class IntrinsicSizer {
     store.maxContent[node] = math.max(maximum, extra);
   }
 
-  /// A replaced element whose width or maximum width is a percentage can
-  /// shrink to nothing, so it adds nothing to a minimum size.
   /// Whether [node] is a picture that did not load and shows its `alt`
   /// text: Chrome lays it out as a box of text, not as a replaced element,
   /// so a percentage width or max-width does not let it shrink to nothing.
@@ -408,14 +406,23 @@ final class IntrinsicSizer {
     return !keepsBox;
   }
 
-  bool _isCompressible(ComputedStyle style) {
+  /// Whether the replaced element [node] can shrink to nothing in a
+  /// min-content size: its width is a percentage, or its maximum width is
+  /// and it shows a picture; a picture that failed to load keeps the width
+  /// its attributes give under a percentage max-width, as Chrome measures
+  /// it (openprops' gallery: a missing 1600px card with `max-width: 100%`
+  /// asks for 1600px).
+  bool _isCompressible(int node, ComputedStyle style) {
     final widthIsPercent =
         style.kindOf(Prop.width) == ValueKind.length &&
         style.percentOf(Prop.width) != 0;
     final maxIsPercent =
         style.kindOf(Prop.maxWidth) == ValueKind.length &&
         style.percentOf(Prop.maxWidth) != 0;
-    return widthIsPercent || maxIsPercent;
+    final failed =
+        engine.arena.tagAtom[node] == Atoms.img &&
+        engine.replaced.isBroken(node);
+    return widthIsPercent || (maxIsPercent && !failed);
   }
 
   /// The border-box width a set height and an `aspect-ratio` give, or `null`
