@@ -70,6 +70,38 @@ final class BackgroundPainter {
   /// `background-attachment: fixed` is placed and sized against.
   ui.Rect Function()? viewport;
 
+  /// Clips [canvas] to the border box [clip] the layers are painted in: a
+  /// square one on whole pixels of the screen, each edge on the nearest,
+  /// as Chrome snaps a background's rects, so an image fills the same
+  /// pixels as the color under it; rounded corners stay smooth.
+  static void _clipLayers(ui.Canvas canvas, ui.RRect clip) {
+    if (!clip.isRect || !_upright(canvas.getTransform())) {
+      canvas.clipRRect(clip, doAntiAlias: true);
+      return;
+    }
+    canvas.clipRect(_snapped(canvas, clip.outerRect), doAntiAlias: false);
+  }
+
+  static bool _upright(Float64List m) =>
+      m[1].abs() < 1e-9 && m[4].abs() < 1e-9 && m[0] > 0 && m[5] > 0;
+
+  /// [rect] with each edge on the nearest pixel of the screen [canvas]
+  /// draws on, or as it is when the canvas is turned or skewed.
+  static ui.Rect _snapped(ui.Canvas canvas, ui.Rect rect) {
+    final m = canvas.getTransform();
+    if (!_upright(m)) return rect;
+    double snapX(double value) =>
+        ((value * m[0] + m[12]).roundToDouble() - m[12]) / m[0];
+    double snapY(double value) =>
+        ((value * m[5] + m[13]).roundToDouble() - m[13]) / m[5];
+    return ui.Rect.fromLTRB(
+      snapX(rect.left),
+      snapY(rect.top),
+      snapX(rect.right),
+      snapY(rect.bottom),
+    );
+  }
+
   final AtomTable atoms;
 
   /// The advance of `0` in the font of a style, what `ch` stands for.
@@ -553,9 +585,9 @@ final class BackgroundPainter {
       true => _perLayer(style.rawAtom(Prop.backgroundAttachment)),
       false => const <String>[],
     };
-    final boxArea = origin;
+    final boxArea = _snapped(canvas, origin);
     canvas.save();
-    canvas.clipRRect(clip, doAntiAlias: true);
+    _clipLayers(canvas, clip);
     for (var index = layers.length - 1; index >= 0; index--) {
       final layer = layers[index];
       final fixed = _at(attachments, index, 'scroll') == 'fixed';
