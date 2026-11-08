@@ -49,10 +49,24 @@ abstract final class BrokenAlt {
   static bool isSized(LayoutEngine engine, int node, ComputedStyle style) {
     final arena = engine.arena;
     final sized = engine.sizedBy(node);
-    return (style.kindOf(Prop.width) == ValueKind.length ||
-            givesSize(arena, sized, Atoms.width)) &&
-        (style.kindOf(Prop.height) == ValueKind.length ||
-            givesSize(arena, sized, Atoms.height));
+    // An absolutely positioned picture held between both insets of an axis
+    // has its size there, as Chrome gives a broken one.
+    bool between(int start, int end) =>
+        style.isOutOfFlow && !style.isAuto(start) && !style.isAuto(end);
+    final wide =
+        style.kindOf(Prop.width) == ValueKind.length ||
+        givesSize(arena, sized, Atoms.width) ||
+        between(Prop.left, Prop.right);
+    final tall =
+        style.kindOf(Prop.height) == ValueKind.length ||
+        givesSize(arena, sized, Atoms.height) ||
+        between(Prop.top, Prop.bottom);
+    if (wide && tall) return true;
+    // In a line, an aspect-ratio gives the size of the other axis from one
+    // (out of a line the picture's fallback block takes it as any block).
+    final inLine =
+        style.display == Kw.inline || style.display == Kw.inlineBlock;
+    return inLine && (wide || tall) && engine.block.aspectRatio(style) != null;
   }
 
   /// Whether [style], a picture's, sets the size the `width` or `height`

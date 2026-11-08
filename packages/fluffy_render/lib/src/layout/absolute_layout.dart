@@ -6,6 +6,7 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/anchor_positioning.dart';
 import 'package:fluffy_render/src/layout/anchor_scroll.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
+import 'package:fluffy_render/src/layout/broken_alt.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
 import 'package:fluffy_render/src/layout/transform_style.dart';
@@ -598,7 +599,33 @@ final class AbsoluteLayouter {
           'object' => true,
           _ => false,
         };
-    return pictureTag && engine.measureReplaced(node, style) != null;
+    if (!pictureTag) return false;
+    // A picture that did not load has no size of its own to keep: held
+    // between the insets of both axes it fills them, as Chrome lays out its
+    // fallback box.
+    final broken =
+        tag == Atoms.img &&
+        engine.replaced.isBroken(node) &&
+        !style.isAuto(Prop.left) &&
+        !style.isAuto(Prop.right) &&
+        !style.isAuto(Prop.top) &&
+        !style.isAuto(Prop.bottom) &&
+        style.isAuto(Prop.width) &&
+        style.isAuto(Prop.height) &&
+        !BrokenAlt.givesSize(
+          engine.arena,
+          node,
+          Atoms.width,
+          style: style,
+        ) &&
+        !BrokenAlt.givesSize(
+          engine.arena,
+          node,
+          Atoms.height,
+          style: style,
+        );
+    if (broken) return false;
+    return engine.measureReplaced(node, style) != null;
   }
 
   /// Places the picture [node] between its insets as Chrome does: at the
