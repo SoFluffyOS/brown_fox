@@ -3400,7 +3400,8 @@ final class HtmlPainter {
       if (upright) canvas.restore();
       return;
     }
-    final contentUrl = ContentImage.urlOf(arena, node, style);
+    final contentUrl =
+        ContentImage.urlOf(arena, node, style) ?? _objectPicture(node, style);
     if (contentUrl == null && arena.tagAtom[node] != Atoms.img) return;
     final broken = contentUrl == null && _engine.replaced.isBroken(node);
     if (broken && BrokenAlt.textOf(_engine, node).isEmpty) {
@@ -3448,6 +3449,13 @@ final class HtmlPainter {
     _paintImage(canvas, node, style, target, url: contentUrl);
     if (upright) canvas.restore();
     if (clipped) canvas.restore();
+  }
+
+  /// The address of the picture the `<object>` [node] shows in place of its
+  /// fallback content, or `null`.
+  String? _objectPicture(int node, ComputedStyle style) {
+    if (!_engine.showsObjectPicture(node)) return null;
+    return ReplacedSizes.objectPicture(_engine.arena, node);
   }
 
   void _paintImage(

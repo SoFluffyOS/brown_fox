@@ -160,8 +160,68 @@ class ReplacedSizes {
           height: attributeHeight ?? 150,
           ratio: false,
         );
+      case 'object':
+        return switch (objectPicture(arena, node)) {
+          final url? => _objectImage(url, attributeWidth, attributeHeight),
+          null => null,
+        };
     }
     return null;
+  }
+
+  /// The address of the picture the `<object>` [node] shows: its `data`,
+  /// when its `type` names an image or it has none, or `null`. Whether the
+  /// picture loaded decides whether the object shows it or its fallback
+  /// content (see [measure]).
+  static String? objectPicture(DocumentArena arena, int node) {
+    if (arena.atoms.resolve(arena.tagAtom[node]) != 'object') return null;
+    final data = arena.attribute(node, arena.atoms.intern('data'))?.trim();
+    if (data == null || data.isEmpty) return null;
+    final type = arena.attribute(node, arena.atoms.intern('type'))?.trim();
+    if (type == null || type.isEmpty) return data;
+    if (type.toLowerCase().startsWith('image/')) return data;
+    return null;
+  }
+
+  /// The content size of an `<object>` that shows the picture at [url], as
+  /// an `<img>` of it would have, or `null` while the picture has not
+  /// loaded or when it failed, as the object then shows its fallback
+  /// content as Chrome does.
+  ReplacedBox? _objectImage(
+    String url,
+    double? attributeWidth,
+    double? attributeHeight,
+  ) {
+    layoutUsesUrl(url);
+    final natural = switch (svgForUrl(url)) {
+      final vector? => ui.Size(vector.width, vector.height),
+      null => naturalSizeForUrl(url),
+    };
+    if (natural == null || natural.width <= 0 || natural.height <= 0) {
+      return null;
+    }
+    return switch ((attributeWidth, attributeHeight)) {
+      (final width?, final height?) => (
+        width: width,
+        height: height,
+        ratio: true,
+      ),
+      (final width?, null) => (
+        width: width,
+        height: width * natural.height / natural.width,
+        ratio: true,
+      ),
+      (null, final height?) => (
+        width: height * natural.width / natural.height,
+        height: height,
+        ratio: true,
+      ),
+      (null, null) => (
+        width: natural.width,
+        height: natural.height,
+        ratio: true,
+      ),
+    };
   }
 
   /// A generated box whose `content` is the picture at [url], sized by the

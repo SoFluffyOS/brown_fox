@@ -137,7 +137,9 @@ final class ClientRects {
     if (_arena.tagAtom[node] == Atoms.br) {
       if (_breakBox(node) case final rect?) return [rect];
     }
-    if (style.display == Kw.inline) {
+    // An `<object>` that shows its picture is one box, whatever it holds.
+    final picture = engine.showsObjectPicture(node);
+    if (style.display == Kw.inline && !picture) {
       if (CulledInline.rectsOf(this, node) case final pieces?) return pieces;
       if (_inlineFragments(node) case final fragments?) return fragments;
       if (_alignedInline(node) case final rect?) return [rect];
@@ -1271,7 +1273,9 @@ final class ClientRects {
       if (_arena.isElement(cursor) && engine.style(cursor).isDisplayNone) {
         return false;
       }
-      final hidesChildren = cursor != node && _showsNoChildren(tag);
+      final hidesChildren =
+          cursor != node &&
+          (_showsNoChildren(tag) || engine.showsObjectPicture(cursor));
       if (hidesChildren) return false;
       cursor = _arena.flatParent(cursor);
     }

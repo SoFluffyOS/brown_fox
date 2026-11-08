@@ -1440,7 +1440,17 @@ final class LayoutEngine {
     };
   }
 
+  /// Whether [node] is an `<object>` that shows its picture in place of its
+  /// fallback content: its `data` names one and it loaded.
+  bool showsObjectPicture(int node) =>
+      arena.isElement(node) &&
+      ReplacedSizes.objectPicture(arena, node) != null &&
+      measureReplaced(node, style(node)) != null;
+
   bool _hasBlockDescendant(int node) {
+    // A picture shows none of its children: an `<object>` that shows its
+    // picture holds no block, whatever fallback content it has.
+    if (showsObjectPicture(node)) return false;
     // Generated boxes count as children: a `::before` that is a block
     // splits its inline as an element would.
     if (arena.pseudoNodes.isNotEmpty) {
