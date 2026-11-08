@@ -523,22 +523,32 @@ final class TextStyleBuilder {
     );
   }
 
-  static int _faded(int argb, double alpha) {
-    final faded = (((argb >> 24) & 0xFF) * alpha.clamp(0.0, 1.0)).round();
-    return (faded << 24) | (argb & 0xFFFFFF);
-  }
+  /// The color the glyphs of [style] are filled with: its
+  /// `-webkit-text-fill-color` when one is set, else its text color, as
+  /// Chrome fills them; the color goes on to decorations all the same.
+  static int fillColor(ComputedStyle style) =>
+      switch (style.kindOf(Prop.textFillColor)) {
+        ValueKind.color => style.numberOf(Prop.textFillColor).toInt(),
+        _ => style.color,
+      };
 
   /// Text that only serves as a mask for `background-clip: text` is painted
   /// opaque so its shapes can cut the background out.
   int _glyphColor(ComputedStyle style) {
-    if (style.color >> 24 != 0) return style.color;
+    final fill = fillColor(style);
+    if (fill >> 24 != 0) return fill;
     final atom = style.rawAtom(Prop.backgroundClip);
-    if (atom < 0) return style.color;
+    if (atom < 0) return fill;
     final clipsToText = atoms.resolve(atom).trim().toLowerCase() == 'text';
     return switch (clipsToText) {
       true => 0xFF000000,
-      false => style.color,
+      false => fill,
     };
+  }
+
+  static int _faded(int argb, double alpha) {
+    final faded = (((argb >> 24) & 0xFF) * alpha.clamp(0.0, 1.0)).round();
+    return (faded << 24) | (argb & 0xFFFFFF);
   }
 
   /// The text style of [style]. [inLine] is for text in the lines of a

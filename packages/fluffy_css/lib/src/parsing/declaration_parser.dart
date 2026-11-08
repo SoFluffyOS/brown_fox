@@ -140,8 +140,6 @@ final class DeclarationParser {
             property == '-webkit-box-decoration-break')) {
       property = property.substring(8);
     }
-    // Text painted by the fill colour is the text colour for this engine.
-    if (property == '-webkit-text-fill-color') property = 'color';
     property = _logical[property] ?? property;
     var value = raw.trim();
     if (value.isEmpty) return null;

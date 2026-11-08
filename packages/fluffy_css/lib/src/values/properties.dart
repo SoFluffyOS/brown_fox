@@ -509,7 +509,11 @@ abstract final class Prop {
   /// of its own that pages cannot name.
   static const int authorDecoration = 242;
 
-  static const int count = 243;
+  /// `-webkit-text-fill-color`: the color glyphs are filled with, the text
+  /// color (`currentcolor`) unless set; it inherits apart from `color`.
+  static const int textFillColor = 243;
+
+  static const int count = 244;
 }
 
 abstract final class PropertyTable {
@@ -2738,6 +2742,14 @@ abstract final class PropertyTable {
       inherited: false,
       affectsLayout: false,
       initial: CssValue.flags(0),
+      keywords: null,
+    ),
+    PropertyInfo(
+      '-webkit-text-fill-color',
+      Grammar.color,
+      inherited: true,
+      affectsLayout: false,
+      initial: CssValue.currentColor,
       keywords: null,
     ),
   ];
