@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
@@ -214,6 +215,10 @@ final class ParagraphScript {
   /// lines all stand at the start of its width. The spaces it ends lines at
   /// are among [forcedBreaks] too.
   LinePlan? floatPlan;
+
+  /// How each line moves to its column in a multi-column container, two
+  /// numbers a line (see [InlineRun.columnPlan]), or `null`.
+  Float64List? columnPlan;
 
   /// The code unit the space at [offset], one of [forcedBreaks], is written
   /// as: a line separator where it ends a line beside a float.

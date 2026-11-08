@@ -471,6 +471,7 @@ final class BlockLayouter {
           node,
           metrics.contentTop,
           columns,
+          flowHeight: contentHeight,
         );
       }
     }

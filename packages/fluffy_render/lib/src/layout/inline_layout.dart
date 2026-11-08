@@ -465,6 +465,7 @@ final class InlineLayouter {
         previous.fontVersion == engine.text.fonts.version &&
         previous.indent == indent &&
         previous.floatPlan == null &&
+        previous.columnPlan == null &&
         previous.breakIndent == breakIndent &&
         previous.headItems == 0 &&
         previous.clampLines == 0 &&
@@ -1271,7 +1272,9 @@ final class InlineLayouter {
     );
     if (run.headItems > 0) builder.addHead(run.headHeight);
     builder.addAll(rest);
-    final script = builder.finish()..shadowPass = pass;
+    final script = builder.finish()
+      ..shadowPass = pass
+      ..columnPlan = run.columnPlan;
     if (run.ellipsisAfter) script.endsClamped = true;
     if (run.floatPlan case final plan?) {
       script

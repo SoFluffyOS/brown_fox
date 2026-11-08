@@ -1,8 +1,11 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/layout/laid_paragraph.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
+import 'package:fluffy_render/src/layout/line_geometry.dart';
 
 /// The columns of a multi-column container: how many and how wide.
 typedef ColumnBox = ({int count, double width, double gap});
@@ -10,8 +13,9 @@ typedef ColumnBox = ({int count, double width, double gap});
 /// CSS multi-column layout for a block container whose content is laid out
 /// at the width of one column and then shared out between the columns,
 /// balanced to the shortest height that holds it. Content breaks between
-/// the container's children and paragraphs, never inside one, as
-/// `break-inside: avoid` asks of every child.
+/// the container's children and between the lines of its paragraphs, a
+/// paragraph's lines going on at the top of the next column, as Chrome
+/// fragments them; a child block is kept whole.
 abstract final class MultiColumn {
   /// The columns [style] asks for in a content box [available] wide, or
   /// `null` when it is not a multi-column container or gets one column.
@@ -40,44 +44,24 @@ abstract final class MultiColumn {
     return (count: count, width: columnWidth, gap: gap);
   }
 
-  /// Moves the content of [node], laid out in one column from [top] down,
-  /// into [columns] balanced columns and returns the content height they
-  /// take, from [top].
+  /// Moves the content of [node], laid out in one column from [top] down
+  /// [flowHeight] tall, into [columns] balanced columns and returns their
+  /// height: the shortest that holds the content, starting from an even
+  /// share of that height, the last child's margin in it, as Chrome
+  /// balances them.
   static double balance(
     LayoutEngine engine,
     int node,
     double top,
-    ColumnBox columns,
-  ) {
-    final store = engine.store;
-    final items = store.paintItems[node];
-    if (items == null || items.isEmpty) return 0;
-    final runs = store.runs[node];
-    // The pieces that may go to different columns: boxes, paragraphs, and
-    // the boxes of a paragraph of nothing but boxes, each on its own.
+    ColumnBox columns, {
+    double flowHeight = 0,
+  }) {
+    // The pieces that may go to different columns: boxes, the lines of
+    // paragraphs, and the boxes of a paragraph of nothing but boxes, each
+    // on its own; a plain block's own pieces stand in for it.
     final pieces = <_Piece>[];
-    for (final item in items) {
-      if (item >= 0) {
-        final y = engine.y(item);
-        pieces.add(_Piece.box(item, y, y + engine.height(item)));
-        continue;
-      }
-      final run = runs?[-1 - item];
-      if (run == null) continue;
-      if (_holdsOnlyBoxes(engine, run)) {
-        for (var index = 0; index < run.atomics.length; index++) {
-          final atomic = run.atomics[index];
-          final y = engine.y(atomic) - store.marginTop[atomic];
-          final bottom =
-              engine.y(atomic) +
-              engine.height(atomic) +
-              store.marginBottom[atomic];
-          pieces.add(_Piece.atomic(run, index, y, bottom));
-        }
-        continue;
-      }
-      pieces.add(_Piece.run(run, run.y, run.y + run.height));
-    }
+    final wrappers = <_Wrapper>[];
+    _collect(engine, node, 0, pieces, wrappers);
     if (pieces.isEmpty) return 0;
     final tops = [for (final piece in pieces) piece.top];
     final bottoms = [
@@ -87,15 +71,16 @@ abstract final class MultiColumn {
     for (var index = 0; index < pieces.length; index++) {
       tallest = math.max(tallest, bottoms[index] - tops[index]);
     }
-    final total = bottoms.fold(top, math.max) - top;
+    final total = math.max(bottoms.fold(top, math.max) - top, flowHeight);
     // The shortest column height that fits the content in the columns there
     // are, to a tenth of a pixel.
     var low = math.max(tallest, total / columns.count);
     var high = math.max(low, total);
-    if (_columnsFor(tops, bottoms, top, low) > columns.count) {
+    if (_starts(pieces, tops, bottoms, top, low).length > columns.count) {
       while (high - low > 0.1) {
         final middle = (low + high) / 2;
-        final fits = _columnsFor(tops, bottoms, top, middle) <= columns.count;
+        final fits =
+            _starts(pieces, tops, bottoms, top, middle).length <= columns.count;
         switch (fits) {
           case true:
             high = middle;
@@ -103,23 +88,38 @@ abstract final class MultiColumn {
             low = middle;
         }
       }
-      low = high;
+      // The columns are as tall as the tallest one the search ended with
+      // needs, not a hair taller as the search left it.
+      low = _tallestColumn(
+        tops,
+        bottoms,
+        top,
+        _starts(pieces, tops, bottoms, top, high),
+      );
     }
+    final starts = _starts(pieces, tops, bottoms, top, low);
     var column = 0;
     var columnTop = top;
     var height = 0.0;
     final moved = <InlineRun>{};
+    // How far each line of a paragraph split between columns moves: across
+    // and down, two numbers a line.
+    final lineMoves = <InlineRun, Float64List>{};
+    final placed = Float64List(pieces.length * 2);
     for (var index = 0; index < pieces.length; index++) {
       final opensColumn =
           index > 0 &&
           column < columns.count - 1 &&
-          bottoms[index] - columnTop > low + 0.01;
+          column + 1 < starts.length &&
+          starts[column + 1] == index;
       if (opensColumn) {
         column++;
         columnTop = tops[index];
       }
       final dx = column * (columns.width + columns.gap);
       final dy = top - columnTop;
+      placed[index * 2] = dx;
+      placed[index * 2 + 1] = dy;
       height = math.max(height, bottoms[index] - columnTop);
       if (dx == 0 && dy == 0) continue;
       switch (pieces[index]) {
@@ -129,6 +129,14 @@ abstract final class MultiColumn {
           run.atomicOffsets[atomic * 2] += dx;
           run.atomicOffsets[atomic * 2 + 1] += dy;
           moved.add(run);
+        case _Piece(run: final run?, line: final line) when line >= 0:
+          final moves = lineMoves[run] ??= Float64List(
+            (_linesOf(engine, run)?.count ?? 0) * 2,
+          );
+          if (line * 2 + 1 < moves.length) {
+            moves[line * 2] = dx;
+            moves[line * 2 + 1] = dy;
+          }
         case _Piece(run: final run?):
           run
             ..x += dx
@@ -138,10 +146,334 @@ abstract final class MultiColumn {
           break;
       }
     }
+    for (final MapEntry(key: run, value: moves) in lineMoves.entries) {
+      _splitLines(engine, run, moves);
+      moved.add(run);
+    }
     for (final run in moved) {
       engine.inline.placeRun(run);
     }
-    return height;
+    // A plain block split between columns spans the pieces of it, as the
+    // fragments of a box are told as one.
+    for (final wrapper in wrappers.reversed) {
+      _span(engine, wrapper, tops, bottoms, placed, top, low);
+    }
+    return math.max(height, low);
+  }
+
+  /// Adds the pieces of the content of [node], whose top is [offset] below
+  /// the container's, to [pieces], and each plain block whose pieces were
+  /// added in its place to [wrappers].
+  static void _collect(
+    LayoutEngine engine,
+    int node,
+    double offset,
+    List<_Piece> pieces,
+    List<_Wrapper> wrappers,
+  ) {
+    final store = engine.store;
+    final items = store.paintItems[node];
+    if (items == null || items.isEmpty) return;
+    final runs = store.runs[node];
+    for (final item in items) {
+      if (item >= 0) {
+        final y = offset + engine.y(item);
+        if (_splits(engine, item)) {
+          final first = pieces.length;
+          _collect(engine, item, y, pieces, wrappers);
+          if (pieces.length > first) {
+            wrappers.add(_Wrapper(item, first, pieces.length, offset));
+            continue;
+          }
+        }
+        pieces.add(_Piece.box(item, y, y + engine.height(item)));
+        continue;
+      }
+      final run = runs?[-1 - item];
+      if (run == null) continue;
+      if (_holdsOnlyBoxes(engine, run)) {
+        for (var index = 0; index < run.atomics.length; index++) {
+          final atomic = run.atomics[index];
+          final y = offset + engine.y(atomic) - store.marginTop[atomic];
+          final bottom =
+              offset +
+              engine.y(atomic) +
+              engine.height(atomic) +
+              store.marginBottom[atomic];
+          pieces.add(_Piece.atomic(run, index, y, bottom));
+        }
+        continue;
+      }
+      final lines = _linesOf(engine, run);
+      if (lines == null || lines.count < 2) {
+        final y = offset + run.y;
+        pieces.add(_Piece.run(run, y, y + run.height));
+        continue;
+      }
+      for (var line = 0; line < lines.count; line++) {
+        final lineTop = offset + run.y + lines.topOf(line);
+        pieces.add(
+          _Piece.line(
+            run,
+            line,
+            lineTop,
+            lineTop + lines.heightOf(line),
+            lineCount: lines.count,
+          ),
+        );
+      }
+    }
+  }
+
+  /// Whether the child [box] of a multi-column container's content is a
+  /// plain block whose lines and children can go to different columns: in
+  /// flow, drawing nothing of its own and cutting nothing off.
+  static bool _splits(LayoutEngine engine, int box) {
+    if (!engine.arena.isElement(box)) return false;
+    final style = engine.style(box);
+    if (style.display != Kw.block && style.display != Kw.listItem) {
+      return false;
+    }
+    if (style.isFloat || style.isOutOfFlow) return false;
+    if (style.position == Kw.relative || style.position == Kw.sticky) {
+      return false;
+    }
+    if (style.keywordOf(Prop.overflowX) != Kw.visible ||
+        style.keywordOf(Prop.overflowY) != Kw.visible) {
+      return false;
+    }
+    if (style.backgroundColor >> 24 != 0) return false;
+    if (style.rawAtom(Prop.backgroundImage) >= 0) return false;
+    final edges =
+        style.pxOf(Prop.borderTopWidth) +
+        style.pxOf(Prop.borderBottomWidth) +
+        style.pxOf(Prop.paddingTop) +
+        style.pxOf(Prop.paddingBottom);
+    if (edges > 0) return false;
+    if (style.rawAtom(Prop.transform) >= 0) return false;
+    // A block of a set height keeps it, which its lines cannot tell.
+    final sized =
+        !style.isAuto(Prop.height) ||
+        style.kindOf(Prop.minHeight) == ValueKind.length ||
+        style.kindOf(Prop.maxHeight) == ValueKind.length;
+    if (sized) return false;
+    return MultiColumn.of(style, engine.width(box)) == null;
+  }
+
+  /// Sets the box of [wrapper] to span where its pieces were put, as moved
+  /// by [placed], two numbers a piece: its left edge in the first column it
+  /// stands in, as wide as the columns it takes; down one column from its
+  /// first piece's top to its last's bottom, and split between columns as
+  /// tall as the columns [height] from their [top], as Chrome tells the
+  /// fragments of a box as one.
+  static void _span(
+    LayoutEngine engine,
+    _Wrapper wrapper,
+    List<double> tops,
+    List<double> bottoms,
+    Float64List placed,
+    double top,
+    double height,
+  ) {
+    final box = wrapper.box;
+    final firstX = placed[wrapper.first * 2];
+    final firstY = placed[wrapper.first * 2 + 1];
+    var alike = true;
+    var minX = double.infinity;
+    var maxX = double.negativeInfinity;
+    var minY = double.infinity;
+    var maxY = double.negativeInfinity;
+    for (var index = wrapper.first; index < wrapper.end; index++) {
+      final dx = placed[index * 2];
+      final dy = placed[index * 2 + 1];
+      if (dx != firstX || dy != firstY) alike = false;
+      minX = math.min(minX, dx);
+      maxX = math.max(maxX, dx);
+      minY = math.min(minY, tops[index] + dy);
+      maxY = math.max(maxY, bottoms[index] + dy);
+    }
+    if (alike && firstX == 0 && firstY == 0) return;
+    final width = engine.width(box);
+    // Kept whole in one column, it moves with its pieces as it is; split,
+    // it spans the columns it takes, as tall as they are.
+    final (x, y, spanWidth, spanHeight) = switch (alike) {
+      true => (
+        engine.x(box) + firstX,
+        engine.y(box) + firstY,
+        width,
+        engine.height(box),
+      ),
+      false => (
+        engine.x(box) + minX,
+        math.min(minY, top) - wrapper.offset,
+        width + (maxX - minX),
+        math.max(maxY, top + height) - math.min(minY, top),
+      ),
+    };
+    // Its own children stand where they were put, whatever it moves by.
+    final shiftX = x - engine.x(box);
+    final shiftY = y - engine.y(box);
+    engine.setPosition(box, x, y);
+    engine.setSize(box, spanWidth, spanHeight);
+    engine.store.cacheFlags[box] &= ~LayoutStore.cacheValid;
+    final store = engine.store;
+    final runs = store.runs[box];
+    for (final item in store.paintItems[box] ?? const <int>[]) {
+      if (item >= 0) {
+        engine.setPosition(
+          item,
+          engine.x(item) - shiftX,
+          engine.y(item) - shiftY,
+        );
+        continue;
+      }
+      final run = runs?[-1 - item];
+      if (run == null) continue;
+      run
+        ..x -= shiftX
+        ..y -= shiftY;
+      engine.inline.placeRun(run);
+    }
+  }
+
+  /// How tall the tallest column is with the columns starting at the
+  /// pieces of [starts], each from the top of its first piece, the first
+  /// from [top].
+  static double _tallestColumn(
+    List<double> tops,
+    List<double> bottoms,
+    double top,
+    List<int> starts,
+  ) {
+    var tallest = 0.0;
+    for (var column = 0; column < starts.length; column++) {
+      final columnTop = switch (column) {
+        0 => top,
+        _ => tops[starts[column]],
+      };
+      final end = switch (column + 1 < starts.length) {
+        true => starts[column + 1],
+        false => bottoms.length,
+      };
+      for (var index = starts[column]; index < end; index++) {
+        tallest = math.max(tallest, bottoms[index] - columnTop);
+      }
+    }
+    return tallest;
+  }
+
+  /// The pieces that start each column for columns [height] tall from
+  /// [top]: a column takes pieces while they fit, and a paragraph leaves at
+  /// least two lines at the foot of a column and takes at least two to the
+  /// next, as `orphans` and `widows` ask by default, unless that leaves a
+  /// column empty.
+  static List<int> _starts(
+    List<_Piece> pieces,
+    List<double> tops,
+    List<double> bottoms,
+    double top,
+    double height,
+  ) {
+    const orphans = 2;
+    const widows = 2;
+    final starts = [0];
+    var columnTop = top;
+    var index = 1;
+    while (index < pieces.length) {
+      if (bottoms[index] - columnTop <= height + 0.01) {
+        index++;
+        continue;
+      }
+      var at = index;
+      final piece = pieces[at];
+      if (piece.line >= 0) {
+        final count = piece.lineCount;
+        final first = at - piece.line;
+        // Too few lines left behind: the paragraph goes on whole.
+        if (piece.line < orphans) at = first;
+        // Too few lines taken on: more of them go, if enough stay.
+        final after = count - piece.line;
+        if (at != first && after < widows) {
+          final back = at - (widows - after);
+          at = switch (back - first >= orphans) {
+            true => back,
+            false => first,
+          };
+        }
+        if (at <= starts.last) at = index;
+      }
+      starts.add(at);
+      columnTop = tops[at];
+      index = at + 1;
+    }
+    return starts;
+  }
+
+  /// The lines of [run] as laid out, or `null` when its paragraph keeps no
+  /// line geometry.
+  static LineGeometry? _linesOf(LayoutEngine engine, InlineRun run) =>
+      switch (engine.inline.paragraphFor(run)) {
+        final LaidParagraph laid => laid.lines,
+        _ => null,
+      };
+
+  /// Moves each line of [run] across and down by [moves], two numbers a
+  /// line, with the boxes that stand on it, and has its paragraph built
+  /// again with its lines so: lines all moving alike move the run.
+  static void _splitLines(
+    LayoutEngine engine,
+    InlineRun run,
+    Float64List moves,
+  ) {
+    final lines = _linesOf(engine, run);
+    if (lines == null || moves.length != lines.count * 2) return;
+    final count = lines.count;
+    var alike = true;
+    for (var line = 1; line < count && alike; line++) {
+      alike = moves[line * 2] == moves[0] && moves[line * 2 + 1] == moves[1];
+    }
+    if (alike) {
+      run
+        ..x += moves[0]
+        ..y += moves[1];
+      return;
+    }
+    // Boxes and pictures on a line move with it.
+    void shift(List<double> offsets, int stride, int length) {
+      for (var index = 0; index < length; index++) {
+        final top = offsets[index * stride + 1];
+        final line = lines.lineAt(top + 0.01).clamp(0, count - 1);
+        offsets[index * stride] += moves[line * 2];
+        offsets[index * stride + 1] += moves[line * 2 + 1];
+      }
+    }
+
+    shift(run.atomicOffsets, 2, run.atomics.length);
+    shift(run.brokenOffsets, 4, run.brokenImages.length);
+    shift(run.outOfFlowOffsets, 2, run.outOfFlow.length);
+    var bottom = 0.0;
+    for (var line = 0; line < count; line++) {
+      bottom = math.max(
+        bottom,
+        lines.topOf(line) + lines.heightOf(line) + moves[line * 2 + 1],
+      );
+    }
+    run
+      ..baseline += moves[1]
+      ..lastBaseline += moves[(count - 1) * 2 + 1]
+      ..height = bottom;
+    final plan = Float64List(count * 2);
+    var before = 0.0;
+    for (var line = 0; line < count; line++) {
+      plan[line * 2] = moves[line * 2];
+      plan[line * 2 + 1] = moves[line * 2 + 1] - before;
+      before = moves[line * 2 + 1];
+    }
+    run.columnPlan = plan;
+    engine.inline.forget(run);
+    // Its block is laid out again before it is balanced again, so the lines
+    // are shared out from where one column puts them.
+    engine.store.cacheFlags[run.block] &= ~LayoutStore.cacheValid;
   }
 
   /// Whether [run] holds boxes and white space only, so its boxes can go to
@@ -155,38 +487,54 @@ abstract final class MultiColumn {
     }
     return true;
   }
-
-  /// How many columns of [height] the pieces need, each column starting at
-  /// the top of its first piece.
-  static int _columnsFor(
-    List<double> tops,
-    List<double> bottoms,
-    double top,
-    double height,
-  ) {
-    var count = 1;
-    var columnTop = top;
-    for (var index = 0; index < tops.length; index++) {
-      if (index > 0 && bottoms[index] - columnTop > height + 0.01) {
-        count++;
-        columnTop = tops[index];
-      }
-    }
-    return count;
-  }
 }
 
-/// A piece of a multi-column container's content: a box, a paragraph, or
-/// one box of a paragraph of boxes.
+/// A piece of a multi-column container's content: a box, a paragraph, one
+/// line of a paragraph, or one box of a paragraph of boxes.
 final class _Piece {
-  _Piece.box(this.box, this.top, this.bottom) : run = null, atomic = -1;
-  _Piece.run(InlineRun this.run, this.top, this.bottom) : box = -1, atomic = -1;
+  _Piece.box(this.box, this.top, this.bottom)
+    : run = null,
+      atomic = -1,
+      line = -1,
+      lineCount = 0;
+  _Piece.run(InlineRun this.run, this.top, this.bottom)
+    : box = -1,
+      atomic = -1,
+      line = -1,
+      lineCount = 0;
   _Piece.atomic(InlineRun this.run, this.atomic, this.top, this.bottom)
-    : box = -1;
+    : box = -1,
+      line = -1,
+      lineCount = 0;
+  _Piece.line(
+    InlineRun this.run,
+    this.line,
+    this.top,
+    this.bottom, {
+    required this.lineCount,
+  }) : box = -1,
+       atomic = -1;
 
   final int box;
   final InlineRun? run;
   final int atomic;
+
+  /// The line of [run] this piece is, or -1, and how many lines the run
+  /// has.
+  final int line;
+  final int lineCount;
   final double top;
   final double bottom;
+}
+
+/// A plain block whose pieces stand in for it among a multi-column
+/// container's: those from [first] up to [end], its parent's top [offset]
+/// below the container's.
+final class _Wrapper {
+  _Wrapper(this.box, this.first, this.end, this.offset);
+
+  final int box;
+  final int first;
+  final int end;
+  final double offset;
 }

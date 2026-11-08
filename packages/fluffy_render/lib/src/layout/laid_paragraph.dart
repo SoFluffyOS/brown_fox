@@ -186,11 +186,12 @@ final class LaidParagraph implements ui.Paragraph {
     return low;
   }
 
-  /// [y] in the lines as laid, moved back to the text engine's paragraph.
-  double _engineY(double y) {
+  /// [y] at [x] in the lines as laid, moved back to the text engine's
+  /// paragraph.
+  double _engineY(double x, double y) {
     if (lines.count == 0) return y;
     if (_shared case final shift?) return y - shift;
-    return y - shiftOf(lines.lineAt(y));
+    return y - shiftOf(lines.lineAtPoint(x, y));
   }
 
   /// The shift of the box of the text engine's paragraph from [top] to
@@ -726,17 +727,17 @@ final class LaidParagraph implements ui.Paragraph {
   /// paragraph.
   ui.Offset _engineOffset(ui.Offset offset) {
     final across = switch (lines.movesAcross && lines.count > 0) {
-      true => lines.leftOf(lines.lineAt(offset.dy)),
+      true => lines.leftOf(lines.lineAtPoint(offset.dx, offset.dy)),
       false => 0.0,
     };
     final x = switch (_bidi) {
       final order? when lines.count > 0 => order.engineX(
-        lines.lineAt(offset.dy),
+        lines.lineAtPoint(offset.dx, offset.dy),
         offset.dx - across,
       ),
       _ => offset.dx - across,
     };
-    return ui.Offset(x, _engineY(offset.dy));
+    return ui.Offset(x, _engineY(offset.dx, offset.dy));
   }
 
   @override

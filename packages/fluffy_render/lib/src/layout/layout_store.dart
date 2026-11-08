@@ -109,6 +109,12 @@ final class InlineRun {
   /// whole.
   LinePlan? floatPlan;
 
+  /// How each line moves to the column a multi-column container put it
+  /// in, two numbers a line as [LinePlan.perLine] has them (across, and
+  /// down from the line before), so the paragraph is built the same way
+  /// again; `null` for a run whose lines stand together.
+  Float64List? columnPlan;
+
   /// Whether the run was built beside floats, with the places its text may
   /// wrap without a space marked (see `WrapMarks`), so it is built the same
   /// way again.

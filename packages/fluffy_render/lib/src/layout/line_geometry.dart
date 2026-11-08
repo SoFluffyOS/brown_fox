@@ -64,6 +64,11 @@ final class LineGeometry {
   /// Whether a line moved down from under the line before it.
   var _gapped = false;
 
+  /// Whether a line moved up above the line before it, to the top of a
+  /// column of a multi-column container: the lines then no longer stack
+  /// down the paragraph, and a point finds its line across as well.
+  var _columned = false;
+
   /// Whether some line stands right or left of where the text engine put
   /// it, beside a float.
   bool get movesAcross => _lefts != null;
@@ -131,6 +136,7 @@ final class LineGeometry {
     final drops = Float64List(count);
     for (var line = 0; line < count; line++) {
       across = across || perLine[line * 2] != 0;
+      if (perLine[line * 2 + 1] < 0) _columned = true;
       drop += perLine[line * 2 + 1];
       drops[line] = drop;
       _tops[line] += drop;
@@ -219,6 +225,7 @@ final class LineGeometry {
 
   /// The line [y] falls in, the first or last past either end.
   int lineAt(double y) {
+    if (_columned) return lineAtPoint(0, y);
     var low = 0;
     var high = count - 1;
     while (low < high) {
@@ -230,6 +237,44 @@ final class LineGeometry {
       high = middle - 1;
     }
     return math.max(0, low);
+  }
+
+  /// The line the point [x], [y] falls in: the one [y] falls in, or, in
+  /// columns, of the lines across from it the one whose column starts
+  /// nearest left of [x]; the nearest line when none is across from it.
+  int lineAtPoint(double x, double y) {
+    if (!_columned) return lineAt(y);
+    var found = -1;
+    var foundLeft = double.negativeInfinity;
+    var nearest = 0;
+    var nearestGap = double.infinity;
+    for (var line = 0; line < count; line++) {
+      final top = _tops[line];
+      final bottom = top + _ascents[line] + _descents[line];
+      final left = leftOf(line);
+      if (y >= top && y < bottom) {
+        final better =
+            found < 0 ||
+            (left <= x && (foundLeft > x || left > foundLeft)) ||
+            (foundLeft > x && left < foundLeft);
+        if (better) {
+          found = line;
+          foundLeft = left;
+        }
+        continue;
+      }
+      final gap =
+          math.min((y - top).abs(), (y - bottom).abs()) +
+          math.max(0.0, left - x);
+      if (gap < nearestGap) {
+        nearestGap = gap;
+        nearest = line;
+      }
+    }
+    return switch (found) {
+      < 0 => nearest,
+      _ => found,
+    };
   }
 
   /// Whether [other] stacks the same lines at the same places.
@@ -260,7 +305,12 @@ final class LineGeometry {
     final rtlBreaks = script.rtlBreaks;
     final edgeEnds = script.edgeEnds;
     final spaced = LineStartSpacing.mayDiffer(script);
-    if (plan == null && rtlBreaks.isEmpty && edgeEnds.isEmpty && !spaced) {
+    final columns = script.columnPlan;
+    if (plan == null &&
+        rtlBreaks.isEmpty &&
+        edgeEnds.isEmpty &&
+        !spaced &&
+        columns == null) {
       return geometry;
     }
     final perLine = switch (plan) {
@@ -288,6 +338,12 @@ final class LineGeometry {
       EdgeLineEnds.shift(script, paragraph, perLine);
     }
     if (spaced) LineStartSpacing.shift(script, paragraph, perLine);
+    if (columns != null) {
+      final shared = math.min(columns.length, perLine.length);
+      for (var index = 0; index < shared; index++) {
+        perLine[index] += columns[index];
+      }
+    }
     geometry
       .._place(perLine)
       .._breakGlyphs = undone;

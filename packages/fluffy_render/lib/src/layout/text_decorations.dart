@@ -83,7 +83,10 @@ final class TextDecorations {
       ];
       for (final box in drawn) {
         if (box.right <= box.left) continue;
-        final line = lines.lineAt((box.top + box.bottom) / 2);
+        final line = lines.lineAtPoint(
+          (box.left + box.right) / 2,
+          (box.top + box.bottom) / 2,
+        );
         final own = top + lines.baselineOf(line);
         final from = left + box.left;
         final to = left + box.right;

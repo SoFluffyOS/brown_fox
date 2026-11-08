@@ -2345,7 +2345,10 @@ final class HtmlPainter {
         if (box.right > box.left)
           switch (lines) {
             final laid? => () {
-              final line = laid.lineAt((box.top + box.bottom) / 2);
+              final line = laid.lineAtPoint(
+                (box.left + box.right) / 2,
+                (box.top + box.bottom) / 2,
+              );
               return ui.Rect.fromLTWH(
                 left + box.left,
                 textTop + laid.topOf(line),
