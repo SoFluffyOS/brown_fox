@@ -262,6 +262,9 @@ final class IntrinsicSizer {
     final replaced = engine.measureReplaced(node, style);
     final extra = BoxMetrics(style, 0, engine.units).extraWidth;
     if (replaced != null) {
+      if (_fallbackWidths(node, style) case (final least, _)) {
+        return least + extra;
+      }
       final follows =
           (_isCompressible(node, style) && !_showsAlt(node)) ||
           engine.replaced.fillsContainer(engine.arena, node);
@@ -350,7 +353,14 @@ final class IntrinsicSizer {
         maximum = math.max(maximum, least);
       }
     }
-    if (!hasDefiniteWidth && replaced != null) {
+    final fallback = switch (!hasDefiniteWidth && replaced != null) {
+      true => _fallbackWidths(node, style),
+      false => null,
+    };
+    if (fallback != null) {
+      minimum = fallback.$1 + extra;
+      maximum = fallback.$2 + extra;
+    } else if (!hasDefiniteWidth && replaced != null) {
       minimum = _naturalWidth(style, replaced, borderBox) + extra;
       maximum = minimum;
       // Its width follows the container, so it can shrink to nothing; an
@@ -388,6 +398,24 @@ final class IntrinsicSizer {
     (minimum, maximum) = _clamp(style, minimum, maximum, extra, borderBox);
     store.minContent[node] = math.max(minimum, extra);
     store.maxContent[node] = math.max(maximum, extra);
+  }
+
+  /// The min-content and max-content widths of the fallback a picture that
+  /// did not load shows out of a line, its icon and its `alt` text, when it
+  /// is given no width and not both its sizes: Chrome sizes that block by what it holds,
+  /// not by a size one attribute and a square would give (ghpricing's
+  /// testimonial logos, 92px wide where Chrome has 32px); `null` for any
+  /// other box.
+  (double, double)? _fallbackWidths(int node, ComputedStyle style) {
+    if (!engine.isBrokenBlockPicture(node, style)) return null;
+    // A width attribute is the block's width.
+    final sized = engine.sizedBy(node);
+    if (BrokenAlt.givesSize(engine.arena, sized, Atoms.width, style: style)) {
+      return null;
+    }
+    final alt = BrokenAlt.textOf(engine, node);
+    if (alt.isEmpty) return null;
+    return BrokenAlt.widthsOf(engine, alt, style, engine.arena.styleId[node]);
   }
 
   /// Whether [node] is a picture that did not load and shows its `alt`
