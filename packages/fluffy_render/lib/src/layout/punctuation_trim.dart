@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:fluffy_css/fluffy_css.dart';
@@ -79,6 +80,8 @@ abstract final class PunctuationTrim {
     if (mode == Kw.spaceAll || !script.mayTrimPunctuation) return paragraph;
     final text = script.plainText;
     final starts = <int>{};
+    final ends = <int>{};
+    final adjacent = PunctuationTrim.adjacent(text);
     final parted = <int>{};
     final reshaped = <(int, int)>[];
     var lineStart = 0;
@@ -114,14 +117,28 @@ abstract final class PunctuationTrim {
       }
       // A line a new line starts is no wrapped one.
       wrapped = next == lineEnd || text.codeUnitAt(next - 1) != _newLine;
+      if (wrapped && next < text.length) {
+        final kept = _endingMark(text, lineStart, lineEnd);
+        final halved = switch (kept) {
+          final mark? when script.lineEndHalves.contains(mark) => mark,
+          _ => _halvedToFit(paragraph, text, lineStart, lineEnd, width),
+        };
+        if (halved != null && !adjacent.contains(halved)) ends.add(halved);
+      }
       lineStart = next;
     }
     final fresh = starts.difference(script.halfWidths);
     final whole = parted.difference(script.partedMarks);
     final refaced = script.reshapeAlone(reshaped);
-    if (fresh.isEmpty && whole.isEmpty && !refaced) return paragraph;
+    final endsMoved =
+        ends.length != script.lineEndHalves.length ||
+        ends.difference(script.lineEndHalves).isNotEmpty;
+    if (fresh.isEmpty && whole.isEmpty && !refaced && !endsMoved) {
+      return paragraph;
+    }
     script
       ..lineStartHalves = {...script.lineStartHalves, ...fresh}
+      ..lineEndHalves = ends
       ..partedMarks = {...script.partedMarks, ...whole};
     final rebuilt = script.build(
       rewritten: {
@@ -131,6 +148,70 @@ abstract final class PunctuationTrim {
     )..layout(ui.ParagraphConstraints(width: width));
     paragraph.dispose();
     return rebuilt;
+  }
+
+  /// The closing mark that ends the line from [lineStart] to [lineEnd] in
+  /// [text], or `null`.
+  static int? _endingMark(String text, int lineStart, int lineEnd) {
+    var at = lineEnd - 1;
+    while (at > lineStart && _endsLine(text.codeUnitAt(at))) {
+      at--;
+    }
+    if (at < lineStart || _kindOf(text.codeUnitAt(at)) != _close) return null;
+    return at;
+  }
+
+  /// The closing mark that would end the line from [lineStart] to
+  /// [lineEnd] in [paragraph], laid out [width] wide, with the character
+  /// before it that the wrap moved to the next line, where it fits set half
+  /// wide, or `null`: Chrome's `text-spacing-trim` lets a fullwidth closing
+  /// bracket at the end of a line lose its blank half when it would not fit
+  /// whole (`allow-end`), where a full stop or a comma keeps its room.
+  static int? _halvedToFit(
+    ui.Paragraph paragraph,
+    String text,
+    int lineStart,
+    int lineEnd,
+    double width,
+  ) {
+    if (lineEnd >= text.length) return null;
+    final first = text.codeUnitAt(lineEnd);
+    if (_kindOf(first) != _other || _endsLine(first)) return null;
+    final mark =
+        lineEnd +
+        switch (first & 0xFC00 == 0xD800) {
+          true => 2,
+          false => 1,
+        };
+    if (mark >= text.length || _kindOf(text.codeUnitAt(mark)) != _close) {
+      return null;
+    }
+    // A mark after it holds to it, so the line could not end there.
+    if (mark + 1 < text.length) {
+      final after = _kindOf(text.codeUnitAt(mark + 1));
+      if (after == _close || after == _dot || after == _middle) return null;
+      if (after == _closeNarrow) return null;
+    }
+    final line = _extent(paragraph, lineStart, lineEnd);
+    final piece = _extent(paragraph, lineEnd, mark + 1);
+    final markWidth = _extent(paragraph, mark, mark + 1);
+    if (line + piece - markWidth / 2 > width + _fitSlack) return null;
+    return mark;
+  }
+
+  static const double _fitSlack = 0.01;
+
+  /// How wide the text from [start] to [end] stands in [paragraph].
+  static double _extent(ui.Paragraph paragraph, int start, int end) {
+    final boxes = paragraph.getBoxesForRange(start, end);
+    if (boxes.isEmpty) return 0;
+    var left = boxes.first.left;
+    var right = boxes.first.right;
+    for (final box in boxes) {
+      left = math.min(left, box.left);
+      right = math.max(right, box.right);
+    }
+    return right - left;
   }
 
   /// Whether the marks before [at] in [text] and at it are a pair set

@@ -679,6 +679,10 @@ final class ParagraphScript {
   /// `text-spacing-trim` asks.
   Set<int> lineStartHalves = const {};
 
+  /// The closing marks that end a line set half wide, as
+  /// `text-spacing-trim` lets them where they would not fit whole.
+  Set<int> lineEndHalves = const {};
+
   /// The offsets of the punctuation marks set half wide: by the marks beside
   /// them, and at the start of a line.
   Set<int> get halfWidths {
@@ -690,10 +694,12 @@ final class ParagraphScript {
       _adjacentHalves = PunctuationTrim.adjacent(plainText);
       _adjacentAt = _end;
     }
-    if (lineStartHalves.isEmpty && partedMarks.isEmpty) return _adjacentHalves;
+    final edges = lineStartHalves.isEmpty && lineEndHalves.isEmpty;
+    if (edges && partedMarks.isEmpty) return _adjacentHalves;
     return {
       ..._adjacentHalves.difference(partedMarks),
       ...lineStartHalves,
+      ...lineEndHalves,
     };
   }
 

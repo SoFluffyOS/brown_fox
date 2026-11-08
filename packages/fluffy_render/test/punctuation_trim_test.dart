@@ -121,4 +121,25 @@ void main() {
     expect(_widths(doc, 'a').last, 48);
     expect(_widths(doc, 'b').last, 40);
   });
+
+  test('a closing bracket that would not fit at the end of a line loses '
+      'its blank half there', () {
+    // Chrome's text-spacing-trim allows the end of a line: a headline of
+    // news.yahoo.co.jp kept 「…泣いた日」 on its last line in 202px.
+    if (!_available) return markTestSkipped('the font is not installed');
+    final doc = _layout(
+      '<!DOCTYPE html>'
+      '<div id="a" style="width:120px">あいうえおかき」です</div>'
+      '<div id="b" style="width:120px">あいうえおかき）です</div>'
+      '<div id="c" style="width:119px">あいうえおかき」です</div>'
+      '<div id="d" style="width:120px">あいうえおかき。です</div>'
+      '<div id="e" style="width:120px;text-spacing-trim:space-all">'
+      'あいうえおかき」です</div>',
+    );
+    expect(_widths(doc, 'a'), [120, 32]);
+    expect(_widths(doc, 'b'), [120, 32]);
+    expect(_widths(doc, 'c'), [96, 64]);
+    expect(_widths(doc, 'd'), [96, 63.2]);
+    expect(_widths(doc, 'e'), [96, 64]);
+  });
 }
