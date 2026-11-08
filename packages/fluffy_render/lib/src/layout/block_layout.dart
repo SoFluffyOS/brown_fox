@@ -1737,6 +1737,32 @@ final class BlockLayouter {
     return stored == _narrow[0];
   }
 
+  /// How far from the start of the content an empty line's position stands
+  /// under the text-align of [style], in a block [contentWidth] wide.
+  static double _emptyLineOffset(ComputedStyle style, double contentWidth) {
+    final rtl = style.keywordOf(Prop.direction) == Kw.rtl;
+    final startEdge = switch (rtl) {
+      true => contentWidth,
+      false => 0.0,
+    };
+    final endEdge = switch (rtl) {
+      true => 0.0,
+      false => contentWidth,
+    };
+    return switch (style.textAlign) {
+      Kw.left || Kw.webkitLeft => 0.0,
+      Kw.right || Kw.webkitRight => contentWidth,
+      Kw.center || Kw.webkitCenter => contentWidth / 2,
+      Kw.end => endEdge,
+      _ => startEdge,
+    };
+  }
+
+  /// Whether [style] was inline-level before absolute positioning made it
+  /// a block, so its static position is where it would stand in a line.
+  static bool _wasInline(ComputedStyle style) =>
+      style.numberOf(Prop.inlineOrigin) == 1;
+
   /// Whether [node] is a picture that did not load and is given both its
   /// sizes, so it keeps its box.
   bool _isBrokenSizedPicture(int node, ComputedStyle style) =>
@@ -2462,7 +2488,14 @@ final class BlockLayouter {
           flowAt < children.length &&
           engine.classify(children[flowAt]) == FlowKind.inline;
       if (kind == FlowKind.outOfFlow && !startsRun) {
-        store.staticX[child] = metrics.contentLeft;
+        // One that was inline stands where the empty line it would be on
+        // puts it, by the block's text-align.
+        store.staticX[child] =
+            metrics.contentLeft +
+            switch (_wasInline(engine.style(child))) {
+              true => _emptyLineOffset(blockStyle, contentWidth),
+              false => 0.0,
+            };
         store.staticLine[child] = 0;
         store.staticY[child] =
             metrics.contentTop + cursor + positive + negative;
@@ -2535,7 +2568,20 @@ final class BlockLayouter {
           }
           index++;
         }
-        if (!hasContent) continue;
+        if (!hasContent) {
+          // An absolutely positioned box that was inline stands where an
+          // empty line would put it: at the side or the middle the block's
+          // text-align takes, as Chrome places it with no line to stand on.
+          final aligned = _emptyLineOffset(blockStyle, contentWidth);
+          if (aligned != 0) {
+            for (final item in items) {
+              if (engine.classify(item) != FlowKind.outOfFlow) continue;
+              if (!_wasInline(engine.style(item))) continue;
+              store.staticX[item] = metrics.contentLeft + aligned;
+            }
+          }
+          continue;
+        }
         final clamp = math.max(engine.clampLeft, 0);
         // Boxes in the run lay out their own lines unclamped.
         final clampState = engine.clampLeft;
