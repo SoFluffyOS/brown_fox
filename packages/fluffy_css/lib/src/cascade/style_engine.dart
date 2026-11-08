@@ -352,14 +352,47 @@ final class StyleEngine implements StyleInvalidation {
   // Whether the pseudo-element sets hold rules, read for every element
   // styled, kept apart from the sets' lengths, which add up their halves.
   var _hasBeforeAfter = false;
+
+  /// The one tag every `::before` and `::after` rule's subject names, or
+  /// -1: the user agent's are `q::before` and `q::after`, and a page that
+  /// adds none of its own looks for no generated boxes on other elements.
+  var _beforeAfterTag = -1;
   var _hasMarkers = false;
   var _hasPlaceholders = false;
   var _hasSelections = false;
   var _hasFirstLetters = false;
   var _hasFirstLines = false;
 
+  /// The tag every one of [entries] names its subject by, or -1.
+  static int _soleSubjectTag(List<IndexedRule> entries) {
+    if (entries.isEmpty) return -1;
+    final tag = entries.first.rule.selector.subject.tag;
+    if (tag < 0) return -1;
+    for (final entry in entries) {
+      if (entry.rule.selector.subject.tag != tag) return -1;
+    }
+    return tag;
+  }
+
+  /// Whether [node] may have a `::before` or `::after` box: one it has
+  /// already is synced too, so a sheet taken away takes its boxes.
+  bool _mayHaveBeforeAfter(int node) =>
+      _hasBeforeAfter &&
+      (_beforeAfterTag < 0 ||
+          arena.tagAtom[node] == _beforeAfterTag ||
+          _hasGeneratedBox(node));
+
+  bool _hasGeneratedBox(int node) =>
+      arena.pseudoNodes.isNotEmpty &&
+      (arena.pseudoOf(node, before: true) != DocumentArena.noNode ||
+          arena.pseudoOf(node, before: false) != DocumentArena.noNode);
+
   void _notePseudoSets() {
     _hasBeforeAfter = _beforeIndex.length + _afterIndex.length > 0;
+    _beforeAfterTag = _soleSubjectTag([
+      ..._beforeIndex.everything.entries,
+      ..._afterIndex.everything.entries,
+    ]);
     _hasMarkers = _markerIndex.length > 0;
     _hasPlaceholders = _placeholderIndex.length > 0;
     _hasSelections = _selectionIndex.length > 0;
@@ -1010,7 +1043,7 @@ final class StyleEngine implements StyleInvalidation {
       _everStyled.add(node);
       onStyleChanged?.call(node, oldId, styleId, true);
     }
-    if (_hasBeforeAfter) {
+    if (_mayHaveBeforeAfter(node)) {
       // Under layout a box made ahead is filled in place; one that was not
       // waits for [flushHeldBoxes].
       _syncPseudo(
@@ -2668,7 +2701,7 @@ final class StyleEngine implements StyleInvalidation {
         _everStyled.add(node);
         onStyleChanged?.call(node, oldId, styleId, isFirst);
       }
-      if (_hasBeforeAfter) {
+      if (_mayHaveBeforeAfter(node)) {
         _syncPseudo(node, styleId, bloom, chain);
       }
       if (_hasMarkers) _syncMarker(node, styleId, bloom, chain);

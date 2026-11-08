@@ -51,6 +51,8 @@ pre, xmp, listing, plaintext {
   font-family: monospace; white-space: pre; margin: 1em 0;
 }
 code, kbd, samp, tt { font-family: monospace; }
+q::before { content: open-quote; }
+q::after { content: close-quote; }
 a:link { color: linktext; text-decoration-line: underline; cursor: pointer; }
 svg a:link { color: inherit; text-decoration-line: none; }
 bdi, output { unicode-bidi: isolate; }
