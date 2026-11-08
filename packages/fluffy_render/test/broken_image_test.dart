@@ -82,6 +82,20 @@ void main() {
     expect(blue, isNotEmpty);
   });
 
+  test('the icon and alt text of a picture with rounded corners are cut to '
+      'its rounded box, as Chrome clips them', () async {
+    final document = _page(
+      '<!doctype html><img id="i" alt="aaaaaaaaaa aaaaaaaaaa aaaaaaaaaa" '
+      'src="x" style="width:60px;height:60px;border-radius:50%;'
+      'font:10px/10px Ahem">',
+    );
+    final pixels = await renderPixels(document, width: 120, height: 100);
+    final box = document.layout.borderBoxInDocument(document.byId('i'));
+    // The icon stands in the top left corner, outside the circle.
+    final corner = pixels.at(box.left.round() + 2, box.top.round() + 2);
+    expect(corner, 0xFFFFFFFF);
+  });
+
   test("the alt text's lines stand a line height apart in the screen's "
       'pixels, as Chrome stacks them', () {
     final document = _page(

@@ -2470,16 +2470,24 @@ final class HtmlPainter {
       offsets[index * 4 + 2],
       offsets[index * 4 + 3] - metrics.extraHeight - metrics.marginHeight,
     );
+    final rounded = _decoration.roundedBox(
+      style,
+      content.left - metrics.borderLeft - metrics.paddingLeft,
+      content.top - metrics.borderTop - metrics.paddingTop,
+      content.width + metrics.extraWidth,
+      content.height + metrics.extraHeight,
+    );
     if (style.isVisible) {
-      final rounded = _decoration.roundedBox(
-        style,
-        content.left - metrics.borderLeft - metrics.paddingLeft,
-        content.top - metrics.borderTop - metrics.paddingTop,
-        content.width + metrics.extraWidth,
-        content.height + metrics.extraHeight,
-      );
       _decoration.paintBackground(canvas, style, rounded);
       _paintBorders(canvas, style, rounded);
+    }
+    // Rounded corners cut the icon and the text, as Chrome clips what it
+    // shows for the picture to the picture's rounded box.
+    final cut = !rounded.isRect;
+    if (cut) {
+      canvas
+        ..save()
+        ..clipRRect(_decoration.paddingBox(style, rounded), doAntiAlias: true);
     }
     _paintAltText(
       canvas,
@@ -2488,6 +2496,7 @@ final class HtmlPainter {
       content,
       shrinks: true,
     );
+    if (cut) canvas.restore();
   }
 
   /// Draws the caret of an element with `contenteditable` in [run], unless
@@ -3282,9 +3291,13 @@ final class HtmlPainter {
     // and `alt` inside it, cut to it.
     if (broken && BrokenAlt.textOf(_engine, node).isNotEmpty) {
       if (content.width < 1 || content.height < 1) return;
+      final box = _decoration.roundedBox(style, x, y, width, height);
       canvas
         ..save()
         ..clipRect(content);
+      if (!box.isRect) {
+        canvas.clipRRect(_decoration.paddingBox(style, box), doAntiAlias: true);
+      }
       _paintAltText(canvas, node, style, content);
       canvas.restore();
       return;
