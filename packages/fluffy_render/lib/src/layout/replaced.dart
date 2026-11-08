@@ -264,16 +264,15 @@ class ReplacedSizes {
         final ratio = switch ((known, attributeRatio, sourceless)) {
           (true, _, _) => (naturalHeight ?? 0) / (naturalWidth ?? 1),
           (false, final given?, _) => given,
-          (false, null, true) => 0.0,
-          (false, null, false) => 1.0,
+          // Nothing loaded gives the other side nothing yet, as in Chrome.
+          (false, null, _) => 0.0,
         };
         return (width: width, height: width * ratio, ratio: keepsRatio);
       case (null, final height?):
         final ratio = switch ((known, attributeRatio, sourceless)) {
           (true, _, _) => (naturalWidth ?? 0) / (naturalHeight ?? 1),
           (false, final given?, _) when given > 0 => 1 / given,
-          (false, _, true) => 0.0,
-          (false, _, false) => 1.0,
+          (false, _, _) => 0.0,
         };
         return (width: height * ratio, height: height, ratio: keepsRatio);
     }
