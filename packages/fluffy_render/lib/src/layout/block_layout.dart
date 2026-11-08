@@ -281,6 +281,11 @@ final class BlockLayouter {
       forcedWidth == null,
     );
     borderBoxWidth = math.max(borderBoxWidth, extraWidth);
+    // A picture in a line that did not load and stands for nothing is an
+    // empty inline box, whatever width it is given, as Chrome lays it out.
+    if (replaced != null && engine.showsNothing(node, style)) {
+      borderBoxWidth = extraWidth;
+    }
     // A table is never narrower than its columns need, even where a flex or
     // grid container gives it its width.
     if (isTableBox) {
