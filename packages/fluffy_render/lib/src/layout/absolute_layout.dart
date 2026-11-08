@@ -455,9 +455,12 @@ final class AbsoluteLayouter {
         forcedWidth == null &&
         !widthIsSet &&
         style.kindOf(Prop.width) != ValueKind.auto;
-    // A box sized to its content gets the room its insets leave.
+    // A box sized to its content gets the room its insets leave; with
+    // neither horizontal inset it stands at its static position, so the
+    // room before that is not its own, as Chrome sizes it.
     final insetWidth = switch (aligned || inArea) {
       true => 0.0,
+      false when left == null && right == null => _staticLeft(node, frame.x),
       false => (left ?? 0) + (right ?? 0),
     };
     engine.block.layout(
@@ -581,6 +584,30 @@ final class AbsoluteLayouter {
     store.offsetX[node] = 0;
     store.offsetY[node] = 0;
     return (absoluteX, absoluteY);
+  }
+
+  /// How far right of [frameX] the static position of [node] stands where
+  /// lines read from the left, before its own size is known: 0 where they
+  /// read from the right or its parent is a flex or grid container, which
+  /// place it by their own alignment.
+  double _staticLeft(int node, double frameX) {
+    final arena = engine.arena;
+    final store = engine.store;
+    final parent = arena.flatParent(node);
+    if (parent == DocumentArena.noNode || !arena.isElement(parent)) return 0;
+    final parentStyle = engine.style(parent);
+    if (parentStyle.keywordOf(Prop.direction) == Kw.rtl) return 0;
+    switch (parentStyle.display) {
+      case Kw.flex || Kw.inlineFlex || Kw.grid || Kw.inlineGrid:
+        return 0;
+    }
+    final lineBlock = store.staticLine[node] - 1;
+    final originX = switch (lineBlock >= 0) {
+      true => _origin(lineBlock).$1,
+      false => _origin(parent).$1,
+    };
+    if (lineBlock >= 0 && store.staticReadsRight[node] == 1) return 0;
+    return math.max(0.0, originX + store.staticX[node] - frameX);
   }
 
   /// Whether [node] is a picture, a replaced element whose size its content
