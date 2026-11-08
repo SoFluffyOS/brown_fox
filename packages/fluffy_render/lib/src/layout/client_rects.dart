@@ -381,6 +381,30 @@ final class ClientRects {
   /// the first block's border starts, that box from the first block's
   /// border to the last one's, and an empty piece below the last block's
   /// margin; `null` when it holds anything else.
+  /// The children of [node] in order, its `::before` and `::after` boxes
+  /// around them.
+  List<int> _withGenerated(int node) {
+    final generated = _arena.pseudoNodes.isNotEmpty;
+    final before = switch (generated) {
+      true => _arena.pseudoOf(node, before: true),
+      false => DocumentArena.noNode,
+    };
+    final after = switch (generated) {
+      true => _arena.pseudoOf(node, before: false),
+      false => DocumentArena.noNode,
+    };
+    return [
+      if (before != DocumentArena.noNode) before,
+      for (
+        var child = _arena.flatFirstChild(node);
+        child != DocumentArena.noNode;
+        child = _arena.flatNextSibling(child)
+      )
+        child,
+      if (after != DocumentArena.noNode) after,
+    ];
+  }
+
   List<ui.Rect>? _aroundBlocks(int node) {
     double? top;
     double? above;
@@ -388,8 +412,9 @@ final class ClientRects {
     double? below;
     var firstBlock = DocumentArena.noNode;
     var lastBlock = DocumentArena.noNode;
-    var child = _arena.flatFirstChild(node);
-    while (child != DocumentArena.noNode) {
+    // Generated boxes are children too: a link that holds only a block
+    // `::before` is split around it.
+    for (final child in _withGenerated(node)) {
       if (_arena.tagAtom[child] == Atoms.text) {
         if (_arena.textOf(child).trim().isNotEmpty) return null;
       } else if (_arena.isElement(child)) {
@@ -409,7 +434,6 @@ final class ClientRects {
           below = math.max(below ?? end, end);
         }
       }
-      child = _arena.flatNextSibling(child);
     }
     if ((top, above, bottom, below) case (
       final first?,
@@ -633,8 +657,7 @@ final class ClientRects {
   /// Whether [node] holds no text but white space and no box but inline
   /// ones that hold nothing either, so no line has anything of it.
   bool _holdsNothing(int node) {
-    var child = _arena.flatFirstChild(node);
-    while (child != DocumentArena.noNode) {
+    for (final child in _withGenerated(node)) {
       if (_arena.isElement(child)) {
         final style = engine.style(child);
         final isNone = style.display == Kw.none;
@@ -644,7 +667,6 @@ final class ClientRects {
       } else if (_arena.textOf(child).trim().isNotEmpty) {
         return false;
       }
-      child = _arena.flatNextSibling(child);
     }
     return true;
   }
