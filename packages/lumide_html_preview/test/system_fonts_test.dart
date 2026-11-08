@@ -180,6 +180,32 @@ void main() {
       expect(document.boxOf('globe').height, 19);
     });
 
+    test('lays out text trimmed otherwise on its own, as Chrome does', () {
+      final platform = fonts;
+      if (platform == null || !has('Noto Sans CJK JP')) {
+        markTestSkipped('no fontconfig or no Noto Sans CJK here');
+        return;
+      }
+      final document = FluffyDocument(
+        fonts: FontResolver()..usePlatformFonts(platform),
+      );
+      addTearDown(document.dispose);
+      const text = 'あいうえおかきくけこさしすせそ」';
+      document.loadString(
+        '<!DOCTYPE html><html lang="ja"><body style="margin:0">'
+        '<div style="width:202px;font:13px/17px sans-serif">'
+        '<p id="normal" style="margin:0">$text</p>'
+        '<p id="spaced" style="margin:0;text-spacing-trim:space-all">$text'
+        '</p></div>',
+      );
+      document.pump(800, 600);
+      // Chrome sets the closing bracket half wide to fit the first line, but
+      // not under space-all; paragraphs that say the same thing in the same
+      // font shared the lines of the first.
+      expect(document.boxOf('normal').height, 17);
+      expect(document.boxOf('spaced').height, 34);
+    });
+
     test('sets symbols as wide as Chrome does', () {
       final platform = fonts;
       if (platform == null || !has('DejaVu Sans') || !has('Liberation Sans')) {

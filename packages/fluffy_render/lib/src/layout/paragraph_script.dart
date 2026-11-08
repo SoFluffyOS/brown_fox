@@ -1589,6 +1589,7 @@ final class ParagraphScript {
     _middle(style),
     _linesSeparators(style),
     _glyphsHash(style),
+    style.keywordOf(Prop.textSpacingTrim),
   );
 
   /// What else picks a style's glyphs and their advances: its OpenType
@@ -1652,6 +1653,8 @@ final class ParagraphScript {
           _lineHeight(a) == _lineHeight(b) &&
           _middle(a) == _middle(b) &&
           _linesSeparators(a) == _linesSeparators(b) &&
+          a.keywordOf(Prop.textSpacingTrim) ==
+              b.keywordOf(Prop.textSpacingTrim) &&
           _sameGlyphs(a, b));
 
   /// Whether [other] breaks into the same lines with the same metrics, even
