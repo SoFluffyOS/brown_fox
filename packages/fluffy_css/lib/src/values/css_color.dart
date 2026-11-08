@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:fluffy_css/src/values/math_fold.dart';
 import 'package:fluffy_css/src/values/named_colors.dart';
 import 'package:fluffy_css/src/values/relative_color.dart';
 
@@ -15,10 +16,11 @@ abstract final class CssColor {
     final open = value.indexOf('(');
     if (open < 0 || !value.endsWith(')')) return null;
     final name = value.substring(0, open);
-    final inner = value.substring(open + 1, value.length - 1);
-    if (inner.startsWith('from ')) {
-      return RelativeColor.resolve(name, inner, parse);
+    final written = value.substring(open + 1, value.length - 1);
+    if (written.startsWith('from ')) {
+      return RelativeColor.resolve(name, written, parse);
     }
+    final inner = _withMathWorkedOut(written);
     return switch (name) {
       'rgb' || 'rgba' => _rgb(inner),
       'hsl' || 'hsla' => _hsl(inner),
@@ -32,6 +34,72 @@ abstract final class CssColor {
       'color-mix' => _mix(inner),
       _ => null,
     };
+  }
+
+  /// [inner] with each math function in it, such as `calc(20% + 30%)`,
+  /// written as the number, percentage or angle it works out to, as CSS
+  /// Values 4 lets any component of a color be one. A math function that
+  /// does not work out to one is left, and the color with it.
+  static String _withMathWorkedOut(String inner) {
+    if (!inner.contains('(')) return inner;
+    final out = StringBuffer();
+    var index = 0;
+    while (index < inner.length) {
+      final open = inner.indexOf('(', index);
+      if (open < 0) break;
+      var start = open;
+      while (start > index && _isNameUnit(inner.codeUnitAt(start - 1))) {
+        start--;
+      }
+      final close = _closing(inner, open);
+      if (close < 0) break;
+      final call = inner.substring(start, close + 1);
+      final worked = switch (MathFold.folds(inner.substring(start, open))) {
+        true => _evaluate(call),
+        false => null,
+      };
+      out.write(inner.substring(index, start));
+      switch (worked) {
+        case (:final value, :final unit):
+          out.write('$value$unit');
+        case null:
+          out.write(call);
+      }
+      index = close + 1;
+    }
+    out.write(inner.substring(index));
+    return out.toString();
+  }
+
+  /// What the math function [call] works out to in a color, where a
+  /// percentage is of a fixed whole and so compares with another: `max(50%,
+  /// 100%)` is 100%, which math in a length leaves for the layout.
+  static ({double value, String unit})? _evaluate(String call) {
+    if (!call.contains('%')) return MathFold.evaluate(call);
+    final bare = MathFold.evaluate(call.replaceAll('%', ''));
+    return switch (bare) {
+      (:final value, unit: '') => (value: value, unit: '%'),
+      _ => null,
+    };
+  }
+
+  static bool _isNameUnit(int unit) =>
+      (unit >= 0x61 && unit <= 0x7A) || unit == 0x2D;
+
+  /// The offset of the parenthesis that closes the one at [open] in [text],
+  /// or -1.
+  static int _closing(String text, int open) {
+    var depth = 0;
+    for (var index = open; index < text.length; index++) {
+      switch (text.codeUnitAt(index)) {
+        case 0x28:
+          depth++;
+        case 0x29:
+          depth--;
+          if (depth == 0) return index;
+      }
+    }
+    return -1;
   }
 
   /// Splits [inner] on commas outside parentheses.
