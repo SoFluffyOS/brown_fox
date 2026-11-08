@@ -210,21 +210,22 @@ final class InlineMetrics {
       (style.fontSize * scale * 64).truncateToDouble() / 64;
 
   /// The used line height of [style]: the font's rounded ascent, descent
-  /// and line gap for `normal`, else the number times the font size cut
-  /// toward zero to a sixty-fourth of a pixel, or the set length rounded to
-  /// the nearest sixty-fourth, as Chrome keeps a length and a percentage,
-  /// which is one by then.
-  double lineHeight(ComputedStyle style) =>
-      switch (style.kindOf(Prop.lineHeight)) {
-        ValueKind.number => units.truncate(
-          _single(
-            units.truncate(style.fontSize) *
-                _single(style.numberOf(Prop.lineHeight)),
-          ),
-        ),
-        ValueKind.length => units.round(style.pxOf(Prop.lineHeight)),
-        _ => _normal(font(style)),
-      };
+  /// and line gap for `normal`, else the number times the font size
+  /// rounded to the nearest sixty-fourth of a pixel, the product cut toward
+  /// zero to a sixty-fourth, or the set length rounded to the nearest
+  /// sixty-fourth, as Chrome keeps a length and a percentage, which is one
+  /// by then.
+  double lineHeight(ComputedStyle style) => switch (style.kindOf(
+    Prop.lineHeight,
+  )) {
+    ValueKind.number => units.truncate(
+      _single(
+        units.round(style.fontSize) * _single(style.numberOf(Prop.lineHeight)),
+      ),
+    ),
+    ValueKind.length => units.round(style.pxOf(Prop.lineHeight)),
+    _ => _normal(font(style)),
+  };
 
   /// [value] as a single-precision float, as Chrome multiplies a line
   /// height number: 1.5714285 times 14px is 22px there, not a hair less.
