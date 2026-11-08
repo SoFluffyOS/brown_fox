@@ -1046,7 +1046,7 @@ final class InlineLayouter {
       ),
       (false, false) => LayoutUnit.ceil(
         math.max(
-          whole.minIntrinsicWidth,
+          IntrinsicSizer.narrowestOf(whole, script.plainText),
           LongWordLines.widestGlued(script, whole),
         ),
       ),

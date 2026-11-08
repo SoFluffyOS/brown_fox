@@ -34,14 +34,74 @@ final class IntrinsicSizer {
   static double leastWidth(
     ui.Paragraph paragraph, {
     required bool inWords,
+    required String text,
     String? spaced,
   }) {
     if (spaced != null) {
       return LayoutUnit.ceil(widestPiece(paragraph, spaced));
     }
-    if (inWords) paragraph.layout(const ui.ParagraphConstraints(width: 1));
-    return LayoutUnit.ceil(paragraph.minIntrinsicWidth);
+    if (inWords) {
+      paragraph.layout(const ui.ParagraphConstraints(width: 1));
+      return LayoutUnit.ceil(paragraph.minIntrinsicWidth);
+    }
+    return LayoutUnit.ceil(narrowestOf(paragraph, text));
   }
+
+  /// The min-content width of [paragraph], laid out unbounded and built
+  /// from [text] when given. The text engine reports the whole line for
+  /// text without a space, though it breaks Chinese, Japanese and Korean
+  /// between their letters, so such text is measured by the pieces it
+  /// breaks into there.
+  static double narrowestOf(ui.Paragraph paragraph, [String? text]) {
+    final least = paragraph.minIntrinsicWidth;
+    if (text == null || !_breaksOnlyBetweenLetters(text)) return least;
+    var widest = 0.0;
+    var start = 0;
+    for (var at = 0; at < text.length; at++) {
+      final last = at + 1 == text.length;
+      final breaksAfter =
+          last ||
+          (_isLetterBreaking(text.codeUnitAt(at)) &&
+              _isLetterBreaking(text.codeUnitAt(at + 1)));
+      if (!breaksAfter) continue;
+      final boxes = paragraph.getBoxesForRange(start, at + 1);
+      if (boxes.isNotEmpty) {
+        final left = boxes.map((box) => box.left).reduce(math.min);
+        final right = boxes.map((box) => box.right).reduce(math.max);
+        widest = math.max(widest, right - left);
+      }
+      start = at + 1;
+    }
+    if (widest == 0) return least;
+    return math.min(least, widest);
+  }
+
+  /// Whether [text] has no space or joiner to break or hold at, but letters
+  /// of a script that breaks between them.
+  static bool _breaksOnlyBetweenLetters(String text) {
+    var between = false;
+    for (var index = 0; index < text.length; index++) {
+      final unit = text.codeUnitAt(index);
+      switch (unit) {
+        case 0x09 || 0x0A || 0x20 || 0x200B || 0x2060 || 0xFFFC:
+          return false;
+      }
+      if (_isLetterBreaking(unit)) between = true;
+    }
+    return between;
+  }
+
+  /// Whether a line may break between [unit] and another such letter:
+  /// ideographs, kana and Hangul syllables.
+  static bool _isLetterBreaking(int unit) => switch (unit) {
+    (>= 0x3041 && < 0x3097) ||
+    (>= 0x30A1 && < 0x30FB) ||
+    (>= 0x3400 && < 0x4DC0) ||
+    (>= 0x4E00 && < 0xA000) ||
+    (>= 0xAC00 && < 0xD7A4) ||
+    (>= 0xF900 && < 0xFB00) => true,
+    _ => false,
+  };
 
   /// The width of the widest stretch of [paragraph], built from [text],
   /// that the text engine breaks and Chrome keeps whole, or 0. The text
@@ -682,6 +742,7 @@ final class IntrinsicSizer {
       leastWidth(
         paragraph,
         inWords: builder.breaksInsideWords,
+        text: script.plainText,
         spaced: _spacedText(builder, script),
       ),
       _gluedBoxes(paragraph, script),
@@ -782,6 +843,7 @@ final class IntrinsicSizer {
           leastWidth(
             paragraph,
             inWords: builder.breaksInsideWords,
+            text: script.plainText,
             spaced: _spacedText(builder, script),
           ),
           _gluedBoxes(paragraph, script),
