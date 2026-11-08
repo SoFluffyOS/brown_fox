@@ -667,8 +667,18 @@ final class BlockLayouter {
       ),
       false => (metrics.marginBottom, math.min(metrics.marginBottom, 0.0)),
     };
+    // An empty box of a set height of 0 lets its margins meet through it
+    // as one of auto height does (CSS 2.1 8.3.1).
+    final zeroHeight =
+        canCollapse &&
+        definiteHeight == 0 &&
+        !minHeightSet &&
+        metrics.borderBottom + metrics.paddingBottom == 0;
     final throughEmpty =
-        collapseTop && collapseBottom && empty && finalContentHeight == 0;
+        collapseTop &&
+        (collapseBottom || zeroHeight) &&
+        empty &&
+        finalContentHeight == 0;
 
     engine.setSize(node, borderBoxWidth, borderBoxHeight);
     store.marginTop[node] = effectiveTop;
