@@ -8,6 +8,7 @@ import 'package:fluffy_render/src/layout/line_plan.dart';
 import 'package:fluffy_render/src/layout/line_start_spacing.dart';
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
 import 'package:fluffy_render/src/text/inline_metrics.dart';
+import 'package:fluffy_render/src/text/system_fonts/emoji_presentation.dart';
 
 /// Where the lines of a paragraph stand, as Chrome stacks them: each line
 /// box reaches as far above its baseline as the most any inline box on it
@@ -560,7 +561,7 @@ final class _LineWalk implements ScriptVisitor {
         runGroup,
         sample,
         face: runFace,
-        leading: runForm,
+        emoji: runForm,
       );
       runGroup = -1;
       if (used == null) return;
@@ -583,7 +584,13 @@ final class _LineWalk implements ScriptVisitor {
         true => script.hintedFaceAt(start + index),
         false => null,
       };
-      final form = face != null && script.emojiFormAt(start + index);
+      // An emoji is measured in the fonts it is drawn in: the color emoji
+      // font ahead of the fallbacks of other text, as the paragraph draws
+      // it, and ahead of every family for the form a selector asks for.
+      final form = switch (face) {
+        null => EmojiPresentation.of(codePoint),
+        _ => script.emojiFormAt(start + index),
+      };
       if (group != runGroup || face != runFace || form != runForm) {
         flush();
         runGroup = group;

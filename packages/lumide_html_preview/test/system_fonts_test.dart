@@ -148,6 +148,38 @@ void main() {
       expect(document.boxOf('two').width, closeTo(56, 0.02));
     });
 
+    test('stands lines with emoji as tall as Chrome does', () {
+      final platform = fonts;
+      if (platform == null ||
+          !has('Noto Color Emoji') ||
+          !has('Liberation Serif')) {
+        markTestSkipped('no fontconfig or no Noto Color Emoji here');
+        return;
+      }
+      final document = FluffyDocument(
+        fonts: FontResolver()..usePlatformFonts(platform),
+      );
+      addTearDown(document.dispose);
+      document.loadString(
+        '<!DOCTYPE html><body style="margin:0">'
+        '<div style="font:bold 24px \'Times New Roman\'">'
+        '<div id="form">Fast Track \u23f1\ufe0f</div>'
+        '<div id="text">Fast Track \u23f1</div>'
+        '<div id="copy">Copy \u00a9\ufe0f</div></div>'
+        '<div style="font:16px \'Times New Roman\'">'
+        '<div>Text forms \u23f1 \u2702 \u269b \u26a1 \u2605</div>'
+        '<div id="globe">\u{1f30d} Internationalization</div></div>',
+      );
+      document.pump(800, 600);
+      // Chrome draws ⏱️ and ©️ in Noto Color Emoji and ⏱ in a text face
+      // that reaches further; 🌍 is in the color emoji font whatever text
+      // faces came before it.
+      expect(document.boxOf('form').height, 28);
+      expect(document.boxOf('text').height, 41);
+      expect(document.boxOf('copy').height, 28);
+      expect(document.boxOf('globe').height, 19);
+    });
+
     test('sets symbols as wide as Chrome does', () {
       final platform = fonts;
       if (platform == null || !has('DejaVu Sans') || !has('Liberation Sans')) {

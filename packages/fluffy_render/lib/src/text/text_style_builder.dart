@@ -56,10 +56,13 @@ final class TextStyleBuilder {
   late final InlineMetrics boxes = InlineMetrics(
     units,
     (style) => _spacing.emsOf(fontOf(style).metricsFamily),
-    (style, group, sample, face, leading) {
-      final font = switch (face) {
-        null => fontOf(style),
-        _ => _facedFont(style, face, leading),
+    (style, group, sample, face, emoji) {
+      final font = switch ((face, emoji)) {
+        (null, false) => fontOf(style),
+        (null, true) =>
+          fonts.resolveEmoji(_familyList(style), lang: langOf(style)) ??
+              fontOf(style),
+        (final faced?, _) => _facedFont(style, faced, emoji),
       };
       return _spacing.emsDrawing(font.family, font.fallbacks, group, sample);
     },

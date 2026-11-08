@@ -65,14 +65,15 @@ final class InlineMetrics {
 
   /// The unrounded metrics of the font that draws [sample], the first
   /// character of [group], in the fonts [style] names, or in the face
-  /// `face` where Chrome draws it with that one, ahead of the families
-  /// [style] names when `leading`.
+  /// `face` where Chrome draws it with that one, and in the fonts emoji
+  /// are drawn in when `emoji`: [face] ahead of every family, or the color
+  /// emoji font ahead of the fallbacks of other text.
   final FontEms Function(
     ComputedStyle style,
     int group,
     String sample,
     String? face,
-    bool leading,
+    bool emoji,
   )?
   _drawingEmsOf;
 
@@ -117,7 +118,7 @@ final class InlineMetrics {
     int group,
     String sample, {
     String? face,
-    bool leading = false,
+    bool emoji = false,
   }) {
     final measure = _drawingEmsOf;
     if (measure == null) return null;
@@ -126,13 +127,13 @@ final class InlineMetrics {
       _ => false,
     };
     if (lineHeightSet) return null;
-    // The emoji form of a character is measured in the color emoji font
-    // ahead of the page's: ⏱️ and ⏱ are one group but not one font.
-    final key = (style, group, face, leading);
+    // An emoji is measured in the fonts emoji are drawn in: ⏱️ and ⏱, 🌍
+    // and ⌚ are each of one group but not of one font.
+    final key = (style, group, face, emoji);
     if (_usedBoxes.containsKey(key)) return _usedBoxes[key];
     final scale = units.scale;
     final size = _sizeAt(style, scale);
-    final ems = measure(style, group, sample, face, leading);
+    final ems = measure(style, group, sample, face, emoji);
     // Text the style's own font draws adds nothing to its box, however
     // the font is rounded there: Noto Sans CJK, a Korean page's own font,
     // lends its descent a pixel on a screen of two pixels to one, and its

@@ -20,7 +20,7 @@ void main() {
     final metrics = InlineMetrics(
       DeviceUnits(2),
       (style) => cjk,
-      (style, group, sample, face, leading) => cjk,
+      (style, group, sample, face, emoji) => cjk,
     );
     expect(metrics.font(style), (ascent: 18.0, descent: 5.0, lineGap: 0.0));
     expect(metrics.usedFontBox(style, 0xAC00, '한'), isNull);
