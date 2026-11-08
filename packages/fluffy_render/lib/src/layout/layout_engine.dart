@@ -260,11 +260,12 @@ final class LayoutEngine {
       return (width: 0, height: 0, ratio: false);
     }
     final sized = sizedBy(node);
-    final box = switch (sized == node) {
+    final measured = switch (sized == node) {
       true => replaced.measure(arena, node, style),
       false => replaced.sourceSizedImage(arena, node, sized, style),
     };
-    if (box == null) return box;
+    if (measured == null) return measured;
+    final box = _attributeBorderBox(node, sized, style, measured);
     final unsized =
         !BrokenAlt.givesSize(arena, sized, Atoms.width, style: style) &&
         !BrokenAlt.givesSize(arena, sized, Atoms.height, style: style);
@@ -333,6 +334,49 @@ final class LayoutEngine {
       'week' => ControlMetrics.defaultSize,
       _ => _countOf(node, 'size', ControlMetrics.defaultSize),
     };
+  }
+
+  /// [box], the size of the picture [node], with the sizes its `width` and
+  /// `height` attributes give taken as the border box where its style sizes
+  /// the border box: the attributes are presentational hints for `width`
+  /// and `height`, which `box-sizing: border-box` measures with the padding
+  /// and border, as Chrome does (ghpricing's padded logos, 32px too tall).
+  /// A side its attribute does not give keeps the picture's proportions.
+  ReplacedBox _attributeBorderBox(
+    int node,
+    int sized,
+    ComputedStyle style,
+    ReplacedBox box,
+  ) {
+    if (arena.tagAtom[node] != Atoms.img || !style.sizesBorderBox) return box;
+    final wide = BrokenAlt.givesSize(arena, sized, Atoms.width, style: style);
+    final tall = BrokenAlt.givesSize(arena, sized, Atoms.height, style: style);
+    if (!wide && !tall) return box;
+    final metrics = BoxMetrics(style, 0, units);
+    final extraWidth = metrics.extraWidth;
+    final extraHeight = metrics.extraHeight;
+    if (extraWidth == 0 && extraHeight == 0) return box;
+    var width = box.width;
+    var height = box.height;
+    if (wide && tall) {
+      width = math.max(0.0, width - extraWidth);
+      height = math.max(0.0, height - extraHeight);
+    } else if (wide) {
+      final ratio = switch (width > 0) {
+        true => height / width,
+        false => 0.0,
+      };
+      width = math.max(0.0, width - extraWidth);
+      height = width * ratio;
+    } else {
+      final ratio = switch (height > 0) {
+        true => width / height,
+        false => 0.0,
+      };
+      height = math.max(0.0, height - extraHeight);
+      width = height * ratio;
+    }
+    return (width: width, height: height, ratio: box.ratio);
   }
 
   /// Whether [node] is a picture that did not load and is laid out as a
