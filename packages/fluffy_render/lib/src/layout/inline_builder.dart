@@ -1647,13 +1647,25 @@ final class InlineBuilder {
   /// Chrome measures the empty line it leaves.
   void _emitBreaks(String text) {
     final own = _breaksStyle;
-    final elsewhere = own != null && !identical(own, _boxStyle);
+    final elsewhere =
+        own != null &&
+        !identical(own, _boxStyle) &&
+        !(_isBlockText(_breaksOwner) &&
+            identical(own, engine.style(_breaksOwner)));
     if (elsewhere) script.pushStyle(own);
     _emitRaw(text);
     if (elsewhere) script.pop();
   }
 
   var _breaksLength = 0;
+
+  /// Whether [node] is text of the block's own, which stands in the block's
+  /// style on its lines already: the block may be laid out in a copy of
+  /// that style (a table cell whose borders collapse is), and written again
+  /// as a box, its text would take the block's `vertical-align` as an inline
+  /// box's.
+  bool _isBlockText(int node) =>
+      node != DocumentArena.noNode && _arena.flatParent(node) == blockNode;
 
   void _flushPending() {
     if (_pendingBreaks > 0) {
@@ -1709,7 +1721,7 @@ final class InlineBuilder {
       return;
     }
     final ownerStyle = engine.style(owner);
-    final elsewhere = !identical(ownerStyle, inBox);
+    final elsewhere = !identical(ownerStyle, inBox) && !_isBlockText(owner);
     if (elsewhere) script.pushStyle(ownerStyle);
     final at = _length;
     _emitRaw(char);
