@@ -1064,7 +1064,7 @@ final class HtmlPainter {
             doAntiAlias: true,
           );
         case false:
-          canvas.clipRect(padding);
+          _clipToPixels(canvas, padding);
       }
     }
     if (visibleBox) _paintReplaced(canvas, node, style, x, y, width, height);
@@ -1191,6 +1191,31 @@ final class HtmlPainter {
     if (clipPath != null) canvas.restore();
     if (transform != null) canvas.restore();
     if (wraps) _wrapDepth--;
+  }
+
+  /// Clips [canvas] to the overflow clip [rect], each edge on the nearest
+  /// pixel of the screen and no pixel half in, as Chrome snaps a clip
+  /// without rounded corners; turned or skewed, it is clipped as it is.
+  static void _clipToPixels(ui.Canvas canvas, ui.Rect rect) {
+    final m = canvas.getTransform();
+    final upright = m[1].abs() < 1e-9 && m[4].abs() < 1e-9;
+    if (!upright || m[0] <= 0 || m[5] <= 0) {
+      canvas.clipRect(rect);
+      return;
+    }
+    double snapX(double value) =>
+        ((value * m[0] + m[12]).roundToDouble() - m[12]) / m[0];
+    double snapY(double value) =>
+        ((value * m[5] + m[13]).roundToDouble() - m[13]) / m[5];
+    canvas.clipRect(
+      ui.Rect.fromLTRB(
+        snapX(rect.left),
+        snapY(rect.top),
+        snapX(rect.right),
+        snapY(rect.bottom),
+      ),
+      doAntiAlias: false,
+    );
   }
 
   final Map<int, ClipShape?> _clipPathCache = {};
@@ -1884,9 +1909,8 @@ final class HtmlPainter {
     _Context context,
   ) {
     if (item.clip case final clip?) {
-      canvas
-        ..save()
-        ..clipRect(clip);
+      canvas.save();
+      _clipToPixels(canvas, clip);
     }
     if (item.mirror case final mirror?) {
       canvas
