@@ -65,6 +65,23 @@ void main() {
     expect(blue, isNotEmpty);
   });
 
+  test('the alt text of a picture in an inline-block link is underlined as '
+      'the text of that block is, as Chrome decorates the text it shows for '
+      'the picture', () async {
+    final document = _page(
+      '<!doctype html><a href="x" style="display:inline-block;'
+      'color:#0000ff"><img id="i" alt="a b" src="x"></a>',
+    );
+    final pixels = await renderPixels(document, width: 300, height: 200);
+    final box = document.layout.borderBoxInDocument(document.byId('i'));
+    final x = (box.right - 15).round();
+    final blue = [
+      for (var y = 0; y < box.bottom.ceil() + 4; y++)
+        if (pixels.at(x, y) & 0xFFFFFF == 0x0000FF) y,
+    ];
+    expect(blue, isNotEmpty);
+  });
+
   test("the alt text's lines stand a line height apart in the screen's "
       'pixels, as Chrome stacks them', () {
     final document = _page(

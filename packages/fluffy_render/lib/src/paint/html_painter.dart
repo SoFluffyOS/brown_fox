@@ -3124,9 +3124,11 @@ final class HtmlPainter {
   }
 
   /// Underlines a line of the alt text of [image], [width] long from
-  /// [left] on the [baseline], as the inline boxes around the picture that
-  /// underline their text do, such as the link it stands in: Chrome
-  /// decorates the text it shows for the picture as any text in them.
+  /// [left] on the [baseline], as the boxes around the picture that
+  /// underline their text do, such as the link it stands in, up to and
+  /// including the nearest inline block, float or positioned box, past
+  /// which no decoration reaches: Chrome decorates the text it shows for
+  /// the picture as any text in them.
   void _underlineAlt(
     ui.Canvas canvas,
     int image,
@@ -3135,6 +3137,8 @@ final class HtmlPainter {
     double baseline,
   ) {
     if (width <= 0) return;
+    final own = _engine.style(image);
+    if (own.isFloat || own.isOutOfFlow) return;
     final arena = _engine.arena;
     for (
       var box = arena.flatParent(image);
@@ -3142,27 +3146,35 @@ final class HtmlPainter {
       box = arena.flatParent(box)
     ) {
       final style = _engine.style(box);
-      if (style.display != Kw.inline) return;
       final solid =
           style.keywordOf(Prop.textDecorationStyle) == Kw.solid ||
           style.kindOf(Prop.textDecorationStyle) != ValueKind.keyword;
-      if (style.decorationLine & DecorationLine.underline == 0 || !solid) {
-        continue;
+      final underlines =
+          style.decorationLine & DecorationLine.underline != 0 && solid;
+      if (underlines) {
+        final metrics = DecorationMetrics.of(_engine.text, style);
+        final color = switch (style.kindOf(Prop.textDecorationColor)) {
+          ValueKind.color => style.numberOf(Prop.textDecorationColor).toInt(),
+          _ => style.color,
+        };
+        canvas.drawRect(
+          ui.Rect.fromLTWH(
+            left,
+            metrics.underlineTop(baseline),
+            width,
+            metrics.drawn,
+          ),
+          ui.Paint()..color = ui.Color(color),
+        );
       }
-      final metrics = DecorationMetrics.of(_engine.text, style);
-      final color = switch (style.kindOf(Prop.textDecorationColor)) {
-        ValueKind.color => style.numberOf(Prop.textDecorationColor).toInt(),
-        _ => style.color,
+      final atomic = switch (style.display) {
+        Kw.inlineBlock ||
+        Kw.inlineFlex ||
+        Kw.inlineGrid ||
+        Kw.inlineTable => true,
+        _ => false,
       };
-      canvas.drawRect(
-        ui.Rect.fromLTWH(
-          left,
-          metrics.underlineTop(baseline),
-          width,
-          metrics.drawn,
-        ),
-        ui.Paint()..color = ui.Color(color),
-      );
+      if (atomic || style.isFloat || style.isOutOfFlow) return;
     }
   }
 
