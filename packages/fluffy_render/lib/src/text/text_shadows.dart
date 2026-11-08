@@ -29,6 +29,10 @@ final class TextShadows {
   /// Most passes a paragraph draws; shadows past them are left out.
   static const int maxPasses = 16;
 
+  /// The pass that draws all text opaque, whatever its color, as the mask a
+  /// box that clips its background to its text cuts it out with.
+  static const TextShadowPass maskPass = (index: -1, dx: 0, dy: 0, blur: 0);
+
   /// The shadows of [style], first on top.
   List<TextShadow> of(ComputedStyle style) {
     final atom = style.rawAtom(Prop.textShadow);
@@ -82,6 +86,7 @@ final class TextShadows {
   /// The color text in [style] takes in [pass]: its shadow's color when its
   /// shadow at the pass's index has the pass's offset and blur, else none.
   int colorIn(ComputedStyle style, TextShadowPass pass) {
+    if (pass.index < 0) return 0xFF000000;
     final shadows = of(style);
     if (pass.index >= shadows.length) return 0;
     final shadow = shadows[pass.index];

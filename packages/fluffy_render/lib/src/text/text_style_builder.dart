@@ -511,7 +511,7 @@ final class TextStyleBuilder {
     final hidden = !style.isVisible || waiting;
     final color = switch (hidden) {
       true => 0,
-      false => _glyphColor(style),
+      false => fillColor(style),
     };
     final decorationColor = switch (style.kindOf(Prop.textDecorationColor)) {
       ValueKind.color => style.numberOf(Prop.textDecorationColor).toInt(),
@@ -531,20 +531,6 @@ final class TextStyleBuilder {
         ValueKind.color => style.numberOf(Prop.textFillColor).toInt(),
         _ => style.color,
       };
-
-  /// Text that only serves as a mask for `background-clip: text` is painted
-  /// opaque so its shapes can cut the background out.
-  int _glyphColor(ComputedStyle style) {
-    final fill = fillColor(style);
-    if (fill >> 24 != 0) return fill;
-    final atom = style.rawAtom(Prop.backgroundClip);
-    if (atom < 0) return fill;
-    final clipsToText = atoms.resolve(atom).trim().toLowerCase() == 'text';
-    return switch (clipsToText) {
-      true => 0xFF000000,
-      false => fill,
-    };
-  }
 
   static int _faded(int argb, double alpha) {
     final faded = (((argb >> 24) & 0xFF) * alpha.clamp(0.0, 1.0)).round();
@@ -600,7 +586,7 @@ final class TextStyleBuilder {
     return ui.TextStyle(
       color: ui.Color(switch (hidden) {
         true => 0x00000000,
-        false => colorOverride ?? _glyphColor(style),
+        false => colorOverride ?? fillColor(style),
       }),
       fontSize: fontSize,
       fontWeight: weight(style.fontWeight),

@@ -977,7 +977,11 @@ final class HtmlPainter {
     final propagated = _backgroundPropagated(node);
     // `background-clip: text` shows the background only where the text is:
     // the background goes into a layer, and the text cuts it out.
-    final textClip = visibleBox && !propagated && _clipsToText(style);
+    // Inside the mask such a box cuts its background out with, only text is
+    // drawn, and it is drawn opaque.
+    final masking = _maskDepth > 0;
+    final textClip =
+        visibleBox && !propagated && !masking && _clipsToText(style);
     if (textClip) {
       canvas.saveLayer(
         ui.Rect.fromLTWH(x, y, extentRight, extentBottom),
@@ -986,12 +990,13 @@ final class HtmlPainter {
     }
     final nativeField =
         visibleBox &&
+        !masking &&
         _controls.drawsNativeField(node, style, decorated: decorated);
     if (nativeField) {
       _shadows.paintOuter(canvas, style, rounded);
       _controls.paintNativeField(canvas, node, style, rounded.outerRect);
     }
-    if (visibleBox && !nativeField) {
+    if (visibleBox && !nativeField && !masking) {
       if (!propagated) {
         _shadows.paintOuter(canvas, style, rounded);
         // The layers blend with each other and the colour, not with what is
@@ -1067,7 +1072,9 @@ final class HtmlPainter {
           _clipToPixels(canvas, padding);
       }
     }
-    if (visibleBox) _paintReplaced(canvas, node, style, x, y, width, height);
+    if (visibleBox && !masking) {
+      _paintReplaced(canvas, node, style, x, y, width, height);
+    }
     // A scroll container moves its content under its own clip.
     final scroll = switch (clips && !_propagatesOverflow(node)) {
       true => engine.scrollOf(node),
@@ -1088,6 +1095,7 @@ final class HtmlPainter {
         ui.Rect.fromLTWH(x, y, extentRight, extentBottom),
         ui.Paint()..blendMode = ui.BlendMode.dstIn,
       );
+      _maskDepth++;
     }
     // Only a stacking context or a positioned clipping box keeps boxes with
     // a negative `z-index`, which go under its content.
@@ -1119,12 +1127,13 @@ final class HtmlPainter {
       _paintMirrored(target, node, x, y, contentArea, active);
     }
     if (textClip) {
+      _maskDepth--;
       canvas
         ..restore()
         ..restore();
-      // The text cut the background out; then the boxes in it are drawn as
-      // they are, so a child with a clipped background of its own shows it
-      // over this one, as Chrome draws the content over such a background.
+      // The text cut the background out; then the content is drawn as it
+      // is over it, as Chrome draws it: text in its own color, and a child
+      // with a clipped background of its own showing it over this one.
       if (!turns) _paintChildBoxes(canvas, node, x, y, contentArea, active);
     }
     if (!turns) _deferOutOfFlow(node, x, y, active);
@@ -1217,6 +1226,10 @@ final class HtmlPainter {
       doAntiAlias: false,
     );
   }
+
+  /// How many boxes that clip their background to their text have their
+  /// mask being drawn: inside one, text is drawn opaque and nothing else.
+  var _maskDepth = 0;
 
   final Map<int, ClipShape?> _clipPathCache = {};
   final Map<int, ClipShape?> _clipRectCache = {};
@@ -1383,9 +1396,7 @@ final class HtmlPainter {
     final runs = _engine.store.runs[node];
     for (final item in items) {
       if (item >= 0) continue;
-      if (runs?[-1 - item] case final run?) {
-        _paintClippedInlineBoxes(canvas, run, x, y);
-      }
+      if (runs?[-1 - item] case final run?) _paintRunContent(canvas, run, x, y);
     }
     final boxes = [
       for (final item in items)
@@ -1406,41 +1417,6 @@ final class HtmlPainter {
       _paintBox(canvas, box, x, y, area, active, inFlow: true);
     }
     if (mirrors) canvas.restore();
-  }
-
-  /// Paints again the inline boxes of [run] that clip a background of their
-  /// own to their text, over what the box around clipped to the same text,
-  /// as Chrome draws a box's content over its clipped background.
-  void _paintClippedInlineBoxes(
-    ui.Canvas canvas,
-    InlineRun run,
-    double x,
-    double y,
-  ) {
-    if (!run.boxes.any((box) => _clipsToText(_engine.style(box.node)))) {
-      return;
-    }
-    final left = x + run.x;
-    final top = y + run.y;
-    final scale = _engine.deviceScale;
-    final textTop = switch (run.baseline.isFinite) {
-      true =>
-        ((top + run.baseline) * scale).roundToDouble() / scale - run.baseline,
-      false => top,
-    };
-    final paragraph = _engine.inline.paragraphFor(run);
-    for (final box in run.boxes) {
-      if (!_clipsToText(_engine.style(box.node))) continue;
-      _paintInlineBox(
-        canvas,
-        paragraph,
-        box,
-        left,
-        textTop,
-        top,
-        edgesWritten: run.clonedBoxes.contains(box.node),
-      );
-    }
   }
 
   /// Paints the children of [node], mirrored as its writing mode asks.
@@ -2188,6 +2164,12 @@ final class HtmlPainter {
   void _paintRunContent(ui.Canvas canvas, InlineRun run, double x, double y) {
     final left = x + run.x;
     final top = y + run.y;
+    if (_maskDepth > 0) {
+      final mask = _engine.inline.shadowParagraphFor(run, TextShadows.maskPass);
+      paintParagraph(canvas, mask, left, top);
+      mask.dispose();
+      return;
+    }
     // Browsers put a text baseline on a whole pixel; a fractional one blurs
     // every glyph, and line heights like 1.1em make fractions the rule.
     final scale = _engine.deviceScale;
@@ -2701,6 +2683,9 @@ final class HtmlPainter {
     // Inline boxes whose background shows through their text are painted
     // separately, so the plain text pass leaves their glyphs out.
     List<ui.Rect>? cutouts;
+    ui.Paragraph? mask;
+    ui.Paragraph maskOf() =>
+        mask ??= _engine.inline.shadowParagraphFor(run, TextShadows.maskPass);
     for (final box in run.boxes) {
       final taken = _paintInlineBox(
         canvas,
@@ -2710,9 +2695,11 @@ final class HtmlPainter {
         boxTop,
         top,
         edgesWritten: run.clonedBoxes.contains(box.node),
+        maskOf: maskOf,
       );
       if (taken.isNotEmpty) (cutouts ??= []).addAll(taken);
     }
+    mask?.dispose();
     _paintTextShadows(canvas, run, left, top);
     if (cutouts == null) {
       paintParagraph(canvas, paragraph, left, top);
@@ -2736,6 +2723,7 @@ final class HtmlPainter {
     double top,
     double textTop, {
     bool edgesWritten = false,
+    ui.Paragraph Function()? maskOf,
   }) {
     final style = _engine.style(box.node);
     if (!style.isVisible) return const [];
@@ -2841,7 +2829,7 @@ final class HtmlPainter {
         _paintInlineImages(canvas, style, rounded, rect);
         canvas.saveLayer(rect, ui.Paint()..blendMode = ui.BlendMode.dstIn);
         canvas.clipRect(rect);
-        paintParagraph(canvas, paragraph, left, textTop);
+        paintParagraph(canvas, maskOf?.call() ?? paragraph, left, textTop);
         canvas
           ..restore()
           ..restore();
