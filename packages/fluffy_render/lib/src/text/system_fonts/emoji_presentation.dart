@@ -34,6 +34,9 @@ abstract final class EmojiPresentation {
       index++;
     }
     if (index == text.length) return null;
+    // A selector asks for the emoji form of the character before it, which
+    // may be below the emoji blocks: ©️, ®️, 1️⃣.
+    if (index > 0 && text.codeUnitAt(index) == selector) index--;
     List<(int, int)>? runs;
     var runStart = -1;
     var joined = false;

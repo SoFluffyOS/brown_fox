@@ -968,6 +968,7 @@ final class ParagraphScript {
       final text = plainText.substring(from, to);
       for (final (a, b, face) in _styles.hintedFaces(text, style)) {
         _noteJoined(text, a, from + a);
+        _noteEmojiForm(text, a, b, from + a);
         out.add((from + a, from + b, face, style));
       }
     }
@@ -1014,6 +1015,7 @@ final class ParagraphScript {
       final written = text.toString();
       for (final (from, to, face) in _styles.hintedFaces(written, style)) {
         _noteJoined(written, from, start + from);
+        _noteEmojiForm(written, from, to, start + from);
         found.add((start + from, start + to, face, style));
       }
     }
@@ -1044,6 +1046,26 @@ final class ParagraphScript {
     _joinedStarts.add(offset);
   }
 
+  /// The offsets of the stretches of [hintedFaces] a variation selector
+  /// asks the emoji form of, drawn in the color emoji face ahead of the
+  /// page's fonts (see [PlatformFontChoices.hintedFaces]).
+  final Set<int> _emojiFormStarts = {};
+
+  void _noteEmojiForm(String text, int from, int to, int offset) {
+    for (var index = from; index < to; index++) {
+      if (text.codeUnitAt(index) != EmojiPresentation.selector) continue;
+      _emojiFormStarts.add(offset);
+      return;
+    }
+  }
+
+  /// Whether the character at [offset] is of an emoji sequence drawn in
+  /// its emoji form, its face (see [hintedFaceAt]) ahead of every family.
+  bool emojiFormAt(int offset) {
+    final stretch = _stretchAt(offset);
+    return stretch != null && _emojiFormStarts.contains(stretch.$1);
+  }
+
   /// Whether text in [a] and [b] is drawn in one font, as Chrome shapes it
   /// in one piece.
   bool _sameFont(ComputedStyle a, ComputedStyle b) =>
@@ -1055,23 +1077,25 @@ final class ParagraphScript {
 
   /// The face Chrome draws the character at [offset] with where it is not
   /// the first its text style names, else `null`.
-  String? hintedFaceAt(int offset) {
+  String? hintedFaceAt(int offset) => _stretchAt(offset)?.$3;
+
+  (int, int, String, ComputedStyle)? _stretchAt(int offset) {
     final stretches = hintedFaces;
     if (stretches.isEmpty) return null;
     var low = 0;
     var high = stretches.length - 1;
     while (low <= high) {
       final middle = (low + high) >> 1;
-      final (start, end, face, _) = stretches[middle];
-      if (offset < start) {
+      final stretch = stretches[middle];
+      if (offset < stretch.$1) {
         high = middle - 1;
         continue;
       }
-      if (offset >= end) {
+      if (offset >= stretch.$2) {
         low = middle + 1;
         continue;
       }
-      return face;
+      return stretch;
     }
     return null;
   }
@@ -1994,7 +2018,9 @@ final class ParagraphScript {
             stretches,
           );
         }
-        builder.pushStyle(switch (_joinedStarts.contains(start)) {
+        final leading =
+            _joinedStarts.contains(start) || _emojiFormStarts.contains(start);
+        builder.pushStyle(switch (leading) {
           true => _styles.cachedLeadingFacedStyle(style, face),
           false => _styles.cachedFacedStyle(style, face),
         });
@@ -2158,9 +2184,10 @@ final class ParagraphScript {
       null => null,
       _ => EmojiPresentation.runsIn(text),
     };
+    final style = inside?.$1 ?? blockStyle;
     final emojiStyle = switch (emoji) {
       null => null,
-      _ => _styles.cachedEmojiStyle(inside?.$1 ?? blockStyle),
+      _ => _styles.cachedEmojiStyle(style),
     };
     if (emoji == null || emojiStyle == null) {
       _addSegment(builder, text, inside);
@@ -2171,12 +2198,25 @@ final class ParagraphScript {
       if (start > from) {
         _addSegment(builder, text.substring(from, start), inside);
       }
-      builder.pushStyle(emojiStyle);
+      // A variation selector asks for the emoji form, which the color
+      // emoji font draws ahead of the page's own fonts.
+      final form = switch (_asksEmojiForm(text, start, end)) {
+        true => _styles.cachedEmojiFormStyle(style),
+        false => null,
+      };
+      builder.pushStyle(form ?? emojiStyle);
       _addSegment(builder, text.substring(start, end), inside);
       builder.pop();
       from = end;
     }
     if (from < text.length) _addSegment(builder, text.substring(from), inside);
+  }
+
+  static bool _asksEmojiForm(String text, int start, int end) {
+    for (var index = start; index < end; index++) {
+      if (text.codeUnitAt(index) == EmojiPresentation.selector) return true;
+    }
+    return false;
   }
 
   /// Adds [text], whose font is settled, to [builder].

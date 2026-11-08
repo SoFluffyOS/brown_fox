@@ -56,10 +56,10 @@ final class TextStyleBuilder {
   late final InlineMetrics boxes = InlineMetrics(
     units,
     (style) => _spacing.emsOf(fontOf(style).metricsFamily),
-    (style, group, sample, face) {
+    (style, group, sample, face, leading) {
       final font = switch (face) {
         null => fontOf(style),
-        _ => fonts.resolveFaced(_familyList(style), face, lang: langOf(style)),
+        _ => _facedFont(style, face, leading),
       };
       return _spacing.emsDrawing(font.family, font.fallbacks, group, sample);
     },
@@ -143,6 +143,31 @@ final class TextStyleBuilder {
 
   final Map<ComputedStyle, Map<String, ui.TextStyle>> _leadingFaced =
       HashMap.identity();
+
+  /// The style of an emoji sequence of [style] a variation selector asks
+  /// the emoji form of: the color emoji face ahead of every family, as
+  /// Chrome draws ☀️ in color where the page's font has a ☀ of its own.
+  /// `null` while no text asked for one.
+  ui.TextStyle? cachedEmojiFormStyle(ComputedStyle style) {
+    return switch (fonts.emojiFormFamily) {
+      null => null,
+      final face => cachedLeadingFacedStyle(style, face),
+    };
+  }
+
+  /// The font list [style] is measured in where Chrome draws its text with
+  /// [face], ahead of the families [style] names when [leading].
+  ResolvedFont _facedFont(ComputedStyle style, String face, bool leading) {
+    if (!leading) {
+      return fonts.resolveFaced(_familyList(style), face, lang: langOf(style));
+    }
+    final font = fontOf(style);
+    return ResolvedFont(face, [
+      ?font.family,
+      for (final family in font.fallbacks)
+        if (family != face) family,
+    ]);
+  }
 
   /// How much wider Chrome draws a space of [style] that is all of its run
   /// in a document in Chinese, Japanese or Korean: it shapes the run in

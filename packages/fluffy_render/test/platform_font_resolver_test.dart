@@ -229,6 +229,49 @@ void main() {
     });
   });
 
+  group('the emoji form a variation selector asks for', () {
+    test('a character with the selector is drawn in the color emoji font, '
+        'ahead of the families that have its text form', () {
+      // Chrome draws ☀️ in Noto Color Emoji where DejaVu Sans, which comes
+      // first, has a black and white ☀; measured in DejaVu Sans, a line
+      // with ⏱️ stood 13px taller than Chrome's on docusaurus.io.
+      final (resolver, _) = _resolver();
+      const text = 'x ☀️ y';
+      resolver.prepareText(text, 'Liberation Sans');
+      expect(resolver.hintedFaces(text, 'Liberation Sans'), [
+        (2, 4, 'NotoColorEmoji'),
+      ]);
+      resolver.prepareText(text, 'DejaVu Sans');
+      expect(resolver.hintedFaces(text, 'DejaVu Sans'), [
+        (2, 4, 'NotoColorEmoji'),
+      ]);
+    });
+
+    test('a selector after a character below the emoji blocks marks it '
+        'too', () {
+      // ©️ is drawn in color by Chrome; the quick pass over plain text
+      // stepped past the © to the selector after it.
+      expect(EmojiPresentation.runsIn('Copy ©️ ©'), [(5, 7)]);
+      expect(EmojiPresentation.runsIn('©️'), [(0, 2)]);
+      expect(EmojiPresentation.runsIn('Copy ©'), isNull);
+    });
+
+    test('the same character without the selector keeps its text face', () {
+      final (resolver, _) = _resolver();
+      const text = 'x ☀ y';
+      resolver.prepareText(text, 'Liberation Sans');
+      expect(resolver.hintedFaces(text, 'Liberation Sans'), isEmpty);
+    });
+
+    test('a selector after a character the emoji font lacks changes '
+        'nothing', () {
+      final (resolver, _) = _resolver();
+      const text = 'x ←️ y';
+      resolver.prepareText(text, 'Liberation Sans');
+      expect(resolver.hintedFaces(text, 'Liberation Sans'), isEmpty);
+    });
+  });
+
   group('the faces Chrome picks by a hint character', () {
     test('a lone corner bracket takes its own face in the language', () {
       final (resolver, _) = _resolver();

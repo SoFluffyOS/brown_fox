@@ -27,6 +27,11 @@ final class PlatformFontChoices {
   /// The engine names of the faces emoji fell back to.
   final Set<String> _emojiFamilies = {};
 
+  /// The engine name of the color emoji face, once a variation selector
+  /// asked for the emoji form of a character (see [hintedFaces]).
+  String? get emojiFormFamily => _emojiForm;
+  String? _emojiForm;
+
   /// Forgets every choice, for when the platform's answers changed; the
   /// faces stay loaded.
   void clear() {
@@ -36,6 +41,7 @@ final class PlatformFontChoices {
     _fallbackFaces.clear();
     _seen.clear();
     _emojiFamilies.clear();
+    _emojiForm = null;
     _familyFaces.clear();
     _familyLoaded.clear();
   }
@@ -229,14 +235,18 @@ final class PlatformFontChoices {
           text.codeUnitAt(index + 1) == EmojiPresentation.selector;
       final emoji = EmojiPresentation.of(codePoint) || selected;
       if (!seen.add(codePoint, emoji: emoji)) continue;
-      if (_covers(ownFaces(), codePoint)) continue;
-      final face = fonts.catalog.fallbackFor(
-        codePoint,
-        switch (emoji) {
-          true => FontconfigCatalog.emojiLang,
-          false => lang,
-        },
-      );
+      // A character the page's fonts have still goes to the color emoji
+      // font when a variation selector asks for its emoji form.
+      final covered = _covers(ownFaces(), codePoint);
+      if (covered && !selected) continue;
+      final face = switch ((emoji, covered)) {
+        (_, true) => _emojiFormOf(codePoint, lang),
+        (true, false) => fonts.catalog.fallbackFor(
+          codePoint,
+          FontconfigCatalog.emojiLang,
+        ),
+        (false, false) => fonts.catalog.fallbackFor(codePoint, lang),
+      };
       if (face == null) continue;
       if (_addFallback(face, lang)) added = true;
       if (emoji) _emojiFamilies.add(_nameOf(face));
@@ -251,6 +261,11 @@ final class PlatformFontChoices {
   /// script by a hint character (see [HintedFallback]), where the text
   /// engine takes each character's first face of the order that has it.
   /// Whether a face was added comes with them.
+  ///
+  /// A character a variation selector asks the emoji form of is drawn, with
+  /// the rest of its sequence, in the color emoji font, ahead of the page's
+  /// own fonts, as Chrome draws ☀️ in Noto Color Emoji where the page's font
+  /// has a black and white ☀.
   (List<(int, int, String)>, bool) hintedFaces(
     String text, {
     required Iterable<String> ownFamilies,
@@ -258,6 +273,89 @@ final class PlatformFontChoices {
   }) {
     final looks = fonts.catalog.loadsFiles && _mayFallBack(text);
     if (!looks) return (const [], false);
+    final (stretches, added) = _textFaces(
+      text,
+      ownFamilies: ownFamilies,
+      lang: lang,
+    );
+    final forms = _emojiForms(text, lang);
+    if (forms.isEmpty) return (stretches, added);
+    var loaded = added;
+    final faced = <(int, int, String)>[];
+    for (final (start, end, face) in forms) {
+      if (_addFallback(face, lang)) loaded = true;
+      final known = _fallbackFaces[lang] ?? const <SystemFontFace>[];
+      if (!known.any((each) => each.engineFamily == face.engineFamily)) {
+        continue;
+      }
+      _emojiFamilies.add(_nameOf(face));
+      _emojiForm = _nameOf(face);
+      faced.add((start, end, _nameOf(face)));
+    }
+    for (final stretch in stretches) {
+      faced.addAll(_outside(stretch, forms));
+    }
+    faced.sort((a, b) => a.$1.compareTo(b.$1));
+    return (faced, loaded);
+  }
+
+  /// The stretches of [text] a variation selector asks the emoji form of,
+  /// each with the color emoji face that draws its first character; a
+  /// character that face lacks keeps its text form.
+  List<(int, int, SystemFontFace)> _emojiForms(String text, String lang) {
+    final runs = EmojiPresentation.runsIn(text);
+    if (runs == null) return const [];
+    final forms = <(int, int, SystemFontFace)>[];
+    for (final (start, end) in runs) {
+      if (!_selects(text, start, end)) continue;
+      final face = _emojiFormOf(_codePointAt(text, start), lang);
+      if (face == null) continue;
+      forms.add((start, end, face));
+    }
+    return forms;
+  }
+
+  static bool _selects(String text, int start, int end) {
+    for (var index = start; index < end; index++) {
+      if (text.codeUnitAt(index) == EmojiPresentation.selector) return true;
+    }
+    return false;
+  }
+
+  /// The color emoji face that draws [codePoint], or `null` when the emoji
+  /// font lacks it.
+  SystemFontFace? _emojiFormOf(int codePoint, String lang) {
+    final face = fonts.catalog.firstFaceFor(
+      codePoint,
+      FontconfigCatalog.emojiLang,
+    );
+    if (face == null) return null;
+    if (face.family != fonts.catalog.genericFamily('emoji', lang)) {
+      return null;
+    }
+    return face;
+  }
+
+  /// The parts of [stretch] outside every one of [runs], which are in order.
+  static Iterable<(int, int, String)> _outside(
+    (int, int, String) stretch,
+    List<(int, int, SystemFontFace)> runs,
+  ) sync* {
+    var (start, end, face) = stretch;
+    for (final (from, to, _) in runs) {
+      if (to <= start || from >= end) continue;
+      if (from > start) yield (start, from, face);
+      if (to > start) start = to;
+    }
+    if (start < end) yield (start, end, face);
+  }
+
+  /// The stretches of [hintedFaces] Chrome draws in a text fallback face.
+  (List<(int, int, String)>, bool) _textFaces(
+    String text, {
+    required Iterable<String> ownFamilies,
+    required String lang,
+  }) {
     final own = [for (final family in ownFamilies) ...?_usedFaces[family]];
     final plainCovered = _drawsPlain(own);
     bool owned(int codePoint) =>

@@ -450,6 +450,11 @@ final class FontResolver {
     ], blocked: font.blocked);
   }
 
+  /// The engine name of the color emoji face, which draws the emoji form a
+  /// variation selector asks for ahead of the page's fonts, or `null` while
+  /// no text asked for one.
+  String? get emojiFormFamily => _choices?.emojiFormFamily;
+
   /// The stretches of [text], in the fonts of [cssList], that Chrome draws
   /// with another face than the font list of [resolve] gives them, each
   /// with that face's engine name (see [PlatformFontChoices.hintedFaces]).

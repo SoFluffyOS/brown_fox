@@ -60,6 +60,16 @@ void main() {
     expect(loader.loadedBytes, 2 * 400 + 10500);
   });
 
+  test('a character the page font has loads the emoji font when a '
+      'variation selector asks for its emoji form', () {
+    // Chrome draws ☀️ in color although DejaVu Sans has a ☀ of its own.
+    final (:fonts, :loaded, loader: _) = platform();
+    page(fonts, "'DejaVu Sans'", 'Sun ☀');
+    expect(loaded.toSet(), {'DejaVuSans'});
+    page(fonts, "'DejaVu Sans'", 'Sun ☀️');
+    expect(loaded.toSet(), {'DejaVuSans', 'NotoColorEmoji'});
+  });
+
   test('a letter the first family lacks loads the next that has it', () {
     final (:fonts, :loaded, loader: _) = platform();
     page(fonts, "Ubuntu, 'Liberation Sans', sans-serif", 'Latin');

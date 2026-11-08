@@ -65,18 +65,20 @@ final class InlineMetrics {
 
   /// The unrounded metrics of the font that draws [sample], the first
   /// character of [group], in the fonts [style] names, or in the face
-  /// `face` where Chrome draws it with that one.
+  /// `face` where Chrome draws it with that one, ahead of the families
+  /// [style] names when `leading`.
   final FontEms Function(
     ComputedStyle style,
     int group,
     String sample,
     String? face,
+    bool leading,
   )?
   _drawingEmsOf;
 
   final Map<ComputedStyle, RoundedFont> _fonts = HashMap.identity();
   final Map<ComputedStyle, BoxExtent> _boxes = HashMap.identity();
-  final Map<(ComputedStyle, int, String?), BoxExtent?> _usedBoxes = {};
+  final Map<(ComputedStyle, int, String?, bool), BoxExtent?> _usedBoxes = {};
 
   static const RoundedFont _none = (ascent: 0, descent: 0, lineGap: 0);
 
@@ -115,6 +117,7 @@ final class InlineMetrics {
     int group,
     String sample, {
     String? face,
+    bool leading = false,
   }) {
     final measure = _drawingEmsOf;
     if (measure == null) return null;
@@ -123,11 +126,13 @@ final class InlineMetrics {
       _ => false,
     };
     if (lineHeightSet) return null;
-    final key = (style, group, face);
+    // The emoji form of a character is measured in the color emoji font
+    // ahead of the page's: ⏱️ and ⏱ are one group but not one font.
+    final key = (style, group, face, leading);
     if (_usedBoxes.containsKey(key)) return _usedBoxes[key];
     final scale = units.scale;
     final size = _sizeAt(style, scale);
-    final ems = measure(style, group, sample, face);
+    final ems = measure(style, group, sample, face, leading);
     // Text the style's own font draws adds nothing to its box, however
     // the font is rounded there: Noto Sans CJK, a Korean page's own font,
     // lends its descent a pixel on a screen of two pixels to one, and its

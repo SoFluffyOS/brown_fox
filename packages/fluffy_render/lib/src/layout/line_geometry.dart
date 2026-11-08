@@ -548,6 +548,7 @@ final class _LineWalk implements ScriptVisitor {
     final faced = script.hintedFaces.isNotEmpty;
     var runGroup = -1;
     String? runFace;
+    var runForm = false;
     var runStart = 0;
     var runEnd = 0;
     var sampleEnd = 0;
@@ -559,6 +560,7 @@ final class _LineWalk implements ScriptVisitor {
         runGroup,
         sample,
         face: runFace,
+        leading: runForm,
       );
       runGroup = -1;
       if (used == null) return;
@@ -581,10 +583,12 @@ final class _LineWalk implements ScriptVisitor {
         true => script.hintedFaceAt(start + index),
         false => null,
       };
-      if (group != runGroup || face != runFace) {
+      final form = face != null && script.emojiFormAt(start + index);
+      if (group != runGroup || face != runFace || form != runForm) {
         flush();
         runGroup = group;
         runFace = face;
+        runForm = form;
         runStart = index;
         sampleEnd = index + units;
       }
