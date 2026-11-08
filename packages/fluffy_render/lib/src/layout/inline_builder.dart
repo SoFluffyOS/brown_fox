@@ -1476,6 +1476,21 @@ final class InlineBuilder {
   double _baselineOf(int node, ComputedStyle style) {
     final store = engine.store;
     if (_writesOtherMode(node)) return double.nan;
+    // A picture that did not load and whose height follows its proportions
+    // is the empty box of its fallback text, as Chrome lays it out (one
+    // that shows nothing at all is not): it
+    // stands on the baseline of the first line inside it, not on its
+    // bottom edge, so the line keeps no descent below it.
+    if (_arena.tagAtom[node] == Atoms.img &&
+        style.isAuto(Prop.height) &&
+        !BrokenAlt.givesSize(_arena, node, Atoms.height, style: style) &&
+        engine.height(node) > 0 &&
+        engine.replaced.isBroken(node)) {
+      final metrics = BoxMetrics(style, width, engine.units);
+      return metrics.borderTop +
+          metrics.paddingTop +
+          engine.text.freshBoxes.box(style).ascent;
+    }
     if (style.display != Kw.inlineBlock) return store.baseline[node];
     final control = switch (_arena.tagAtom[node]) {
       Atoms.button || Atoms.input || Atoms.select => true,
