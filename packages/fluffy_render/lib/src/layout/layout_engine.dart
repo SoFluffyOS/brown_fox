@@ -173,6 +173,15 @@ final class LayoutEngine {
     final keepsOwn =
         box.ratio && arena.atoms.resolve(atom).toLowerCase().contains('auto');
     if (keepsOwn) return box;
+    // A picture that did not load and shows nothing has no size at all,
+    // yet the proportions the style gives, which its width or height then
+    // sizes the other side by.
+    if (box.width <= 0 &&
+        box.height <= 0 &&
+        tag == Atoms.img &&
+        replaced.isBroken(node)) {
+      return (width: ratio, height: 1.0, ratio: true);
+    }
     final sized = sizedBy(node);
     final heightAlone =
         arena.attribute(sized, Atoms.height) != null &&
