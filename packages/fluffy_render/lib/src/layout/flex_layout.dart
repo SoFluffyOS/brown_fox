@@ -595,7 +595,9 @@ final class FlexLayouter {
 
     var minimum = 0.0;
     final hasMin = !isText && style.kindOf(minProp) == ValueKind.length;
-    final contentMin = !hasMin && isRow && !isText && !style.clipsContent;
+    // A scroll container's automatic minimum is nothing; a box that only
+    // clips, as an <img> does, keeps its content's.
+    final contentMin = !hasMin && isRow && !isText && !style.isScrollContainer;
     if (hasMin) minimum = toBorderBox(style.lengthOf(minProp, basisBasis));
     if (contentMin) {
       // A picture's content size comes through its ratio from a height it
@@ -610,7 +612,7 @@ final class FlexLayouter {
       minimum = math.min(content, specified);
     }
     item.minMain = minimum;
-    item.autoMinimum = !hasMin && !isRow && !isText && !style.clipsContent;
+    item.autoMinimum = !hasMin && !isRow && !isText && !style.isScrollContainer;
     if (!isText && style.kindOf(maxProp) == ValueKind.length) {
       item.maxMain = toBorderBox(style.lengthOf(maxProp, basisBasis));
     }

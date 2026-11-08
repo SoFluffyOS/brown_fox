@@ -259,6 +259,13 @@ final class ComputedStyle {
 
   bool get clipsContent => overflowX != Kw.visible || overflowY != Kw.visible;
 
+  /// Whether this box is a scroll container: it scrolls on either axis, or
+  /// hides what overflows it there, which `overflow: clip` does not make it.
+  bool get isScrollContainer => _scrolls(overflowX) || _scrolls(overflowY);
+
+  static bool _scrolls(int overflow) =>
+      overflow == Kw.hidden || overflow == Kw.scroll || overflow == Kw.auto;
+
   int get boxSizing => keywordOf(Prop.boxSizing);
 
   /// Whether this element is out of normal flow.
