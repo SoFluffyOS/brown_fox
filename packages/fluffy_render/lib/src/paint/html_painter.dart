@@ -657,6 +657,64 @@ final class HtmlPainter {
     return (shaped, true, decorated);
   }
 
+  /// Paints the background and border of [node], split between the columns
+  /// of a multi-column container into [fragments] (the left, top, width and
+  /// height of each from [x], [y]): each shows its stretch of the box as if
+  /// they were set end to end, so the first alone has the top edge and the
+  /// last alone the bottom, as Chrome slices a box.
+  void _paintFragments(
+    ui.Canvas canvas,
+    int node,
+    ComputedStyle style,
+    double x,
+    double y,
+    Float64List fragments, {
+    required bool propagated,
+  }) {
+    var whole = 0.0;
+    for (var index = 3; index < fragments.length; index += 4) {
+      whole += fragments[index];
+    }
+    var before = 0.0;
+    for (var index = 0; index + 3 < fragments.length; index += 4) {
+      final left = x + fragments[index];
+      final top = y + fragments[index + 1];
+      final width = fragments[index + 2];
+      final height = fragments[index + 3];
+      final sliceTop = top - before;
+      final slice = _decoration.roundedBox(style, left, sliceTop, width, whole);
+      canvas
+        ..save()
+        ..clipRect(ui.Rect.fromLTWH(left, top, width, height));
+      if (!propagated) {
+        _decoration.paintBackground(canvas, style, slice);
+        if (_backgrounds.hasImages(style)) {
+          final box = BoxMetrics(style, width, _engine.units);
+          _backgrounds.paintImages(
+            canvas,
+            style,
+            slice,
+            ui.Rect.fromLTRB(
+              left + box.borderLeft,
+              sliceTop + box.borderTop,
+              left + width - box.borderRight,
+              sliceTop + whole - box.borderBottom,
+            ),
+            _lookupImage,
+            _lookupSvg,
+            fixedScrolls: _fixedScrolls(node, style),
+          );
+        }
+      }
+      _paintBorders(canvas, style, slice);
+      canvas.restore();
+      if (index == 0 && style.display == Kw.listItem) {
+        _controls.paintMarker(canvas, node, style, left, top, width);
+      }
+      before += height;
+    }
+  }
+
   /// The colours Chrome's theme draws [node], a button it draws
   /// ([nativeButton]), in instead of its own while it is disabled or the
   /// mouse holds it down; `null` for any other box.
@@ -996,7 +1054,21 @@ final class HtmlPainter {
       _shadows.paintOuter(canvas, style, rounded);
       _controls.paintNativeField(canvas, node, style, rounded.outerRect);
     }
-    if (visibleBox && !nativeField && !masking) {
+    final fragments = switch (store.fragments.isEmpty) {
+      true => null,
+      false => store.fragments[node],
+    };
+    if (fragments != null && visibleBox && !masking) {
+      _paintFragments(
+        canvas,
+        node,
+        style,
+        x,
+        y,
+        fragments,
+        propagated: propagated,
+      );
+    } else if (visibleBox && !nativeField && !masking) {
       if (!propagated) {
         _shadows.paintOuter(canvas, style, rounded);
         // The layers blend with each other and the colour, not with what is

@@ -421,6 +421,12 @@ final class LayoutStore {
   /// the painter may not skip children by their position.
   late Uint8List escapes;
 
+  /// The pieces a box was split into between the columns of a multi-column
+  /// container, by node: the left, top, width and height of each from the
+  /// box's own border box, four numbers each, in column order. A box laid
+  /// out again starts whole.
+  final Map<int, Float64List> fragments = {};
+
   /// How far the content of a box reaches, relative to its border box and
   /// whether it clips or not: the extent a scroll container can scroll over.
   late Float32List contentRight;

@@ -198,6 +198,7 @@ final class BlockLayouter {
     }
     final countAtEntry = deferral.enter(node);
     engine.blocksLaidOut++;
+    if (store.fragments.isNotEmpty) store.fragments.remove(node);
     final percentBefore = engine.percentReads;
     final savedFloats = engine.floats;
     final savedFloatX = engine.floatX;

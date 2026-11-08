@@ -67,6 +67,14 @@ abstract final class MultiColumn {
     final bottoms = [
       for (final piece in pieces) math.max(piece.top, piece.bottom),
     ];
+    // A block's top edge goes with its first piece and its bottom edge with
+    // its last.
+    for (final wrapper in wrappers) {
+      final boxTop = wrapper.offset + engine.y(wrapper.box);
+      final boxBottom = boxTop + engine.height(wrapper.box);
+      tops[wrapper.first] = math.min(tops[wrapper.first], boxTop);
+      bottoms[wrapper.end - 1] = math.max(bottoms[wrapper.end - 1], boxBottom);
+    }
     var tallest = 0.0;
     for (var index = 0; index < pieces.length; index++) {
       tallest = math.max(tallest, bottoms[index] - tops[index]);
@@ -226,8 +234,9 @@ abstract final class MultiColumn {
   }
 
   /// Whether the child [box] of a multi-column container's content is a
-  /// plain block whose lines and children can go to different columns: in
-  /// flow, drawing nothing of its own and cutting nothing off.
+  /// block whose lines and children can go to different columns, its
+  /// background and border sliced between them: in flow, cutting nothing
+  /// off, not turned, and of no set height.
   static bool _splits(LayoutEngine engine, int box) {
     if (!engine.arena.isElement(box)) return false;
     final style = engine.style(box);
@@ -242,14 +251,6 @@ abstract final class MultiColumn {
         style.keywordOf(Prop.overflowY) != Kw.visible) {
       return false;
     }
-    if (style.backgroundColor >> 24 != 0) return false;
-    if (style.rawAtom(Prop.backgroundImage) >= 0) return false;
-    final edges =
-        style.pxOf(Prop.borderTopWidth) +
-        style.pxOf(Prop.borderBottomWidth) +
-        style.pxOf(Prop.paddingTop) +
-        style.pxOf(Prop.paddingBottom);
-    if (edges > 0) return false;
     if (style.rawAtom(Prop.transform) >= 0) return false;
     // A block of a set height keeps it, which its lines cannot tell.
     final sized =
@@ -319,6 +320,19 @@ abstract final class MultiColumn {
     // Its own children stand where they were put, whatever it moves by.
     final shiftX = x - engine.x(box);
     final shiftY = y - engine.y(box);
+    if (!alike) {
+      engine.store.fragments[box] = _fragments(
+        wrapper,
+        tops,
+        bottoms,
+        placed,
+        top,
+        height,
+        left: engine.x(box) - x,
+        down: -wrapper.offset - y,
+        width: width,
+      );
+    }
     engine.setPosition(box, x, y);
     engine.setSize(box, spanWidth, spanHeight);
     engine.store
@@ -344,6 +358,50 @@ abstract final class MultiColumn {
         ..y -= shiftY;
       engine.inline.placeRun(run);
     }
+  }
+
+  /// The pieces the box of [wrapper] is split into, one a column it takes:
+  /// across where its pieces there were put, [width] wide; down from its
+  /// top in its first column, or the columns' [top], to its bottom in its
+  /// last, or the columns' [height] below their top. Each is measured from
+  /// the box's new corner, [left] across and [down] down from where the
+  /// container's columns start.
+  static Float64List _fragments(
+    _Wrapper wrapper,
+    List<double> tops,
+    List<double> bottoms,
+    Float64List placed,
+    double top,
+    double height, {
+    required double left,
+    required double down,
+    required double width,
+  }) {
+    final out = <double>[];
+    var index = wrapper.first;
+    while (index < wrapper.end) {
+      final dx = placed[index * 2];
+      var last = index;
+      while (last + 1 < wrapper.end && placed[(last + 1) * 2] == dx) {
+        last++;
+      }
+      final fragmentTop = switch (index == wrapper.first) {
+        true => tops[index] + placed[index * 2 + 1],
+        false => top,
+      };
+      final fragmentBottom = switch (last == wrapper.end - 1) {
+        true => bottoms[last] + placed[last * 2 + 1],
+        false => top + height,
+      };
+      out.addAll([
+        left + dx,
+        fragmentTop + down,
+        width,
+        fragmentBottom - fragmentTop,
+      ]);
+      index = last + 1;
+    }
+    return Float64List.fromList(out);
   }
 
   /// How tall the tallest column is with the columns starting at the
