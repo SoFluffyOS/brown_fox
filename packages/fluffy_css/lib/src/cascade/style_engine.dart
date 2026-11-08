@@ -3944,6 +3944,7 @@ final class StyleEngine implements StyleInvalidation {
       );
     }
     if (_sawAnchorFunction) _useAnchorFallbacks(parent, fontSize, rootFont);
+    _first[Prop.authorDecoration] = _authorDecoration().toDouble();
     _finalize(parent, image: arena.tagAtom[node] == Atoms.img);
     final readsParent = _tookFromParent;
     if (!plain && pseudoKind == PseudoElement.none) {
@@ -4775,6 +4776,18 @@ final class StyleEngine implements StyleInvalidation {
         visit(animated, _authorTopRank, important);
       }
     }
+  }
+
+  /// The [AuthorDecoration] bits of the assignments last gathered: the
+  /// parts of the decoration an assignment above the user agent's origin
+  /// sets.
+  int _authorDecoration() {
+    var bits = 0;
+    for (var index = 0; index < _assignedProps.length; index++) {
+      if (_assignedRanks[index] >> 8 == 0) continue;
+      bits |= AuthorDecoration.bitOf(_assignedProps[index]);
+    }
+    return bits;
   }
 
   /// Where the `!important` assignments start in the assignments of the

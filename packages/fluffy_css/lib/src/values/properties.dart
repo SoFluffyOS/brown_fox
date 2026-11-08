@@ -503,7 +503,13 @@ abstract final class Prop {
   /// the viewport) or `local`, as written.
   static const int backgroundAttachment = 241;
 
-  static const int count = 242;
+  /// Which of a box's background, border and corners a page's own rules
+  /// set, as [AuthorDecoration] bits: Chrome draws a form control the page
+  /// decorated so by its CSS rather than as the platform does. A longhand
+  /// of its own that pages cannot name.
+  static const int authorDecoration = 242;
+
+  static const int count = 243;
 }
 
 abstract final class PropertyTable {
@@ -2724,6 +2730,14 @@ abstract final class PropertyTable {
       inherited: false,
       affectsLayout: false,
       initial: CssValue.keyword(Kw.scroll),
+      keywords: null,
+    ),
+    PropertyInfo(
+      '-internal-author-decoration',
+      Grammar.keyword,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.flags(0),
       keywords: null,
     ),
   ];

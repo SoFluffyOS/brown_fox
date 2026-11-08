@@ -88,6 +88,23 @@ void main() {
       expect((px.at(39, 10) >> 16) & 0xFF, lessThan(0x40));
     });
 
+    test('a button whose corners, border or background the page sets to '
+        'the values of the sheet draws its user-agent border as an outset '
+        'border, as Chrome counts any value the page sets', () async {
+      for (final css in [
+        'border-radius:0',
+        'border-color:#767676',
+        'background-color:#efefef',
+      ]) {
+        final px = await render(
+          '<button style="width:40px;height:20px;margin:0;$css"></button>',
+          css: 'body { margin: 0 }',
+        );
+        expect((px.at(0, 10) >> 16) & 0xFF, greaterThan(0xB0), reason: css);
+        expect((px.at(39, 10) >> 16) & 0xFF, lessThan(0x40), reason: css);
+      }
+    });
+
     test('a native button keeps its rounded thin line', () async {
       final px = await render(
         '<button style="width:40px;height:20px;margin:0"></button>',

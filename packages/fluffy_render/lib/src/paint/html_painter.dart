@@ -634,8 +634,8 @@ final class HtmlPainter {
   /// the plain border before that or when there is none.
   /// The border box [box] of [node] as it is drawn, with the corners
   /// Chrome's theme gives a button it draws; whether it is such a button;
-  /// and whether the page gave the text field or button a background
-  /// image, a shadow or corners, which have Chrome draw it by its CSS.
+  /// and whether the page decorated the control or gave it a shadow, which
+  /// have Chrome draw it by its CSS.
   (ui.RRect, bool, bool) _controlBox(
     int node,
     ComputedStyle style,
@@ -646,15 +646,9 @@ final class HtmlPainter {
       _ => false,
     };
     if (!control) return (box, false, false);
-    final cornered = !box.isRect;
-    final hasImages = _backgrounds.hasImages(style);
-    final decorated = cornered || hasImages || _shadows.hasShadow(style);
-    final nativeButton = _controls.drawsNativeButton(
-      node,
-      style,
-      hasImages: hasImages,
-      cornered: cornered,
-    );
+    final decorated =
+        ControlPainter.decoratedByAuthor(style) || _shadows.hasShadow(style);
+    final nativeButton = _controls.drawsNativeButton(node, style);
     if (!nativeButton) return (box, false, decorated);
     final shaped = ui.RRect.fromRectAndRadius(
       box.outerRect,

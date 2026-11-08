@@ -160,17 +160,12 @@ final class ControlPainter {
   static const double nativeButtonRadius = 3;
 
   /// Whether [node] is a button whose face and border the user agent gave
-  /// it, which Chrome's theme draws as a rounded thin line. A page that
-  /// sets its background, a background image ([hasImages]), its border or
-  /// its corners ([cornered]) has it drawn by its CSS instead, as Chrome
-  /// tells a styled control apart.
-  bool drawsNativeButton(
-    int node,
-    ComputedStyle style, {
-    required bool hasImages,
-    required bool cornered,
-  }) {
-    if (hasImages || cornered) return false;
+  /// it, which Chrome's theme draws as a rounded thin line. A page whose
+  /// rules set its background, its border or its corners, to whatever
+  /// value, even the sheet's own, has it drawn by its CSS instead, as
+  /// Chrome tells a styled control apart.
+  bool drawsNativeButton(int node, ComputedStyle style) {
+    if (decoratedByAuthor(style)) return false;
     if (style.keywordOf(Prop.appearance) == Kw.none) return false;
     final arena = engine.arena;
     final button = switch (arena.tagAtom[node]) {
@@ -196,11 +191,15 @@ final class ControlPainter {
     return true;
   }
 
+  /// Whether a rule of the page, its inline style or a presentational
+  /// hint set the background, a border or a corner of [style].
+  static bool decoratedByAuthor(ComputedStyle style) =>
+      style.numberOf(Prop.authorDecoration) != 0;
+
   /// Whether [node] is an input of a kind other than a text field or a
   /// button, as a date, whose field and 2px inset border the user agent
-  /// gave it, which Chrome's theme draws as a thin line; a page that gives
-  /// it a background image, a shadow or corners ([decorated]) has it drawn
-  /// by its CSS.
+  /// gave it, which Chrome's theme draws as a thin line; one the page
+  /// decorated, or gave a shadow ([decorated]), is drawn by its CSS.
   bool drawsNativeInputLine(
     int node,
     ComputedStyle style, {
@@ -247,9 +246,8 @@ final class ControlPainter {
 
   /// Whether [node] is a text field, text area or select whose border and
   /// field the user agent gave it, which Chrome's theme draws itself. A
-  /// text field or text area the page gives a background image, a shadow
-  /// or corners ([decorated]) is drawn by its CSS, as Chrome draws a
-  /// styled control.
+  /// text field or text area the page decorated, or gave a shadow
+  /// ([decorated]), is drawn by its CSS, as Chrome draws a styled control.
   bool drawsNativeField(
     int node,
     ComputedStyle style, {

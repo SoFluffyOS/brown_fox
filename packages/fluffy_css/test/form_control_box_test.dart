@@ -71,4 +71,22 @@ void main() {
     expect(text.backgroundColor, 0x4DEFEFEF);
     expect(doc.styleOfId('x').pxOf(Prop.paddingLeft), 2);
   });
+
+  test('a box records which of its background, border and corners the '
+      'page set, whatever value, apart from what the sheet gives it', () {
+    final doc = StyledDocument(
+      '<style>#r { border-radius: 0 } .b { background: #efefef }</style>'
+      '<button id="u">x</button><button id="r">x</button>'
+      '<button id="b" class="b">x</button>'
+      '<button id="c" style="border-left-color: #767676">x</button>'
+      '<table><tr><td id="h" bgcolor="red">x</td></tr></table>',
+    );
+    int bits(String id) =>
+        doc.styleOfId(id).numberOf(Prop.authorDecoration).toInt();
+    expect(bits('u'), 0);
+    expect(bits('r'), AuthorDecoration.radius);
+    expect(bits('b'), AuthorDecoration.background);
+    expect(bits('c'), AuthorDecoration.border);
+    expect(bits('h'), AuthorDecoration.background);
+  });
 }
