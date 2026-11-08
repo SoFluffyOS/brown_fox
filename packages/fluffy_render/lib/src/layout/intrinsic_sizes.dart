@@ -9,6 +9,7 @@ import 'package:fluffy_render/src/layout/indented_widths.dart';
 import 'package:fluffy_render/src/layout/inline_builder.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/line_indents.dart';
+import 'package:fluffy_render/src/layout/list_marker.dart';
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
 import 'package:fluffy_render/src/layout/replaced.dart';
 import 'package:fluffy_render/src/text/inline_metrics.dart';
@@ -607,8 +608,23 @@ final class IntrinsicSizer {
     required bool firstRun,
   }) {
     final style = engine.style(block);
-    if (style.lengthOf(Prop.textIndent, 0) == 0) return plain;
-    final indents = LineIndents.of(style, 0, firstRun: firstRun);
+    // An inside marker takes room at the start of the first line, as the
+    // block lays it out, which its widths count as Chrome counts them.
+    final markerRoom = switch (firstRun &&
+        style.display == Kw.listItem &&
+        ListMarker.isInside(style)) {
+      true => ListMarker.insideAdvance(style),
+      false => 0.0,
+    };
+    if (style.lengthOf(Prop.textIndent, 0) == 0 && markerRoom == 0) {
+      return plain;
+    }
+    final indents = LineIndents.of(
+      style,
+      0,
+      firstRun: firstRun,
+      markerRoom: markerRoom,
+    );
     final moves =
         indents.first != 0 || indents.afterBreak != 0 || indents.shift != 0;
     if (!moves) return plain;
