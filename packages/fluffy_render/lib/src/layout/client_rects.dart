@@ -289,20 +289,67 @@ final class ClientRects {
         };
     // Its line would stand below the block before it and that block's
     // bottom margin, as Chrome places the empty anonymous block it is in.
-    if (_blockBefore(node, block) case final before?) {
-      final y =
-          engine.borderBoxInDocument(before).bottom +
-          _finite(engine.store.marginBottom[before]);
-      return ui.Rect.fromLTWH(x, y, 0, 0);
-    }
-    final y =
+    final y = switch (_blockBefore(node, block)) {
+      final before? =>
+        engine.borderBoxInDocument(before).bottom +
+            _finite(engine.store.marginBottom[before]),
+      null =>
         box.top +
-        metrics.contentTop +
-        switch (centres) {
-          true => room / 2,
-          false => 0,
-        };
-    return ui.Rect.fromLTWH(x, y, 0, 0);
+            metrics.contentTop +
+            switch (centres) {
+              true => room / 2,
+              false => 0,
+            },
+    };
+    return ui.Rect.fromLTWH(
+      _besideFloats(node, block, x, y, left, right),
+      y,
+      0,
+      0,
+    );
+  }
+
+  /// [x] moved off the floats before [node] among the children of [block]
+  /// that stand beside the height [y], as a line there starts beside them:
+  /// past a left one at the start of the line, before a right one at its
+  /// end; the line runs from [left] to [right].
+  double _besideFloats(
+    int node,
+    int block,
+    double x,
+    double y,
+    double left,
+    double right,
+  ) {
+    final atStart = x == left;
+    final atEnd = x == right && x != left;
+    if (!atStart && !atEnd) return x;
+    var item = node;
+    while (item != DocumentArena.noNode && _arena.flatParent(item) != block) {
+      item = _arena.flatParent(item);
+    }
+    var placed = x;
+    var child = _arena.flatFirstChild(block);
+    while (child != DocumentArena.noNode && child != item) {
+      if (_arena.isElement(child) && _rendered(child)) {
+        final style = engine.style(child);
+        if (style.isFloat) {
+          final rect = engine.borderBoxInDocument(child);
+          final margins = BoxMetrics(style, rect.width, engine.units);
+          final top = rect.top - margins.marginTop;
+          final bottom = rect.bottom + margins.marginBottom;
+          if (top <= y && y < bottom) {
+            if (atStart && style.floatSide == Kw.left) {
+              placed = math.max(placed, rect.right + margins.marginRight);
+            } else if (atEnd && style.floatSide == Kw.right) {
+              placed = math.min(placed, rect.left - margins.marginLeft);
+            }
+          }
+        }
+      }
+      child = _arena.flatNextSibling(child);
+    }
+    return placed;
   }
 
   /// The last block in flow among the children of [block] before the one
