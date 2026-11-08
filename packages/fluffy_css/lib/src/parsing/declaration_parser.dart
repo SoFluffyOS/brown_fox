@@ -1212,8 +1212,9 @@ final class DeclarationParser {
       final percent = double.tryParse(lower.substring(0, lower.length - 1));
       if (percent == null || percent < 0) return null;
       // A percentage is a length of the element's own font size, and
-      // descendants inherit that length, not the percentage.
-      return CssValue(ValueKind.length, em: percent / 100);
+      // descendants inherit that length, not the percentage. Chrome counts
+      // whole percents of it: 162.5% is 162%.
+      return CssValue(ValueKind.length, em: percent.truncateToDouble() / 100);
     }
     return _nonNegative(ValueParser.length(lower));
   }
