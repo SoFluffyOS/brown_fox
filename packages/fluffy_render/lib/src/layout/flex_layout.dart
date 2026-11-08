@@ -383,6 +383,18 @@ final class FlexLayouter {
   /// height it is set to: read right after [layout], as [readsOwnHeight].
   double naturalHeight = 0;
 
+  /// [keyword] as the flex line reads it: `start` and `end` name the sides
+  /// of the writing mode, so a line [reversed] against it has `end` at its
+  /// flex start and `start` at its flex end.
+  static int _alongLine(int keyword, {required bool reversed}) {
+    if (!reversed) return keyword;
+    return switch (keyword) {
+      Kw.end => Kw.flexStart,
+      Kw.start => Kw.flexEnd,
+      _ => keyword,
+    };
+  }
+
   static bool _startsItems(int justify) =>
       justify != Kw.flexEnd &&
       justify != Kw.end &&
@@ -1345,7 +1357,10 @@ final class FlexLayouter {
     var spacing = 0.0;
     if (containerCross != null && lines.isNotEmpty) {
       final free = containerCross - used;
-      final content = style.keywordOf(Prop.alignContent);
+      final content = _alongLine(
+        style.keywordOf(Prop.alignContent),
+        reversed: wrapReverse,
+      );
       final multi = lines.length > 1;
       if (multi || style.keywordOf(Prop.flexWrap) != Kw.nowrap) {
         switch (content) {
@@ -1476,8 +1491,15 @@ final class FlexLayouter {
     // them away from: an end-justified line spills out at its start, a
     // centred one on both sides, as the spaced ones are centred then.
     final overflows = autoMargins == 0 && free < 0;
+    // `start` and `end` are the sides of the writing mode, which a reversed
+    // line runs against.
+    final direction = style.keywordOf(Prop.flexDirection);
+    final justify = _alongLine(
+      style.keywordOf(Prop.justifyContent),
+      reversed: direction == Kw.rowReverse || direction == Kw.columnReverse,
+    );
     if (overflows) {
-      offset = switch (style.keywordOf(Prop.justifyContent)) {
+      offset = switch (justify) {
         Kw.flexEnd || Kw.end => free,
         Kw.right => switch (reverse) {
           true => 0.0,
@@ -1492,7 +1514,6 @@ final class FlexLayouter {
       };
     }
     if (distributes) {
-      final justify = style.keywordOf(Prop.justifyContent);
       switch (justify) {
         case Kw.flexEnd || Kw.end:
           offset = free;
