@@ -4645,8 +4645,16 @@ final class StyleEngine implements StyleInvalidation {
     }
 
     for (final important in const [false, true]) {
-      for (final block in _matchBlocks) {
-        visit(block, important);
+      final order = switch (important) {
+        true => _importantOrder(),
+        false => null,
+      };
+      for (var at = 0; at < _matchBlocks.length; at++) {
+        final index = switch (order) {
+          final indices? => indices[at],
+          null => at,
+        };
+        visit(_matchBlocks[index], important);
       }
       if (inline != null) visit(inline, important);
       if (animated != null && !important) visit(animated, important);
@@ -4768,7 +4776,15 @@ final class StyleEngine implements StyleInvalidation {
 
     for (final important in const [false, true]) {
       if (important) _importantFrom = _assignedProps.length;
-      for (var index = 0; index < _matchBlocks.length; index++) {
+      final order = switch (important) {
+        true => _importantOrder(),
+        false => null,
+      };
+      for (var at = 0; at < _matchBlocks.length; at++) {
+        final index = switch (order) {
+          final indices? => indices[at],
+          null => at,
+        };
         visit(_matchBlocks[index], _rankOf(_matchKeys[index]), important);
       }
       if (inline != null) visit(inline, _authorTopRank, important);
@@ -4788,6 +4804,45 @@ final class StyleEngine implements StyleInvalidation {
       bits |= AuthorDecoration.bitOf(_assignedProps[index]);
     }
     return bits;
+  }
+
+  /// The order the matched rules' `!important` declarations are taken in,
+  /// or `null` when it is theirs: important declarations turn the order of
+  /// origins and of cascade layers around, so the user agent's beat the
+  /// page's and an earlier layer's beat a later one's and the page's
+  /// unlayered ones, as Primer's `@layer primer-css-base { [hidden]
+  /// { display: none !important } }` beats an unlayered `.d-lg-flex
+  /// { display: flex !important }` in Chrome. Specificity and source order
+  /// keep their direction.
+  List<int>? _importantOrder() {
+    final keys = _matchKeys;
+    if (keys.length < 2) return null;
+    final group = keys.first >> 52;
+    var mixed = false;
+    for (final key in keys) {
+      if (key >> 52 == group) continue;
+      mixed = true;
+      break;
+    }
+    if (!mixed) return null;
+    int turned(int key) {
+      if (key == _hintKey) return key;
+      final origin = key >> 60;
+      final layer = (key >> 52) & 0xFF;
+      return ((15 - origin) << 60) |
+          ((255 - layer) << 52) |
+          (key & ((1 << 52) - 1));
+    }
+
+    final indices = [for (var index = 0; index < keys.length; index++) index];
+    indices.sort((a, b) {
+      final byKey = turned(keys[a]).compareTo(turned(keys[b]));
+      return switch (byKey) {
+        0 => a.compareTo(b),
+        _ => byKey,
+      };
+    });
+    return indices;
   }
 
   /// Where the `!important` assignments start in the assignments of the
