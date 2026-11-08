@@ -25,4 +25,20 @@ void main() {
     final text = page.arena.flatFirstChild(page.byId('c'));
     expect(_ltrb(rects.textRects(text, 4, 8).single), [40, 10, 80, 20]);
   });
+
+  test('a pre box with a hyphen in a paragraph that wraps moves to the '
+      'next line whole too', () {
+    // `white-space: pre` wraps no more than `nowrap`: w3.org's
+    // `[data-link-type=biblio] { white-space: pre }` kept "[CSS-FLEXBOX-1]"
+    // whole in Chrome, where the engine broke it after "CSS-".
+    final page = layoutHtml(
+      '<!DOCTYPE html><div style="width:245px;font:10px/10px Ahem">'
+      'aaaa bbbb cccc ddd '
+      '<a id="c" style="white-space:pre">eeee-ffff</a>.</div>',
+    );
+    final rects = ClientRects(page.layout);
+    expect(_ltrb(rects.of(page.byId('c')).single), [0, 10, 90, 20]);
+    final text = page.arena.flatFirstChild(page.byId('c'));
+    expect(_ltrb(rects.textRects(text, 5, 9).single), [50, 10, 90, 20]);
+  });
 }

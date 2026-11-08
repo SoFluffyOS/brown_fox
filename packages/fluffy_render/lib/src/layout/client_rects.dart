@@ -1501,9 +1501,13 @@ final class ClientRects {
   }
 
   /// Whether the text [node] is kept on its line in a paragraph that wraps,
-  /// as `white-space: nowrap` keeps an inline box's.
+  /// as `white-space: nowrap` or `pre` keeps an inline box's.
   bool _keptWhole(int node) {
-    if (engine.style(node).whiteSpace != Kw.nowrap) return false;
+    final kept = switch (engine.style(node).whiteSpace) {
+      Kw.nowrap || Kw.pre => true,
+      _ => false,
+    };
+    if (!kept) return false;
     var block = _arena.flatParent(node);
     while (block != DocumentArena.noNode &&
         _arena.isElement(block) &&
