@@ -44,7 +44,9 @@ ul { list-style-type: disc; }
 ol { list-style-type: decimal; }
 ul ul, ol ul { list-style-type: circle; }
 ul ul ul, ol ul ul, ul ol ul, ol ol ul { list-style-type: square; }
-ul ul, ul ol, ol ul, ol ol { margin-block: 0; }
+dir dir, dir dl, dir menu, dir ol, dir ul, dl dir, dl dl, dl menu,
+dl ol, dl ul, menu dir, menu dl, menu menu, menu ol, menu ul, ol dir,
+ol dl, ol menu, ol ol, ol ul, ul dir, ul dl, ul menu, ul ol, ul ul { margin-block: 0; }
 pre, xmp, listing, plaintext {
   font-family: monospace; white-space: pre; margin: 1em 0;
 }
