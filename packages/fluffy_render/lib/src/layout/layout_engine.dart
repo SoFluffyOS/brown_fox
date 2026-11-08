@@ -1483,9 +1483,9 @@ final class LayoutEngine {
 
   final Map<int, Set<String>> _containWords = {};
 
-  /// Whether [node] is text of only white space that a flex container
-  /// passes over: any but the text a `::before` or `::after` box generates,
-  /// of which Chrome makes an item even when it is empty.
+  /// Whether [node] is text of only white space that a flex or grid
+  /// container passes over: any but the text a `::before` or `::after` box
+  /// generates, of which Chrome makes an item even when it is empty.
   bool isBlankItemText(int node) =>
       isBlankText(node) && !arena.isPseudo(arena.parentIdx[node]);
 

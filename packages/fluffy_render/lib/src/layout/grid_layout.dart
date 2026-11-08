@@ -113,6 +113,11 @@ final class _GridItem {
   /// Estimated rather than laid out: its row starts below what layout
   /// reaches.
   bool estimated = false;
+
+  /// Where an anonymous item that shows no line stands, from the
+  /// container's border box, and how tall its box is.
+  double emptyTop = 0;
+  double emptyHeight = 0;
 }
 
 /// Grows the base sizes of the intrinsically sized tracks a [group] of
@@ -1331,7 +1336,7 @@ final class GridLayouter {
           open.textItems = [...open.textItems, child];
           continue;
         }
-        if (engine.isBlankText(child)) continue;
+        if (engine.isBlankItemText(child)) continue;
         final item = _GridItem(
           child,
           _blank,
@@ -1751,7 +1756,13 @@ final class GridLayouter {
       store.baseline[node] = run.y - metrics.contentTop + inRun;
       return;
     }
-    if (first.textItems.isNotEmpty) return;
+    // An anonymous item with no line, as the empty text a `::before`
+    // generates, synthesizes its baseline from its bottom edge.
+    if (first.textItems.isNotEmpty) {
+      store.baseline[node] =
+          first.emptyTop - metrics.contentTop + first.emptyHeight;
+      return;
+    }
     final own = store.baseline[first.node];
     final inItem = switch (own.isNaN) {
       true => engine.height(first.node),
@@ -2065,7 +2076,15 @@ final class GridLayouter {
       engine.inline.placeRun(run);
       return;
     }
-    if (isText) return;
+    if (isText) {
+      item
+        ..emptyTop = top
+        ..emptyHeight = switch (item.stretchesHeight) {
+          true => areaHeight,
+          false => 0.0,
+        };
+      return;
+    }
     engine.setPosition(node, left, top);
   }
 
