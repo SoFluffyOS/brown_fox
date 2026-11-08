@@ -287,6 +287,14 @@ final class ClientRects {
           Kw.flex || Kw.inlineFlex || Kw.grid || Kw.inlineGrid => false,
           _ => true,
         };
+    // Its line would stand below the block before it and that block's
+    // bottom margin, as Chrome places the empty anonymous block it is in.
+    if (_blockBefore(node, block) case final before?) {
+      final y =
+          engine.borderBoxInDocument(before).bottom +
+          _finite(engine.store.marginBottom[before]);
+      return ui.Rect.fromLTWH(x, y, 0, 0);
+    }
     final y =
         box.top +
         metrics.contentTop +
@@ -295,6 +303,27 @@ final class ClientRects {
           false => 0,
         };
     return ui.Rect.fromLTWH(x, y, 0, 0);
+  }
+
+  /// The last block in flow among the children of [block] before the one
+  /// that holds [node], or `null` when there is none.
+  int? _blockBefore(int node, int block) {
+    var item = node;
+    while (item != DocumentArena.noNode && _arena.flatParent(item) != block) {
+      item = _arena.flatParent(item);
+    }
+    if (item == DocumentArena.noNode) return null;
+    int? before;
+    var child = _arena.flatFirstChild(block);
+    while (child != DocumentArena.noNode && child != item) {
+      if (_arena.isElement(child) &&
+          _rendered(child) &&
+          engine.classify(child) == FlowKind.block) {
+        before = child;
+      }
+      child = _arena.flatNextSibling(child);
+    }
+    return before;
   }
 
   /// The rects of the inline [node] that holds blocks and nothing on a line
