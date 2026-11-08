@@ -280,6 +280,15 @@ class ReplacedSizes {
     return (width: naturalWidth ?? 0, height: naturalHeight ?? 0, ratio: known);
   }
 
+  /// Whether the `list` of the input [node] names a <datalist>.
+  static bool _hasDatalist(DocumentArena arena, int node) {
+    final list = arena.attribute(node, arena.atoms.intern('list'));
+    if (list == null || list.isEmpty) return false;
+    final target = arena.elementById(arena.atoms.intern(list));
+    return target != DocumentArena.noNode &&
+        arena.atoms.resolve(arena.tagAtom[target]) == 'datalist';
+  }
+
   ReplacedBox? _input(
     DocumentArena arena,
     int node,
@@ -302,8 +311,16 @@ class ReplacedSizes {
           height: _lineHeightOf(style) ?? fontSize * 1.15,
           ratio: false,
         );
+      // Tick marks for the options of a list stand under the track.
       case 'range':
-        return (width: 129, height: 16, ratio: false);
+        return (
+          width: 129,
+          height: switch (_hasDatalist(arena, node)) {
+            true => 22,
+            false => 16,
+          },
+          ratio: false,
+        );
       case 'color':
         return (width: 50, height: 27, ratio: false);
       case 'image':
