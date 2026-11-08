@@ -1381,6 +1381,12 @@ final class HtmlPainter {
     final items = _engine.store.paintItems[node];
     if (items == null) return;
     final runs = _engine.store.runs[node];
+    for (final item in items) {
+      if (item >= 0) continue;
+      if (runs?[-1 - item] case final run?) {
+        _paintClippedInlineBoxes(canvas, run, x, y);
+      }
+    }
     final boxes = [
       for (final item in items)
         if (item >= 0)
@@ -1400,6 +1406,41 @@ final class HtmlPainter {
       _paintBox(canvas, box, x, y, area, active, inFlow: true);
     }
     if (mirrors) canvas.restore();
+  }
+
+  /// Paints again the inline boxes of [run] that clip a background of their
+  /// own to their text, over what the box around clipped to the same text,
+  /// as Chrome draws a box's content over its clipped background.
+  void _paintClippedInlineBoxes(
+    ui.Canvas canvas,
+    InlineRun run,
+    double x,
+    double y,
+  ) {
+    if (!run.boxes.any((box) => _clipsToText(_engine.style(box.node)))) {
+      return;
+    }
+    final left = x + run.x;
+    final top = y + run.y;
+    final scale = _engine.deviceScale;
+    final textTop = switch (run.baseline.isFinite) {
+      true =>
+        ((top + run.baseline) * scale).roundToDouble() / scale - run.baseline,
+      false => top,
+    };
+    final paragraph = _engine.inline.paragraphFor(run);
+    for (final box in run.boxes) {
+      if (!_clipsToText(_engine.style(box.node))) continue;
+      _paintInlineBox(
+        canvas,
+        paragraph,
+        box,
+        left,
+        textTop,
+        top,
+        edgesWritten: run.clonedBoxes.contains(box.node),
+      );
+    }
   }
 
   /// Paints the children of [node], mirrored as its writing mode asks.
