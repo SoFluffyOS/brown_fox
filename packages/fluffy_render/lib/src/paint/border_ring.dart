@@ -303,6 +303,15 @@ abstract final class BorderRing {
         outer.top + to,
       ),
     };
+    if (lineStyle == Kw.dotted) {
+      final dots = ThinDots.along(length * scale, width * scale);
+      if (dots != null) {
+        for (final (from, to) in dots) {
+          canvas.drawRect(band(from / scale, to / scale), paint);
+        }
+        return;
+      }
+    }
     if (pattern == null) {
       canvas.drawRect(band(0, length), paint);
       return;
@@ -443,6 +452,94 @@ abstract final class BorderRing {
 
   /// Just under 256, which Chrome scales channels by.
   static const double _scale = 255.99998;
+}
+
+/// The dots of a straight dotted side at most 3 device pixels thick, as
+/// Chrome lays them: square dots as long as the side is thick with gaps as
+/// long, both whole device pixels, from the side's start, and a whole dot
+/// at each end. Where the length doesn't come out even, the first dot is
+/// drawn alone and the rest start a pixel nearer or further, and the last
+/// dot alone a pixel short of the rest, by the length left over (and at
+/// 3px, where the length is a multiple of 6, both end dots a pixel longer).
+/// A side no longer than 3 dots has two dashes stretched over it, and one no
+/// longer than 2 is drawn whole.
+abstract final class ThinDots {
+  /// The dots, from and to in device pixels, along a side [length] device
+  /// pixels long and [thick] device pixels thick, or `null` where the side
+  /// is too thick (or too thin) for square dots.
+  static List<(double, double)>? along(double length, double thick) {
+    final width = thick.round();
+    if (width < 1 || width > 3) return null;
+    final total = length.round();
+    if (total <= 0) return const [];
+    // The dash pattern Chrome strokes with, by the whole length.
+    final (double, double)? pattern = switch (total) {
+      _ when total <= 2 * width => null,
+      _ when total <= 3 * width => (
+        width * total / (3 * width),
+        width * total / (3 * width),
+      ),
+      _ => (width.toDouble(), width.toDouble()),
+    };
+    final mod4 = total % 4;
+    final mod6 = total % 6;
+    var startDot = false;
+    var startGrowth = 0;
+    var startOffset = 0;
+    var endDot = false;
+    var endGrowth = 0;
+    if ((width == 1 && total.isEven) || (width == 3 && mod6 == 0)) {
+      startDot = true;
+      startGrowth = 1;
+      startOffset = 1;
+    }
+    if ((width == 2 && (mod4 == 0 || mod4 == 1)) ||
+        (width == 3 && (mod6 == 1 || mod6 == 2))) {
+      startDot = true;
+      startOffset = -1;
+    }
+    if ((width == 2 && mod4 == 0) || (width == 3 && mod6 == 1)) {
+      endDot = true;
+    }
+    if ((width == 2 && mod4 == 3) || (width == 3 && (mod6 == 4 || mod6 == 5))) {
+      startDot = true;
+      startOffset = 1;
+    }
+    if (width == 3 && mod6 == 5) {
+      endDot = true;
+    } else if (width == 3 && mod6 == 0) {
+      endDot = true;
+      endGrowth = 1;
+    }
+    final pieces = <(double, double)>[];
+    var from = 0.0;
+    var to = total.toDouble();
+    if (startDot) {
+      pieces.add((0, (width + startGrowth).toDouble()));
+      from = (2 * width + startOffset).toDouble();
+    }
+    if (endDot) {
+      pieces.add(((total - width - endGrowth).toDouble(), total.toDouble()));
+      to = (total - (width + endGrowth + 1)).toDouble();
+    }
+    // The line from [from] to [to], dashed from its start; it runs
+    // backwards where the end dots leave it no room.
+    final forward = to >= from;
+    final span = (to - from).abs();
+    if (pattern == null) {
+      if (span > 0) pieces.add((math.min(from, to), math.max(from, to)));
+      return pieces;
+    }
+    final (dash, gap) = pattern;
+    for (var at = 0.0; at < span; at += dash + gap) {
+      final end = math.min(span, at + dash);
+      pieces.add(switch (forward) {
+        true => (from + at, from + end),
+        false => (from - end, from - at),
+      });
+    }
+    return pieces;
+  }
 }
 
 /// How dashes or dots [width] thick lie along a line: dashes three times as
