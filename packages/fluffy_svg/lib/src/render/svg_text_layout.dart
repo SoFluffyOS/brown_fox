@@ -260,6 +260,7 @@ final class SvgTextLayout {
   late final int _a = _atoms.intern('a');
   late final int _textPathAtom = _atoms.intern('textpath');
   late final int _startOffset = _atoms.intern('startoffset');
+  late final int _svg = _atoms.intern('svg');
 
   static final RegExp _breaksAndTabs = RegExp('[\n\r\t]');
   static final RegExp _breaks = RegExp('[\n\r]');
@@ -2077,10 +2078,19 @@ final class SvgTextLayout {
 
   /// The element whose paints draw the `text-decoration` lines along the
   /// characters of [element], and every line asked for by it and the
-  /// elements around it, inside the `<text>` or out: as Chrome draws them,
-  /// all in the paints of the nearest of them that asks for any; `null`
-  /// when none does.
+  /// elements around it, inside the `<text>` or out up to the outermost
+  /// `<svg>`: as Chrome draws them, all in the paints of the nearest of them
+  /// that asks for any; `null` when none does. The lines of an HTML link or
+  /// paragraph around an inline `<svg>` stop at it, as at any atomic inline.
   (int, int)? _decoratingBox(int element) {
+    var outermost = DocumentArena.noNode;
+    for (
+      var cursor = element;
+      cursor != DocumentArena.noNode;
+      cursor = _arena.parentIdx[cursor]
+    ) {
+      if (_arena.tagAtom[cursor] == _svg) outermost = cursor;
+    }
     var box = DocumentArena.noNode;
     var lines = 0;
     for (
@@ -2088,6 +2098,10 @@ final class SvgTextLayout {
       cursor != DocumentArena.noNode;
       cursor = _arena.parentIdx[cursor]
     ) {
+      final pastSvg =
+          outermost != DocumentArena.noNode &&
+          cursor == _arena.parentIdx[outermost];
+      if (pastSvg) break;
       if (!_arena.isElement(cursor)) continue;
       final own = host.styleOf(cursor).decorationLine;
       if (own == 0) continue;
