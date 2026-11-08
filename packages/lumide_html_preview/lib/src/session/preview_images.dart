@@ -146,6 +146,8 @@ final class PreviewImages extends ReplacedSizes {
     final source = _sourceOf(node);
     if (source == null) return null;
     if (_isSvg(source)) {
+      // A lazy SVG far from the view waits for it as any picture does.
+      if (!_vectors.containsKey(source) && _waitsForView(node)) return null;
       final vector = svgImage(node);
       if (vector == null) return null;
       return ui.Size(vector.width, vector.height);
