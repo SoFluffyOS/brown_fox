@@ -315,7 +315,11 @@ abstract final class MultiColumn {
     final shiftY = y - engine.y(box);
     engine.setPosition(box, x, y);
     engine.setSize(box, spanWidth, spanHeight);
-    engine.store.cacheFlags[box] &= ~LayoutStore.cacheValid;
+    engine.store
+      ..cacheFlags[box] &= ~LayoutStore.cacheValid
+      ..escapes[box] |= LayoutStore.escapesUnordered
+      ..overflowRight[box] = spanWidth
+      ..overflowBottom[box] = spanHeight;
     final store = engine.store;
     final runs = store.runs[box];
     for (final item in store.paintItems[box] ?? const <int>[]) {
@@ -452,13 +456,14 @@ abstract final class MultiColumn {
     shift(run.brokenOffsets, 4, run.brokenImages.length);
     shift(run.outOfFlowOffsets, 2, run.outOfFlow.length);
     var bottom = 0.0;
+    var highest = 0.0;
     for (var line = 0; line < count; line++) {
-      bottom = math.max(
-        bottom,
-        lines.topOf(line) + lines.heightOf(line) + moves[line * 2 + 1],
-      );
+      final moved = lines.topOf(line) + moves[line * 2 + 1];
+      highest = math.min(highest, moved);
+      bottom = math.max(bottom, moved + lines.heightOf(line));
     }
     run
+      ..extentTop = highest
       ..baseline += moves[1]
       ..lastBaseline += moves[(count - 1) * 2 + 1]
       ..height = bottom;
@@ -472,8 +477,11 @@ abstract final class MultiColumn {
     run.columnPlan = plan;
     engine.inline.forget(run);
     // Its block is laid out again before it is balanced again, so the lines
-    // are shared out from where one column puts them.
-    engine.store.cacheFlags[run.block] &= ~LayoutStore.cacheValid;
+    // are shared out from where one column puts them; until then its runs
+    // and children are out of the order the painter's early exit needs.
+    engine.store
+      ..cacheFlags[run.block] &= ~LayoutStore.cacheValid
+      ..escapes[run.block] |= LayoutStore.escapesUnordered;
   }
 
   /// Whether [run] holds boxes and white space only, so its boxes can go to

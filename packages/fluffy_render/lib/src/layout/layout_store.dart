@@ -115,6 +115,12 @@ final class InlineRun {
   /// again; `null` for a run whose lines stand together.
   Float64List? columnPlan;
 
+  /// How far above [y] its highest line stands, 0 or less: a line a
+  /// multi-column container moved to the top of a column may stand above
+  /// where the paragraph starts. Painting and hit testing reach it from
+  /// there to [y] plus [height].
+  double extentTop = 0;
+
   /// Whether the run was built beside floats, with the places its text may
   /// wrap without a space marked (see `WrapMarks`), so it is built the same
   /// way again.

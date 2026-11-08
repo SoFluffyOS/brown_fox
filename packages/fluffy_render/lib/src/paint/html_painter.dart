@@ -2050,7 +2050,7 @@ final class HtmlPainter {
       if (item < 0) {
         final run = runs?[-1 - item];
         if (run == null) continue;
-        if (skippable && y + run.y > visible.bottom) {
+        if (skippable && y + run.y + run.extentTop > visible.bottom) {
           if (index < tail) index = tail - 1;
           continue;
         }
@@ -2107,7 +2107,8 @@ final class HtmlPainter {
     _Context context,
   ) {
     final top = y + run.y;
-    if (top > visible.bottom || top + run.height < visible.top) return;
+    final above = top + run.extentTop > visible.bottom;
+    if (above || top + run.height < visible.top) return;
     final writing = _engine.writing;
     if (writing.inUse && writing.flipsLines(node)) {
       _paintFlippedRun(canvas, run, x, y, visible, context);

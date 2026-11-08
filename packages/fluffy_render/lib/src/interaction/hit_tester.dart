@@ -208,8 +208,8 @@ final class HitTester {
         final top = candidate.y + run.y;
         final inside =
             px >= left &&
-            py >= top &&
-            px <= left + run.layoutWidth &&
+            py >= top + run.extentTop &&
+            px <= left + _runWidth(run) &&
             py <= top + run.height;
         if (inside) return (run: run, x: px - left, y: py - top);
         continue;
@@ -219,6 +219,19 @@ final class HitTester {
       if (covers) return null;
     }
     return null;
+  }
+
+  /// How far right of its left edge [run] reaches: its layout width, or,
+  /// for lines a multi-column container moved across, as far as the
+  /// furthest of them.
+  static double _runWidth(InlineRun run) {
+    final plan = run.columnPlan;
+    if (plan == null) return run.layoutWidth;
+    var across = 0.0;
+    for (var index = 0; index < plan.length; index += 2) {
+      across = math.max(across, plan[index]);
+    }
+    return run.layoutWidth + across;
   }
 
   /// A generated `::before` or `::after` box answers for its element.
@@ -869,8 +882,8 @@ final class HitTester {
     final top = originY + run.y;
     final outside =
         px < left ||
-        py < top ||
-        px > left + run.layoutWidth ||
+        py < top + run.extentTop ||
+        px > left + _runWidth(run) ||
         py > top + run.height;
     if (outside) return DocumentArena.noNode;
     final paragraph = engine.inline.paragraphFor(run);
