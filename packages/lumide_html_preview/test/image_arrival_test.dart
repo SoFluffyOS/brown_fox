@@ -160,6 +160,38 @@ void main() {
       expect(document.layout.width(document.byId('pic')), 40);
     });
 
+    testWidgets('a picture of a set size in a flex row is laid out again, '
+        'as the least width it may shrink to follows its own proportions', (
+      tester,
+    ) async {
+      // Twice as tall as wide: held 60px tall it may shrink to 30px, as
+      // Chrome lets it.
+      fetcher = _Fetcher({'https://site.example/a.png': _png(20, 40)});
+      final gate = fetcher.gates['https://site.example/a.png'] = Completer();
+      session =
+          PreviewSession(
+            sources: FileSystemSources(),
+            host: RecordingPreviewHost(),
+            entryPath: 'https://site.example/',
+            fonts: FontResolver(
+              sansSerif: 'Ahem',
+              monospace: 'Ahem',
+              serif: 'Ahem',
+            ),
+            remote: fetcher,
+            sharedImages: SharedImages(),
+          )..reload(
+            '<div style="display:flex;width:100px">'
+            '<img id="pic" src="a.png" style="width:120px;height:60px">'
+            '<div style="width:400px;height:10px"></div></div>',
+          );
+      final document = session.document..pump(400, 300);
+      gate.complete();
+      await _wait(tester);
+      document.pump(400, 300);
+      expect(document.layout.width(document.byId('pic')), 30);
+    });
+
     testWidgets('a picture that fails puts its alt text in place', (
       tester,
     ) async {

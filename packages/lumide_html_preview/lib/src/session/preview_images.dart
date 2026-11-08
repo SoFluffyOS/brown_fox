@@ -468,10 +468,22 @@ final class PreviewImages extends ReplacedSizes {
 
   /// Whether the picture element [node] is as big whatever it shows: its
   /// width and height are set, by its style, neither as a percentage, or
-  /// by its `width` and `height` attributes where its style leaves them.
+  /// by its `width` and `height` attributes where its style leaves them,
+  /// and it is no flex or grid item, whose least size follows what it
+  /// shows.
   static bool _keepsSize(FluffyDocument document, int node) {
     final arena = document.arena;
     if (arena.tagAtom[node] != Atoms.img) return false;
+    final parent = arena.flatParent(node);
+    if (parent != DocumentArena.noNode && arena.isElement(parent)) {
+      final display = document.layout.style(parent).display;
+      if (display == Kw.flex ||
+          display == Kw.inlineFlex ||
+          display == Kw.grid ||
+          display == Kw.inlineGrid) {
+        return false;
+      }
+    }
     final style = document.layout.style(node);
     final sized = document.layout.sizedBy(node);
     bool set(int prop, int attribute) {
