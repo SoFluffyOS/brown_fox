@@ -2450,8 +2450,9 @@ final class ClientRects {
   /// those of a font of no size.
   static const int _reach = 4096;
 
-  /// Where a caret before [offset] stands on line [lineNumber]: the left
-  /// edge of the glyph at it, or the right edge of the glyph before it. Text
+  /// Where a caret before [offset] stands on line [lineNumber]: the edge
+  /// the glyph at it is read from (its right where it reads from the
+  /// right), or the edge the glyph before it is read to. Text
   /// in a font of no size has glyphs that stand nowhere, so the nearest
   /// glyph that has a place on the line says where it is.
   double? _edgeAt(ui.Paragraph paragraph, int offset, int lineNumber) {
@@ -2460,15 +2461,14 @@ final class ClientRects {
         glyph.graphemeClusterCodeUnitRange.end >
             glyph.graphemeClusterCodeUnitRange.start;
     final here = paragraph.getGlyphInfoAt(offset);
-    if (here != null && stands(here)) {
-      return here.graphemeClusterLayoutBounds.left;
-    }
+    if (here != null && stands(here)) return _startOf(here);
     for (var step = 1; step <= math.min(offset, _reach); step++) {
       final glyph = paragraph.getGlyphInfoAt(offset - step);
       if (!stands(glyph)) continue;
       final onLine = paragraph.getLineNumberAt(offset - step) == lineNumber;
       if (!onLine) break;
-      return glyph?.graphemeClusterLayoutBounds.right;
+      if (glyph == null) break;
+      return _endOf(glyph);
     }
     for (var step = 1; step < _reach; step++) {
       final glyph = paragraph.getGlyphInfoAt(offset + step);
@@ -2476,10 +2476,23 @@ final class ClientRects {
       if (!stands(glyph)) continue;
       final onLine = paragraph.getLineNumberAt(offset + step) == lineNumber;
       if (!onLine) break;
-      return glyph.graphemeClusterLayoutBounds.left;
+      return _startOf(glyph);
     }
     return null;
   }
+
+  /// The edge [glyph] is read from: its right where it reads from the right.
+  static double _startOf(ui.GlyphInfo glyph) =>
+      switch (glyph.writingDirection) {
+        ui.TextDirection.rtl => glyph.graphemeClusterLayoutBounds.right,
+        ui.TextDirection.ltr => glyph.graphemeClusterLayoutBounds.left,
+      };
+
+  /// The edge [glyph] is read to: its left where it reads from the right.
+  static double _endOf(ui.GlyphInfo glyph) => switch (glyph.writingDirection) {
+    ui.TextDirection.rtl => glyph.graphemeClusterLayoutBounds.left,
+    ui.TextDirection.ltr => glyph.graphemeClusterLayoutBounds.right,
+  };
 
   /// [rect] of [run]'s paragraph in the document.
   ui.Rect _inDocument(int block, InlineRun run, ui.Rect rect) {
