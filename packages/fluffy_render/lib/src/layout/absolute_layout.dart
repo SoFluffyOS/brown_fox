@@ -506,15 +506,16 @@ final class AbsoluteLayouter {
       false => engine.style(parent),
     };
     final fromRight = parentStyle?.keywordOf(Prop.direction) == Kw.rtl;
-    final flexStatic = switch ((fromRight, parentStyle)) {
-      (false, final style?) => _flexStatic(
+    final flexStatic = switch (parentStyle) {
+      final style? => _flexStatic(
         parent,
         style,
         engine.style(node),
         boxWidth + marginLeft + metrics.marginRight,
         boxHeight + marginTop + metrics.marginBottom,
+        fromRight: fromRight,
       ),
-      _ => null,
+      null => null,
     };
     if (flexStatic case (final flexX, final flexY)) {
       store.staticX[node] = flexX;
@@ -535,6 +536,7 @@ final class AbsoluteLayouter {
               true => boxWidth + metrics.marginRight + marginLeft,
               false => 0,
             },
+      _ when flexStatic != null => parentX + store.staticX[node],
       (true, final style?) =>
         parentX +
             engine.width(parent) -
@@ -729,14 +731,17 @@ final class AbsoluteLayouter {
   /// container [parent] stands without insets, from the parent's border box:
   /// aligned in the content box as the container's only item would be, by
   /// `justify-content` and `align-self`, its outer size [outerWidth] by
-  /// [outerHeight]; `null` when [parent] is not a flex container.
+  /// [outerHeight]; `null` when [parent] is not a flex container. Where the
+  /// container reads [fromRight], its horizontal axis starts at the right:
+  /// the main axis of a row, the cross axis of a column.
   (double, double)? _flexStatic(
     int parent,
     ComputedStyle parentStyle,
     ComputedStyle style,
     double outerWidth,
-    double outerHeight,
-  ) {
+    double outerHeight, {
+    required bool fromRight,
+  }) {
     final display = parentStyle.display;
     if (display != Kw.flex && display != Kw.inlineFlex) return null;
     final direction = parentStyle.keywordOf(Prop.flexDirection);
@@ -773,9 +778,13 @@ final class AbsoluteLayouter {
     final contentHeight = engine.height(parent) - box.extraHeight;
     final left = box.borderLeft + box.paddingLeft;
     final top = box.borderTop + box.paddingTop;
-    final (shareX, shareY) = switch (isRow) {
+    final (startX, shareY) = switch (isRow) {
       true => (mainShare, crossShare),
       false => (crossShare, mainShare),
+    };
+    final shareX = switch (fromRight) {
+      true => 1 - startX,
+      false => startX,
     };
     return (
       left + (contentWidth - outerWidth) * shareX,
