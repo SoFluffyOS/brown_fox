@@ -59,6 +59,9 @@ final class PageFonts {
   var _generation = 0;
   var _disposed = false;
 
+  /// Whether the page on screen has been drawn once.
+  var _drawn = false;
+
   /// Every `@font-face` rule that began loading, in the order it began.
   Iterable<FontLoad> get loads => _loads.values;
 
@@ -90,9 +93,14 @@ final class PageFonts {
     _preloads[address] = (startedAt: clock.nowMs, bytes: fetch(address));
   }
 
+  /// The page on screen was drawn for the first time: Chrome's rendering
+  /// has begun, and an `optional` font that comes after it is not used.
+  void pageDrawn() => _drawn = true;
+
   /// The page on screen changed: the loads of the one before are dropped.
   void beginPage() {
     _generation++;
+    _drawn = false;
     for (final load in _loads.values) {
       load.cancelTimer?.call();
     }
@@ -206,6 +214,15 @@ final class PageFonts {
       ..startedAt = preloadedAt ?? clock.nowMs
       ..isPreloaded = preloadedAt != null
       ..isCold = face.display == FontDisplay.optional && preloadedAt == null;
+    // A page first styled more than 100 ms after its preload, its parsing
+    // and scripts having held the event loop, has not drawn: the preloaded
+    // optional font has its 100 ms from here, as Chrome uses one that
+    // finished before rendering began.
+    final held =
+        clock.nowMs - load.startedAt >= FontDisplay.shortLimitMs && !_drawn;
+    if (face.display == FontDisplay.optional && load.isPreloaded && held) {
+      load.startedAt = clock.nowMs;
+    }
     if (fallbackFor == null) _holdFor(load);
     unawaited(_fetch(load, family, fallbackFor, candidates, _generation));
   }
@@ -213,15 +230,14 @@ final class PageFonts {
   /// Marks the family blocked while the schedule says so and sets the timer
   /// for the next change of period.
   void _holdFor(FontLoad load) {
+    _catchUp(load);
     load.cancelTimer?.call();
     load.cancelTimer = null;
+    load.dueAt = null;
     if (load.status != FontLoadStatus.loading) return;
     final display = load.face.display;
     final elapsed = clock.nowMs - load.startedAt;
-    final period = switch (load.isCold) {
-      true => FontPeriod.failure,
-      false => display.periodAt(elapsed),
-    };
+    final period = _periodOf(load, elapsed);
     // Chrome draws the fallback from the first paint for a preloaded font of
     // `fallback` or `optional`: only a font nothing had begun to fetch is
     // waited for with the text undrawn.
@@ -236,12 +252,38 @@ final class PageFonts {
     };
     if (next == null) return;
     final generation = _generation;
+    load.dueAt = load.startedAt + next;
     load.cancelTimer = clock.after(next - elapsed, () {
       if (_disposed || generation != _generation) return;
       _holdFor(load);
       changed();
       _notify();
     });
+  }
+
+  /// Restarts the period of a preloaded `optional` [load] whose timer is
+  /// overdue by more than [_stallMs] on a page not drawn yet: the event
+  /// loop was held, as by a script, and Chrome uses an optional font that
+  /// finished before the document began rendering. The font gets its 100 ms
+  /// again from when the loop is free; one that came while the loop was
+  /// held is drawn. Once the page has drawn, a late font is given up on.
+  void _catchUp(FontLoad load) {
+    final due = load.dueAt;
+    if (due == null || !load.isPreloaded || _drawn) return;
+    if (load.face.display != FontDisplay.optional) return;
+    if (clock.nowMs - due <= _stallMs) return;
+    load.startedAt = clock.nowMs;
+    load.dueAt = null;
+  }
+
+  /// How late a font's timer runs before the page counts as held.
+  static const int _stallMs = 50;
+
+  /// The period [load] is in [elapsedMs] after it began: an `optional`
+  /// font nothing preloaded has failed already.
+  static FontPeriod _periodOf(FontLoad load, int elapsedMs) {
+    if (load.isCold) return FontPeriod.failure;
+    return load.face.display.periodAt(elapsedMs);
   }
 
   void _setBlocking(FontLoad load, {required bool blocking}) {
@@ -344,13 +386,12 @@ final class PageFonts {
   /// The file is in the engine. It draws the page's text when it came within
   /// its display schedule; otherwise it waits for the next page.
   void _arrived(FontLoad load, String family, String? fallbackFor) {
+    _catchUp(load);
     load.cancelTimer?.call();
     load.cancelTimer = null;
+    load.dueAt = null;
     final elapsed = clock.nowMs - load.startedAt;
-    final period = switch (load.isCold) {
-      true => FontPeriod.failure,
-      false => load.face.display.periodAt(elapsed),
-    };
+    final period = _periodOf(load, elapsed);
     load.status = FontLoadStatus.loaded;
     if (period != FontPeriod.failure) {
       load.isShown = true;

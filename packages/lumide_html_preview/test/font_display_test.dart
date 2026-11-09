@@ -24,6 +24,10 @@ final class _ManualClock implements FontClock {
     return () => _timers.removeWhere((timer) => timer.id == id);
   }
 
+  /// Moves the clock to [target] without running the timers due before
+  /// it, as a script that holds the event loop does.
+  void jump(int target) => _now = target;
+
   void advanceTo(int target) {
     while (true) {
       final due = _timers.where((timer) => timer.at <= target).toList()
@@ -31,7 +35,8 @@ final class _ManualClock implements FontClock {
       if (due.isEmpty) break;
       final next = due.first;
       _timers.remove(next);
-      _now = next.at;
+      // A timer overdue after a [jump] runs late, at the time it is now.
+      if (next.at > _now) _now = next.at;
       next.run();
     }
     _now = target;
@@ -49,7 +54,15 @@ void main() {
   setUp(() {
     directory = Directory.systemTemp.createTempSync('fluffy_font_display');
     entry = p.join(directory.path, 'index.html');
-    for (final name in ['one', 'two', 'three', 'four', 'five']) {
+    for (final name in [
+      'one',
+      'two',
+      'three',
+      'four',
+      'five',
+      'six',
+      'seven',
+    ]) {
       File(p.join(directory.path, '$name.woff2')).writeAsBytesSync(
         File('test/fixtures/inter-cyrillic.woff2').readAsBytesSync(),
       );
@@ -217,6 +230,35 @@ void main() {
       await settle();
       expect(page.shown(), _Shown.fallback);
       page.session.dispose();
+    },
+  );
+
+  test(
+    'optional uses a preloaded font that came while scripts held the page',
+    () async {
+      // Chrome uses an optional font that finished loading before the
+      // document began rendering. A page whose scripts kept the event loop
+      // busy past the font's 100 ms had not rendered: a preload that came
+      // during them draws the text. Here the clock jumps three seconds with
+      // the font's timer not run, as when a script blocks the loop.
+      final first = await open('optional', preload: true, file: 'six');
+      first.clock.jump(3000);
+      first.arrive();
+      await settle();
+      first.clock.advanceTo(3000);
+      expect(first.shown(), _Shown.font);
+      first.session.dispose();
+
+      // The timer that ran late gives the font a fresh 100 ms.
+      final second = await open('optional', preload: true, file: 'seven');
+      second.clock
+        ..jump(3000)
+        ..advanceTo(3000);
+      second.clock.advanceTo(3060);
+      second.arrive();
+      await settle();
+      expect(second.shown(), _Shown.font);
+      second.session.dispose();
     },
   );
 

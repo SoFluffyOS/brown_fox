@@ -34,6 +34,10 @@ final class FontLoad {
   /// first needed the font.
   bool isPreloaded = false;
 
+  /// When the timer of the next change of period is due on the page's
+  /// clock, or `null` with none set.
+  int? dueAt;
+
   /// Whether the font draws the page's text, not only fetched.
   bool isShown = false;
 

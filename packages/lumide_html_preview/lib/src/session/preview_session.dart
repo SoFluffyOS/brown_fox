@@ -903,6 +903,7 @@ class PreviewSession extends ChangeNotifier {
         controller.scrollTo(previousScroll);
     }
     staged.document.onFirstPaint = () {
+      _pageFonts.pageDrawn();
       // Script and layout have run; their elements may use more fonts.
       _loadUsedFonts();
       _milestone(LoadMilestone.firstPaint);
