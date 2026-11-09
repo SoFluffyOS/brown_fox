@@ -97,7 +97,7 @@ button, input, select, textarea {
   cursor: text;
 }
 button, select { cursor: default; text-align: center; }
-button { padding: 1px 6px; border: 2px outset light-dark(#767676, #6b6b6b); background-color: buttonface; }
+button { padding-block: 1px; padding-inline: 6px; border: 2px outset light-dark(#767676, #6b6b6b); background-color: buttonface; }
 input, textarea, select { padding: 1px 2px; border: 1px solid light-dark(#767676, #858585); background-color: field; }
 input { border: 2px inset light-dark(#767676, #858585); }
 input[type="hidden"] { display: none; }
@@ -107,7 +107,7 @@ input[type="radio"] { margin: 3px 3px 0 5px; }
 input[type="range"], input[type="file"], input[type="image"] { border: none; }
 input[type="range" i] { margin: 2px; padding: 0; background-color: transparent; }
 input[type="color"] { border: 1px solid light-dark(#767676, #858585); }
-input[type="submit"], input[type="button"], input[type="reset"] { background-color: buttonface; border: 2px outset light-dark(#767676, #6b6b6b); padding: 1px 6px; text-align: center; cursor: default; }
+input[type="submit"], input[type="button"], input[type="reset"] { background-color: buttonface; border: 2px outset light-dark(#767676, #6b6b6b); padding-block: 1px; padding-inline: 6px; text-align: center; cursor: default; }
 img[align="left" i] { margin-right: 3px; }
 img[align="right" i] { margin-left: 3px; }
 select { padding: 0; background-color: buttonface; }
