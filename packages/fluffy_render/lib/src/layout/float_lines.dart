@@ -274,7 +274,18 @@ abstract final class FloatLines {
         _stretch(text, paragraph, start, lineEnd, available, stretches);
         stretched.add((start: start, width: available));
       }
-      breaks.add(next - 1);
+      // A line that wraps at the mark after a space before punctuation
+      // (`LineBreakRules.markSpaceWraps`) ends at that space, as a line
+      // wrapped at a space does: written at the mark, the separator left
+      // the space before it standing on a line of its own.
+      final atSpaceMark =
+          ender == WrapMarks.zeroWidth &&
+          next - 2 > start &&
+          text.codeUnitAt(next - 2) == _space;
+      breaks.add(switch (atSpaceMark) {
+        true => next - 2,
+        false => next - 1,
+      });
       start = next;
     }
     trial?.dispose();
