@@ -42,4 +42,22 @@ void main() {
     expect(_top(doc, 'l'), 0);
     expect(_top(doc, 's'), 16);
   });
+
+  test('cells aligned sub, super, text-top or by a length stand on the '
+      'baseline, as top, middle and bottom are all a cell keeps', () {
+    // Chrome lines up the first lines of cells of every other
+    // vertical-align, as on the baseline: the infobox cells of the Arabic
+    // Wikipedia, `vertical-align: super`, stood at their tops here and their
+    // rows were 2px short.
+    for (final align in ['super', 'sub', 'text-top', 'text-bottom', '4px']) {
+      final doc = layoutHtml(
+        '<style>table{border-spacing:0}td{padding:0;vertical-align:$align;'
+        'line-height:1}</style><table><tr>'
+        '<td style="font:10px Ahem"><div id="s">x</div></td>'
+        '<td style="font:30px Ahem"><div id="l">x</div></td></tr></table>',
+      );
+      expect(_top(doc, 'l'), 0, reason: align);
+      expect(_top(doc, 's'), 16, reason: align);
+    }
+  });
 }

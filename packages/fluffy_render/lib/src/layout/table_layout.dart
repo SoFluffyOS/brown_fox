@@ -1330,8 +1330,13 @@ final class TableLayouter {
   double? _ownBaseline(_Cell cell) {
     if (cell.rowSpan != 1 || cell.estimated) return null;
     if (cell.run.isNotEmpty) return cell.runBaseline;
+    // A cell keeps top, middle and bottom; every other vertical-align
+    // (sub, super, text-top, a length) puts it on the baseline, as in
+    // Chrome and CSS 2.
     final align = engine.style(cell.node).keywordOf(Prop.verticalAlign);
-    if (align != Kw.baseline) return null;
+    if (align == Kw.top || align == Kw.middle || align == Kw.bottom) {
+      return null;
+    }
     final baseline = engine.store.baseline[cell.node];
     if (!baseline.isNaN) return baseline;
     // A cell with no line stands on the bottom of its content, as in
