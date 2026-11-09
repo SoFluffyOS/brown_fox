@@ -516,14 +516,11 @@ final class GridLayouter {
     if (_areaCache.containsKey(atom)) return _areaCache[atom];
     final text = _text(atom);
     final rows = RegExp(
-      r'''["']([^"']*)["']''',
-    ).allMatches(text).map((m) => m.group(1) ?? '').toList();
+      r'''["'][^"']*["']''',
+    ).allMatches(text).map((m) => GridAreas.cellsOf(m.group(0) ?? '')).toList();
     _Areas? result;
-    if (rows.isNotEmpty) {
-      final grid = [
-        for (final row in rows)
-          row.trim().split(RegExp(r'\s+')).where((c) => c.isNotEmpty).toList(),
-      ];
+    if (rows.isNotEmpty && rows.every((row) => row != null)) {
+      final grid = [for (final row in rows) ?row];
       final width = grid.first.length;
       if (width > 0 && grid.every((row) => row.length == width)) {
         final areas = _Areas()
@@ -533,7 +530,7 @@ final class GridLayouter {
         for (var r = 0; r < grid.length; r++) {
           for (var c = 0; c < width; c++) {
             final name = grid[r][c];
-            if (name == '.' || name.startsWith('.')) continue;
+            if (name == '.') continue;
             final box = bounds[name];
             if (box == null) {
               bounds[name] = [r + 1, c + 1, r + 2, c + 2];

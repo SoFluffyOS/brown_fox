@@ -9,7 +9,7 @@ abstract final class GridAreas {
     final rows = <List<String>>[];
     for (final token in tokens) {
       if (token.kind != TokenKind.string) continue;
-      final cells = _cellsOf(token.text);
+      final cells = cellsOf(token.text);
       if (cells == null || cells.isEmpty) return false;
       rows.add(cells);
     }
@@ -20,8 +20,10 @@ abstract final class GridAreas {
   }
 
   /// The cells of the quoted [text], dots standing for an empty cell as
-  /// `.`, or `null` when one is neither a name nor dots.
-  static List<String>? _cellsOf(String text) {
+  /// `.`, or `null` when one is neither a name nor dots. A name and a run
+  /// of dots are cells of their own with or without white space between
+  /// them, as minified styles write them (`"a a.b b"`).
+  static List<String>? cellsOf(String text) {
     final body = switch (text.length >= 2) {
       true => text.substring(1, text.length - 1),
       false => '',
