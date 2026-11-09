@@ -642,12 +642,17 @@ final class IntrinsicSizer {
         final metrics = BoxMetrics(engine.style(child), 0, engine.units);
         minimum = math.max(minimum, minContent(child) + metrics.marginWidth);
         final width = maxContent(child) + metrics.marginWidth;
-        // Floats sit side by side, so their widths add up.
-        switch (kind == FlowKind.floated) {
-          case true:
+        // Floats sit side by side, so their widths add up, and a block
+        // that starts a formatting context of its own stands beside them,
+        // as Chrome sizes it; a plain block lets them overlap it.
+        switch ((kind == FlowKind.floated, _formsContext(child))) {
+          case (true, _):
             floatRun += width;
             maximum = math.max(maximum, floatRun + lineRun);
-          case false:
+          case (false, true):
+            lineRun = 0;
+            maximum = math.max(maximum, floatRun + width);
+          case (false, false):
             floatRun = 0;
             lineRun = 0;
             maximum = math.max(maximum, width);
@@ -684,6 +689,15 @@ final class IntrinsicSizer {
       maximum = math.max(maximum, floatRun + lineRun);
     }
     return (minimum, maximum);
+  }
+
+  /// Whether the block [node] lays out in a formatting context of its own,
+  /// as block layout tells the blocks it keeps clear of floats.
+  bool _formsContext(int node) {
+    final style = engine.style(node);
+    final display = style.display;
+    return style.clipsContent ||
+        (display != Kw.block && display != Kw.listItem && display != Kw.inline);
   }
 
   /// [plain], the widths of [items] in [block], with the lines moved as
