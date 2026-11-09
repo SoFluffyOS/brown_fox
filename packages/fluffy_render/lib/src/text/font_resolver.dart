@@ -527,7 +527,13 @@ final class FontResolver {
       return mapped;
     }
     if (_genericNames.contains(lower)) return mapped;
-    if (aliases.isEmpty && installed == null) return mapped;
+    if (aliases.isEmpty && installed == null) {
+      // Told only the generic families, Arial is the sans-serif one, as it
+      // is on Windows and as fontconfig gives it the sans-serif font that
+      // takes its widths: the font form controls take in Chrome.
+      if (lower == 'arial') return _generic('sans-serif');
+      return mapped;
+    }
     if (aliases[lower] case final alias?) return alias;
     final available = installed;
     if (available == null || available.contains(lower)) return mapped;

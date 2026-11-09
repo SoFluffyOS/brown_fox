@@ -84,7 +84,7 @@ svg, canvas, video, audio, iframe { display: inline-block; }
 svg:not(:root) { overflow: hidden; }
 button, input, select, textarea {
   display: inline-block;
-  font-family: sans-serif;
+  font-family: Arial;
   font-size: 13.3333px;
   font-weight: 400;
   font-style: normal;
