@@ -514,10 +514,11 @@ final class BlockLayouter {
     final contentTaken = contentHeight;
     if (replaced == null && definiteHeight == null && !isTable) {
       // Content taller than the ratio stretches the box only through the
-      // automatic minimum height, which a set min-height or a box that
-      // clips its overflow does without.
+      // automatic minimum height, which a set min-height or a scroll
+      // container does without; a box that only clips (`overflow: clip`)
+      // keeps it, as in Chrome.
       final contentStretches =
-          style.isAuto(Prop.minHeight) && !style.clipsContent;
+          style.isAuto(Prop.minHeight) && !style.isScrollContainer;
       if (ratioHeight case final fromRatio?) {
         contentHeight = switch (contentStretches) {
           true => math.max(contentHeight, fromRatio),

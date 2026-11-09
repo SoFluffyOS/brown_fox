@@ -83,12 +83,14 @@ void main() {
       '<div style="height:150px"></div></div>'
       '<div id="set" style="width:100px;aspect-ratio:1;min-height:0">'
       '<div style="height:150px"></div></div>'
-      '<div id="clips" style="width:100px;aspect-ratio:1;overflow:clip">'
+      '<div id="hides" style="width:100px;aspect-ratio:1;overflow:hidden">'
       '<div style="height:150px"></div></div>',
     );
     expect(doc.boxOf('grows').height, 150);
     expect(doc.boxOf('set').height, 100);
-    expect(doc.boxOf('clips').height, 100);
+    // A scroll container does without it; `overflow: clip` keeps it (see
+    // aspect_ratio_clip_minimum_test).
+    expect(doc.boxOf('hides').height, 100);
   });
 
   test('under border-box sizing the ratio holds for the border box', () {
