@@ -94,11 +94,91 @@ final class DocumentSource extends ChangeNotifier {
       case null:
         document.parse(StringSourceText(_standards(html)));
     }
+    _restoreDetails(document);
     document
       ..applyStyles()
       ..addListener(notifyListeners)
       ..repaints.addListener(_repainted);
     return document;
+  }
+
+  /// The `<details>` the reader opened or closed, by their place among the
+  /// page's `<details>`: the page is made again from its markup when it was
+  /// let go of at rest, and from the first change on when the markup
+  /// changes, and each keeps what the reader chose.
+  final Set<int> _toggledDetails = {};
+
+  bool? _mentionsDetails;
+
+  /// Whether the markup may hold a `<details>`, so a view at rest makes its
+  /// page again for a click only when the click may open one.
+  bool get mayHaveDetails =>
+      _mentionsDetails ??= _html.toLowerCase().contains('<details');
+
+  /// Opens or closes the `<details>` whose summary is [summary], as a click
+  /// on it does in a browser. Returns whether it was one's summary.
+  bool toggleDetails(int summary) {
+    final document = this.document;
+    final arena = document.arena;
+    final details = arena.parentIdx[summary];
+    final isSummary =
+        details > 0 &&
+        arena.tagAtom[details] == Atoms.details &&
+        _summaryOf(arena, details) == summary;
+    if (!isSummary) return false;
+    var ordinal = 0;
+    for (final node in arena.descendants(0)) {
+      if (node == details) break;
+      if (arena.isElement(node) && arena.tagAtom[node] == Atoms.details) {
+        ordinal++;
+      }
+    }
+    if (!_toggledDetails.remove(ordinal)) _toggledDetails.add(ordinal);
+    _flipDetails(arena, details);
+    document.notifyChanged();
+    return true;
+  }
+
+  /// The summary that opens [details]: its first `<summary>` child.
+  static int _summaryOf(DocumentArena arena, int details) {
+    for (final node in arena.descendants(details)) {
+      final isSummary =
+          arena.parentIdx[node] == details &&
+          arena.isElement(node) &&
+          arena.tagAtom[node] == Atoms.summary;
+      if (isSummary) return node;
+    }
+    return DocumentArena.noNode;
+  }
+
+  void _flipDetails(DocumentArena arena, int details) {
+    final open = atoms.intern('open');
+    switch (arena.hasAttribute(details, open)) {
+      case true:
+        arena.removeAttribute(details, open);
+      case false:
+        arena.setAttribute(details, open, '');
+    }
+    arena.markDirty(
+      details,
+      DirtyFlags.style | DirtyFlags.layout | DirtyFlags.paint,
+    );
+  }
+
+  /// Opens or closes again the `<details>` the reader toggled, from node
+  /// [from] on: the nodes before it kept their state.
+  void _restoreDetails(FluffyDocument document, {int from = 0}) {
+    if (_toggledDetails.isEmpty) return;
+    final arena = document.arena;
+    var ordinal = 0;
+    for (final node in arena.descendants(0)) {
+      if (!arena.isElement(node) || arena.tagAtom[node] != Atoms.details) {
+        continue;
+      }
+      final toggled = _toggledDetails.contains(ordinal);
+      ordinal++;
+      if (toggled && node >= from) _flipDetails(arena, node);
+    }
   }
 
   /// A fragment without a doctype is laid out in standards mode, as the
@@ -133,6 +213,7 @@ final class DocumentSource extends ChangeNotifier {
   int update(String html) {
     if (html == _html) return _document?.arena.length ?? 0;
     _html = html;
+    _mentionsDetails = null;
     _streaming = true;
     final document = _document;
     if (document == null) {
@@ -148,6 +229,7 @@ final class DocumentSource extends ChangeNotifier {
       notifyListeners();
       return 0;
     }
+    _restoreDetails(document, from: cut);
     _changedFrom = cut;
     _patchedNodes = document.lastPatch;
     document.notifyChanged();

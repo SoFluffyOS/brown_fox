@@ -1252,20 +1252,72 @@ class RenderHtmlDocument extends RenderBox
 
   String? _pressedLink;
 
+  /// Where a `<summary>` was pressed, to open or close its `<details>` once
+  /// the press is a tap.
+  Offset? _pressedSummaryAt;
+
   void _tapped() {
     final href = _pressedLink;
+    final summaryAt = _pressedSummaryAt;
     _pressedLink = null;
-    if (href == null) return;
-    onLinkTap?.call(href);
+    _pressedSummaryAt = null;
+    if (href != null) {
+      onLinkTap?.call(href);
+      return;
+    }
+    if (summaryAt == null || !_togglesDetails) return;
+    final wasLoaded = _source.isLoaded;
+    final summary = _summaryAt(summaryAt);
+    if (summary != null) _source.toggleDetails(summary);
+    if (!wasLoaded) _scheduleRelease();
+  }
+
+  /// Whether a tap on a summary opens or closes its details: always on a
+  /// page that is read, and with Control or Command held on one edited,
+  /// where a click puts the caret in the summary, as a link opens.
+  bool get _togglesDetails {
+    if (!_editable) return true;
+    final keyboard = HardwareKeyboard.instance;
+    return keyboard.isControlPressed || keyboard.isMetaPressed;
+  }
+
+  /// The `<summary>` at [position] that opens or closes its `<details>`,
+  /// or `null`; a link inside a summary is the link's.
+  int? _summaryAt(Offset position) {
+    if (!hasSize || !_source.mayHaveDetails) return null;
+    final document = _laidOutDocument();
+    if (document == null) return null;
+    final arena = document.arena;
+    var node = HitTester(document.layout).hitTest(position.dx, position.dy);
+    while (node > 0) {
+      if (arena.isElement(node)) {
+        final tag = arena.tagAtom[node];
+        if (tag == Atoms.a) return null;
+        if (tag == Atoms.summary) return node;
+      }
+      node = arena.parentIdx[node];
+    }
+    return null;
   }
 
   @override
   void handleEvent(PointerEvent event, BoxHitTestEntry entry) {
     if (event is! PointerDownEvent) return;
-    if (onLinkTap == null) return;
-    final href = linkAt(entry.localPosition);
-    if (href == null) return;
-    _pressedLink = href;
+    final href = switch (onLinkTap) {
+      null => null,
+      _ => linkAt(entry.localPosition),
+    };
+    if (href != null) {
+      _pressedLink = href;
+      _tap.addPointer(event);
+      return;
+    }
+    if (!_source.mayHaveDetails) return;
+    final wasLoaded = _source.isLoaded;
+    final onSummary = _summaryAt(entry.localPosition) != null;
+    if (!wasLoaded) _scheduleRelease();
+    if (!onSummary) return;
+    _pressedSummaryAt = entry.localPosition;
     _tap.addPointer(event);
   }
 
