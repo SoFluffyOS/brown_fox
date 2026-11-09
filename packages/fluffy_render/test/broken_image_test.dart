@@ -790,4 +790,21 @@ void main() {
     final image = document.layout.borderBoxInDocument(document.byId('i'));
     expect((image.width, image.height), (100, 50));
   });
+
+  test('a broken picture with rounded corners has its outline and icon cut '
+      'to them, as a picture that loaded is', () async {
+    // recipetineats rounds its avatar to a circle; the picture did not load
+    // and Chrome shows the silver outline only where the circle meets the
+    // box, with no icon in the cut-off corner. Here the whole square was
+    // outlined, icon and all.
+    final document = _page(
+      '<!doctype html><style>img{display:block;width:100px;height:100px;'
+      'border-radius:100%}</style><img id="i" alt="" src="x">',
+    );
+    final pixels = await renderPixels(document, width: 300, height: 200);
+    bool silver(int x, int y) => pixels.at(x, y) & 0xFFFFFF == 0xC0C0C0;
+    // The corner is cut away, the middle of the top edge stays.
+    expect(silver(0, 0), isFalse);
+    expect(silver(50, 0), isTrue);
+  });
 }

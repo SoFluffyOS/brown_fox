@@ -3410,7 +3410,16 @@ final class HtmlPainter {
       // is nothing.
       final sized = BrokenAlt.isSized(_engine, node, style);
       if (sized) {
+        // Rounded corners cut the outline and the icon, as they cut a
+        // picture that loaded.
+        final box = _decoration.roundedBox(style, x, y, width, height);
+        if (!box.isRect) {
+          canvas
+            ..save()
+            ..clipRRect(_decoration.paddingBox(style, box), doAntiAlias: true);
+        }
         _paintBrokenBox(canvas, content);
+        if (!box.isRect) canvas.restore();
         return;
       }
       if (!arena.hasAttribute(node, _altAtom)) {
