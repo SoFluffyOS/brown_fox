@@ -38,6 +38,14 @@ final class FontLoad {
   /// clock, or `null` with none set.
   int? dueAt;
 
+  /// What the font resolver knows the face by in its family's font
+  /// matching, or `null` for a `unicode-range` subset, a fallback of its
+  /// family's main face that takes no part in it.
+  int? matchedAs;
+
+  /// Whether the face was given up on, which happens once.
+  bool isGivenUp = false;
+
   /// Whether the font draws the page's text, not only fetched.
   bool isShown = false;
 

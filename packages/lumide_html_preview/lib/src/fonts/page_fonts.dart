@@ -101,6 +101,7 @@ final class PageFonts {
   void beginPage() {
     _generation++;
     _drawn = false;
+    resolver.forgetFaces();
     for (final load in _loads.values) {
       load.cancelTimer?.call();
     }
@@ -190,6 +191,16 @@ final class PageFonts {
 
   void _begin(FontFaceRule face, String family, String? fallbackFor) {
     final load = FontLoad(face, keyOf(face))..status = FontLoadStatus.loading;
+    // The face takes part in the family's font matching; a subset of a
+    // family split by `unicode-range` is a fallback of its main face.
+    if (fallbackFor == null) {
+      load.matchedAs = resolver.declareFace(
+        face.family,
+        weight: face.weight,
+        weightMax: face.weightMax,
+        italic: face.italic,
+      );
+    }
     _loads[load.key] = load;
     final candidates = _candidates(face);
     final isLoaded = candidates.any(
@@ -244,6 +255,7 @@ final class PageFonts {
     final showsFallbackAtOnce =
         load.isPreloaded &&
         (display == FontDisplay.fallback || display == FontDisplay.optional);
+    if (period == FontPeriod.failure) _giveUp(load);
     final hides = period == FontPeriod.block && !showsFallbackAtOnce;
     _setBlocking(load, blocking: hides);
     final next = switch (load.isCold) {
@@ -274,6 +286,16 @@ final class PageFonts {
     if (clock.nowMs - due <= _stallMs) return;
     load.startedAt = clock.nowMs;
     load.dueAt = null;
+  }
+
+  /// Text that matches the face of [load] goes to the next family of its
+  /// list from now on, once, and only for a main face: a subset that fails
+  /// leaves its family as it is.
+  void _giveUp(FontLoad load) {
+    final id = load.matchedAs;
+    if (id == null || load.isGivenUp) return;
+    load.isGivenUp = true;
+    resolver.giveUpFace(load.face.family, id);
   }
 
   /// How late a font's timer runs before the page counts as held.
@@ -378,6 +400,7 @@ final class PageFonts {
     load
       ..status = FontLoadStatus.error
       ..cancelTimer?.call();
+    _giveUp(load);
     _setBlocking(load, blocking: false);
     changed();
     _notify();
@@ -396,6 +419,8 @@ final class PageFonts {
     if (period != FontPeriod.failure) {
       load.isShown = true;
       _announce(load.face, family, fallbackFor);
+    } else {
+      _giveUp(load);
     }
     _setBlocking(load, blocking: false);
     changed();

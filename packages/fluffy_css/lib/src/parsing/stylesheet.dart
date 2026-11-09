@@ -196,15 +196,23 @@ final class FontFaceRule {
     required this.family,
     required this.sources,
     this.weight = 400,
+    double? weightMax,
     this.italic = false,
     this.unicodeRange = '',
     this.display = FontDisplay.auto,
     this.sizeAdjust = 1,
-  });
+  }) : _weightMax = weightMax;
 
   final String family;
   final List<FontSource> sources;
+
+  /// The weight of the face, the lightest of a range such as `200 700`.
   final double weight;
+
+  /// The heaviest weight of the face: [weight] unless it names a range.
+  double get weightMax => _weightMax ?? weight;
+  final double? _weightMax;
+
   final bool italic;
 
   /// What tells one rule from the page's others.

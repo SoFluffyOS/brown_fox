@@ -941,7 +941,9 @@ final class TextStyleBuilder {
   String? _familyList(ComputedStyle style) {
     final atom = style.fontFamilyAtom;
     if (atom < 0) return null;
-    return atoms.resolve(atom);
+    final list = atoms.resolve(atom);
+    if (!fonts.hasFacesGivenUp) return list;
+    return fonts.withoutGivenUp(list, style.fontWeight, style.isItalic);
   }
 
   double? _heightMultiplier(ComputedStyle style, String? family) {

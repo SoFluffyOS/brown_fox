@@ -418,6 +418,7 @@ final class StyleSheetParser {
   void _recordFontFace(String body) {
     String? family;
     var weight = 400.0;
+    double? weightMax;
     var italic = false;
     var unicodeRange = '';
     var display = FontDisplay.auto;
@@ -433,10 +434,16 @@ final class StyleSheetParser {
           family = value.replaceAll('"', '').replaceAll("'", '').trim();
         case 'font-weight':
           final lower = value.toLowerCase();
+          final words = lower.split(RegExp(r'\s+'));
           weight = switch (lower) {
             'bold' => 700,
             'normal' => 400,
-            _ => double.tryParse(lower.split(RegExp(r'\s+')).first) ?? 400,
+            _ => double.tryParse(words.first) ?? 400,
+          };
+          // A variable face names the range of weights it draws.
+          weightMax = switch (words.length == 2) {
+            true => double.tryParse(words.last),
+            false => null,
           };
         case 'unicode-range':
           unicodeRange = value;
@@ -459,6 +466,7 @@ final class StyleSheetParser {
         family: name,
         sources: sources,
         weight: weight,
+        weightMax: weightMax,
         italic: italic,
         unicodeRange: unicodeRange,
         display: display,

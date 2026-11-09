@@ -97,6 +97,81 @@ final class FontResolver {
   /// Whether any web font is in its block period.
   bool get hasBlocked => _blocked.isNotEmpty;
 
+  /// The `@font-face` rules of each web font family, by lower-case name:
+  /// the weight and style of each, and whether it was given up on.
+  final Map<String, List<DeclaredFace>> _faces = {};
+
+  /// Whether some face of a web font family was given up on.
+  bool get hasFacesGivenUp => _givenUp > 0;
+  var _givenUp = 0;
+
+  /// Notes a face of the web font family [name], of [weight] and [italic],
+  /// that the page began to load, and returns what [giveUpFace] takes to
+  /// give up on that face and no other.
+  int declareFace(
+    String name, {
+    required double weight,
+    required bool italic,
+    double? weightMax,
+  }) {
+    final faces = _faces.putIfAbsent(name.toLowerCase(), () => []);
+    faces.add((
+      weight: weight,
+      weightMax: weightMax ?? weight,
+      italic: italic,
+      givenUp: false,
+    ));
+    return faces.length - 1;
+  }
+
+  /// Notes that the face [declareFace] gave [id] for, of the family
+  /// [name], failed or was given up on: text that matches it goes to the
+  /// next family of its list, as in Chrome, not to another face of the
+  /// family. A face given up on already stays as it is.
+  void giveUpFace(String name, int id) {
+    final faces = _faces[name.toLowerCase()];
+    if (faces == null || id < 0 || id >= faces.length) return;
+    final face = faces[id];
+    if (face.givenUp) return;
+    faces[id] = (
+      weight: face.weight,
+      weightMax: face.weightMax,
+      italic: face.italic,
+      givenUp: true,
+    );
+    _givenUp++;
+    _changed();
+  }
+
+  /// Forgets the faces of the page before.
+  void forgetFaces() {
+    _faces.clear();
+    if (_givenUp == 0) return;
+    _givenUp = 0;
+    _changed();
+  }
+
+  /// [cssList] without the web font families whose face for [weight] and
+  /// [italic], as CSS matches it among their `@font-face` rules, was given
+  /// up on.
+  String? withoutGivenUp(String? cssList, double weight, bool italic) {
+    if (cssList == null || _givenUp == 0) return cssList;
+    final names = cssList.split(',');
+    final kept = [
+      for (final raw in names)
+        if (!_matchesGivenUp(raw, weight, italic)) raw,
+    ];
+    if (kept.length == names.length) return cssList;
+    return kept.join(',');
+  }
+
+  bool _matchesGivenUp(String raw, double weight, bool italic) {
+    final name = raw.trim().replaceAll('"', '').replaceAll("'", '');
+    final faces = _faces[name.toLowerCase()];
+    if (faces == null || faces.isEmpty) return false;
+    return FaceMatch.givenUp(faces, weight, italic);
+  }
+
   /// Raised whenever a family list may resolve differently than before, so
   /// what was worked out from fonts can be told stale.
   int version = 0;
@@ -602,4 +677,73 @@ final class FontResolver {
     'blinkmacsystemfont' => systemUi ?? sansSerif ?? '',
     _ => name,
   };
+}
+
+/// The weights and style of an `@font-face` rule, and whether its font was
+/// given up on.
+typedef DeclaredFace = ({
+  double weight,
+  double weightMax,
+  bool italic,
+  bool givenUp,
+});
+
+/// CSS font matching among the `@font-face` rules of one family, loaded or
+/// not.
+abstract final class FaceMatch {
+  /// Whether every face that CSS matches for [weight] and [italic] among
+  /// [faces] was given up on: the faces of the style asked for (else the
+  /// others) whose weights take it in, else those nearest it: the heavier
+  /// first over 500, the lighter first under 400, and between them the
+  /// weights up to 500, then the lighter, then the heavier. Faces alike are
+  /// tried in turn, as Chrome tries them, so one that loaded keeps them.
+  static bool givenUp(List<DeclaredFace> faces, double weight, bool italic) {
+    final styled = [
+      for (final face in faces)
+        if (face.italic == italic) face,
+    ];
+    final pool = switch (styled.isEmpty) {
+      true => faces,
+      false => styled,
+    };
+    if (pool.isEmpty) return false;
+    bool all(Iterable<DeclaredFace> chosen) =>
+        chosen.isNotEmpty && chosen.every((face) => face.givenUp);
+    final taking = [
+      for (final face in pool)
+        if (face.weight <= weight && weight <= face.weightMax) face,
+    ];
+    if (taking.isNotEmpty) return all(taking);
+    // The nearest weight below or above, and the faces that reach it.
+    double? lighter;
+    double? heavier;
+    double? heavierUpTo500;
+    for (final face in pool) {
+      if (face.weightMax < weight) {
+        final top = face.weightMax;
+        if (lighter == null || top > lighter) lighter = top;
+      }
+      if (face.weight > weight) {
+        final bottom = face.weight;
+        if (heavier == null || bottom < heavier) heavier = bottom;
+        if (bottom <= 500 &&
+            (heavierUpTo500 == null || bottom < heavierUpTo500)) {
+          heavierUpTo500 = bottom;
+        }
+      }
+    }
+    final List<double?> order = switch ((weight < 400, weight > 500)) {
+      (true, _) => [lighter, heavier],
+      (_, true) => [heavier, lighter],
+      _ => [heavierUpTo500, lighter, heavier],
+    };
+    for (final at in order) {
+      if (at == null) continue;
+      return all([
+        for (final face in pool)
+          if (face.weight <= at && at <= face.weightMax) face,
+      ]);
+    }
+    return false;
+  }
 }
