@@ -1590,6 +1590,8 @@ final class ParagraphScript {
     _linesSeparators(style),
     _glyphsHash(style),
     style.keywordOf(Prop.textSpacingTrim),
+    // The language picks the generic families and the fallback order.
+    style.rawAtom(Prop.webkitLocale),
   );
 
   /// What else picks a style's glyphs and their advances: its OpenType
@@ -1655,6 +1657,7 @@ final class ParagraphScript {
           _linesSeparators(a) == _linesSeparators(b) &&
           a.keywordOf(Prop.textSpacingTrim) ==
               b.keywordOf(Prop.textSpacingTrim) &&
+          a.rawAtom(Prop.webkitLocale) == b.rawAtom(Prop.webkitLocale) &&
           _sameGlyphs(a, b));
 
   /// Whether [other] breaks into the same lines with the same metrics, even
