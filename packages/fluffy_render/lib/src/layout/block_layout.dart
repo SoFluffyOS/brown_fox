@@ -377,6 +377,15 @@ final class BlockLayouter {
       if (engine.replaced.heightAt(arena, node, contentWidth) case final at?) {
         contentHeight = at;
       }
+      // With no ratio of its own, an aspect-ratio gives it the height its
+      // width asks, as Chrome sizes an image with no source.
+      final ownRatio =
+          replaced.ratio && replaced.width > 0 && replaced.height > 0;
+      if (!ownRatio) {
+        if (aspectRatio(style) case final ratio?) {
+          contentHeight = contentWidth / ratio;
+        }
+      }
       if (engine.replaced.baselineOf(arena, node) case final hostBaseline?) {
         baseline = hostBaseline;
       }
