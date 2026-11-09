@@ -565,7 +565,9 @@ final class FlexLayouter {
         !percentIsContent &&
         !(isRow && style.kindOf(Prop.flexBasis) == ValueKind.keyword) &&
         style.kindOf(sizeProp) == ValueKind.length &&
-        (isRow || style.percentOf(sizeProp) == 0);
+        // A percentage height of a column whose height is definite is a
+        // length; of one whose height is not, it is the item's content.
+        (isRow || style.percentOf(sizeProp) == 0 || percentHeight != null);
     if (hasBasisLength) {
       basis = toBorderBox(style.lengthOf(Prop.flexBasis, basisBasis));
     }
