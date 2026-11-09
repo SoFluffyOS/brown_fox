@@ -55,7 +55,7 @@ final class TextStyleBuilder {
   /// The inline boxes of lines, measured as Chrome measures them.
   late final InlineMetrics boxes = InlineMetrics(
     units,
-    (style) => _spacing.emsOf(fontOf(style).metricsFamily),
+    (style) => _scaledEms(fontOf(style).metricsFamily),
     (style, group, sample, face, emoji) {
       final font = switch ((face, emoji)) {
         (null, false) => fontOf(style),
@@ -67,6 +67,19 @@ final class TextStyleBuilder {
       return _spacing.emsDrawing(font.family, font.fallbacks, group, sample);
     },
   );
+
+  /// The ascent, descent and line gap of [family] in ems, at the exact scale
+  /// of a face whose `size-adjust` was written into it.
+  FontEms _scaledEms(String? family) {
+    final ems = _spacing.emsOf(family);
+    final scale = fonts.metricScaleOf(family);
+    if (scale == 1) return ems;
+    return (
+      ascent: ems.ascent * scale,
+      descent: ems.descent * scale,
+      gap: ems.gap * scale,
+    );
+  }
 
   /// The inline boxes, measured afresh when fonts changed since.
   InlineMetrics get freshBoxes {

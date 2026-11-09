@@ -105,6 +105,25 @@ final class FontResolver {
 
   final Map<String, double> _xHeights = {};
 
+  final Map<String, double> _metricScales = {};
+
+  /// Records that the vertical metrics the text engine reads from the font
+  /// loaded as [family] are to be taken [scale] times, as for a face its
+  /// `size-adjust` was written into (see FontSizeAdjust.metricScale).
+  void setMetricScale(String family, double scale) {
+    if (scale == 1) {
+      _metricScales.remove(family);
+      return;
+    }
+    _metricScales[family] = scale;
+  }
+
+  /// The factor the vertical metrics of [family] are taken at, 1 for most.
+  double metricScaleOf(String? family) => switch (family) {
+    null => 1,
+    final name => _metricScales[name] ?? 1,
+  };
+
   /// Records the x-height of the font loaded as [family], in ems, as read
   /// from its bytes.
   void setXHeight(String family, double ems) {

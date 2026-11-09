@@ -304,6 +304,10 @@ final class PageFonts {
         if (unpacked == null) continue;
         bytes = unpacked;
       }
+      final metricScale = FontSizeAdjust.metricScale(
+        bytes,
+        load.face.sizeAdjust,
+      );
       if (FontSizeAdjust.scaled(bytes, load.face.sizeAdjust)
           case final sized?) {
         bytes = sized;
@@ -314,6 +318,7 @@ final class PageFonts {
         continue;
       }
       if (isStale()) return;
+      resolver.setMetricScale(family, metricScale);
       // `vertical-align: middle` centres boxes on the font's x-height.
       if (FontXHeight.ofSfnt(bytes) case final ems?) {
         resolver.setXHeight(family, ems);
