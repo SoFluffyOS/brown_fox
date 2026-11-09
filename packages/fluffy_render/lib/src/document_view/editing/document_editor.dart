@@ -141,6 +141,9 @@ class _DocumentEditorState extends State<DocumentEditor>
 
   @override
   void select(SourceSelection selection) {
+    final unchanged =
+        _placed && selection.base == _base && selection.extent == _extent;
+    if (unchanged) return;
     _setSelection(selection.base, selection.extent, notify: false);
   }
 
@@ -204,6 +207,7 @@ class _DocumentEditorState extends State<DocumentEditor>
     int extent, {
     bool notify = true,
     bool keepX = false,
+    _Reveal reveal = _Reveal.withRoom,
   }) {
     final length = _text.length;
     _base = base.clamp(0, length);
@@ -215,7 +219,7 @@ class _DocumentEditorState extends State<DocumentEditor>
     if (notify) {
       widget.editing.onSelectionChanged?.call((base: _base, extent: _extent));
     }
-    _afterLayout(syncInput: true, reveal: true);
+    _afterLayout(syncInput: true, reveal: reveal);
   }
 
   int get _start => math.min(_base, _extent);
@@ -279,11 +283,11 @@ class _DocumentEditorState extends State<DocumentEditor>
 
   var _afterLayoutPending = false;
   var _syncPending = false;
-  var _revealPending = false;
+  var _revealPending = _Reveal.none;
 
-  void _afterLayout({bool syncInput = false, bool reveal = false}) {
+  void _afterLayout({bool syncInput = false, _Reveal reveal = _Reveal.none}) {
     _syncPending |= syncInput;
-    _revealPending |= reveal;
+    if (reveal.index > _revealPending.index) _revealPending = reveal;
     if (_afterLayoutPending) return;
     _afterLayoutPending = true;
     SchedulerBinding.instance.addPostFrameCallback((_) {
@@ -292,15 +296,21 @@ class _DocumentEditorState extends State<DocumentEditor>
       final sync = _syncPending;
       final reveal = _revealPending;
       _syncPending = false;
-      _revealPending = false;
+      _revealPending = _Reveal.none;
       final render = _render;
       final caret = switch (_placed) {
         true => geometry?.caretRect(_extent),
         false => null,
       };
       if (sync && _focus.hasPrimaryFocus) _input.sync(render, caret);
-      if (reveal && caret != null && render != null && render.attached) {
-        render.showOnScreen(rect: caret.inflate(caret.height));
+      if (caret == null || render == null || !render.attached) return;
+      switch (reveal) {
+        case _Reveal.none:
+          return;
+        case _Reveal.caret:
+          render.showOnScreen(rect: caret);
+        case _Reveal.withRoom:
+          render.showOnScreen(rect: caret.inflate(caret.height));
       }
     });
     SchedulerBinding.instance.ensureVisualUpdate();
@@ -525,7 +535,7 @@ class _DocumentEditorState extends State<DocumentEditor>
     switch (_clicks) {
       case 2:
         if (layout.wordAt(local) case (final start, final end)) {
-          _setSelection(start, end);
+          _setSelection(start, end, reveal: _Reveal.none);
         }
         return;
       case 3:
@@ -535,10 +545,14 @@ class _DocumentEditorState extends State<DocumentEditor>
     final offset = layout.offsetAt(local);
     if (offset == null) return;
     final extend = HardwareKeyboard.instance.isShiftPressed && _placed;
-    _setSelection(switch (extend) {
-      true => _base,
-      false => offset,
-    }, offset);
+    _setSelection(
+      switch (extend) {
+        true => _base,
+        false => offset,
+      },
+      offset,
+      reveal: _Reveal.none,
+    );
   }
 
   void _selectParagraph(EditGeometry layout, Offset local) {
@@ -546,7 +560,7 @@ class _DocumentEditorState extends State<DocumentEditor>
     if (offset == null) return;
     final start = layout.moved(offset, CaretMove.lineStart) ?? offset;
     final end = layout.moved(offset, CaretMove.lineEnd) ?? offset;
-    _setSelection(start, end);
+    _setSelection(start, end, reveal: _Reveal.none);
   }
 
   void _pointerMove(PointerMoveEvent event) {
@@ -556,7 +570,7 @@ class _DocumentEditorState extends State<DocumentEditor>
     if (render == null || layout == null) return;
     final offset = layout.offsetAt(render.globalToLocal(event.position));
     if (offset == null || offset == _extent) return;
-    _setSelection(_base, offset);
+    _setSelection(_base, offset, reveal: _Reveal.caret);
   }
 
   void _pointerUp(PointerEvent event) => _dragging = false;
@@ -601,4 +615,17 @@ class _DocumentEditorState extends State<DocumentEditor>
       ),
     );
   }
+}
+
+/// How far a new selection scrolls the page to show its caret.
+enum _Reveal {
+  /// Not at all: a click puts the caret where the reader is looking, as a
+  /// browser's does.
+  none,
+
+  /// Just the caret, as a selection dragged past the view's edge does.
+  caret,
+
+  /// The caret with a line to spare around it, as keys and typing do.
+  withRoom,
 }
