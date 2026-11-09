@@ -179,11 +179,13 @@ final class ClientRects {
   /// ends before the break, as tall as the text of the box it is in.
   ui.Rect? _breakBox(int node) {
     final parent = _arena.flatParent(node);
-    var item = node;
+    // The break, and the inlines it is in up to the block: a run of an
+    // inline a block splits holds the inline's children, not the inline.
+    final inside = <int>[node];
     var block = parent;
     while (block != DocumentArena.noNode) {
       for (final run in engine.store.runs[block] ?? const <InlineRun>[]) {
-        if (!run.items.contains(item)) continue;
+        if (!inside.any(run.items.contains)) continue;
         final paragraph = engine.inline.paragraphFor(run);
         if (paragraph is! LaidParagraph) continue;
         final script = paragraph.script;
@@ -224,7 +226,7 @@ final class ClientRects {
           ui.Rect.fromLTWH(line.left, top, 0, height),
         );
       }
-      item = block;
+      inside.add(block);
       block = _arena.flatParent(block);
     }
     return null;
