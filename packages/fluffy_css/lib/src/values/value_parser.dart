@@ -29,7 +29,17 @@ abstract final class ValueParser {
       final char = raw[index];
       if (quote != null) {
         current.write(char);
-        if (char == quote) quote = null;
+        // A backslash escapes the character after it, a quote mark too.
+        if (char == r'\' && index + 1 < raw.length) {
+          index++;
+          current.write(raw[index]);
+          continue;
+        }
+        if (char != quote) continue;
+        quote = null;
+        // Strings written together, as minified sheets write them
+        // (`"a""b"`), are values of their own.
+        if (depth == 0) flush();
         continue;
       }
       switch (char) {

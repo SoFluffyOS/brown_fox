@@ -20,4 +20,18 @@ void main() {
     expect(marks('c'), '');
     expect(marks('d'), '‘’');
   });
+
+  test('a quote mark escaped in its string, strings written together', () {
+    // As Wikipedia's citation styles write them: `quotes:"\"""\"""'""'"`.
+    final doc = StyledDocument(
+      '<p id="a" class="t">x</p><p id="b" class="u">y</p>',
+      extraCss:
+          r'''.t { quotes: "\"""\"""'""'" } .u { quotes: "\"" "\"" } '''
+          'p::before { content: open-quote } p::after { content: close-quote }',
+    );
+    String marks(String id) =>
+        generated(doc, id, before: true) + generated(doc, id, before: false);
+    expect(marks('a'), '""');
+    expect(marks('b'), '""');
+  });
 }
