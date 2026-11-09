@@ -331,8 +331,15 @@ final class ClientRects {
       item = _arena.flatParent(item);
     }
     var placed = x;
-    var child = _arena.flatFirstChild(block);
-    while (child != DocumentArena.noNode && child != item) {
+    // The floats before it among the children of the block, then those
+    // inside the inline itself, which stand before its empty place.
+    final before = <int>[];
+    var sibling = _arena.flatFirstChild(block);
+    while (sibling != DocumentArena.noNode && sibling != item) {
+      before.add(sibling);
+      sibling = _arena.flatNextSibling(sibling);
+    }
+    for (final child in [...before, ..._floatsInside(node)]) {
       if (_arena.isElement(child) && _rendered(child)) {
         final style = engine.style(child);
         if (style.isFloat) {
@@ -349,10 +356,20 @@ final class ClientRects {
           }
         }
       }
-      child = _arena.flatNextSibling(child);
     }
     return placed;
   }
+
+  /// The floats among the children of the inline [node], and of the empty
+  /// inlines it holds.
+  List<int> _floatsInside(int node) => [
+    for (final child in _withGenerated(node))
+      if (_arena.isElement(child))
+        if (engine.style(child).isFloat)
+          child
+        else if (engine.style(child).display == Kw.inline)
+          ..._floatsInside(child),
+  ];
 
   /// The last block in flow among the children of [block] before the one
   /// that holds [node], or `null` when there is none.
@@ -682,6 +699,9 @@ final class ClientRects {
     for (final child in _withGenerated(node)) {
       if (_arena.isElement(child)) {
         final style = engine.style(child);
+        // A float or a positioned box stands out of the line: an inline
+        // around nothing else is empty there, as in Chrome.
+        if (style.isFloat || style.isOutOfFlow) continue;
         final isNone = style.display == Kw.none;
         final isEmptyInline =
             style.display == Kw.inline && _holdsNothing(child);
