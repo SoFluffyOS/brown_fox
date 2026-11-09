@@ -923,7 +923,10 @@ final class ViewportDeferral {
     final display = style.display;
     final flows =
         display == Kw.block || display == Kw.listItem || display == Kw.inline;
-    return !flows || style.clipsContent || style.isOutOfFlow || style.isFloat;
+    return !flows ||
+        style.isScrollContainer ||
+        style.isOutOfFlow ||
+        style.isFloat;
   }
 
   /// Whether a box styled so may show higher than the flow puts it, or pull

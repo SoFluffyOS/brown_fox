@@ -696,7 +696,8 @@ final class IntrinsicSizer {
   bool _formsContext(int node) {
     final style = engine.style(node);
     final display = style.display;
-    return style.clipsContent ||
+    return style.isScrollContainer ||
+        (style.clipsContent && engine.measureReplaced(node, style) != null) ||
         (display != Kw.block && display != Kw.listItem && display != Kw.inline);
   }
 

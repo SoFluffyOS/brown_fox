@@ -123,7 +123,7 @@ final class BlockLayouter {
             bfcRoot ||
             shrinkToFit ||
             forcedWidth != null ||
-            style.clipsContent ||
+            style.isScrollContainer ||
             style.isOutOfFlow ||
             style.isFloat ||
             (display0 != Kw.block &&
@@ -339,7 +339,7 @@ final class BlockLayouter {
         replaced == null &&
         !isFlex &&
         !isTable &&
-        !style.clipsContent &&
+        !style.isScrollContainer &&
         !style.isOutOfFlow &&
         !_isMultiColumn(style) &&
         (display == Kw.block || display == Kw.listItem || display == Kw.inline);
@@ -830,7 +830,7 @@ final class BlockLayouter {
   static bool _flowsLines(ComputedStyle style) {
     final display = style.display;
     final flows = display == Kw.block || display == Kw.listItem;
-    return flows && !style.clipsContent && !style.isFloat;
+    return flows && !style.isScrollContainer && !style.isFloat;
   }
 
   static bool _isMultiColumn(ComputedStyle style) =>
@@ -2877,8 +2877,13 @@ final class BlockLayouter {
         }
         final top = math.max(estimate, clearTo);
         final display = style.display;
+        // A scroll container starts a formatting context; `overflow: clip`
+        // does not, but a replaced box keeps clear of floats whatever its
+        // overflow.
         final formsContext =
-            style.clipsContent ||
+            style.isScrollContainer ||
+            (style.clipsContent &&
+                engine.measureReplaced(child, style) != null) ||
             (display != Kw.block &&
                 display != Kw.listItem &&
                 display != Kw.inline);

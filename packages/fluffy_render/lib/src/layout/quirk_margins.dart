@@ -80,7 +80,10 @@ abstract final class QuirkMargins {
     final style = engine.style(node);
     final display = style.display;
     final isFlow = display == Kw.block || display == Kw.listItem;
-    if (!isFlow || style.clipsContent || style.isFloat || style.isOutOfFlow) {
+    if (!isFlow ||
+        style.isScrollContainer ||
+        style.isFloat ||
+        style.isOutOfFlow) {
       return false;
     }
     final box = BoxMetrics(style, engine.viewportWidth, engine.units);

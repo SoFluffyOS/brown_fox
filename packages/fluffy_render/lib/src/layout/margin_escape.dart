@@ -113,7 +113,7 @@ bool _isEmptyBlock(LayoutEngine engine, int node) {
 bool _joinsFirstChild(ComputedStyle style) {
   final display = style.display;
   final isFlow = display == Kw.block || display == Kw.listItem;
-  return isFlow && !style.clipsContent;
+  return isFlow && !style.isScrollContainer;
 }
 
 /// The first in-flow block child of [node] when nothing but floats,

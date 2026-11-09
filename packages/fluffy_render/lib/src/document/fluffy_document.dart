@@ -1466,7 +1466,7 @@ final class FluffyDocument extends ChangeNotifier {
     if (!_widthFollowsFromAbove(parent)) return false;
     final holder = layout.style(parent);
     final ownsItsFlow =
-        holder.clipsContent ||
+        holder.isScrollContainer ||
         holder.position == Kw.absolute ||
         holder.position == Kw.fixed;
     if (!ownsItsFlow) return false;
