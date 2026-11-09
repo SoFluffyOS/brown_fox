@@ -316,7 +316,7 @@ final class UsedStyle {
   ) {
     var cursor = _arena.flatParent(node);
     while (cursor != DocumentArena.noNode && _arena.isElement(cursor)) {
-      if (engine.style(cursor).clipsContent) {
+      if (engine.style(cursor).isScrollContainer) {
         final box = _contentBox(cursor);
         return _resolve(style, prop, switch (isHorizontal) {
           true => box.width,

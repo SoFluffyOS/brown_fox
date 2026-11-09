@@ -807,4 +807,16 @@ void main() {
     expect(silver(0, 0), isFalse);
     expect(silver(50, 0), isTrue);
   });
+
+  test('a picture that lets its content overflow is not cut to its rounded '
+      'corners, as Chrome cuts only a picture that clips it', () async {
+    // Chrome's user-agent sheet clips pictures (`overflow: clip`); one set
+    // to `overflow: visible` is drawn whole, outline and icon included.
+    final document = _page(
+      '<!doctype html><style>img{display:block;width:100px;height:100px;'
+      'border-radius:100%;overflow:visible}</style><img alt="" src="x">',
+    );
+    final pixels = await renderPixels(document, width: 300, height: 200);
+    expect(pixels.at(0, 0) & 0xFFFFFF, 0xC0C0C0);
+  });
 }

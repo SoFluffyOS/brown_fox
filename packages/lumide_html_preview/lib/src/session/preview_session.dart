@@ -2923,7 +2923,7 @@ final class _SessionEnvironment implements DomEnvironment {
     final isBody =
         arena.tagAtom[node] == Atoms.body &&
         arena.parentIdx[node] == engine.rootElement();
-    if (!engine.style(node).clipsContent && !isBody) return null;
+    if (!engine.style(node).isScrollContainer && !isBody) return null;
     _document.layoutFor(node);
     final box = engine.borderBoxInDocument(node);
     final metrics = BoxMetrics(engine.style(node), box.width, engine.units);

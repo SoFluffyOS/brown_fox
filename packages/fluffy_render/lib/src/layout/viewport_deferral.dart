@@ -587,7 +587,7 @@ final class ViewportDeferral {
   /// Whether [node] shows its content through a view of its own: it scrolls,
   /// or a script scrolled it. The root and the body scroll the viewport.
   bool _isScrollFrame(int node, ComputedStyle style) {
-    if (!style.clipsContent) return false;
+    if (!style.isScrollContainer) return false;
     final tag = engine.arena.tagAtom[node];
     if (tag == Atoms.html || tag == Atoms.body) return false;
     final scrolls =

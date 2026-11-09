@@ -1277,8 +1277,14 @@ final class GridLayouter {
   double _autoMinimumOf(_GridItem item) {
     // A set min-width is the item's least size, whatever it holds.
     if (_setMinimumOf(item) case final minimum?) return minimum;
+    // A scroll container's minimum is nothing; a box that only clips
+    // (`overflow: clip`) or a replaced box, which never scrolls, keeps its
+    // min-content width, as in Chrome.
+    final style = engine.style(item.node);
     final scrolls =
-        item.textItems.isEmpty && engine.style(item.node).clipsContent;
+        item.textItems.isEmpty &&
+        style.isScrollContainer &&
+        engine.measureReplaced(item.node, style) == null;
     return switch (scrolls) {
       true => item.metrics.marginWidth,
       false => _minContentOf(item) + item.metrics.marginWidth,

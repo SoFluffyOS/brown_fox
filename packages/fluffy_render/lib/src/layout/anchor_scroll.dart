@@ -101,7 +101,9 @@ final class AnchorScrolls {
       if (!arena.isElement(cursor)) break;
       final tag = arena.tagAtom[cursor];
       final isPage = cursor == root || tag == Atoms.body || tag == Atoms.html;
-      if (!isPage && _engine.style(cursor).clipsContent) scrollers.add(cursor);
+      if (!isPage && _engine.style(cursor).isScrollContainer) {
+        scrollers.add(cursor);
+      }
       cursor = arena.flatParent(cursor);
     }
     return scrollers;

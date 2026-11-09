@@ -103,7 +103,7 @@ abstract final class StyleReach {
     var cursor = arena.flatParent(node);
     while (cursor > 0 && arena.isElement(cursor)) {
       final style = styles.styleOf(cursor);
-      if (style.clipsContent) {
+      if (style.isScrollContainer) {
         final isRoot = arena.flatParent(cursor) <= 0;
         final sized = !style.isAuto(Prop.height);
         if (isRoot || sized) return DocumentArena.noNode;

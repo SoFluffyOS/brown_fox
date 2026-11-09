@@ -975,7 +975,7 @@ final class HtmlPainter {
       );
     }
     final stackingContext = animated != null || clipPath != null || stacks;
-    final clips = style.clipsContent;
+    final clips = style.clipsContent && !_clipsOnlyItsPicture(node, style);
     final scrollsOwn = clips && !_propagatesOverflow(node);
     final wraps =
         transform != null ||
@@ -3122,6 +3122,18 @@ final class HtmlPainter {
   }
 
   late final int _altAtom = _engine.arena.atoms.intern('alt');
+  late final int _videoAtom = _engine.arena.atoms.intern('video');
+  late final int _canvasAtom = _engine.arena.atoms.intern('canvas');
+
+  /// Whether [node] is a picture, video or canvas that clips its content as
+  /// the user-agent sheet has it (`overflow: clip`): what it draws is cut
+  /// to its rounded corners where it is drawn, and it holds nothing a box
+  /// clip would cut, so it is painted as one that does not clip.
+  bool _clipsOnlyItsPicture(int node, ComputedStyle style) {
+    if (style.overflowX != Kw.clip || style.overflowY != Kw.clip) return false;
+    final tag = _engine.arena.tagAtom[node];
+    return tag == Atoms.img || tag == _videoAtom || tag == _canvasAtom;
+  }
 
   /// Where a picture of [naturalWidth] by [naturalHeight] goes for the box
   /// [content]: scaled as `object-fit` says and placed as `object-position`
@@ -3411,15 +3423,16 @@ final class HtmlPainter {
       final sized = BrokenAlt.isSized(_engine, node, style);
       if (sized) {
         // Rounded corners cut the outline and the icon, as they cut a
-        // picture that loaded.
+        // picture that loaded, unless it lets its content overflow.
         final box = _decoration.roundedBox(style, x, y, width, height);
-        if (!box.isRect) {
+        final cut = !box.isRect && style.clipsContent;
+        if (cut) {
           canvas
             ..save()
             ..clipRRect(_decoration.paddingBox(style, box), doAntiAlias: true);
         }
         _paintBrokenBox(canvas, content);
-        if (!box.isRect) canvas.restore();
+        if (cut) canvas.restore();
         return;
       }
       if (!arena.hasAttribute(node, _altAtom)) {
@@ -3435,15 +3448,17 @@ final class HtmlPainter {
       canvas
         ..save()
         ..clipRect(content);
-      if (!box.isRect) {
+      if (!box.isRect && style.clipsContent) {
         canvas.clipRRect(_decoration.paddingBox(style, box), doAntiAlias: true);
       }
       _paintAltText(canvas, node, style, content);
       canvas.restore();
       return;
     }
+    // A picture is cut to its rounded corners when it clips its content,
+    // as Chrome's user-agent sheet has pictures do (`overflow: clip`).
     final rounded = _decoration.roundedBox(style, x, y, width, height);
-    final clipped = !rounded.isRect;
+    final clipped = !rounded.isRect && style.clipsContent;
     if (clipped) {
       canvas
         ..save()
