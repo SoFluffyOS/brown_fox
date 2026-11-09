@@ -1375,19 +1375,36 @@ final class InlineBuilder {
           true => boxHeight,
           false => topMargin + baseline,
         };
-    final (align, raised) = _placeOnLine(
-      node,
-      style,
-      boxHeight,
-      onBaseline: switch (_alignsCentrally) {
-        true => shift + _central(node, style, boxHeight, topMargin, baseline),
-        false => offset,
-      },
-    );
+    final picture = !_alignsCentrally && _isGeneratedPicture(node, style);
+    final drops = engine.store.pictureDrops;
+    final (align, raised) = switch (picture) {
+      true => _placePicture(node, style, boxHeight, shift),
+      false => _placeOnLine(
+        node,
+        style,
+        boxHeight,
+        onBaseline: switch (_alignsCentrally) {
+          true => shift + _central(node, style, boxHeight, topMargin, baseline),
+          false => offset,
+        },
+      ),
+    };
+    // A generated picture's placeholder is the line it stands on in its
+    // inline box, which its line keeps; the picture stands that far below
+    // the placeholder's top as the line's text box reaches above it.
+    final extent = switch (picture) {
+      true => _pictureExtent(style, boxHeight),
+      false => (above: 0.0, below: 0.0),
+    };
+    if (picture) {
+      drops[node] = extent.above;
+    } else if (drops.isNotEmpty) {
+      drops.remove(node);
+    }
     script.pushUndecorated();
     script.addPlaceholder(
       boxWidth,
-      boxHeight + _pictureBoxBelow(node, style, boxHeight),
+      boxHeight + extent.above + extent.below,
       baselineOffset: raised,
       align: align,
     );
@@ -1398,31 +1415,44 @@ final class InlineBuilder {
     _markContent();
   }
 
-  /// Whether [node] is a `::before` or `::after` showing a picture with
-  /// `vertical-align: middle`, which Chrome applies to the inline box the
-  /// picture stands in.
-  bool _isMiddlePicture(int node, ComputedStyle style) =>
-      style.keywordOf(Prop.verticalAlign) == Kw.middle &&
+  /// Whether [node] is a `::before` or `::after` showing a picture: an
+  /// inline box in Chrome, the picture on the baseline of the line inside
+  /// it, laid out as a span of its style holding the picture is.
+  bool _isGeneratedPicture(int node, ComputedStyle style) =>
       ContentImage.urlOf(_arena, node, style) != null;
 
-  /// Where the picture [height] tall of [node] (see [_isMiddlePicture])
-  /// stands: how far above the baseline its top is, and how far below its
-  /// bottom the line of its inline box reaches, that line holding the
-  /// box's own text box and the picture on its baseline, centred half the
-  /// parent's x-height above the baseline.
-  (double, double) _pictureLine(int node, ComputedStyle style, double height) {
-    final box = engine.text.freshBoxes.box(style);
-    final ascent = math.max(box.ascent, height);
-    final lineTop = _middle(node, ascent + box.descent);
-    final baseline = lineTop - ascent;
-    return (baseline + height, box.descent);
+  /// Where the generated picture [node], [height] tall, stands on the line,
+  /// as [_placeOnLine] gives it, raised by [shift]: the line inside its
+  /// inline box, the box's own text box and the picture on its baseline,
+  /// aligned by the box's `vertical-align`, the picture's top below that
+  /// line's top by as much as the text box reaches above it.
+  (LineAlign, double) _placePicture(
+    int node,
+    ComputedStyle style,
+    double height,
+    double shift,
+  ) {
+    final extent = _pictureExtent(style, height);
+    return _placeOnLine(
+      node,
+      style,
+      height + extent.above + extent.below,
+      onBaseline: shift + height + extent.above,
+    );
   }
 
-  /// How far below the picture of [node] the line it stands in reaches
-  /// (see [_pictureLine]), which its line keeps; 0 for any other box.
-  double _pictureBoxBelow(int node, ComputedStyle style, double height) {
-    if (!_isMiddlePicture(node, style)) return 0;
-    return _pictureLine(node, style, height).$2;
+  /// How far the line of a generated picture [height] tall reaches above
+  /// its top and below its bottom: the text box of [style] standing on the
+  /// same baseline as the picture.
+  ({double above, double below}) _pictureExtent(
+    ComputedStyle style,
+    double height,
+  ) {
+    final box = engine.text.freshBoxes.box(style);
+    return (
+      above: math.max(0.0, box.ascent - height),
+      below: box.descent,
+    );
   }
 
   /// Where an atomic box [boxHeight] tall with its margins stands on the
@@ -1436,14 +1466,6 @@ final class InlineBuilder {
     required double onBaseline,
   }) {
     final root = script.root;
-    // A `::before` or `::after` that shows a picture is an inline box in
-    // Chrome, the picture on the baseline of the line inside it, and
-    // `vertical-align: middle` centres that line as it centres a
-    // middle-aligned span's: the picture stands where the line puts it.
-    if (_isMiddlePicture(node, style)) {
-      final (top, _) = _pictureLine(node, style, boxHeight);
-      return (LineAlign.baseline, top);
-    }
     return switch (style.keywordOf(Prop.verticalAlign)) {
       Kw.middle => (LineAlign.baseline, _middle(node, boxHeight)),
       // The top of the box at the top of the parent's text, or its bottom

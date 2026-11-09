@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -286,6 +287,10 @@ final class GridTracks {
 
 /// Per-node layout state that lives beside the arena's geometry lanes.
 final class LayoutStore {
+  /// How far below the top of its placeholder each `::before` or `::after`
+  /// showing a picture stands: the line it stands on in its inline box
+  /// reaches that far above the picture (see `InlineBuilder`).
+  final Map<int, double> pictureDrops = HashMap();
   LayoutStore([int capacity = 1024]) {
     _allocate(capacity);
   }

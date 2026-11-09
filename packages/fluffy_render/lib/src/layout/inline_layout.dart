@@ -1177,10 +1177,13 @@ final class InlineLayouter {
   void placeRun(InlineRun run) {
     final offsets = run.atomicOffsets;
     final store = engine.store;
+    final drops = store.pictureDrops;
     for (var index = 0; index < run.atomics.length; index++) {
       final node = run.atomics[index];
       final left = offsets[index * 2] + store.marginLeft[node];
-      final top = offsets[index * 2 + 1] + store.marginTop[node];
+      var top = offsets[index * 2 + 1] + store.marginTop[node];
+      // A generated picture stands below the top of the line it stands on.
+      if (drops.isNotEmpty) top += drops[node] ?? 0;
       engine.setPosition(node, run.x + left, run.y + top);
     }
     // A picture shown as its `alt` is the box of the icon and the text.
