@@ -55,6 +55,12 @@ final class _LineHeightStyler implements SvgTextStyler {
       (ascent: style.fontSize * 0.75, descent: style.fontSize * 0.25);
 
   @override
+  ({double ascent, double descent})? fontExtentAt(
+    ComputedStyle style,
+    double scale,
+  ) => fontExtent(style);
+
+  @override
   List<SvgFaceStretch> faces(String text, ComputedStyle style) => const [];
 }
 
@@ -85,6 +91,12 @@ final class _FacedStyler implements SvgTextStyler {
 
   @override
   ({double ascent, double descent})? fontExtent(ComputedStyle style) => null;
+
+  @override
+  ({double ascent, double descent})? fontExtentAt(
+    ComputedStyle style,
+    double scale,
+  ) => null;
 
   @override
   List<SvgFaceStretch> faces(String text, ComputedStyle style) => [

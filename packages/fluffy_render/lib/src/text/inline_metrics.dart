@@ -270,4 +270,18 @@ final class InlineMetrics {
     final rounded = font(style);
     return (ascent: rounded.ascent, descent: rounded.descent);
   }
+
+  /// The content area of text in [style] drawn [scale] times its size, as
+  /// SVG text is in a picture drawn smaller or larger than its user units:
+  /// the ascent and descent rounded at the size on the screen, in the
+  /// text's own units.
+  BoxExtent contentAreaAt(ComputedStyle style, double scale) {
+    if (scale == 1 || scale <= 0) return contentArea(style);
+    final screen = units.scale * scale;
+    final rounded = fontAt(style, screen);
+    return (
+      ascent: rounded.ascent / screen,
+      descent: rounded.descent / screen,
+    );
+  }
 }

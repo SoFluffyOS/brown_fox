@@ -21,6 +21,15 @@ abstract interface class SvgTextStyler {
   /// line height, gives them.
   ({double ascent, double descent})? fontExtent(ComputedStyle style);
 
+  /// The ascent and descent of the font of [style], in user units, rounded
+  /// at the size the text is drawn at on a screen [scale] times its user
+  /// units, as Chrome scales the font of text drawn smaller or larger;
+  /// `null` as for [fontExtent].
+  ({double ascent, double descent})? fontExtentAt(
+    ComputedStyle style,
+    double scale,
+  );
+
   /// The stretches of [text] in [style] set in a face of their own, as code
   /// unit offsets with the style pushed over them, in order: emoji in the
   /// color emoji font, and characters the fonts of [style] lack in the face
@@ -92,6 +101,12 @@ final class _PlatformStyler implements SvgSettledStyler {
 
   @override
   ({double ascent, double descent})? fontExtent(ComputedStyle style) => null;
+
+  @override
+  ({double ascent, double descent})? fontExtentAt(
+    ComputedStyle style,
+    double scale,
+  ) => null;
 
   @override
   List<SvgFaceStretch> faces(String text, ComputedStyle style) => const [];

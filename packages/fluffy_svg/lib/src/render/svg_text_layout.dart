@@ -356,7 +356,12 @@ final class SvgTextLayout {
 
   /// The box of the characters [element], inside the `<text>` [text],
   /// holds, `null` when it shows none.
-  ui.Rect? boundsWithin(int text, ComputedStyle style, int element) {
+  ui.Rect? boundsWithin(
+    int text,
+    ComputedStyle style,
+    int element, {
+    double scale = 1,
+  }) {
     final styler = host.text;
     if (styler == null) return null;
     final laid = _layout(text, styler);
@@ -366,7 +371,7 @@ final class SvgTextLayout {
         if (_holds(element, glyph.element)) glyph,
     ];
     if (inside.isEmpty) return null;
-    return _bounds(inside, style);
+    return _bounds(inside, style, scale: scale);
   }
 
   /// Whether [element] is [node] or holds it.
@@ -381,12 +386,12 @@ final class SvgTextLayout {
 
   /// The box the `<text>` element [node] covers, `null` when it shows no
   /// character.
-  ui.Rect? bounds(int node, ComputedStyle style) {
+  ui.Rect? bounds(int node, ComputedStyle style, {double scale = 1}) {
     final styler = host.text;
     if (styler == null) return null;
     final laid = _layout(node, styler);
     if (laid == null) return null;
-    return _bounds(laid.$1, style);
+    return _bounds(laid.$1, style, scale: scale);
   }
 
   /// Texts laid out during one drawing of the document, which reads the
@@ -989,7 +994,15 @@ final class SvgTextLayout {
   /// The box of the whole text, which `objectBoundingBox` paints and
   /// filter regions read: from the first character's start to the last
   /// one's end, and from the ascent to the descent of its font.
-  ui.Rect _bounds(List<_Glyph> glyphs, ComputedStyle style) {
+  ///
+  /// Drawn [scale] times its user units on the screen, a glyph's ascent and
+  /// descent are its font's rounded at that size, as Chrome rounds the
+  /// metrics of the font it scales for the screen.
+  ui.Rect _bounds(
+    List<_Glyph> glyphs,
+    ComputedStyle style, {
+    double scale = 1,
+  }) {
     var left = double.infinity;
     var right = double.negativeInfinity;
     var top = double.infinity;
@@ -1004,10 +1017,16 @@ final class SvgTextLayout {
         bottom = math.max(bottom, glyph.top + glyph.advance);
         continue;
       }
+      final extent = switch (scale == 1) {
+        true => null,
+        false => host.text?.fontExtentAt(host.styleOf(glyph.element), scale),
+      };
+      final ascent = extent?.ascent ?? glyph.ascent;
+      final descent = extent?.descent ?? glyph.descent;
       left = math.min(left, glyph.left);
       right = math.max(right, glyph.left + glyph.advance);
-      top = math.min(top, glyph.top - glyph.shift - glyph.ascent);
-      bottom = math.max(bottom, glyph.top - glyph.shift + glyph.descent);
+      top = math.min(top, glyph.top - glyph.shift - ascent);
+      bottom = math.max(bottom, glyph.top - glyph.shift + descent);
     }
     return ui.Rect.fromLTRB(left, top, right, bottom);
   }

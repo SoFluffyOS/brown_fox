@@ -653,8 +653,10 @@ final class SvgRenderer
       for (var index = chain.length - 1; index >= 0; index--) {
         matrix = _enter(matrix, chain[index]);
       }
+      _placedOnPage = matrix;
       return (matrix, _ownExtent(target, Affine.identity));
     } finally {
+      _placedOnPage = null;
       _viewportWidth = savedWidth;
       _viewportHeight = savedHeight;
     }
@@ -757,12 +759,38 @@ final class SvgRenderer
 
   late final int _textTag = _atoms.intern('text');
 
+  /// The matrix from the user space of the element whose box [placeOf] is
+  /// working out to the page, or `null` outside it: the boxes of what it
+  /// holds are taken in that space, and text among them is measured at the
+  /// size it is drawn at on the page.
+  Affine? _placedOnPage;
+
+  /// How many times its user units text under [matrix], in the space of
+  /// [_placedOnPage], is drawn on the page; 1 outside [placeOf].
+  double _textScale(Affine matrix) => switch (_placedOnPage) {
+    final page? => _screenScale(page.multiply(matrix)),
+    null => 1,
+  };
+
+  /// How many times its user units text under [matrix] is drawn on the
+  /// screen, as Chrome scales the font of SVG text: the mean of the
+  /// scales along the two axes.
+  static double _screenScale(Affine matrix) {
+    final across = matrix.a * matrix.a + matrix.b * matrix.b;
+    final down = matrix.c * matrix.c + matrix.d * matrix.d;
+    return math.sqrt((across + down) / 2);
+  }
+
   /// The page box of what [node] draws under [matrix], which already holds
   /// its own transform.
   ui.Rect? _ownExtent(int node, Affine matrix) {
     final name = _atoms.resolve(arena.tagAtom[node]);
     if (name == 'text') {
-      return switch (_textLayout.bounds(node, styleOf(node))) {
+      return switch (_textLayout.bounds(
+        node,
+        styleOf(node),
+        scale: _textScale(matrix),
+      )) {
         final box? => _mapped(box, matrix),
         null => null,
       };
@@ -774,6 +802,7 @@ final class SvgRenderer
         text,
         styleOf(text),
         node,
+        scale: _textScale(matrix),
       )) {
         final box? => _mapped(box, matrix),
         null => null,

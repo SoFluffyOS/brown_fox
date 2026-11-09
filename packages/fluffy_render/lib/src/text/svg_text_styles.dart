@@ -31,6 +31,12 @@ final class SvgTextStyles implements SvgTextStyler {
   ({double ascent, double descent})? fontExtent(ComputedStyle style) =>
       builder.boxes.contentArea(style);
 
+  @override
+  ({double ascent, double descent})? fontExtentAt(
+    ComputedStyle style,
+    double scale,
+  ) => builder.boxes.contentAreaAt(style, scale);
+
   /// The faces the page's text would set [text] in: Chrome's face for
   /// characters the fonts of [style] lack, and over it the color emoji
   /// font for emoji.
