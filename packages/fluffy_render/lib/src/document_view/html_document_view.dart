@@ -40,8 +40,14 @@ class HtmlDocumentView extends StatefulWidget {
     this.highlight,
     this.highlightStyle = const HighlightStyle.boxModel(),
     this.editing,
+    this.fitContent = false,
     super.key,
   });
+
+  /// Whether the page is as wide as its content, up to the width it is
+  /// given, as a chat bubble hugs a short message, rather than as wide as
+  /// it is given. See [RenderHtmlDocument.fitContent].
+  final bool fitContent;
 
   /// The markup, a fragment or a whole document, or the text in [format].
   final String html;
@@ -353,6 +359,7 @@ class _HtmlDocumentViewState extends State<HtmlDocumentView> {
       controller: widget.controller,
       highlight: widget.highlight,
       highlightStyle: widget.highlightStyle,
+      fitContent: widget.fitContent,
       children: [
         for (final (:node, :slot) in _slots)
           _SlotData(
@@ -379,11 +386,13 @@ class _DocumentRender extends MultiChildRenderObjectWidget {
     required this.highlightStyle,
     required this.editable,
     required this.editPaint,
+    required this.fitContent,
     super.key,
     super.children,
   });
 
   final bool editable;
+  final bool fitContent;
   final EditPaint? editPaint;
 
   final DocumentSource source;
@@ -410,6 +419,7 @@ class _DocumentRender extends MultiChildRenderObjectWidget {
             selectionDelegate: selectionDelegate,
             selectionColor: selectionColor,
             viewportHeight: MediaQuery.maybeSizeOf(context)?.height ?? 600,
+            fitContent: fitContent,
           )
           ..textDirection = Directionality.maybeOf(context) ?? TextDirection.ltr
           ..highlight = highlight
@@ -441,7 +451,8 @@ class _DocumentRender extends MultiChildRenderObjectWidget {
       ..highlight = highlight
       ..highlightStyle = highlightStyle
       ..editable = editable
-      ..editPaint = editPaint;
+      ..editPaint = editPaint
+      ..fitContent = fitContent;
     controller?.attach(renderObject);
   }
 }

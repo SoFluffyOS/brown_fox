@@ -65,8 +65,10 @@ class RenderHtmlDocument extends RenderBox
     SelectionRegistrar? registrar,
     DocumentSelectionDelegate? selectionDelegate,
     Color selectionColor = const Color(0x663390FF),
+    bool fitContent = false,
   }) : _source = source,
        _viewportHeight = viewportHeight,
+       _fitContent = fitContent,
        _registrar = registrar,
        _selectionDelegate = selectionDelegate {
     source.slotSizes.layouter = this;
@@ -410,11 +412,44 @@ class RenderHtmlDocument extends RenderBox
     return constraints.constrain(Size(width, 0));
   }
 
-  double _widthFor(BoxConstraints constraints) =>
-      switch (constraints.hasBoundedWidth) {
+  /// The width the page is laid out at: the width it is given, or with
+  /// [fitContent] the width CSS gives a box of `width: fit-content`.
+  double _widthFor(BoxConstraints constraints) {
+    final bounded = constraints.hasBoundedWidth;
+    if (!_fitContent) {
+      return switch (bounded) {
         true => constraints.maxWidth,
         false => _unboundedWidth,
       };
+    }
+    final (least, most) = _contentWidths();
+    final available = switch ((bounded, _fillsWidth)) {
+      (true, _) => constraints.maxWidth,
+      (false, true) => _unboundedWidth,
+      (false, false) => most,
+    };
+    final fit = switch (_fillsWidth) {
+      true => math.max(least, available),
+      false => math.min(most, math.max(least, available)),
+    };
+    return constraints.constrainWidth(fit);
+  }
+
+  var _fitContent = false;
+
+  /// Whether the page is laid out as wide as its content rather than as
+  /// wide as it is given, as CSS sizes a box of `width: fit-content`: its
+  /// max-content width, up to the width it is given, and no less than its
+  /// min-content width; with no bound, its max-content width. A page with
+  /// a block widget fills the width it is given. One layout does it, from
+  /// the widths the intrinsic sizes read.
+  bool get fitContent => _fitContent;
+
+  set fitContent(bool value) {
+    if (value == _fitContent) return;
+    _fitContent = value;
+    markNeedsLayout();
+  }
 
   /// Whether the page was laid out, and nothing it shows changed since.
   var _laidOut = false;
