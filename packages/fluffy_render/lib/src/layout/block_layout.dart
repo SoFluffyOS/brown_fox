@@ -328,6 +328,10 @@ final class BlockLayouter {
       borderBoxWidth,
       forcedWidth != null || shrinkToFit,
     );
+    // The parent set the floats' origin at the margin as written: auto
+    // margins, and the slack a block that reads from the right gives its
+    // left margin, move the block and where the floats meet its lines.
+    if (!isBfc) engine.floatX += store.marginLeft[node] - metrics.marginLeft;
 
     final display = style.display;
     final isFlex = display == Kw.flex || display == Kw.inlineFlex;
