@@ -558,6 +558,7 @@ final class LayoutStore {
       autoMargins.remove(node);
       gridTracks.remove(node);
       captionRoom.remove(node);
+      pictureDrops.remove(node);
     }
     end = math.min(end, _capacity);
     if (first >= end) return;
