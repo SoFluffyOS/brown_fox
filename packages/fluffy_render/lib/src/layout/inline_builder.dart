@@ -1495,7 +1495,9 @@ final class InlineBuilder {
       Atoms.button || Atoms.input || Atoms.select => true,
       _ => false,
     };
-    if (style.clipsContent && !control) return double.nan;
+    // One that scrolls or hides its overflow stands on its bottom margin
+    // edge; `overflow: clip` keeps its last line's baseline, as in Chrome.
+    if (style.isScrollContainer && !control) return double.nan;
     return store.lastBaseline[node];
   }
 
