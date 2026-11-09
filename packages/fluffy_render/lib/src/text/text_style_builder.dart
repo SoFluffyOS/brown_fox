@@ -738,12 +738,7 @@ final class TextStyleBuilder {
   double centralShift(ComputedStyle style, ComputedStyle parent) {
     if (!UprightText.inStyle(style)) return 0;
     if (style.keywordOf(Prop.verticalAlign) == Kw.middle) return 0;
-    double middle(ComputedStyle of) {
-      final box = freshBoxes.box(of);
-      return units.half(box.ascent - box.descent);
-    }
-
-    return middle(style) - middle(parent);
+    return freshBoxes.centralLift(style) - freshBoxes.centralLift(parent);
   }
 
   /// How far below its baseline the box of [style] inside one of [parent]

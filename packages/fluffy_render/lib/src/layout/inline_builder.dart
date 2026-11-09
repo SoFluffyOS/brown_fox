@@ -1447,11 +1447,10 @@ final class InlineBuilder {
     double baseline,
   ) {
     // Boxes around it are centred on the block's central baseline too.
-    final root = engine.text.freshBoxes.font(engine.style(blockNode));
-    final above = (root.ascent - root.descent) / 2;
+    final boxes = engine.text.freshBoxes;
+    final above = boxes.centralLift(engine.style(blockNode));
     if (baseline.isNaN) return height / 2 + above;
-    final own = engine.text.freshBoxes.font(style);
-    var line = baseline - (own.ascent - own.descent) / 2;
+    var line = baseline - boxes.centralLift(style);
     // What the box holds is mirrored across its content box when it writes
     // `vertical-lr`, which puts its last line at the other end.
     if (engine.writing.mirrorsContent(node)) {

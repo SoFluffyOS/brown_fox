@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/text/device_units.dart';
 import 'package:fluffy_render/src/text/line_spacing.dart';
+import 'package:fluffy_render/src/text/upright_text.dart';
 
 /// How far a box reaches above and below the baseline it sits on.
 typedef BoxExtent = ({double ascent, double descent});
@@ -143,8 +144,17 @@ final class InlineMetrics {
       _usedBoxes[key] = null;
       return null;
     }
-    final ascent = _whole(ems.ascent * size) / scale;
-    final descent = _whole(ems.descent * size) / scale;
+    var ascent = _whole(ems.ascent * size) / scale;
+    var descent = _whole(ems.descent * size) / scale;
+    // On a vertical line Chrome centres each font on the central baseline,
+    // the odd pixel of its height above it, so the font reaches as far
+    // around the central baseline of the text's own font as that.
+    if (UprightText.inStyle(style)) {
+      final height = ((ascent + descent) * scale).round();
+      final lift = centralLift(style);
+      ascent = (height - height ~/ 2) / scale + lift;
+      descent = (height ~/ 2) / scale - lift;
+    }
     final gap = _whole(ems.gap * size) / scale;
     final above = units.splitAbove(gap);
     final used = (ascent: ascent + above, descent: descent + gap - above);
@@ -261,6 +271,18 @@ final class InlineMetrics {
       ascent: rounded.ascent + above,
       descent: rounded.descent + leading - above,
     );
+  }
+
+  /// How far above the alphabetic baseline of text in [style] its central
+  /// baseline stands, as Chrome puts it: the font's whole height in pixels
+  /// of the screen split in two, the odd pixel above it, so text of an odd
+  /// height is centred a whole pixel off its middle, not half a pixel.
+  double centralLift(ComputedStyle style) {
+    final scale = units.scale;
+    final rounded = font(style);
+    final ascent = (rounded.ascent * scale).round();
+    final height = ascent + (rounded.descent * scale).round();
+    return (ascent - (height - height ~/ 2)) / scale;
   }
 
   /// The content area of text in [style]: its font's rounded ascent and
