@@ -1658,11 +1658,18 @@ final class GridLayouter {
       final areaWidth = _span(columnTracks, column, item.columnSpan, columnGap);
       final areaHeight = _span(rowTracks, row, item.rowSpan, rowGap);
       final natural = item.height + item.marginTop + item.metrics.marginBottom;
+      // An item already as tall as its area is stretched to it all the
+      // same when what it holds reads a percentage of its height: the
+      // stretch makes that height definite, as Chrome lays it out again.
+      final percentBelow =
+          engine.store.heightFlags[item.node] &
+              LayoutStore.heightPercentBelow !=
+          0;
       final restretch =
           item.stretchesHeight &&
           item.textItems.isEmpty &&
           !item.estimated &&
-          (areaHeight - natural).abs() > 0.01;
+          ((areaHeight - natural).abs() > 0.01 || percentBelow);
       final percentHeight =
           item.textItems.isEmpty &&
           item.style.kindOf(Prop.height) == ValueKind.length &&
