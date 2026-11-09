@@ -89,6 +89,7 @@ class RenderHtmlDocument extends RenderBox
       _source.slotSizes.layouter = null;
     }
     _source = value..slotSizes.layouter = this;
+    _widths = null;
     _dropPainter();
     if (attached) _listen();
     _resetSelection();
@@ -134,6 +135,7 @@ class RenderHtmlDocument extends RenderBox
     if (value == _viewportHeight) return;
     _viewportHeight = value;
     _contentChanged = true;
+    _widths = null;
     _keptBefore = 0;
     markNeedsLayout();
   }
@@ -152,6 +154,7 @@ class RenderHtmlDocument extends RenderBox
     _notePatch(_source.patchedNodes);
     _keptBefore = math.min(_keptBefore, _source.changedFrom);
     _contentChanged = true;
+    _widths = null;
     _pictureStale = true;
     markNeedsLayout();
   }
@@ -232,6 +235,7 @@ class RenderHtmlDocument extends RenderBox
       final height = data._laidOutSize?.height ?? 0;
       return (width: 0, height: height, ratio: false);
     }
+    if (_measuringWidths) return _slotAtMaxContent(child, data);
     final size = _layOutSlot(child, BoxConstraints(maxWidth: _width));
     return (width: size.width, height: size.height, ratio: false);
   }
@@ -273,11 +277,131 @@ class RenderHtmlDocument extends RenderBox
   @override
   bool get isRepaintBoundary => true;
 
+  /// The page's min-content width: its widest word, line of `pre` text,
+  /// picture or inline widget, with the margins and padding around it.
   @override
-  double computeMinIntrinsicWidth(double height) => 0;
+  double computeMinIntrinsicWidth(double height) => _contentWidths().$1;
 
+  /// The page's max-content width: its widest line unwrapped. A page with
+  /// a block widget is as wide as it is given, as the widget fills its
+  /// line, and the widget is never asked for its widths: it answers
+  /// [fillingWidth], which a parent bounds.
   @override
-  double computeMaxIntrinsicWidth(double height) => _unboundedWidth;
+  double computeMaxIntrinsicWidth(double height) {
+    final (least, most) = _contentWidths();
+    if (_fillsWidth) return math.max(least, fillingWidth);
+    return most;
+  }
+
+  /// The max-content width of a page that holds a block widget: wider than
+  /// any view, and finite, as intrinsic widths must be.
+  static const double fillingWidth = 100000;
+
+  /// The page's min-content and max-content widths, kept until what it
+  /// shows changes; `null` until measured.
+  (double, double)? _widths;
+
+  /// Whether the widths were read: from then on each layout of a change
+  /// measures them first, so no box is laid out after a change without
+  /// being measured, which would leave its widths from before taken as
+  /// current.
+  var _widthsWanted = false;
+
+  /// Whether a block widget shows, which fills the width it is given.
+  var _fillsWidth = false;
+
+  /// The width of each inline widget at max-content, and -1 for a block
+  /// one, when the widths were measured.
+  Map<int, double> _slotsMeasured = const {};
+
+  /// Whether the page is being measured: inline widgets answer with their
+  /// max-content width, without being laid out.
+  var _measuringWidths = false;
+
+  /// How many times the page's widths were measured, for tests and
+  /// profiling.
+  int widthsMeasured = 0;
+
+  (double, double) _contentWidths() {
+    _widthsWanted = true;
+    _collectSlots();
+    final slots = {
+      for (final MapEntry(key: node, value: child) in _slots.entries)
+        node: switch (_dataOf(child).placement) {
+          HtmlSlotPlacement.inline => child.getMaxIntrinsicWidth(
+            double.infinity,
+          ),
+          HtmlSlotPlacement.block => -1.0,
+        },
+    };
+    final known = _widths;
+    if (known != null && _sameSlots(slots)) return known;
+    widthsMeasured++;
+    final wasLoaded = _source.isLoaded;
+    final document = _source.document;
+    final arena = document.arena;
+    // The lines an inline widget stands on are measured again when it
+    // changed width, or was measured last at the width it was laid out at.
+    for (final MapEntry(key: node, value: width) in slots.entries) {
+      final kept = _slotsMeasured[node] == width;
+      if (kept || width < 0 || node >= arena.length) continue;
+      arena.markDirty(node, DirtyFlags.layout);
+    }
+    _measuringWidths = true;
+    final (double, double) widths;
+    try {
+      widths = document.contentWidths();
+    } finally {
+      _measuringWidths = false;
+    }
+    _fillsWidth = _showsBlockSlot(document);
+    _slotsMeasured = slots;
+    _widths = widths;
+    // A page let go of at rest and made again to be measured is let go of
+    // again, unless a layout that needs it is due.
+    final idle = _laidOut && !_layingOut && !_contentChanged;
+    if (!wasLoaded && idle) _source.release();
+    return widths;
+  }
+
+  bool _sameSlots(Map<int, double> slots) {
+    if (slots.length != _slotsMeasured.length) return false;
+    for (final MapEntry(key: node, value: width) in slots.entries) {
+      if (_slotsMeasured[node] != width) return false;
+    }
+    return true;
+  }
+
+  bool _showsBlockSlot(FluffyDocument document) {
+    for (final MapEntry(key: node, value: child) in _slots.entries) {
+      if (_dataOf(child).placement != HtmlSlotPlacement.block) continue;
+      if (node < document.arena.length && _isShownIn(document, node)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// The size of an inline widget for [_contentWidths]: as wide as it
+  /// wants, as tall as it was laid out at that width.
+  ReplacedBox _slotAtMaxContent(RenderBox child, HtmlSlotParentData data) {
+    final width = child.getMaxIntrinsicWidth(double.infinity);
+    final height = switch (data._laidOutSize) {
+      Size(width: final laid, :final height) when laid == width => height,
+      _ => child.getMinIntrinsicHeight(width),
+    };
+    return (width: width, height: height, ratio: false);
+  }
+
+  void _collectSlots() {
+    _slots.clear();
+    var child = firstChild;
+    while (child != null) {
+      final data = _dataOf(child);
+      if (data.node >= 0) _slots[data.node] = child;
+      child = data.nextSibling;
+    }
+  }
 
   @override
   Size computeDryLayout(BoxConstraints constraints) {
@@ -299,22 +423,15 @@ class RenderHtmlDocument extends RenderBox
 
   @override
   void performLayout() {
+    if (_widthsWanted) _contentWidths();
+    _collectSlots();
     final width = _widthFor(constraints);
     final widthChanged = width != _width;
     _width = width;
-    _slots.clear();
-    final changed = <int>[];
-    var child = firstChild;
-    while (child != null) {
-      final data = _dataOf(child);
-      if (data.node >= 0) {
-        _slots[data.node] = child;
-        if (_resized(child, data, widthChanged: widthChanged)) {
-          changed.add(data.node);
-        }
-      }
-      child = data.nextSibling;
-    }
+    final changed = [
+      for (final MapEntry(key: node, value: child) in _slots.entries)
+        if (_resized(child, _dataOf(child), widthChanged: widthChanged)) node,
+    ];
     final same =
         _laidOut && !widthChanged && !_contentChanged && changed.isEmpty;
     if (same) {
@@ -445,8 +562,9 @@ class RenderHtmlDocument extends RenderBox
     }
   }
 
-  bool _isShown(int node) {
-    final document = this.document;
+  bool _isShown(int node) => _isShownIn(document, node);
+
+  static bool _isShownIn(FluffyDocument document, int node) {
     final arena = document.arena;
     var cursor = node;
     var below = DocumentArena.noNode;

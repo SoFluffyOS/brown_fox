@@ -1169,6 +1169,25 @@ final class FluffyDocument extends ChangeNotifier {
     styleMicros += clock.elapsedMicroseconds;
   }
 
+  /// The min-content and max-content widths of the page, its root's margins
+  /// included, with its styles brought up to date first and nothing laid
+  /// out: what a view sized to fit its page reads (see
+  /// [LayoutEngine.documentWidths]).
+  (double, double) contentWidths() {
+    _flushHeldBoxes();
+    final clock = Stopwatch()..start();
+    _restyle(DocumentArena.noNode);
+    if (animations.afterStyle()) _restyle(DocumentArena.noNode);
+    styleMicros += clock.elapsedMicroseconds;
+    var widths = layout.documentWidths();
+    // Elements styled on the way get their generated boxes after it, which
+    // change what it measures.
+    for (var round = 0; round < 3 && _flushHeldBoxes(); round++) {
+      widths = layout.documentWidths();
+    }
+    return widths;
+  }
+
   /// The element a read's restyle stops after, or [DocumentArena.noNode]
   /// for the whole restyle: before the first paint, which restyles the
   /// whole page in one go anyway, a read that left the rest to it made

@@ -1342,6 +1342,38 @@ final class LayoutEngine {
     setPosition(root, start - scrolledAcross, 0);
   }
 
+  /// The min-content and max-content widths of the whole page, the root's
+  /// margins included: what a box sized to fit the page around it reads,
+  /// as Chrome's shrink-to-fit reads a box's content. Percentages count as
+  /// nothing, as for any intrinsic width, and viewport units measure
+  /// against the viewport of the last pass.
+  ///
+  /// It is a pass of its own, so no width measured in the pass before, and
+  /// edited since, is taken as fresh. A box clean since an earlier measure
+  /// keeps it, so a caller measures before each pass that lays out an
+  /// edit, or a box measured before the edit and laid out after it is
+  /// taken as unchanged.
+  (double, double) documentWidths() {
+    final root = rootElement();
+    if (root == DocumentArena.noNode) return (0, 0);
+    store.ensure(arena.length);
+    pass++;
+    styles.holdNewBoxes = true;
+    try {
+      final rootStyle = style(root);
+      rootFontSize = rootStyle.fontSize;
+      final margins = BoxMetrics(rootStyle, 0, units).marginWidth;
+      return (
+        intrinsic.minContent(root) + margins,
+        intrinsic.maxContent(root) + margins,
+      );
+    } finally {
+      styles.holdNewBoxes = false;
+      measured.clear();
+      collapsed.endPass();
+    }
+  }
+
   /// The `html` element, or the first element under the document.
   int rootElement() {
     if (arena.length == 0) return DocumentArena.noNode;
