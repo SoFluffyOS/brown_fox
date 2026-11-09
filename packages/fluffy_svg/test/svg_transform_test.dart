@@ -40,4 +40,28 @@ void main() {
     }
     expect(_values(Affine.parseAttribute('rotate(0.25turn)'))[1], 1);
   });
+
+  test('angles and factors given as math functions turn and scale', () {
+    // Basecamp tilts its hero stickers with
+    // `rotate: calc(var(--tilt) + var(--away) * var(--spin) * var(--open))`,
+    // which comes to -11deg in Chrome; it was read as 0.
+    void same(String text, String plain) {
+      final got = _values(Affine.parse(text));
+      final want = _values(Affine.parse(plain));
+      for (var index = 0; index < 6; index++) {
+        expect(got[index], closeTo(want[index], 1e-9), reason: text);
+      }
+    }
+
+    same('rotate(calc(-11deg + -1 * 6deg * 0))', 'rotate(-11deg)');
+    same('rotate(calc(0.25turn - 45deg))', 'rotate(45deg)');
+    same('skewX(calc(10deg * 2))', 'skewX(20deg)');
+    same('scale(calc(1 + 0.5))', 'scale(1.5)');
+    same('rotate(min(30deg, 20deg))', 'rotate(20deg)');
+    // Angles in other units come out in degrees.
+    same('rotate(calc(0.25turn))', 'rotate(90deg)');
+    same('rotate(calc(1rad + 0deg))', 'rotate(1rad)');
+    same('rotate(calc(100grad))', 'rotate(90deg)');
+    same('rotate(calc(0.25turn + 10deg))', 'rotate(100deg)');
+  });
 }

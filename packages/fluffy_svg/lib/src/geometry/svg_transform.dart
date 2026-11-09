@@ -435,9 +435,23 @@ final class Affine {
 
   static double _number(String token) {
     final match = _numberWithUnit.firstMatch(token);
-    if (match == null) return 0;
+    if (match == null) return _mathNumber(token);
     final number = double.tryParse(match.group(1) ?? '') ?? 0;
     return angleOrNumber(number, match.group(2) ?? '');
+  }
+
+  /// A math function of angles or numbers, such as
+  /// `calc(-11deg + -1 * 6deg * 0)`, in degrees or as a number; 0 for one
+  /// that does not come to either.
+  static double _mathNumber(String token) {
+    if (!MathFold.startsMath(token)) return 0;
+    final result = MathFold.evaluate(token);
+    if (result == null) return 0;
+    return switch (result.unit) {
+      '' || 'deg' => result.value,
+      '%' => result.value / 100,
+      _ => 0,
+    };
   }
 
   /// [number] in degrees when [unit] is an angle unit, else as it is.
