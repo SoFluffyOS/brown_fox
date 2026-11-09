@@ -278,7 +278,15 @@ final class FlexLayouter {
       case false:
         for (final line in lines) {
           for (final item in line.items) {
-            _layoutItem(item, node, contentWidth, isRow, containerCross, style);
+            _layoutItem(
+              item,
+              node,
+              contentWidth,
+              isRow,
+              containerCross,
+              style,
+              percentBase: percentHeight,
+            );
           }
         }
     }
@@ -1087,14 +1095,19 @@ final class FlexLayouter {
     return true;
   }
 
+  /// Lays [item] out. A row's items stretch to [containerCross]; their
+  /// percentage heights resolve against [percentBase], the container's
+  /// height only where it is definite: a min-height that makes the row
+  /// taller gives them none, as in Chrome.
   void _layoutItem(
     _Item item,
     int container,
     double contentWidth,
     bool isRow,
     double? containerCross,
-    ComputedStyle containerStyle,
-  ) {
+    ComputedStyle containerStyle, {
+    double? percentBase,
+  }) {
     item.align = _align(item, containerStyle);
     if (item.textItems.isNotEmpty) {
       final width = switch (isRow) {
@@ -1139,7 +1152,7 @@ final class FlexLayouter {
         contentWidth,
         forcedWidth: item.target,
         forcedHeight: forcedHeight,
-        containingHeight: containerCross,
+        containingHeight: percentBase,
         bfcRoot: true,
       );
       item.cross = engine.height(node);
