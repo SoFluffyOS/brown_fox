@@ -43,6 +43,21 @@ final class FontconfigSnapshot {
     pattern,
   ];
 
+  /// The `fc-match` pattern of the family [name] alone, its lower-case
+  /// letters, with the characters fontconfig's pattern syntax reads
+  /// escaped: what fontconfig would give Chrome for a font a page names.
+  static String namePattern(String name) {
+    final out = StringBuffer();
+    for (final unit in name.trim().toLowerCase().codeUnits) {
+      switch (unit) {
+        case 0x5C || 0x2D || 0x3A || 0x2C:
+          out.writeCharCode(0x5C);
+      }
+      out.writeCharCode(unit);
+    }
+    return out.toString();
+  }
+
   /// Adds what [other] knows.
   void addAll(FontconfigSnapshot other) {
     sorts.addAll(other.sorts);

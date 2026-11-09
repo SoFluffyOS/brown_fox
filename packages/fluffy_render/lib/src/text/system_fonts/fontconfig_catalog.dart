@@ -100,6 +100,13 @@ final class FontconfigCatalog implements FontCatalog {
     if (_byName[lower] case final ids?) return _faces[ids.first].family;
     final equivalence = FontNameRules.equivalenceOf(lower);
     if (equivalence == null) return null;
+    // Skia's fontconfig port takes fontconfig's own match for the name and
+    // keeps it only when it is of the name's class: "MS Gothic" matched to
+    // the proportional Noto Sans CJK JP is dropped, whatever monospace
+    // Gothic is installed. Without fontconfig's answer, a font of the
+    // class stands in.
+    final answer = _snapshot.matches[FontconfigSnapshot.namePattern(lower)];
+    if (answer != null) return _substituteFrom(answer, equivalence);
     for (final other in FontNameRules.namesOf(equivalence)) {
       if (_byName[other] case final ids?) return _faces[ids.first].family;
     }
@@ -164,6 +171,44 @@ final class FontconfigCatalog implements FontCatalog {
       _ => _faces[id].family,
     };
     return _matched[pattern] = family;
+  }
+
+  /// The family of the face fontconfig answered with [answer] when one of
+  /// its names is of [equivalence], else `null`.
+  String? _substituteFrom(String answer, int equivalence) {
+    final id = _firstFace(answer);
+    if (id == null) return null;
+    final face = _faces[id];
+    for (final family in face.families) {
+      final kind = FontNameRules.equivalenceOf(family.toLowerCase());
+      if (kind == equivalence) return face.family;
+    }
+    return null;
+  }
+
+  /// The `fc-match` patterns ([FontconfigSnapshot.namePattern]) of the
+  /// names of a metric class that [faces], what `fc-list` printed, lack
+  /// while it has another name of their class: those a page may name and
+  /// fontconfig's answer decides.
+  static List<String> substitutionPatterns(String faces) {
+    final installed = <String>{};
+    for (final line in faces.split('\n')) {
+      final fields = line.split('\t');
+      if (fields.length < 3) continue;
+      for (final name in fields[2].split(',')) {
+        final lower = name.trim().toLowerCase();
+        if (lower.isNotEmpty) installed.add(lower);
+      }
+    }
+    final covered = <int>{
+      for (final name in installed) ?FontNameRules.equivalenceOf(name),
+    };
+    return [
+      for (final name in FontNameRules.names)
+        if (!installed.contains(name) &&
+            covered.contains(FontNameRules.equivalenceOf(name)))
+          FontconfigSnapshot.namePattern(name),
+    ];
   }
 
   int? _firstFace(String answer) {

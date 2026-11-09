@@ -98,8 +98,19 @@ abstract final class SystemFonts {
     ];
     final listed = await faces;
     if (listed == null) return null;
+    // What fontconfig matches the missing names of a metric class to decides
+    // whether the class stands in for them, as in Chrome.
+    final substitutes = switch (withFaces) {
+      true => FontconfigCatalog.substitutionPatterns(listed),
+      false => const <String>[],
+    };
+    final substituted = [
+      for (final pattern in substitutes)
+        run('fc-match', FontconfigSnapshot.matchArguments(pattern)),
+    ];
     final sorted = await Future.wait(sorts);
     final matched = await Future.wait(matches);
+    final named = await Future.wait(substituted);
     return FontconfigSnapshot(
       faces: listed,
       sorts: {
@@ -107,6 +118,8 @@ abstract final class SystemFonts {
       },
       matches: {
         for (var at = 0; at < patterns.length; at++) patterns[at]: ?matched[at],
+        for (var at = 0; at < substitutes.length; at++)
+          substitutes[at]: ?named[at],
       },
     );
   }

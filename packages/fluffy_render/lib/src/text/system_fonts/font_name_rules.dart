@@ -7,6 +7,9 @@ abstract final class FontNameRules {
   /// nothing.
   static int? equivalenceOf(String lowerName) => _classes[lowerName];
 
+  /// Every name of every class.
+  static Iterable<String> get names => _classes.keys;
+
   /// The names of [equivalence], in the order they are tried.
   static List<String> namesOf(int equivalence) => [
     for (final MapEntry(:key, :value) in _classes.entries)
