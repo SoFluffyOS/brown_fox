@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -24,7 +25,7 @@ final class BidiLineOrder {
   /// The order of [native], laid out from [script], or `null` when every
   /// box stands where the algorithm puts it.
   static BidiLineOrder? of(ParagraphScript script, ui.Paragraph native) {
-    if (!script.mayMisorderBoxes) return null;
+    if (!script.mayMisorderBoxes) return _hangingMarks(script, native);
     final text = script.bidiText;
     final boxes = native.getBoxesForPlaceholders();
     final placeholders = <int>[];
@@ -76,6 +77,139 @@ final class BidiLineOrder {
   }
 
   static const int _objectReplacement = 0xFFFC;
+
+  static const int _zeroWidthSpace = 0x200B;
+
+  /// The order of the lines of [native] with no box that end in a space
+  /// followed by the zero-width space a line wraps at before a mark
+  /// (`LineBreakRules.markSpaceWraps`), or `null` when none needs one. The
+  /// text engine takes such a space for one inside the run before it, not
+  /// for the whitespace a line ends with, which rule L1 sends to the end of
+  /// the line at the paragraph's level: in a paragraph that reads from the
+  /// right the space stood between a run of Latin words and the Arabic
+  /// before it and moved the words its width aside, where Chrome lets it
+  /// hang at the line's end.
+  static BidiLineOrder? _hangingMarks(
+    ParagraphScript script,
+    ui.Paragraph native,
+  ) {
+    final text = script.bidiText;
+    if (!text.contains('\u200B')) return null;
+    final readsRight = script.readsRight;
+    if (!readsRight && !BidiClass.mayReadRight(text)) return null;
+    final levels = BidiLevels.resolve(text, switch (readsRight) {
+      true => 1,
+      false => 0,
+    });
+    if (!readsRight && !levels.anyOdd) return null;
+    final moves = <int, Float64List>{};
+    var at = 0;
+    while (at < text.length) {
+      final range = native.getLineBoundary(ui.TextPosition(offset: at));
+      if (range.end <= at) break;
+      final line = native.getLineNumberAt(at);
+      if (line != null) {
+        final lineMoves = _hangLine(
+          native,
+          text,
+          levels,
+          range.start,
+          range.end,
+          readsRight: readsRight,
+        );
+        if (lineMoves != null) moves[line] = lineMoves;
+      }
+      at = range.end;
+    }
+    if (moves.isEmpty) return null;
+    return BidiLineOrder._(moves);
+  }
+
+  /// The moves that lay the runs of the line from [start] to [end] side by
+  /// side in the order of their levels, with the whitespace the line ends
+  /// in, a marked wrap among it, hanging past the line's end; `null` when
+  /// the line does not end so or its runs already touch.
+  static Float64List? _hangLine(
+    ui.Paragraph native,
+    String text,
+    BidiLevels levels,
+    int start,
+    int end, {
+    required bool readsRight,
+  }) {
+    final spaces = levels.trailingSpaces(start, end);
+    if (spaces == 0) return null;
+    final stop = end - spaces;
+    if (stop <= start) return null;
+    var marked = false;
+    for (var index = stop; index < end; index++) {
+      if (text.codeUnitAt(index) == _zeroWidthSpace) marked = true;
+    }
+    if (!marked) return null;
+    final lineLevels = levels.lineLevels(start, end);
+    final pieceLevels = <int>[];
+    final lefts = <double>[];
+    final rights = <double>[];
+    (double, double) extent(int from, int to) {
+      var left = double.infinity;
+      var right = double.negativeInfinity;
+      for (final piece in native.getBoxesForRange(from, to)) {
+        if (piece.right <= piece.left) continue;
+        if (piece.left < left) left = piece.left;
+        if (piece.right > right) right = piece.right;
+      }
+      return (left, right);
+    }
+
+    var from = start;
+    while (from < stop) {
+      final level = lineLevels[from - start];
+      var to = from + 1;
+      while (to < stop && lineLevels[to - start] == level) {
+        to++;
+      }
+      final (left, right) = extent(from, to);
+      pieceLevels.add(level);
+      lefts.add(left);
+      rights.add(right);
+      from = to;
+    }
+    var lineLeft = double.infinity;
+    var lineRight = double.negativeInfinity;
+    var widths = 0.0;
+    for (var piece = 0; piece < lefts.length; piece++) {
+      final left = lefts[piece];
+      final right = rights[piece];
+      if (right <= left) continue;
+      widths += right - left;
+      if (left < lineLeft) lineLeft = left;
+      if (right > lineRight) lineRight = right;
+    }
+    if (widths == 0) return null;
+    // Runs that touch leave nothing to close.
+    if (lineRight - lineLeft - widths <= _slack) return null;
+    final (spaceLeft, spaceRight) = extent(stop, end);
+    if (spaceRight <= spaceLeft) return null;
+    // The gap is the space, nothing else.
+    final gap = lineRight - lineLeft - widths;
+    if ((gap - (spaceRight - spaceLeft)).abs() > _slack) return null;
+    final visual = BidiLevels.visualOrder(pieceLevels);
+    final moves = <double>[];
+    var x = switch (readsRight) {
+      true => math.max(lineRight, spaceRight) - widths,
+      false => math.min(lineLeft, spaceLeft),
+    };
+    for (final piece in visual) {
+      final left = lefts[piece];
+      final right = rights[piece];
+      if (right <= left) continue;
+      final shift = x - left;
+      if (shift.abs() > _still) moves.addAll([left, right, shift]);
+      x += right - left;
+    }
+    if (moves.isEmpty) return null;
+    return Float64List.fromList(moves);
+  }
 
   /// The boxes of [script] that order their text with controls of their
   /// own and stand whole on the line from [start] to [end], four offsets
