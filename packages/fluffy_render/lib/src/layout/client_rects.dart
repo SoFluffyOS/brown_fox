@@ -420,7 +420,7 @@ final class ClientRects {
       } else if (_arena.isElement(child)) {
         final style = engine.style(child);
         final placedOff = style.isDisplayNone || style.isOutOfFlow;
-        if (!placedOff) {
+        if (!placedOff && !_drawsNothingInline(child, style)) {
           if (engine.classify(child) != FlowKind.block) return null;
           if (firstBlock == DocumentArena.noNode) firstBlock = child;
           lastBlock = child;
@@ -477,6 +477,28 @@ final class ClientRects {
       ];
     }
     return null;
+  }
+
+  /// Whether [node], an element in a line, is an inline that holds
+  /// nothing and takes no room across: an empty `<i>` an icon font draws
+  /// in a `::before` it does not have, which makes no line of its own
+  /// beside the blocks of the inline around it, in Chrome as here.
+  bool _drawsNothingInline(int node, ComputedStyle style) {
+    if (style.display != Kw.inline) return false;
+    if (engine.measureReplaced(node, style) != null) return false;
+    final metrics = BoxMetrics(style, 0, engine.units);
+    if (metrics.extraWidth != 0 || metrics.marginWidth != 0) return false;
+    for (final child in _withGenerated(node)) {
+      if (_arena.tagAtom[child] == Atoms.text) {
+        if (_arena.textOf(child).trim().isNotEmpty) return false;
+        continue;
+      }
+      if (!_arena.isElement(child)) continue;
+      final inner = engine.style(child);
+      if (inner.isDisplayNone || inner.isOutOfFlow) continue;
+      if (!_drawsNothingInline(child, inner)) return false;
+    }
+    return true;
   }
 
   /// The room the edge of [node] on its [start] side takes on its line.
