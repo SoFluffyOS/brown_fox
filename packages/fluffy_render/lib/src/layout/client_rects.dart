@@ -145,6 +145,7 @@ final class ClientRects {
       if (_alignedInline(node) case final rect?) return [rect];
       if (_emptyInline(node) case final rect?) return [rect];
       if (_aroundBlocks(node) case final rects?) return rects;
+      if (_emptyInLine(node) case final rect?) return [rect];
     }
     return [engine.borderBoxInDocument(node)];
   }
@@ -309,6 +310,79 @@ final class ClientRects {
       0,
       0,
     );
+  }
+
+  /// The box of the inline [node] that holds nothing in a line, beside a
+  /// float it holds or among spaces: as in Chrome, empty where the text
+  /// after it starts and as tall as that text; `null` when no text in the
+  /// same line follows.
+  ui.Rect? _emptyInLine(int node) {
+    if (!_holdsNothing(node) || _isAtomic(node)) return null;
+    final (text, at) = _textAfter(node);
+    if (text == DocumentArena.noNode) return null;
+    final rects = textRects(text, at, at + 1);
+    if (rects.isEmpty) return null;
+    final first = rects.first;
+    return ui.Rect.fromLTWH(first.left, first.top, 0, first.height);
+  }
+
+  /// Whether the line layout of the block [node] stands in placed it as
+  /// one atomic box, as a form control or an `<svg>` is, whose own box is
+  /// its rect however little it holds.
+  bool _isAtomic(int node) {
+    var block = _arena.flatParent(node);
+    while (block != DocumentArena.noNode &&
+        _arena.isElement(block) &&
+        engine.style(block).display == Kw.inline) {
+      block = _arena.flatParent(block);
+    }
+    if (block == DocumentArena.noNode) return false;
+    final runs = engine.store.runs[block];
+    if (runs == null) return false;
+    return runs.any((run) => run.atomicAt.containsKey(node));
+  }
+
+  /// The first text after [node] in the flow it stands in that shows a
+  /// character, and that character's offset; [DocumentArena.noNode] when a
+  /// block or the end of the inline formatting context comes first.
+  (int, int) _textAfter(int node) {
+    (int, int)? inside(int cursor) {
+      if (_arena.tagAtom[cursor] == Atoms.text) {
+        final data = _arena.textOf(cursor);
+        for (var at = 0; at < data.length; at++) {
+          final unit = data.codeUnitAt(at);
+          final blank = unit == 0x20 || unit == 0x0A || unit == 0x09;
+          if (!blank) return (cursor, at);
+        }
+        return null;
+      }
+      if (!_arena.isElement(cursor)) return null;
+      final style = engine.style(cursor);
+      if (style.isDisplayNone || style.isFloat || style.isOutOfFlow) {
+        return null;
+      }
+      if (style.display != Kw.inline) return (DocumentArena.noNode, 0);
+      var child = _arena.flatFirstChild(cursor);
+      while (child != DocumentArena.noNode) {
+        if (inside(child) case final found?) return found;
+        child = _arena.flatNextSibling(child);
+      }
+      return null;
+    }
+
+    var cursor = node;
+    while (cursor != DocumentArena.noNode) {
+      var next = _arena.flatNextSibling(cursor);
+      while (next != DocumentArena.noNode) {
+        if (inside(next) case final found?) return found;
+        next = _arena.flatNextSibling(next);
+      }
+      final parent = _arena.flatParent(cursor);
+      if (parent == DocumentArena.noNode || !_arena.isElement(parent)) break;
+      if (engine.style(parent).display != Kw.inline) break;
+      cursor = parent;
+    }
+    return (DocumentArena.noNode, 0);
   }
 
   /// [x] moved off the floats before [node] among the children of [block]
