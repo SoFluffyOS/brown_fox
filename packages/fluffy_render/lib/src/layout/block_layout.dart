@@ -258,7 +258,10 @@ final class BlockLayouter {
       definiteHeight,
       insetWidth,
     );
-    if (replaced != null && forcedWidth == null) {
+    // A width attribute is a width of its own that min-height and
+    // max-height do not reach through the ratio.
+    final widthGiven = replaced != null && _hintsSize(node, Atoms.width, style);
+    if (replaced != null && forcedWidth == null && !widthGiven) {
       borderBoxWidth = _ratioClamped(
         style,
         replaced,
@@ -368,8 +371,13 @@ final class BlockLayouter {
     final flows = replaced == null && !isFlex && !isTable && !isGrid;
     _forgetRuns(node, keep: flows);
     if (replaced != null) {
-      // A replaced box keeps its proportions when CSS changes only its width.
-      contentHeight = switch (replaced.ratio && replaced.width > 0) {
+      // A replaced box keeps its proportions when CSS changes only its
+      // width, unless a height attribute gives it a height of its own, as a
+      // presentational hint does in Chrome.
+      final heightGiven = _hintsSize(node, Atoms.height, style);
+      contentHeight = switch (replaced.ratio &&
+          replaced.width > 0 &&
+          !heightGiven) {
         true => contentWidth * replaced.height / replaced.width,
         false => replaced.height,
       };
@@ -1861,7 +1869,13 @@ final class BlockLayouter {
           return math.max(0.0, containingWidth - metrics.marginWidth);
         }
       }
-      if (replaced.ratio && definiteHeight != null && replaced.height > 0) {
+      // A width attribute is a width of its own, as a presentational
+      // hint: a CSS height leaves it as it is, as in Chrome.
+      final widthGiven = _hintsSize(node, Atoms.width, style);
+      if (replaced.ratio &&
+          definiteHeight != null &&
+          replaced.height > 0 &&
+          !widthGiven) {
         return definiteHeight * replaced.width / replaced.height + extra;
       }
       if (engine.replaced.fillsContainer(engine.arena, node)) {
@@ -1885,6 +1899,29 @@ final class BlockLayouter {
       return math.min(math.max(minimum, available - grown), maximum) + grown;
     }
     return math.max(0.0, containingWidth - metrics.marginWidth);
+  }
+
+  /// Whether the [attribute] (width or height) of the image [node], or of
+  /// the source it shows, gives it that side as a presentational hint does,
+  /// which a CSS size on the other side leaves as it is, as in Chrome, and
+  /// a CSS size on that side overrides. The
+  /// size attributes of an svg or a frame give its own size and ratio
+  /// instead.
+  bool _hintsSize(int node, int attribute, ComputedStyle style) {
+    final arena = engine.arena;
+    if (arena.tagAtom[node] != Atoms.img) return false;
+    // Any size CSS gives that side overrides the hint.
+    final property = switch (attribute == Atoms.width) {
+      true => Prop.width,
+      false => Prop.height,
+    };
+    if (!style.isAuto(property)) return false;
+    return BrokenAlt.givesSize(
+      arena,
+      engine.sizedBy(node),
+      attribute,
+      style: style,
+    );
   }
 
   /// Whether [node] is as wide as its content when its width is auto,
