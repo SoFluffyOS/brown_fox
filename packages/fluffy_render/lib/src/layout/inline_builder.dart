@@ -2383,12 +2383,14 @@ final class InlineBuilder {
       final fillsEm =
           advance == style.fontSize && UprightText.fillsEm(codePoint);
       var end = index + length;
+      final hangul = UprightText.isHangulSyllable(codePoint);
       if (fillsEm) {
         while (end < text.length) {
           final (next, nextLength) = ParagraphScript.codePointAt(text, end);
           final alike =
               UprightText.fillsEm(next) &&
               !UprightText.invisible(next) &&
+              UprightText.isHangulSyllable(next) == hangul &&
               upright.advance(style, next) == advance;
           if (!alike) break;
           end += nextLength;
@@ -2399,6 +2401,11 @@ final class InlineBuilder {
         UprightStretch(_length, _length + piece.length, style, advance, piece),
       );
       switch (fillsEm) {
+        case true when hangul:
+          script
+            ..pushHangul(style)
+            ..addText(piece)
+            ..pop();
         case true:
           script
             ..pushUpright(style)

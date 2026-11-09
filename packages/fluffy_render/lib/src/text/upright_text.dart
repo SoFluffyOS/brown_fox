@@ -64,6 +64,11 @@ abstract final class UprightText {
   static bool fillsEm(int codePoint) =>
       codePoint >= 0x1100 && uprightByDefault(codePoint) && !_narrow(codePoint);
 
+  /// Whether [codePoint] is a Hangul syllable, which a font may advance
+  /// less than an em across the line, though an em down it.
+  static bool isHangulSyllable(int codePoint) =>
+      codePoint >= 0xAC00 && codePoint <= 0xD7A3;
+
   /// Upright characters of no CJK width, which advance as their font's
   /// vertical metrics say.
   static bool _narrow(int codePoint) =>

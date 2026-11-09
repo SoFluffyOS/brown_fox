@@ -142,6 +142,7 @@ final class ParagraphScript {
   static const int _pushSmallCaps = 6;
   static const int _pushUpright = 7;
   static const int _pushRoom = 8;
+  static const int _pushHangul = 9;
 
   static final ui.TextStyle _undecorated = ui.TextStyle(
     decoration: ui.TextDecoration.none,
@@ -452,7 +453,7 @@ final class ParagraphScript {
           open.add((arg, false));
         case _pushRoom when arg is _Room:
           open.add((arg.style, false));
-        case _pushSmallCaps || _pushUndecorated || _pushUpright:
+        case _pushSmallCaps || _pushUndecorated || _pushUpright || _pushHangul:
           if (open.isNotEmpty) open.add((open.last.$1, false));
         case _pop:
           if (open.isNotEmpty) open.removeLast();
@@ -528,7 +529,7 @@ final class ParagraphScript {
           ));
         case _pushUndecorated:
           open.add((open.lastOrNull?.$1 ?? blockStyle, none));
-        case _pushSmallCaps || _pushUpright:
+        case _pushSmallCaps || _pushUpright || _pushHangul:
           if (open.lastOrNull case final last?) open.add(last);
         case _pop:
           if (open.isNotEmpty) open.removeLast();
@@ -603,6 +604,11 @@ final class ParagraphScript {
   /// unseen, as they advance down the line as far as across it. The glyphs
   /// are drawn afterwards, as [uprights] lists them.
   void pushUpright(ComputedStyle style) => _pushOf(_pushUpright, style, 0x0B1D);
+
+  /// Pushes the style of Hangul syllables set upright in vertical lines:
+  /// [style] unseen, spaced so each advances an em, as it does down the
+  /// line, however far it advances across.
+  void pushHangul(ComputedStyle style) => _pushOf(_pushHangul, style, 0x0B1E);
 
   /// The stretches of upright glyphs, in paragraph order, each a run of
   /// glyphs in one style that advance alike down the line.
@@ -857,7 +863,7 @@ final class ParagraphScript {
       switch (_ops[at]) {
         case _push || _pushPlain || _pushUndecorated:
           open.add(at);
-        case _pushSmallCaps || _pushUpright || _pushRoom:
+        case _pushSmallCaps || _pushUpright || _pushHangul || _pushRoom:
           open.add(at);
         case _pop:
           if (open.isNotEmpty) open.removeLast();
@@ -1276,7 +1282,11 @@ final class ParagraphScript {
       switch (_ops[index]) {
         case _push || _pushPlain when arg is ComputedStyle:
           open.add(arg);
-        case _pushSmallCaps || _pushUndecorated || _pushUpright || _pushRoom:
+        case _pushSmallCaps ||
+            _pushUndecorated ||
+            _pushUpright ||
+            _pushHangul ||
+            _pushRoom:
           open.add(null);
         case _pop:
           if (open.isNotEmpty) open.removeLast();
@@ -1490,7 +1500,11 @@ final class ParagraphScript {
       switch (_ops[index]) {
         case _push || _pushPlain when arg is ComputedStyle:
           visitor.push(arg);
-        case _pushSmallCaps || _pushUndecorated || _pushUpright || _pushRoom:
+        case _pushSmallCaps ||
+            _pushUndecorated ||
+            _pushUpright ||
+            _pushHangul ||
+            _pushRoom:
           visitor.push(null);
         case _pop:
           visitor.pop();
@@ -1528,7 +1542,7 @@ final class ParagraphScript {
       spacesGlyphs = true;
     }
     switch (op) {
-      case _push || _pushPlain || _pushSmallCaps || _pushUpright
+      case _push || _pushPlain || _pushSmallCaps || _pushUpright || _pushHangul
           when arg is ComputedStyle:
         _fontStyles.add(arg);
       case _pushRoom when arg is _Room:
@@ -1542,7 +1556,7 @@ final class ParagraphScript {
       switch (op) {
         case _push || _pushPlain || _pushUndecorated:
           _openOps.add(_ops.length);
-        case _pushSmallCaps || _pushUpright || _pushRoom:
+        case _pushSmallCaps || _pushUpright || _pushHangul || _pushRoom:
           _openOps.add(_ops.length);
         case _pop:
           if (_openOps.isNotEmpty) _openOps.removeLast();
@@ -1941,6 +1955,7 @@ final class ParagraphScript {
             _pushPlain ||
             _pushUndecorated ||
             _pushUpright ||
+            _pushHangul ||
             _pushRoom:
           tint?.enter(_ops[index], arg);
           _open(builder, open, _ops[index], arg);
@@ -2107,6 +2122,9 @@ final class ParagraphScript {
       case _pushUpright when arg is ComputedStyle:
         open.add(null);
         builder.pushStyle(_styles.upright.room(arg));
+      case _pushHangul when arg is ComputedStyle:
+        open.add(null);
+        builder.pushStyle(_styles.upright.hangulRoom(arg));
       case _pushRoom when arg is _Room:
         open.add(null);
         builder.pushStyle(

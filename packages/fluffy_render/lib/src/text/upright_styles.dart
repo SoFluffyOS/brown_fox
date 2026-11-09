@@ -15,6 +15,7 @@ final class UprightStyles {
   final TextStyleBuilder _builder;
 
   final Map<ComputedStyle, ui.TextStyle> _room = HashMap.identity();
+  final Map<ComputedStyle, ui.TextStyle> _hangulRoom = HashMap.identity();
   final Map<ComputedStyle, ui.TextStyle> _glyphs = HashMap.identity();
   final Map<String, bool> _cjkFamilies = {};
 
@@ -25,6 +26,7 @@ final class UprightStyles {
   /// Forgets what was worked out, when fonts changed.
   void clear() {
     _room.clear();
+    _hangulRoom.clear();
     _glyphs.clear();
     _cjkFamilies.clear();
   }
@@ -36,6 +38,27 @@ final class UprightStyles {
     unseen: true,
     decorated: false,
   );
+
+  /// The style of upright Hangul syllables in [style] in the paragraph:
+  /// unseen, and drawn at the size that advances each an em, as down the
+  /// line. A Korean font advances its syllables alike across the line, but
+  /// often less than an em: Noto Sans CJK sets them 0.92em apart across and
+  /// an em apart down, as Chrome stacks them. Text in the lines has no
+  /// height of its own, so the size moves nothing else.
+  ui.TextStyle hangulRoom(ComputedStyle style) =>
+      _hangulRoom[style] ??= _builder.textStyle(
+        style,
+        inLine: true,
+        unseen: true,
+        decorated: false,
+        scale: _hangulScale(style),
+      );
+
+  double _hangulScale(ComputedStyle style) {
+    final across = _builder.textWidth(style, '가') - style.letterSpacing;
+    if (across <= 0) return 1;
+    return style.fontSize / across;
+  }
 
   /// The style upright glyphs in [style] are drawn with: their vertical
   /// forms, with no letter spacing.
