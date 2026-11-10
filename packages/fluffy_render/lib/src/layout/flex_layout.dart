@@ -1211,6 +1211,12 @@ final class FlexLayouter {
       item.baseline = engine.store.baseline[node];
       return;
     }
+    // Down a column whose height is indefinite, the height flexing gives an
+    // item without one of its own is no basis for a percentage inside it,
+    // which counts as auto (css-flexbox 9.8), as in Chrome.
+    final indefinite = percentBase == null && !_ownHeight(style);
+    final withoutPercents = engine.block.heightWithoutPercents;
+    final added = indefinite && withoutPercents.add(node);
     final resized = engine.block.resizeHeight(
       node,
       contentWidth,
@@ -1228,9 +1234,16 @@ final class FlexLayouter {
         bfcRoot: true,
       );
     }
+    if (added) withoutPercents.remove(node);
     item.cross = engine.width(node);
     item.baseline = engine.store.baseline[node];
   }
+
+  /// Whether [style] gives a box a height of its own that needs no
+  /// containing block.
+  static bool _ownHeight(ComputedStyle style) =>
+      style.kindOf(Prop.height) == ValueKind.length &&
+      style.percentOf(Prop.height) == 0;
 
   bool _stretchesAcross(_Item item, ComputedStyle containerStyle) =>
       _align(item, containerStyle) == Kw.stretch &&

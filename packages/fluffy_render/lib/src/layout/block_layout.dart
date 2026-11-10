@@ -435,6 +435,8 @@ final class BlockLayouter {
         null => _heightRange(style, containingHeight, extraHeight, borderBox),
         _ => (null, null),
       };
+      // A height given that percentages do not resolve against sizes the
+      // flex container but gives its items no basis for theirs.
       contentHeight = engine.flex.layout(
         node,
         contentWidth,
@@ -442,6 +444,7 @@ final class BlockLayouter {
         metrics,
         minHeight: minimumHeight,
         maxHeight: maximumHeight,
+        heightIsClamped: heightWithoutPercents.contains(node),
       );
       flexReadsHeight = engine.flex.readsOwnHeight;
       flexNatural = engine.flex.naturalHeight;
