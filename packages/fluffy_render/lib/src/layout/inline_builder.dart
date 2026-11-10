@@ -963,11 +963,11 @@ final class InlineBuilder {
   /// a line's end once more of the scope follows it; -1 for none.
   var _keptAfter = -1;
 
-  /// Keeps the line from ending at [_keptAfter] now that the scope goes on.
   /// Whether the last thing written is the start edge of a box, nothing of
   /// what it holds yet.
   var _afterStartEdge = false;
 
+  /// Keeps the line from ending at [_keptAfter] now that the scope goes on.
   void _keepPendingBreak() {
     _afterStartEdge = false;
     if (_keptAfter < 0) return;
