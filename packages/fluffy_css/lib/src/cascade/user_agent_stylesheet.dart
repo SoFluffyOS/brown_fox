@@ -136,4 +136,5 @@ a:any-link:focus-visible { outline-offset: 1px; }
 /// text settings from their surroundings.
 const String quirksCss = '''
 table { font-weight: initial; font-style: initial; font-size: initial; line-height: initial; white-space: initial; text-align: initial; }
+form { margin-bottom: 1em; }
 ''';
