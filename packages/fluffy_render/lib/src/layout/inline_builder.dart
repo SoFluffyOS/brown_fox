@@ -975,19 +975,25 @@ final class InlineBuilder {
       ..gluesBoxes = true;
   }
 
-  /// Notes the atomic box about to be written at [_length] in a scope
-  /// that does not wrap: no line ends before it after the scope's start.
-  void _keepAroundAtomic() {
+  /// Notes the atomic box of [style] about to be written at [_length] in a
+  /// scope that does not wrap: no line ends before it after the scope's
+  /// start, unless the box it stands in wraps again, as a span set back to
+  /// `white-space: normal` inside the scope does.
+  void _keepAroundAtomic(ComputedStyle style) {
     _keepPendingBreak();
-    if (_noWrapScope == DocumentArena.noNode) return;
+    if (!_keepsBreaks(style)) return;
     if (_length > _noWrapStart) _keepBreakAt(_length);
   }
 
-  /// After an atomic box in a scope that does not wrap, the line may not end
-  /// there once the scope goes on.
-  void _keepAfterAtomic() {
-    if (_noWrapScope != DocumentArena.noNode) _keptAfter = _length;
+  /// After an atomic box of [style] in a scope that does not wrap, the line
+  /// may not end there once the scope goes on.
+  void _keepAfterAtomic(ComputedStyle style) {
+    if (_keepsBreaks(style)) _keptAfter = _length;
   }
+
+  /// Whether an atomic box of [style] stands in text that does not wrap.
+  bool _keepsBreaks(ComputedStyle style) =>
+      _noWrapScope != DocumentArena.noNode && _needsNbsp(style.whiteSpace);
 
   /// The mark of the way [reading] reads: 1 from the right, else from the
   /// left.
@@ -1401,7 +1407,7 @@ final class InlineBuilder {
       return;
     }
     _flushPending();
-    _keepAroundAtomic();
+    _keepAroundAtomic(style);
     if (glued) _glueBefore(node);
     if (!glued && !inlineBox) _markBeforeBox();
     final store = engine.store;
@@ -1448,7 +1454,7 @@ final class InlineBuilder {
         placeholders.add(node);
         _length++;
         _markContent();
-        _keepAfterAtomic();
+        _keepAfterAtomic(style);
         return;
     }
     final boxWidth =
@@ -1504,7 +1510,7 @@ final class InlineBuilder {
     (_atomicAt ??= {})[node] = _length;
     _length++;
     _markContent();
-    _keepAfterAtomic();
+    _keepAfterAtomic(style);
   }
 
   /// Whether [node] is a `::before` or `::after` showing a picture: an
