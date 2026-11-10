@@ -1617,6 +1617,7 @@ final class ParagraphScript {
   static int _glyphsHash(ComputedStyle style) => Object.hash(
     style.rawAtom(Prop.fontFeatureSettings),
     style.rawAtom(Prop.fontVariantAlternates),
+    style.rawAtom(Prop.fontVariantNumeric),
     style.rawAtom(Prop.fontVariationSettings),
     style.keywordOf(Prop.fontOpticalSizing),
   );
@@ -1626,6 +1627,8 @@ final class ParagraphScript {
           b.rawAtom(Prop.fontFeatureSettings) &&
       a.rawAtom(Prop.fontVariantAlternates) ==
           b.rawAtom(Prop.fontVariantAlternates) &&
+      a.rawAtom(Prop.fontVariantNumeric) ==
+          b.rawAtom(Prop.fontVariantNumeric) &&
       a.rawAtom(Prop.fontVariationSettings) ==
           b.rawAtom(Prop.fontVariationSettings) &&
       a.keywordOf(Prop.fontOpticalSizing) ==

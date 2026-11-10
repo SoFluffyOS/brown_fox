@@ -530,7 +530,11 @@ abstract final class Prop {
   static const int scrollMarginBottom = 251;
   static const int scrollMarginLeft = 252;
 
-  static const int count = 253;
+  /// The figures text asks for, kept as written: `normal`, or keywords
+  /// such as `tabular-nums` that turn on OpenType features.
+  static const int fontVariantNumeric = 253;
+
+  static const int count = 254;
 }
 
 abstract final class PropertyTable {
@@ -2839,6 +2843,14 @@ abstract final class PropertyTable {
       inherited: false,
       affectsLayout: false,
       initial: CssValue.px(0),
+      keywords: null,
+    ),
+    PropertyInfo(
+      'font-variant-numeric',
+      Grammar.raw,
+      inherited: true,
+      affectsLayout: true,
+      initial: CssValue.normal,
       keywords: null,
     ),
   ];

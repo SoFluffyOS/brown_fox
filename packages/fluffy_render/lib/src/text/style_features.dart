@@ -3,9 +3,10 @@ import 'dart:ui' as ui;
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 
-/// The OpenType features a style turns on or off: `font-variant-alternates`
-/// through the numbers the page's `@font-feature-values` rules give its
-/// names, then `font-feature-settings`, which wins, as Chrome applies them.
+/// The OpenType features a style turns on or off: `font-variant-numeric`
+/// by its keywords, `font-variant-alternates` through the numbers the
+/// page's `@font-feature-values` rules give its names, then
+/// `font-feature-settings`, which wins, as Chrome applies them.
 final class StyleFeatures {
   StyleFeatures(this.atoms);
 
@@ -17,18 +18,19 @@ final class StyleFeatures {
 
   static Map<String, Map<String, List<int>>> _none() => const {};
 
-  final Map<(int, int, int), List<ui.FontFeature>?> _cache = {};
+  final Map<(int, int, int, int), List<ui.FontFeature>?> _cache = {};
 
   /// The features of [style], or `null` when it asks for none.
   List<ui.FontFeature>? of(ComputedStyle style) {
     final settings = style.rawAtom(Prop.fontFeatureSettings);
     final alternates = style.rawAtom(Prop.fontVariantAlternates);
-    if (settings < 0 && alternates < 0) return null;
-    final key = (settings, alternates, style.fontFamilyAtom);
+    final numeric = style.rawAtom(Prop.fontVariantNumeric);
+    if (settings < 0 && alternates < 0 && numeric < 0) return null;
+    final key = (settings, alternates, numeric, style.fontFamilyAtom);
     if (_cache.length > 256) _cache.clear();
     return _cache.putIfAbsent(
       key,
-      () => _features(settings, alternates, style.fontFamilyAtom),
+      () => _features(settings, alternates, numeric, style.fontFamilyAtom),
     );
   }
 
@@ -41,8 +43,18 @@ final class StyleFeatures {
   );
   static final RegExp _setting = RegExp(r'''^"(.{4})"(?:\s+(-?\d+))?$''');
 
-  List<ui.FontFeature>? _features(int settings, int alternates, int family) {
+  List<ui.FontFeature>? _features(
+    int settings,
+    int alternates,
+    int numeric,
+    int family,
+  ) {
     final features = <String, int>{};
+    if (numeric >= 0) {
+      for (final word in atoms.resolve(numeric).toLowerCase().split(' ')) {
+        if (_numericFeatures[word.trim()] case final tag?) features[tag] = 1;
+      }
+    }
     if (alternates >= 0) {
       _alternates(atoms.resolve(alternates), family, features);
     }
@@ -60,6 +72,18 @@ final class StyleFeatures {
         ui.FontFeature(tag, value),
     ];
   }
+
+  /// The feature each keyword of `font-variant-numeric` turns on.
+  static const Map<String, String> _numericFeatures = {
+    'lining-nums': 'lnum',
+    'oldstyle-nums': 'onum',
+    'proportional-nums': 'pnum',
+    'tabular-nums': 'tnum',
+    'diagonal-fractions': 'frac',
+    'stacked-fractions': 'afrc',
+    'ordinal': 'ordn',
+    'slashed-zero': 'zero',
+  };
 
   /// The features `font-variant-alternates` [text] names for the first
   /// family of [family] the page's rules give numbers.
