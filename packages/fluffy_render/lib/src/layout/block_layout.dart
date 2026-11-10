@@ -362,10 +362,12 @@ final class BlockLayouter {
             style.percentOf(Prop.minHeight) != 0);
     final collapseTop =
         canCollapse && metrics.borderTop + metrics.paddingTop == 0;
+    // A min-height lets the last child's bottom margin through as long as
+    // it does not make the box taller than what it holds (see
+    // bottomCollapses below).
     final collapseBottom =
         canCollapse &&
         heightIsAuto &&
-        !minHeightSet &&
         metrics.borderBottom + metrics.paddingBottom == 0;
 
     var contentHeight = 0.0;
@@ -594,6 +596,12 @@ final class BlockLayouter {
         store.flowHeight[node],
       );
     }
+    // A min-height that makes the box taller than what it holds takes the
+    // place of the margin its last child would collapse through it, which
+    // no longer escapes and is dropped, as Chrome lays it out.
+    final bottomCollapses =
+        collapseBottom &&
+        !(minHeightSet && finalContentHeight > contentHeight + 0.001);
     if (definiteHeight == null && _fillsView(node, style)) {
       // The margins its children's collapse through it count as its own.
       final margins =
@@ -601,7 +609,7 @@ final class BlockLayouter {
             true => math.max(metrics.marginTop, topEscape),
             false => metrics.marginTop,
           } +
-          switch (collapseBottom) {
+          switch (bottomCollapses) {
             true => math.max(metrics.marginBottom, bottomEscape),
             false => metrics.marginBottom,
           };
@@ -698,7 +706,7 @@ final class BlockLayouter {
       true => _collapsed(metrics.marginTop, topEscape, topEscapeNegative),
       false => (metrics.marginTop, math.min(metrics.marginTop, 0.0)),
     };
-    final (effectiveBottom, negativeBottom) = switch (collapseBottom) {
+    final (effectiveBottom, negativeBottom) = switch (bottomCollapses) {
       true => _collapsed(
         metrics.marginBottom,
         bottomEscape,
@@ -715,7 +723,7 @@ final class BlockLayouter {
         metrics.borderBottom + metrics.paddingBottom == 0;
     final throughEmpty =
         collapseTop &&
-        (collapseBottom || zeroHeight) &&
+        (bottomCollapses || zeroHeight) &&
         empty &&
         finalContentHeight == 0;
 
