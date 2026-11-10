@@ -534,7 +534,12 @@ abstract final class Prop {
   /// such as `tabular-nums` that turn on OpenType features.
   static const int fontVariantNumeric = 253;
 
-  static const int count = 254;
+  /// The ligatures text asks for, kept as written: `normal`, `none`, or
+  /// keywords such as `no-common-ligatures` that turn OpenType features on
+  /// or off.
+  static const int fontVariantLigatures = 254;
+
+  static const int count = 255;
 }
 
 abstract final class PropertyTable {
@@ -2847,6 +2852,14 @@ abstract final class PropertyTable {
     ),
     PropertyInfo(
       'font-variant-numeric',
+      Grammar.raw,
+      inherited: true,
+      affectsLayout: true,
+      initial: CssValue.normal,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'font-variant-ligatures',
       Grammar.raw,
       inherited: true,
       affectsLayout: true,

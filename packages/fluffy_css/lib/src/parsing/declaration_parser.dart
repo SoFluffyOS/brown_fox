@@ -500,8 +500,13 @@ final class DeclarationParser {
         'font-family',
         'font-variant-caps',
         'font-variant-numeric',
+        'font-variant-ligatures',
       ]),
-      'font-variant' => ids(['font-variant-caps', 'font-variant-numeric']),
+      'font-variant' => ids([
+        'font-variant-caps',
+        'font-variant-numeric',
+        'font-variant-ligatures',
+      ]),
       _ => const [],
     };
   }
@@ -2602,14 +2607,17 @@ final class DeclarationParser {
         }),
       ),
       (prop: Prop.fontVariantNumeric, value: CssValue.normal),
+      (prop: Prop.fontVariantLigatures, value: CssValue.normal),
     ];
   }
 
-  /// The caps and the numeric parts of `font-variant` are kept; ligatures
-  /// and the like do not change the layout this engine produces.
+  /// The caps, the numeric and the ligature parts of `font-variant` are
+  /// kept; `none` turns the ligatures off. East Asian forms and the like
+  /// do not change the layout this engine produces.
   List<LonghandValue> _fontVariant(List<String> tokens) {
     var caps = Kw.normal;
     final numeric = <String>[];
+    final ligatures = <String>[];
     for (final token in tokens) {
       final lower = token.toLowerCase();
       caps = switch (lower) {
@@ -2618,16 +2626,35 @@ final class DeclarationParser {
         _ => caps,
       };
       if (_numericWords.contains(lower)) numeric.add(lower);
+      if (_ligatureWords.contains(lower)) ligatures.add(lower);
     }
     final numbers = switch (numeric.isEmpty) {
       true => null,
       false => _longhand(Prop.fontVariantNumeric, numeric.join(' ')),
     };
+    final joined = switch (ligatures.isEmpty) {
+      true => null,
+      false => _longhand(Prop.fontVariantLigatures, ligatures.join(' ')),
+    };
     return [
       (prop: Prop.fontVariantCaps, value: CssValue.keyword(caps)),
       (prop: Prop.fontVariantNumeric, value: numbers ?? CssValue.normal),
+      (prop: Prop.fontVariantLigatures, value: joined ?? CssValue.normal),
     ];
   }
+
+  /// The keywords of `font-variant` that are `font-variant-ligatures`'s.
+  static const Set<String> _ligatureWords = {
+    'none',
+    'common-ligatures',
+    'no-common-ligatures',
+    'discretionary-ligatures',
+    'no-discretionary-ligatures',
+    'historical-ligatures',
+    'no-historical-ligatures',
+    'contextual',
+    'no-contextual',
+  };
 
   /// The keywords of `font-variant` that are `font-variant-numeric`'s.
   static const Set<String> _numericWords = {

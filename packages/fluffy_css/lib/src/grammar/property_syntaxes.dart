@@ -115,6 +115,11 @@ const Map<String, String> propertySyntaxes = {
       '[ text | emoji | unicode ] || historical-forms || stylistic( <ident> ) || styleset( <ident># ) || '
       'character-variant( <ident># ) || swash( <ident> ) || '
       'ornaments( <ident> ) || annotation( <ident> ) ]',
+  'font-variant-ligatures':
+      'normal | none | [ [ common-ligatures | no-common-ligatures ] || '
+      '[ discretionary-ligatures | no-discretionary-ligatures ] || '
+      '[ historical-ligatures | no-historical-ligatures ] || '
+      '[ contextual | no-contextual ] ]',
   'font-variant-numeric':
       'normal | [ [ lining-nums | oldstyle-nums ] || '
       '[ proportional-nums | tabular-nums ] || '

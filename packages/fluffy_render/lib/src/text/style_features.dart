@@ -3,8 +3,8 @@ import 'dart:ui' as ui;
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 
-/// The OpenType features a style turns on or off: `font-variant-numeric`
-/// by its keywords, `font-variant-alternates` through the numbers the
+/// The OpenType features a style turns on or off: `font-variant-ligatures`
+/// and `font-variant-numeric` by their keywords, `font-variant-alternates` through the numbers the
 /// page's `@font-feature-values` rules give its names, then
 /// `font-feature-settings`, which wins, as Chrome applies them.
 final class StyleFeatures {
@@ -18,19 +18,33 @@ final class StyleFeatures {
 
   static Map<String, Map<String, List<int>>> _none() => const {};
 
-  final Map<(int, int, int, int), List<ui.FontFeature>?> _cache = {};
+  final Map<(int, int, int, int, int), List<ui.FontFeature>?> _cache = {};
 
   /// The features of [style], or `null` when it asks for none.
   List<ui.FontFeature>? of(ComputedStyle style) {
     final settings = style.rawAtom(Prop.fontFeatureSettings);
     final alternates = style.rawAtom(Prop.fontVariantAlternates);
     final numeric = style.rawAtom(Prop.fontVariantNumeric);
-    if (settings < 0 && alternates < 0 && numeric < 0) return null;
-    final key = (settings, alternates, numeric, style.fontFamilyAtom);
+    final ligatures = style.rawAtom(Prop.fontVariantLigatures);
+    final none = settings < 0 && alternates < 0 && numeric < 0;
+    if (none && ligatures < 0) return null;
+    final key = (
+      settings,
+      alternates,
+      numeric,
+      ligatures,
+      style.fontFamilyAtom,
+    );
     if (_cache.length > 256) _cache.clear();
     return _cache.putIfAbsent(
       key,
-      () => _features(settings, alternates, numeric, style.fontFamilyAtom),
+      () => _features(
+        settings,
+        alternates,
+        numeric,
+        ligatures,
+        style.fontFamilyAtom,
+      ),
     );
   }
 
@@ -47,9 +61,19 @@ final class StyleFeatures {
     int settings,
     int alternates,
     int numeric,
+    int ligatures,
     int family,
   ) {
     final features = <String, int>{};
+    if (ligatures >= 0) {
+      for (final word in atoms.resolve(ligatures).toLowerCase().split(' ')) {
+        final turned = _ligatureFeatures[word.trim()];
+        if (turned == null) continue;
+        for (final (tag, value) in turned) {
+          features[tag] = value;
+        }
+      }
+    }
     if (numeric >= 0) {
       for (final word in atoms.resolve(numeric).toLowerCase().split(' ')) {
         if (_numericFeatures[word.trim()] case final tag?) features[tag] = 1;
@@ -72,6 +96,19 @@ final class StyleFeatures {
         ui.FontFeature(tag, value),
     ];
   }
+
+  /// The features each keyword of `font-variant-ligatures` turns on or off.
+  static const Map<String, List<(String, int)>> _ligatureFeatures = {
+    'none': [('liga', 0), ('clig', 0), ('dlig', 0), ('hlig', 0), ('calt', 0)],
+    'common-ligatures': [('liga', 1), ('clig', 1)],
+    'no-common-ligatures': [('liga', 0), ('clig', 0)],
+    'discretionary-ligatures': [('dlig', 1)],
+    'no-discretionary-ligatures': [('dlig', 0)],
+    'historical-ligatures': [('hlig', 1)],
+    'no-historical-ligatures': [('hlig', 0)],
+    'contextual': [('calt', 1)],
+    'no-contextual': [('calt', 0)],
+  };
 
   /// The feature each keyword of `font-variant-numeric` turns on.
   static const Map<String, String> _numericFeatures = {
