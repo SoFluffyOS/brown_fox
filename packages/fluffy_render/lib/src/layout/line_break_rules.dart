@@ -189,12 +189,19 @@ abstract final class LineBreakRules {
         };
     final wordInitialHyphen =
         unit == 0x2D && previous == 0x20 && _isAsciiLetter(next);
-    if (wrapsBeforeBracket || wordInitialHyphen) return _zeroWidthSpace;
+    // A closing bracket and an opening one after it, as two references
+    // in `[21][31]`.
+    final betweenBrackets =
+        (unit == 0x29 || unit == 0x5D || unit == 0x7D) &&
+        (next == 0x28 || next == 0x5B || next == 0x7B);
+    if (wrapsBeforeBracket || wordInitialHyphen || betweenBrackets) {
+      return _zeroWidthSpace;
+    }
     return 0;
   }
 
   /// The characters a mark of [markAfter] may follow or come before.
-  static final RegExp _mayPair = RegExp(r'[/!}|\\$&*=#~"\-]');
+  static final RegExp _mayPair = RegExp(r'[/!}|\\$&*=#~"\-)\]]');
 
   /// [text] with the marks of [markAfter] between its characters.
   static String markPairs(String text) {
