@@ -240,13 +240,15 @@ abstract final class LineBreakRules {
   }
 
   /// Whether [keepWhole] writes a word joiner after [unit], before [next]
-  /// (-1 at the end).
+  /// (-1 at the end). A no-break space holds the text before it, but not a
+  /// vertical bar or a hyphen, after which a line may still break before
+  /// it (UAX #14 LB12a), so these keep their joiner.
   static bool joinsAfter(int unit, int next) =>
       unit < 0x80 &&
       unit != 0x20 &&
       !_holds(unit) &&
       next > 0x20 &&
-      next != 0xA0;
+      (next != 0xA0 || unit == 0x7C || unit == 0x2D);
 
   /// How many word joiners [keepWhole] writes in [text] before offset [end].
   static int wholeBefore(String text, int end) {
