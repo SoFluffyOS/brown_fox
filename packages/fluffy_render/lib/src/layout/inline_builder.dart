@@ -965,8 +965,6 @@ final class InlineBuilder {
     script.pop();
   }
 
-  /// The outermost inline box being written whose text does not wrap, and
-  /// where it starts.
   /// Gives the inline box [node] the shift its `position: relative` asks
   /// for, which moves what it holds but not its line: a percentage across
   /// is of the line's width; one down, of a height lines do not know,
@@ -991,6 +989,8 @@ final class InlineBuilder {
     store.offsetY[node] = top ?? -(bottom ?? 0);
   }
 
+  /// The outermost inline box being written whose text does not wrap, and
+  /// where it starts.
   var _noWrapScope = DocumentArena.noNode;
   var _noWrapStart = 0;
 
