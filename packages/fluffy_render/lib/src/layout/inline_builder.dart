@@ -787,13 +787,22 @@ final class InlineBuilder {
         (left <= 0 || script.canRoom(style, left)) &&
         (right <= 0 || script.canRoom(style, right));
     final isolated = glued && isolatedEdges.contains(node);
-    final startsRight = switch ((glued, isolated)) {
-      (true, true) => reads,
-      (true, false) => _flowsFromRight(
-        script.lastReading,
-        _firstReading(node),
-      ),
-      (false, _) => splits,
+    // An edge is neutral room, which bidi sets the way of the text around
+    // it: where that is not the way of the text the box opens with, a mark
+    // of the box's way before it keeps it beside that text, on the side
+    // the text starts from, as Chrome keeps a box's edges with it when the
+    // line wraps between the text around it.
+    final opening = _firstReading(node);
+    final pinsStart =
+        glued &&
+        !isolated &&
+        opening != 0 &&
+        _flowsFromRight(script.lastReading, opening) != (opening > 0);
+    final startsRight = switch ((glued, isolated, pinsStart)) {
+      (true, true, _) => reads,
+      (true, false, true) => opening > 0,
+      (true, false, false) => _flowsFromRight(script.lastReading, opening),
+      (false, _, _) => splits,
     };
     final leading = switch (startsRight) {
       true => right,
@@ -826,6 +835,7 @@ final class InlineBuilder {
         false => _leftToRightIsolate,
       });
     }
+    if (pinsStart && leading > 0) _addControls(_markOf(opening));
     final first = _length;
     if (leading > 0) _edge(leading, style, glued: glued);
     final leadingSpacer = switch (leading > 0) {
@@ -862,19 +872,28 @@ final class InlineBuilder {
     // An empty box keeps its place too, for script reading its rects.
     if (waits) _boxesBeforeSpace.add(boxes.length);
     boxes.add(InlineBoxRange(node, start, end));
-    final endsLeft = switch ((glued, isolated)) {
-      (true, true) => reads,
-      (true, false) => _flowsFromRight(
-        script.lastReading,
-        _readingAfter(node),
-      ),
-      (false, _) => splits,
+    // The end edge is kept beside the text the box closes with the same
+    // way, unless a space waits to hang there.
+    final closing = script.lastReading;
+    final pinsEnd =
+        glued &&
+        !isolated &&
+        !_pendingSpace &&
+        end > start &&
+        closing != 0 &&
+        _flowsFromRight(closing, _readingAfter(node)) != (closing > 0);
+    final endsLeft = switch ((glued, isolated, pinsEnd)) {
+      (true, true, _) => reads,
+      (true, false, true) => closing > 0,
+      (true, false, false) => _flowsFromRight(closing, _readingAfter(node)),
+      (false, _, _) => splits,
     };
     final trailing = switch (endsLeft) {
       true => left,
       false => right,
     };
     if (trailing > 0) _edge(trailing, style, glued: glued, closes: node);
+    if (pinsEnd && trailing > 0) _addControls(_markOf(closing));
     final controlledEdges = bidi != null && !glued && leading + trailing > 0;
     if (controlledEdges) {
       final trailingSpacer = switch (trailing > 0) {
@@ -909,6 +928,15 @@ final class InlineBuilder {
     script.pop();
   }
 
+  /// The mark of the way [reading] reads: 1 from the right, else from the
+  /// left.
+  static String _markOf(int reading) => switch (reading > 0) {
+    true => _rightToLeftMark,
+    false => _leftToRightMark,
+  };
+
+  static const String _leftToRightMark = '\u200E';
+  static const String _rightToLeftMark = '\u200F';
   static const String _leftToRightIsolate = '\u2066';
   static const String _rightToLeftIsolate = '\u2067';
   static const String _popIsolate = '\u2069';
