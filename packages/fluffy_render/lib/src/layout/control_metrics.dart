@@ -160,11 +160,14 @@ final class ControlMetrics {
   /// The content height of a one-line text field: its line height when
   /// that is more than the font size, else the font's own, as Chrome sizes
   /// its editor (a 15px line in 14px text keeps 15, a 14px one takes the
-  /// font's 16).
+  /// font's 16). A field the page gives a height sets its editor on the
+  /// font's own line height, so one whose height falls back to auto, as a
+  /// percentage of a block without one does, is that tall.
   double fieldHeight(ComputedStyle style) {
     final metrics = _metrics();
     final line = metrics.lineHeight(style);
-    return switch (line > style.fontSize) {
+    final given = style.kindOf(Prop.height) == ValueKind.length;
+    return switch (line > style.fontSize && !given) {
       true => line,
       false => _normal(metrics.font(style)),
     };
