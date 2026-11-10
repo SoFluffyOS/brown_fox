@@ -1289,13 +1289,15 @@ final class GridLayouter {
   }
 
   /// Offsets and positions the tracks of one axis inside [available],
-  /// applying `justify-content` or `align-content` to leftover space.
+  /// applying `justify-content` or `align-content` to leftover space;
+  /// tracks too big for it start at its start when [safe].
   double _position(
     List<_Track> tracks,
     double gap,
     double? available,
-    int content,
-  ) {
+    int content, {
+    bool safe = false,
+  }) {
     final active = [
       for (final track in tracks)
         if (!track.collapsed) track,
@@ -1327,7 +1329,7 @@ final class GridLayouter {
       // Tracks bigger than the room overflow both ways when centred and
       // before the start when aligned to the end, as Chrome aligns them
       // with no safe keyword; the space-* values fall back safely.
-      if (free < 0) {
+      if (free < 0 && !safe) {
         offset = switch (content) {
           Kw.center => free / 2,
           Kw.flexEnd || Kw.end || Kw.right => free,
@@ -1683,6 +1685,7 @@ final class GridLayouter {
       columnGap,
       contentWidth,
       style.keywordOf(Prop.justifyContent),
+      safe: style.isSafe(Prop.justifyContent),
     );
 
     // Then lay the items out at their column widths to learn their heights.
@@ -1837,6 +1840,7 @@ final class GridLayouter {
       rowGap,
       definiteHeight,
       style.keywordOf(Prop.alignContent),
+      safe: style.isSafe(Prop.alignContent),
     );
 
     // Finally place every item in its area, stretching where asked. Right

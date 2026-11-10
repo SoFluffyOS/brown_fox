@@ -1431,6 +1431,13 @@ final class FlexLayouter {
             }
         }
       }
+      // Lines too big for the container start at its start when safe.
+      if (free < 0 && style.isSafe(Prop.alignContent)) {
+        offset = switch (_alongLine(Kw.start, reversed: wrapReverse)) {
+          Kw.flexEnd => free,
+          _ => 0.0,
+        };
+      }
     }
     var cursor = offset;
     for (final line in lines) {
@@ -1534,12 +1541,19 @@ final class FlexLayouter {
     // `start` and `end` are the sides of the writing mode, which a reversed
     // line runs against.
     final direction = style.keywordOf(Prop.flexDirection);
+    final reversed =
+        direction == Kw.rowReverse || direction == Kw.columnReverse;
     final justify = _alongLine(
       style.keywordOf(Prop.justifyContent),
-      reversed: direction == Kw.rowReverse || direction == Kw.columnReverse,
+      reversed: reversed,
     );
+    // A safe alignment puts an overflowing line at the start instead.
+    final overflowing = switch (style.isSafe(Prop.justifyContent)) {
+      true => _alongLine(Kw.start, reversed: reversed),
+      false => justify,
+    };
     if (overflows) {
-      offset = switch (justify) {
+      offset = switch (overflowing) {
         Kw.flexEnd || Kw.end => free,
         Kw.right => switch (reverse) {
           true => 0.0,

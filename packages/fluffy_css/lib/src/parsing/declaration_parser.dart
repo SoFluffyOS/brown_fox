@@ -845,6 +845,8 @@ final class DeclarationParser {
     Prop.alignSelf,
     Prop.justifySelf,
     Prop.alignItems,
+    Prop.alignContent,
+    Prop.justifyContent,
     Prop.justifyItems,
   };
 
