@@ -68,10 +68,11 @@ void main() {
           '<button style="width:40px;height:20px;margin:0;$css"></button>',
           css: 'body { margin: 0 }',
         );
+        // Shaded from ButtonBorder, black, as Chrome shades it.
         final left = px.at(0, 10);
         expect(left, px.at(1, 10), reason: css);
-        expect((left >> 16) & 0xFF, greaterThan(0xB0), reason: css);
-        expect((px.at(39, 10) >> 16) & 0xFF, lessThan(0x40), reason: css);
+        expect(left, 0xFFA8A8A8, reason: css);
+        expect(px.at(39, 10), 0xFF545454, reason: css);
         expect(px.at(0, 0), isNot(0xFFFFFFFF), reason: css);
         expect(px.at(5, 10), 0xFFFDFFE3, reason: css);
       }
@@ -84,8 +85,8 @@ void main() {
         'border-radius:4px"></button>',
         css: 'body { margin: 0 }',
       );
-      expect((px.at(0, 10) >> 16) & 0xFF, greaterThan(0xB0));
-      expect((px.at(39, 10) >> 16) & 0xFF, lessThan(0x40));
+      expect(px.at(0, 10), 0xFFA8A8A8);
+      expect(px.at(39, 10), 0xFF545454);
     });
 
     test('a button whose corners, border or background the page sets to '
@@ -100,8 +101,18 @@ void main() {
           '<button style="width:40px;height:20px;margin:0;$css"></button>',
           css: 'body { margin: 0 }',
         );
-        expect((px.at(0, 10) >> 16) & 0xFF, greaterThan(0xB0), reason: css);
-        expect((px.at(39, 10) >> 16) & 0xFF, lessThan(0x40), reason: css);
+        // The sheet's border is shaded from ButtonBorder, black; a grey
+        // the page sets is shaded from that grey.
+        final sheet = css != 'border-color:#767676';
+        final light = px.at(0, 10);
+        final dark = px.at(39, 10);
+        if (sheet) {
+          expect(light, 0xFFA8A8A8, reason: css);
+          expect(dark, 0xFF545454, reason: css);
+        } else {
+          expect((light >> 16) & 0xFF, greaterThan(0xB0), reason: css);
+          expect((dark >> 16) & 0xFF, lessThan(0x40), reason: css);
+        }
       }
     });
 

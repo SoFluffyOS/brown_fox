@@ -736,6 +736,7 @@ final class HtmlPainter {
     ui.RRect box, {
     bool nativeLine = false,
     Map<int, int>? themed,
+    Map<int, int>? sheetColors,
   }) {
     if (_borderImages.urlOf(style) case final source?) {
       final drawn = _borderImages.paint(canvas, style, box.outerRect, [
@@ -753,6 +754,7 @@ final class HtmlPainter {
       scale: _engine.deviceScale,
       nativeLine: nativeLine,
       themed: themed,
+      sheetColors: sheetColors,
     );
   }
 
@@ -1113,6 +1115,10 @@ final class HtmlPainter {
             nativeButton ||
             _controls.drawsNativeInputLine(node, style, decorated: decorated),
         themed: themed,
+        sheetColors: switch (nativeButton) {
+          true => null,
+          false => _controls.sheetButtonBorder(node, style),
+        },
       );
       // A marker outside the box is cut away by the box's own clip, as in
       // a browser, where a list item that hides its overflow shows none.

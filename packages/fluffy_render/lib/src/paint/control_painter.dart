@@ -191,6 +191,39 @@ final class ControlPainter {
     return true;
   }
 
+  /// The colours the user-agent border of [node], a button that Chrome's
+  /// theme does not draw, is drawn in instead of the sheet's own: the sheet
+  /// gives buttons the grey the theme draws its line in, while Chrome's
+  /// sheet border is ButtonBorder, black, or white in a dark scheme, which
+  /// a styled button's outset border is shaded from. `null` for another box
+  /// or a border the page set.
+  Map<int, int>? sheetButtonBorder(int node, ComputedStyle style) {
+    if (!_isButton(node)) return null;
+    final bits = style.numberOf(Prop.authorDecoration).toInt();
+    if (bits & AuthorDecoration.border != 0) return null;
+    return _buttonBorders;
+  }
+
+  /// The sheet's button border greys, each with ButtonBorder in its scheme.
+  static const Map<int, int> _buttonBorders = {
+    0xFF767676: 0xFF000000,
+    0xFF6B6B6B: 0xFFFFFFFF,
+  };
+
+  /// Whether [node] is a <button> or an input drawn as one.
+  bool _isButton(int node) {
+    final arena = engine.arena;
+    return switch (arena.tagAtom[node]) {
+      Atoms.button => true,
+      Atoms.input => switch ((arena.attribute(node, Atoms.typeAttr) ?? '')
+          .toLowerCase()) {
+        'submit' || 'button' || 'reset' => true,
+        _ => false,
+      },
+      _ => false,
+    };
+  }
+
   /// Whether a rule of the page, its inline style or a presentational
   /// hint set the background, a border or a corner of [style].
   static bool decoratedByAuthor(ComputedStyle style) =>

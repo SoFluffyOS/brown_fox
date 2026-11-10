@@ -162,6 +162,7 @@ final class BoxDecorationPainter {
     double scale = 1,
     bool nativeLine = false,
     Map<int, int>? themed,
+    Map<int, int>? sheetColors,
   }) {
     final top = _width(style, Prop.borderTopWidth);
     final right = _width(style, Prop.borderRightWidth);
@@ -175,10 +176,13 @@ final class BoxDecorationPainter {
       style.keywordOf(Prop.borderLeftStyle),
     ];
     final colors = [
-      style.numberOf(Prop.borderTopColor).toInt(),
-      style.numberOf(Prop.borderRightColor).toInt(),
-      style.numberOf(Prop.borderBottomColor).toInt(),
-      style.numberOf(Prop.borderLeftColor).toInt(),
+      for (final prop in const [
+        Prop.borderTopColor,
+        Prop.borderRightColor,
+        Prop.borderBottomColor,
+        Prop.borderLeftColor,
+      ])
+        _sheetColor(style.numberOf(prop).toInt(), sheetColors),
     ];
     final widths = [top, right, bottom, left];
     // The user-agent border of a button or field takes 2px, as in Chrome,
@@ -221,6 +225,10 @@ final class BoxDecorationPainter {
   }
 
   double _width(ComputedStyle style, int prop) => style.pxOf(prop);
+
+  /// [color], or the colour [sheetColors] draws it in instead.
+  static int _sheetColor(int color, Map<int, int>? sheetColors) =>
+      sheetColors?[color] ?? color;
 }
 
 extension on ui.RRect {
