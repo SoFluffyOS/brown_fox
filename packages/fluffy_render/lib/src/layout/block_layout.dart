@@ -295,7 +295,9 @@ final class BlockLayouter {
       // A table laid out turned, the root of an orthogonal flow, needs the
       // least room of its turned columns, not how wide it stands.
       final least = switch (turnedStyle) {
-        null => engine.intrinsic.contentMinContent(node),
+        null =>
+          engine.table.fixedLeast(node) ??
+              engine.intrinsic.contentMinContent(node),
         _ => engine.intrinsic.contentWidths(node).$1 + extraWidth,
       };
       borderBoxWidth = math.max(borderBoxWidth, least);

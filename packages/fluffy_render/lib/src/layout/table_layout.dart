@@ -628,6 +628,29 @@ final class TableLayouter {
     return (least, math.max(maximum + gaps, captionMax));
   }
 
+  /// The least border-box width of the table [node] laid out with
+  /// `table-layout: fixed` in a block that gives it its width: what its
+  /// fixed columns, the spacing and its own border and padding take,
+  /// whatever its cells hold, which overflows the columns as in Chrome;
+  /// `null` for a table laid out by its content.
+  double? fixedLeast(int node) {
+    if (!_isFixedLayout(node)) return null;
+    if (!engine.collapsed.isCurrent(node)) prepareCollapse(node);
+    final rows = _rows(node, <int>[], <int>[]);
+    final spacing = _spacingOf(engine.style(node), rows);
+    final columns = _measureColumns(
+      rows,
+      spacing,
+      fixedLayout: true,
+      table: node,
+    );
+    var least = spacing * (columns.length + 1);
+    for (final column in columns) {
+      least += column.minimum;
+    }
+    return least + BoxMetrics(engine.style(node), 0, engine.units).extraWidth;
+  }
+
   /// The max-content width of a fixed table with a percentage width,
   /// Chrome's largest table width.
   static const double _fixedPercentMax = 1000000;
