@@ -2400,8 +2400,8 @@ final class DeclarationParser {
     ];
   }
 
-  /// `columns`: a column width, a column count, or both, in either order;
-  /// what is left out is `auto`.
+  /// `font` set to a system font of [size]: Arial, and every other longhand
+  /// the shorthand sets reset, as for any `font` value.
   List<LonghandValue>? _systemFont(double size) {
     final family = _family('Arial');
     if (family == null) return null;
@@ -2415,9 +2415,14 @@ final class DeclarationParser {
         prop: Prop.fontVariantCaps,
         value: const CssValue.keyword(Kw.normal),
       ),
+      (prop: Prop.fontVariantNumeric, value: CssValue.normal),
+      (prop: Prop.fontVariantLigatures, value: CssValue.normal),
+      (prop: Prop.fontKerning, value: CssValue.auto),
     ];
   }
 
+  /// `columns`: a column width, a column count, or both, in either order;
+  /// what is left out is `auto`.
   List<LonghandValue>? _columns(List<String> parts) {
     // `column-height` after a slash is not drawn, but it is a value.
     var tokens = parts;
