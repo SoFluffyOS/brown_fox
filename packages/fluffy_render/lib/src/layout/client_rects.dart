@@ -134,6 +134,17 @@ final class ClientRects {
   }
 
   List<ui.Rect> _laidOut(int node, ComputedStyle style) {
+    if (_inLines(node, style) case final rects?) {
+      final (across, down) = _relativeShift(node);
+      if (across == 0 && down == 0) return rects;
+      return [for (final rect in rects) rect.translate(across, down)];
+    }
+    return [engine.borderBoxInDocument(node)];
+  }
+
+  /// The boxes of [node] where its lines put it, or `null` when it is not
+  /// measured from them.
+  List<ui.Rect>? _inLines(int node, ComputedStyle style) {
     if (_arena.tagAtom[node] == Atoms.br) {
       if (_breakBox(node) case final rect?) return [rect];
     }
@@ -147,7 +158,24 @@ final class ClientRects {
       if (_aroundBlocks(node) case final rects?) return rects;
       if (_emptyInLine(node) case final rect?) return [rect];
     }
-    return [engine.borderBoxInDocument(node)];
+    return null;
+  }
+
+  /// How far the `position: relative` of the inline boxes [node] stands in,
+  /// itself first, moves it from where its lines put it: the boxes laid out
+  /// in its lines are moved by them as they are by every box they are in.
+  (double, double) _relativeShift(int node) {
+    final store = engine.store;
+    var across = 0.0;
+    var down = 0.0;
+    var cursor = node;
+    while (cursor != DocumentArena.noNode && _arena.isElement(cursor)) {
+      if (engine.style(cursor).display != Kw.inline) break;
+      across += store.offsetX[cursor];
+      down += store.offsetY[cursor];
+      cursor = _arena.flatParent(cursor);
+    }
+    return (across, down);
   }
 
   /// The box of a row group, which table layout lays out as `contents`:
@@ -1175,10 +1203,16 @@ final class ClientRects {
       false => shownEnd,
     };
     final raised = _moved(parent, block);
-    ui.Rect place(ui.Rect rect) => switch (transform) {
-      true => _transformed(_inDocument(block, run, rect), parent),
-      false => _inDocument(block, run, rect),
-    };
+    // Text moves with the relatively positioned inline boxes it is in.
+    final (across, down) = _relativeShift(parent);
+    ui.Rect place(ui.Rect rect) {
+      final placed = _inDocument(block, run, rect).translate(across, down);
+      return switch (transform) {
+        true => _transformed(placed, parent),
+        false => placed,
+      };
+    }
+
     final rects = <ui.Rect>[];
     final area = _contentArea(parent);
     final firstArea = _firstLineArea(run, parent);

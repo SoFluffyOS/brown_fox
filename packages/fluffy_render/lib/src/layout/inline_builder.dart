@@ -845,6 +845,7 @@ final class InlineBuilder {
         _pendingBreaks > 0 && (!holdsNothing || _followedByContent(node));
     if (opensLine) _flushPending();
     script.pushStyle(style, node: node);
+    _placeRelative(node, style);
     // The outermost box whose text does not wrap: the boxes inside it are
     // no place to break.
     final opensNoWrap =
@@ -966,6 +967,30 @@ final class InlineBuilder {
 
   /// The outermost inline box being written whose text does not wrap, and
   /// where it starts.
+  /// Gives the inline box [node] the shift its `position: relative` asks
+  /// for, which moves what it holds but not its line: a percentage across
+  /// is of the line's width; one down, of a height lines do not know,
+  /// counts as auto, as for a block whose containing block's height
+  /// depends on its content.
+  void _placeRelative(int node, ComputedStyle style) {
+    final store = engine.store;
+    store.offsetX[node] = 0;
+    store.offsetY[node] = 0;
+    if (style.position != Kw.relative) return;
+    double? edge(int prop, {required bool across}) {
+      if (style.kindOf(prop) != ValueKind.length) return null;
+      if (!across && style.percentOf(prop) != 0) return null;
+      return style.lengthOf(prop, width);
+    }
+
+    final left = edge(Prop.left, across: true);
+    final right = edge(Prop.right, across: true);
+    final top = edge(Prop.top, across: false);
+    final bottom = edge(Prop.bottom, across: false);
+    store.offsetX[node] = left ?? -(right ?? 0);
+    store.offsetY[node] = top ?? -(bottom ?? 0);
+  }
+
   var _noWrapScope = DocumentArena.noNode;
   var _noWrapStart = 0;
 
