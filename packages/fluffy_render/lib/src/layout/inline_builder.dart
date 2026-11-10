@@ -782,11 +782,21 @@ final class InlineBuilder {
     // start, on the right.
     final reads = style.keywordOf(Prop.direction) == Kw.rtl;
     final splits = reads && _splitsFromRight(node, left + right);
+    // A box isolated by its own style writes its edges as room inside an
+    // isolate too, where they stay with it and stand on the sides it reads
+    // from: as spacers outside its controls the line could break between
+    // a spacer and the isolate it opens.
+    final ownIsolate = switch (style.keywordOf(Prop.unicodeBidi)) {
+      Kw.isolate || Kw.isolateOverride || Kw.plaintext => true,
+      _ => false,
+    };
     final glued =
-        BidiControls.around(style) == null &&
+        (BidiControls.around(style) == null || ownIsolate) &&
         (left <= 0 || script.canRoom(style, left)) &&
         (right <= 0 || script.canRoom(style, right));
-    final isolated = glued && isolatedEdges.contains(node);
+    final isolated =
+        glued &&
+        (isolatedEdges.contains(node) || (ownIsolate && left + right > 0));
     // An edge is neutral room, which bidi sets the way of the text around
     // it: where that is not the way of the text the box opens with, a mark
     // of the box's way before it keeps it beside that text, on the side
