@@ -951,6 +951,9 @@ final class InlineBuilder {
       _noWrapScope = DocumentArena.noNode;
       _keptAfter = -1;
     }
+    // A box that closes holding nothing leaves no start edge waiting for its
+    // content: an object after it may start the next line.
+    _afterStartEdge = false;
     script.pop();
   }
 
