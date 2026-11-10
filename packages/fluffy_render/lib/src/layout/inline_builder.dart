@@ -859,6 +859,7 @@ final class InlineBuilder {
     if (pinsStart && leading > 0) _addControls(_markOf(opening));
     final first = _length;
     if (leading > 0) _edge(leading, style, glued: glued);
+    if (leading > 0) _afterStartEdge = true;
     final leadingSpacer = switch (leading > 0) {
       true => edges.last,
       false => -1,
@@ -963,7 +964,12 @@ final class InlineBuilder {
   var _keptAfter = -1;
 
   /// Keeps the line from ending at [_keptAfter] now that the scope goes on.
+  /// Whether the last thing written is the start edge of a box, nothing of
+  /// what it holds yet.
+  var _afterStartEdge = false;
+
   void _keepPendingBreak() {
+    _afterStartEdge = false;
     if (_keptAfter < 0) return;
     if (_noWrapScope != DocumentArena.noNode) _keepBreakAt(_keptAfter);
     _keptAfter = -1;
@@ -980,6 +986,9 @@ final class InlineBuilder {
   /// start, unless the box it stands in wraps again, as a span set back to
   /// `white-space: normal` inside the scope does.
   void _keepAroundAtomic(ComputedStyle style) {
+    // A box's start edge goes with what it holds first, an object too,
+    // which the text engine would break before.
+    if (_afterStartEdge) _keepBreakAt(_length);
     _keepPendingBreak();
     if (!_keepsBreaks(style)) return;
     if (_length > _noWrapStart) _keepBreakAt(_length);
