@@ -803,12 +803,17 @@ final class InlineBuilder {
     // the text starts from, as Chrome keeps a box's edges with it when the
     // line wraps between the text around it.
     final opening = _firstReading(node);
+    final opensWithObject = glued && !isolated && _opensWithObject(node);
     final pinsStart =
         glued &&
         !isolated &&
         opening != 0 &&
+        !opensWithObject &&
         _flowsFromRight(script.lastReading, opening) != (opening > 0);
+    // A box that opens with an object, neutral to bidi, has its edges where
+    // its own way puts them: its start on the side it reads from.
     final startsRight = switch ((glued, isolated, pinsStart)) {
+      _ when opensWithObject => reads,
       (true, true, _) => reads,
       (true, false, true) => opening > 0,
       (true, false, false) => _flowsFromRight(script.lastReading, opening),
@@ -900,11 +905,13 @@ final class InlineBuilder {
     final pinsEnd =
         glued &&
         !isolated &&
+        !opensWithObject &&
         !_pendingSpace &&
         end > start &&
         closing != 0 &&
         _flowsFromRight(closing, _readingAfter(node)) != (closing > 0);
     final endsLeft = switch ((glued, isolated, pinsEnd)) {
+      _ when opensWithObject => reads,
       (true, true, _) => reads,
       (true, false, true) => closing > 0,
       (true, false, false) => _flowsFromRight(closing, _readingAfter(node)),
@@ -1226,6 +1233,27 @@ final class InlineBuilder {
   }
 
   static const int _directionScan = 64;
+
+  /// Whether what the inline [node] holds first is an atomic box, an image
+  /// or an inline block, before any text: the box neutral bidi sets the way
+  /// of the block there, which a mark of the text's way would turn.
+  bool _opensWithObject(int node) {
+    var child = _arena.flatFirstChild(node);
+    while (child != DocumentArena.noNode) {
+      if (_arena.tagAtom[child] == Atoms.text) {
+        if (_arena.textOf(child).trim().isNotEmpty) return false;
+      } else if (_arena.isElement(child)) {
+        final style = engine.style(child);
+        if (!style.isDisplayNone) {
+          if (_isAtomic(child, style)) return true;
+          if (style.display == Kw.inline) return _opensWithObject(child);
+          return false;
+        }
+      }
+      child = _arena.flatNextSibling(child);
+    }
+    return false;
+  }
 
   /// Writes the formatting characters [controls], which take no room, so
   /// the paragraph orders the text between them as the element's
