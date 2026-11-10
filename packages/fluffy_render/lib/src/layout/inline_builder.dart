@@ -2124,23 +2124,26 @@ final class InlineBuilder {
   var _joinPending = false;
 
   /// Whether [text], the text of [node] just written, ends in an Arabic
-  /// letter that joins the first letter of the next text, in an inline
-  /// element with no edges between them: the text engine shapes each font
-  /// run alone, so a joiner on either side of the edge keeps the two
-  /// letters joined, as Chrome shapes them with the text around them.
+  /// letter that joins the first letter of the next text, across the edges
+  /// of inline elements between them: the text engine shapes each font run
+  /// alone, and the room of a margin, border or padding parts the runs, so
+  /// a joiner on either side of the edge keeps the two letters joined, as
+  /// Chrome shapes them with the text around them whatever room stands
+  /// between.
   bool _joinsAcross(int node, String text) {
     if (_pendingSpace || _pendingBreaks > 0 || _writesVertically) return false;
     if (!ArabicJoining.joinsNext(text)) return false;
     final arena = engine.arena;
     var cursor = node;
+    var roomBetween = false;
     for (var step = 0; step < 8; step++) {
-      // Leaving an element with edges of its own stops the join.
       var next = _nextInside(cursor, blockNode);
       if (next == DocumentArena.noNode) return false;
       var up = arena.flatParent(cursor);
       while (up != DocumentArena.noNode && up != blockNode) {
         if (_isAncestor(up, next)) break;
-        if (!_isPlainInline(up)) return false;
+        if (engine.style(up).display != Kw.inline) return false;
+        roomBetween = roomBetween || _edgeRoom(up, start: false) > 0;
         up = arena.flatParent(up);
       }
       if (arena.tagAtom[next] == Atoms.text) {
@@ -2150,12 +2153,27 @@ final class InlineBuilder {
           continue;
         }
         return ArabicJoining.joinsPrevious(after) &&
-            _shapedApart(engine.style(node), engine.style(next));
+            (roomBetween ||
+                _shapedApart(engine.style(node), engine.style(next)));
       }
-      if (!arena.isElement(next) || !_isPlainInline(next)) return false;
+      if (!arena.isElement(next)) return false;
+      if (engine.style(next).display != Kw.inline) return false;
+      roomBetween = roomBetween || _edgeRoom(next, start: true) > 0;
       cursor = next;
     }
     return false;
+  }
+
+  /// The room the [start] or end edge of the inline [node] takes, its
+  /// margin, border and padding on that side as the box reads.
+  double _edgeRoom(int node, {required bool start}) {
+    final style = engine.style(node);
+    final metrics = BoxMetrics(style, width, engine.units);
+    final readsRight = style.keywordOf(Prop.direction) == Kw.rtl;
+    return switch (start == readsRight) {
+      true => metrics.marginRight + metrics.borderRight + metrics.paddingRight,
+      false => metrics.marginLeft + metrics.borderLeft + metrics.paddingLeft,
+    };
   }
 
   /// Whether texts in [one] and [other] are shaped apart, in fonts or
@@ -2172,16 +2190,6 @@ final class InlineBuilder {
           other.rawAtom(Prop.fontFeatureSettings) ||
       one.rawAtom(Prop.fontVariationSettings) !=
           other.rawAtom(Prop.fontVariationSettings);
-
-  /// Whether [node] is an inline element with no padding, border or margin
-  /// across, which shows no edge between the texts it holds and those
-  /// around it.
-  bool _isPlainInline(int node) {
-    final style = engine.style(node);
-    if (style.display != Kw.inline) return false;
-    final metrics = BoxMetrics(style, width, engine.units);
-    return metrics.extraWidth == 0 && metrics.marginWidth == 0;
-  }
 
   /// Writes preserved [text] with the `text-indent` of `each-line` before
   /// each line a newline in it starts, as a `<br>` has it, and returns the
