@@ -824,8 +824,11 @@ final class InlineBuilder {
     if (_pendingSpace && _pendingBreaks == 0 && !waits) _flushPending();
     // The breaks of a <br> before a box that holds something end the line
     // before it, outside the box, so its line height does not reach back
-    // to the line they end, as Chrome keeps them out of it.
-    if (_pendingBreaks > 0 && !holdsNothing) _flushPending();
+    // to the line they end, as Chrome keeps them out of it. An empty box
+    // stands on the line they open too when something follows it there.
+    final opensLine =
+        _pendingBreaks > 0 && (!holdsNothing || _followedByContent(node));
+    if (opensLine) _flushPending();
     script.pushStyle(style, node: node);
     final outer = _boxStyle;
     _boxStyle = style;
