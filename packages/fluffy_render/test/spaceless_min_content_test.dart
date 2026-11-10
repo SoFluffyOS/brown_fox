@@ -30,7 +30,6 @@ void main() {
 
   test('marks no line breaks at keep the text whole', () {
     expect(shrunk('a.b.c'), (width: 50, height: 10));
-    expect(shrunk('a-1'), (width: 30, height: 10));
     expect(shrunk('abcdef'), (width: 60, height: 10));
   });
 }

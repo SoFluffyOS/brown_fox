@@ -189,12 +189,20 @@ abstract final class LineBreakRules {
         };
     final wordInitialHyphen =
         unit == 0x2D && previous == 0x20 && _isAsciiLetter(next);
+    // A hyphen between a word and a number, as in `978-1617290862`.
+    final hyphenBeforeDigit =
+        unit == 0x2D && _isAsciiWord(previous) && _isAsciiDigit(next);
     // A closing bracket and an opening one after it, as two references
     // in `[21][31]`.
     final betweenBrackets =
         (unit == 0x29 || unit == 0x5D || unit == 0x7D) &&
         (next == 0x28 || next == 0x5B || next == 0x7B);
-    if (wrapsBeforeBracket || wordInitialHyphen || betweenBrackets) {
+    final wraps =
+        wrapsBeforeBracket ||
+        wordInitialHyphen ||
+        hyphenBeforeDigit ||
+        betweenBrackets;
+    if (wraps) {
       return _zeroWidthSpace;
     }
     return 0;
@@ -368,6 +376,8 @@ abstract final class LineBreakRules {
   static bool _isAsciiLetter(int unit) =>
       (unit >= 0x41 && unit <= 0x5A) || (unit >= 0x61 && unit <= 0x7A);
 
+  static bool _isAsciiDigit(int unit) => unit >= 0x30 && unit <= 0x39;
+
   static bool _isAsciiWord(int unit) =>
-      _isAsciiLetter(unit) || (unit >= 0x30 && unit <= 0x39);
+      _isAsciiLetter(unit) || _isAsciiDigit(unit);
 }
