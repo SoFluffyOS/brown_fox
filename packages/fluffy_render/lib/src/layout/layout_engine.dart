@@ -25,6 +25,7 @@ import 'package:fluffy_render/src/layout/measured_runs.dart';
 import 'package:fluffy_render/src/layout/paint_order.dart';
 import 'package:fluffy_render/src/layout/placed_mirror.dart';
 import 'package:fluffy_render/src/layout/plain_lines.dart';
+import 'package:fluffy_render/src/layout/range_parts.dart';
 import 'package:fluffy_render/src/layout/replaced.dart';
 import 'package:fluffy_render/src/layout/script_cache.dart';
 import 'package:fluffy_render/src/layout/scroll_anchoring.dart';
@@ -281,6 +282,9 @@ final class LayoutEngine {
     if (unsized) {
       if (_brokenAltBox(node, style) case final alt?) return alt;
     }
+    if (_rangeHeight(node, style) case final height?) {
+      return (width: box.width, height: height, ratio: false);
+    }
     if (replaced.buttonLabel(arena, node) case final label?) {
       return (
         width: LayoutUnit.ceil(_labelWidth(label, node, style)),
@@ -320,6 +324,21 @@ final class LayoutEngine {
       final rows? => controls.listBox(widest, rows, style),
       null => controls.select(widest, style),
     };
+  }
+
+  /// The content height of the range input [node] from the styles of its
+  /// track and thumb, or `null` when it is not one.
+  double? _rangeHeight(int node, ComputedStyle style) {
+    if (arena.tagAtom[node] != Atoms.input) return null;
+    final parts = styles.sliderPartsOf(node);
+    if (parts == null) return null;
+    return RangeParts.height(
+      style,
+      parts.track,
+      parts.thumb,
+      units,
+      listed: ReplacedSizes.hasDatalist(arena, node),
+    );
   }
 
   /// The number the attribute [name] of [node] gives, or [fallback].

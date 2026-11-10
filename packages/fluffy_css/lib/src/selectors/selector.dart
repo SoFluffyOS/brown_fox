@@ -551,4 +551,10 @@ abstract final class PseudoElement {
 
   /// `::first-line`: the first formatted line of a block container.
   static const int firstLine = 10;
+
+  /// `::-webkit-slider-runnable-track`: the track of a range input.
+  static const int sliderTrack = 11;
+
+  /// `::-webkit-slider-thumb`: the thumb of a range input.
+  static const int sliderThumb = 12;
 }

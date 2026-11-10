@@ -242,6 +242,8 @@ final class StyleEngine implements StyleInvalidation {
     RuleSet(optgroupTag: _optgroupAtom),
     RuleSet(optgroupTag: _optgroupAtom),
     RuleSet(optgroupTag: _optgroupAtom),
+    RuleSet(optgroupTag: _optgroupAtom),
+    RuleSet(optgroupTag: _optgroupAtom),
   );
   _IndexBuild _borrowingBuild(_IndexBuild from) => _IndexBuild(
     _sheetsVersion,
@@ -257,6 +259,8 @@ final class StyleEngine implements StyleInvalidation {
     RuleSet.borrowing(from.selectionIndex, _ownEntry),
     RuleSet.borrowing(from.firstLetterIndex, _ownEntry),
     RuleSet.borrowing(from.firstLineIndex, _ownEntry),
+    RuleSet.borrowing(from.trackIndex, _ownEntry),
+    RuleSet.borrowing(from.thumbIndex, _ownEntry),
   );
   late final ContainerQueries _containers = ContainerQueries(
     arena,
@@ -349,6 +353,17 @@ final class StyleEngine implements StyleInvalidation {
   var _firstLetterIndex = RuleSet.borrowing(_noRules, _sameEntry);
   var _firstLineIndex = RuleSet.borrowing(_noRules, _sameEntry);
 
+  /// The `::-webkit-slider-runnable-track` and `::-webkit-slider-thumb`
+  /// rules, and the boxes each range input keeps their styles on.
+  var _trackIndex = RuleSet.borrowing(_noRules, _sameEntry);
+  var _thumbIndex = RuleSet.borrowing(_noRules, _sameEntry);
+  final Map<int, int> _tracks = {};
+  final Map<int, int> _thumbs = {};
+  late final int _trackAtom = arena.atoms.intern(
+    '::-webkit-slider-runnable-track',
+  );
+  late final int _thumbAtom = arena.atoms.intern('::-webkit-slider-thumb');
+
   // Whether the pseudo-element sets hold rules, read for every element
   // styled, kept apart from the sets' lengths, which add up their halves.
   var _hasBeforeAfter = false;
@@ -362,6 +377,7 @@ final class StyleEngine implements StyleInvalidation {
   var _hasSelections = false;
   var _hasFirstLetters = false;
   var _hasFirstLines = false;
+  var _hasSliderParts = false;
 
   /// The tag every one of [entries] names its subject by, or -1.
   static int _soleSubjectTag(List<IndexedRule> entries) {
@@ -398,6 +414,7 @@ final class StyleEngine implements StyleInvalidation {
     _hasSelections = _selectionIndex.length > 0;
     _hasFirstLetters = _firstLetterIndex.length > 0;
     _hasFirstLines = _firstLineIndex.length > 0;
+    _hasSliderParts = _trackIndex.length + _thumbIndex.length > 0;
   }
 
   final Map<int, int> _selections = {};
@@ -1058,6 +1075,7 @@ final class StyleEngine implements StyleInvalidation {
     if (_hasBackdrops) _syncBackdrop(node, styleId, 0, chain);
     if (_hasPlaceholders) _syncPlaceholder(node, styleId, 0, chain);
     if (_hasSelections) _syncSelection(node, styleId, 0, chain);
+    if (_hasSliderParts) _syncSliderParts(node, styleId, 0, chain);
     if (_hasFirstLines || _firstLines.isNotEmpty) {
       _syncFirstLine(node, styleId, 0, chain);
     }
@@ -1629,6 +1647,8 @@ final class StyleEngine implements StyleInvalidation {
           PseudoElement.selection => (_selectionIndex, null, null),
           PseudoElement.firstLetter => (_firstLetterIndex, null, null),
           PseudoElement.firstLine => (_firstLineIndex, null, null),
+          PseudoElement.sliderTrack => (_trackIndex, null, null),
+          PseudoElement.sliderThumb => (_thumbIndex, null, null),
           _ => (_index, null, null),
         };
         set.addVolatile(rule, origin, scoped.scope, scoped.base, _environment);
@@ -1934,6 +1954,8 @@ final class StyleEngine implements StyleInvalidation {
       _backdrops.remove(node);
       _placeholders.remove(node);
       _selections.remove(node);
+      _tracks.remove(node);
+      _thumbs.remove(node);
       _firstLines.remove(node);
       _firstLetters.remove(node);
       _firstLetterTexts.remove(node);
@@ -2486,6 +2508,8 @@ final class StyleEngine implements StyleInvalidation {
     final selectionIndex = build.selectionIndex;
     final firstLetterIndex = build.firstLetterIndex;
     final firstLineIndex = build.firstLineIndex;
+    final trackIndex = build.trackIndex;
+    final thumbIndex = build.thumbIndex;
     final contexts = build.contexts;
     final hasBases = build.hasBases;
     final siblingBases = build.siblingBases;
@@ -2509,6 +2533,8 @@ final class StyleEngine implements StyleInvalidation {
     selectionIndex.applyEnvironment(_environment);
     firstLetterIndex.applyEnvironment(_environment);
     firstLineIndex.applyEnvironment(_environment);
+    trackIndex.applyEnvironment(_environment);
+    thumbIndex.applyEnvironment(_environment);
     _registered.clear();
     _nonInheriting.clear();
     _syntaxes.clear();
@@ -2536,6 +2562,8 @@ final class StyleEngine implements StyleInvalidation {
         selectionIndex,
         firstLetterIndex,
         firstLineIndex,
+        trackIndex,
+        thumbIndex,
       ], sheets),
     };
     _builtIndex = build;
@@ -2557,6 +2585,8 @@ final class StyleEngine implements StyleInvalidation {
     _selectionIndex = selectionIndex;
     _firstLetterIndex = firstLetterIndex;
     _firstLineIndex = firstLineIndex;
+    _trackIndex = trackIndex;
+    _thumbIndex = thumbIndex;
     _notePseudoSets();
     _hasSiblingCombinators = siblings;
     _contexts.reset(contexts);
@@ -2595,6 +2625,8 @@ final class StyleEngine implements StyleInvalidation {
       _selectionIndex,
       _firstLetterIndex,
       _firstLineIndex,
+      _trackIndex,
+      _thumbIndex,
     ]) {
       set.forgetChains();
     }
@@ -2711,6 +2743,9 @@ final class StyleEngine implements StyleInvalidation {
       }
       if (_hasSelections) {
         _syncSelection(node, styleId, bloom, chain);
+      }
+      if (_hasSliderParts) {
+        _syncSliderParts(node, styleId, bloom, chain);
       }
       if (_hasFirstLines || _firstLines.isNotEmpty) {
         _syncFirstLine(node, styleId, bloom, chain);
@@ -3666,6 +3701,92 @@ final class StyleEngine implements StyleInvalidation {
     if (oldId != newId || known == null) {
       arena.markDirty(element, DirtyFlags.paint);
     }
+  }
+
+  /// The styles of the track and the thumb of the range input [element],
+  /// or `null` when it is not one.
+  ({ComputedStyle track, ComputedStyle thumb})? sliderPartsOf(int element) {
+    if (_tracks.isEmpty) return null;
+    if (_unstyledCount != 0 && _isUnstyled(element)) _styleOnDemand(element);
+    final track = _tracks[element];
+    final thumb = _thumbs[element];
+    if (track == null || thumb == null) return null;
+    return (
+      track: pool[arena.styleId[track]],
+      thumb: pool[arena.styleId[thumb]],
+    );
+  }
+
+  /// Keeps the styles of the track and the thumb of the range input
+  /// [element] in step with the rules that match it now, each on a
+  /// detached box as a placeholder's is: they size the input.
+  void _syncSliderParts(int element, int styleId, int bloom, int chain) {
+    final isRange =
+        arena.tagAtom[element] == Atoms.input &&
+        (arena.attribute(element, Atoms.typeAttr) ?? '').toLowerCase() ==
+            'range';
+    if (!isRange) {
+      final hadTrack = _tracks.isNotEmpty && _tracks.remove(element) != null;
+      final hadThumb = _thumbs.isNotEmpty && _thumbs.remove(element) != null;
+      if (hadTrack || hadThumb) {
+        arena.markDirty(element, DirtyFlags.layout | DirtyFlags.paint);
+      }
+      return;
+    }
+    final track = _syncSliderPart(
+      element,
+      styleId,
+      bloom,
+      chain,
+      _tracks,
+      _trackAtom,
+      PseudoElement.sliderTrack,
+    );
+    final thumb = _syncSliderPart(
+      element,
+      styleId,
+      bloom,
+      chain,
+      _thumbs,
+      _thumbAtom,
+      PseudoElement.sliderThumb,
+    );
+    if (track || thumb) {
+      arena.markDirty(element, DirtyFlags.layout | DirtyFlags.paint);
+    }
+  }
+
+  /// Styles one part of the range input [element] on its box in [boxes];
+  /// whether its style changed.
+  bool _syncSliderPart(
+    int element,
+    int styleId,
+    int bloom,
+    int chain,
+    Map<int, int> boxes,
+    int atom,
+    int pseudoKind,
+  ) {
+    _gather(element, bloom, chain, pseudoKind: pseudoKind);
+    final known = boxes[element];
+    final box = known ?? arena.createElement(atom);
+    boxes[element] = box;
+    final oldId = switch (known == null) {
+      true => pool.initialId,
+      false => arena.styleId[box],
+    };
+    arena.parentIdx[box] = element;
+    final newId = _compute(
+      box,
+      styleId,
+      bloom,
+      chain,
+      pseudoKind: pseudoKind,
+      gathered: true,
+    );
+    arena.parentIdx[box] = DocumentArena.noNode;
+    arena.styleId[box] = newId;
+    return oldId != newId || known == null;
   }
 
   String? _markerContent(int element, ComputedStyle style) {
@@ -5127,6 +5248,8 @@ final class StyleEngine implements StyleInvalidation {
       (PseudoElement.selection, _) => _selectionIndex,
       (PseudoElement.firstLetter, _) => _firstLetterIndex,
       (PseudoElement.firstLine, _) => _firstLineIndex,
+      (PseudoElement.sliderTrack, _) => _trackIndex,
+      (PseudoElement.sliderThumb, _) => _thumbIndex,
       _ => _index,
     };
     final scope = switch (arena.shadow.isEmpty) {
@@ -5577,6 +5700,8 @@ final class _IndexBuild {
     this.selectionIndex,
     this.firstLetterIndex,
     this.firstLineIndex,
+    this.trackIndex,
+    this.thumbIndex,
   );
 
   final int version;
@@ -5592,6 +5717,8 @@ final class _IndexBuild {
   final RuleSet selectionIndex;
   final RuleSet firstLetterIndex;
   final RuleSet firstLineIndex;
+  final RuleSet trackIndex;
+  final RuleSet thumbIndex;
 
   /// Where each sheet's rules start in source order, given to the sheets
   /// once the index is done.
@@ -5622,6 +5749,8 @@ final class _IndexBuild {
     selectionIndex,
     firstLetterIndex,
     firstLineIndex,
+    trackIndex,
+    thumbIndex,
   ];
 
   void add(StyleRule rule, int origin, [int scope = 0, int base = 0]) {
@@ -5648,6 +5777,10 @@ final class _IndexBuild {
         firstLetterIndex.add(rule, origin, scope, base);
       case PseudoElement.firstLine:
         firstLineIndex.add(rule, origin, scope, base);
+      case PseudoElement.sliderTrack:
+        trackIndex.add(rule, origin, scope, base);
+      case PseudoElement.sliderThumb:
+        thumbIndex.add(rule, origin, scope, base);
       default:
         index.add(rule, origin, scope, base);
     }

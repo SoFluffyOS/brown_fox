@@ -327,6 +327,12 @@ final class _Cursor {
       case 'selection' when doubled:
         _index = end;
         return PseudoElement.selection;
+      case '-webkit-slider-runnable-track' when doubled:
+        _index = end;
+        return PseudoElement.sliderTrack;
+      case '-webkit-slider-thumb' when doubled:
+        _index = end;
+        return PseudoElement.sliderThumb;
       case 'first-letter':
         _index = end;
         return PseudoElement.firstLetter;

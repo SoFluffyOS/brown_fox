@@ -107,6 +107,8 @@ input[type="checkbox"] { margin: 3px 3px 3px 4px; }
 input[type="radio"] { margin: 3px 3px 0 5px; }
 input[type="range"], input[type="file"], input[type="image"] { border: none; }
 input[type="range" i] { margin: 2px; padding: 0; background-color: transparent; }
+input[type="range" i]::-webkit-slider-runnable-track, input[type="range" i]::-webkit-slider-thumb { box-sizing: border-box; display: block; }
+input[type="range" i]::-webkit-slider-thumb { appearance: auto; }
 input[type="color"] { border: 1px solid light-dark(#767676, #858585); }
 input[type="submit"], input[type="button"], input[type="reset"] { background-color: buttonface; border: 2px outset light-dark(#767676, #6b6b6b); padding-block: 1px; padding-inline: 6px; text-align: center; cursor: default; }
 img[align="left" i] { margin-right: 3px; }

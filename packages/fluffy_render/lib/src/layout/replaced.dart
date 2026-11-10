@@ -340,7 +340,7 @@ class ReplacedSizes {
   }
 
   /// Whether the `list` of the input [node] names a <datalist>.
-  static bool _hasDatalist(DocumentArena arena, int node) {
+  static bool hasDatalist(DocumentArena arena, int node) {
     final list = arena.attribute(node, arena.atoms.intern('list'));
     if (list == null || list.isEmpty) return false;
     final target = arena.elementById(arena.atoms.intern(list));
@@ -374,7 +374,7 @@ class ReplacedSizes {
       case 'range':
         return (
           width: 129,
-          height: switch (_hasDatalist(arena, node)) {
+          height: switch (hasDatalist(arena, node)) {
             true => 22,
             false => 16,
           },

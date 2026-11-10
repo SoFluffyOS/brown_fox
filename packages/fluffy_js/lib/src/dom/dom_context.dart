@@ -845,7 +845,9 @@ final class DomContext {
         PseudoElement.backdrop ||
         PseudoElement.placeholder ||
         PseudoElement.selection ||
-        PseudoElement.firstLine => true,
+        PseudoElement.firstLine ||
+        PseudoElement.sliderTrack ||
+        PseudoElement.sliderThumb => true,
         _ => false,
       };
 
