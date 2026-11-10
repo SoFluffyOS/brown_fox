@@ -1023,10 +1023,24 @@ final class SvgTextLayout {
       };
       final ascent = extent?.ascent ?? glyph.ascent;
       final descent = extent?.descent ?? glyph.descent;
+      // Moved to another baseline, the text is drawn lower or higher, and
+      // its box goes with it.
+      final glyphStyle = host.styleOf(glyph.element);
+      final keyword = _baselineKeyword(glyphStyle);
+      final drop = switch (keyword.isEmpty) {
+        true => 0.0,
+        false => _shiftFor(
+          keyword,
+          glyphStyle,
+          glyph.ascent.roundToDouble(),
+          glyph.descent.roundToDouble(),
+        ),
+      };
+      final baseline = glyph.top - glyph.shift + drop;
       left = math.min(left, glyph.left);
       right = math.max(right, glyph.left + glyph.advance);
-      top = math.min(top, glyph.top - glyph.shift - ascent);
-      bottom = math.max(bottom, glyph.top - glyph.shift + descent);
+      top = math.min(top, baseline - ascent);
+      bottom = math.max(bottom, baseline + descent);
     }
     return ui.Rect.fromLTRB(left, top, right, bottom);
   }
@@ -1846,6 +1860,17 @@ final class SvgTextLayout {
       true => style.fontSize * 0.2,
       false => metrics.first.descent,
     }.roundToDouble();
+    return _shiftFor(keyword, style, ascent, descent);
+  }
+
+  /// How far the alphabetic baseline of text styled [style] whose font has
+  /// [ascent] and [descent] lies below the baseline [keyword] names.
+  double _shiftFor(
+    String keyword,
+    ComputedStyle style,
+    double ascent,
+    double descent,
+  ) {
     final xHeight = host.text?.xHeight(style) ?? style.fontSize * 0.5;
     return switch (keyword) {
       'middle' => xHeight / 2,
