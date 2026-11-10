@@ -2250,13 +2250,10 @@ final class GridLayouter {
         _ => 0,
       };
     }
-    final left =
-        metrics.contentLeft +
-        columnPosition +
-        math.max(0.0, x) +
-        item.marginLeft;
-    final top =
-        metrics.contentTop + rowPosition + math.max(0.0, y) + item.marginTop;
+    // An item larger than its area overflows it as it is aligned, not kept
+    // at its start: the overflow is not safe unless asked, as in Chrome.
+    final left = metrics.contentLeft + columnPosition + x + item.marginLeft;
+    final top = metrics.contentTop + rowPosition + y + item.marginTop;
     if (item.run case final run?) {
       run.x = left - run.glyphShift;
       run.y = top;
