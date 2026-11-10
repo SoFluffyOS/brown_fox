@@ -55,15 +55,21 @@ final class IntrinsicSizer {
   /// breaks into there.
   static double narrowestOf(ui.Paragraph paragraph, [String? text]) {
     final least = paragraph.minIntrinsicWidth;
-    if (text == null || !_breaksOnlyBetweenLetters(text)) return least;
+    if (text == null) return least;
+    final letters = _breaksOnlyBetweenLetters(text);
+    if (!letters && !_breaksOnlyAtMarks(text)) return least;
     var widest = 0.0;
     var start = 0;
     for (var at = 0; at < text.length; at++) {
       final last = at + 1 == text.length;
       final breaksAfter =
           last ||
-          (_isLetterBreaking(text.codeUnitAt(at)) &&
-              _isLetterBreaking(text.codeUnitAt(at + 1)));
+          switch (letters) {
+            true =>
+              _isLetterBreaking(text.codeUnitAt(at)) &&
+                  _isLetterBreaking(text.codeUnitAt(at + 1)),
+            false => _breaksAtMark(text, at),
+          };
       if (!breaksAfter) continue;
       final boxes = paragraph.getBoxesForRange(start, at + 1);
       if (boxes.isNotEmpty) {
@@ -76,6 +82,38 @@ final class IntrinsicSizer {
     if (widest == 0) return least;
     return math.min(least, widest);
   }
+
+  /// Whether [text] has no space to break at but a zero-width space, as
+  /// between the brackets of `[21][31]`, or a hyphen between words, as in
+  /// `self-contained`: the text engine reports the whole line as its
+  /// narrowest.
+  static bool _breaksOnlyAtMarks(String text) {
+    var marks = false;
+    for (var at = 0; at < text.length; at++) {
+      switch (text.codeUnitAt(at)) {
+        case 0x09 || 0x0A || 0x20 || 0xFFFC:
+          return false;
+      }
+      if (!marks && at + 1 < text.length) marks = _breaksAtMark(text, at);
+    }
+    return marks;
+  }
+
+  /// Whether a line may break after offset [at] of [text]: after a
+  /// zero-width space, or a hyphen between a letter or digit and a letter.
+  static bool _breaksAtMark(String text, int at) {
+    final unit = text.codeUnitAt(at);
+    if (unit == 0x200B) return true;
+    if (unit != 0x2D || at == 0 || at + 1 >= text.length) return false;
+    return _isAsciiWord(text.codeUnitAt(at - 1)) &&
+        _isAsciiLetter(text.codeUnitAt(at + 1));
+  }
+
+  static bool _isAsciiLetter(int unit) =>
+      (unit >= 0x41 && unit <= 0x5A) || (unit >= 0x61 && unit <= 0x7A);
+
+  static bool _isAsciiWord(int unit) =>
+      _isAsciiLetter(unit) || (unit >= 0x30 && unit <= 0x39);
 
   /// Whether [text] has no space or joiner to break or hold at, but letters
   /// of a script that breaks between them.
