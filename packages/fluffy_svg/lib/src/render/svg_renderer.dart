@@ -626,9 +626,11 @@ final class SvgRenderer
   /// Where [target], an element inside the `<svg>` element [svg] drawn
   /// into [dest], stands: the matrix from its user space, its own transform
   /// applied, to the page, and its bounding box in that space (`null` when
-  /// it draws nothing). `null` when it is not shown.
+  /// it draws nothing). `null` when it is not shown. An `<svg>` with no
+  /// area maps no viewBox: what it holds is measured in its user units from
+  /// its corner, as Chrome measures it.
   (Affine, ui.Rect?)? placeOf(int svg, ui.Rect dest, int target) {
-    if (dest.width <= 0 || dest.height <= 0) return null;
+    final empty = dest.width <= 0 || dest.height <= 0;
     final chain = <int>[];
     var cursor = target;
     while (cursor != svg) {
@@ -644,7 +646,7 @@ final class SvgRenderer
     var matrix = Affine.translate(dest.left, dest.top);
     _viewportWidth = dest.width;
     _viewportHeight = dest.height;
-    if (_box(svg) case final box?) {
+    if (_box(svg) case final box? when !empty) {
       matrix = matrix.multiply(_fitted(svg, box, dest.width, dest.height));
       _viewportWidth = box.$3;
       _viewportHeight = box.$4;
