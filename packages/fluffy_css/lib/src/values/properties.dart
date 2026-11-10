@@ -539,7 +539,11 @@ abstract final class Prop {
   /// or off.
   static const int fontVariantLigatures = 254;
 
-  static const int count = 255;
+  /// Whether text is kerned, kept as written: `auto`, `normal`, which turns
+  /// the OpenType kerning on, or `none`, which turns it off.
+  static const int fontKerning = 255;
+
+  static const int count = 256;
 }
 
 abstract final class PropertyTable {
@@ -2864,6 +2868,14 @@ abstract final class PropertyTable {
       inherited: true,
       affectsLayout: true,
       initial: CssValue.normal,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'font-kerning',
+      Grammar.raw,
+      inherited: true,
+      affectsLayout: true,
+      initial: CssValue.auto,
       keywords: null,
     ),
   ];

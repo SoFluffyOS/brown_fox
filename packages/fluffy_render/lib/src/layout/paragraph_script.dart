@@ -1619,6 +1619,7 @@ final class ParagraphScript {
     style.rawAtom(Prop.fontVariantAlternates),
     style.rawAtom(Prop.fontVariantNumeric),
     style.rawAtom(Prop.fontVariantLigatures),
+    style.rawAtom(Prop.fontKerning),
     style.rawAtom(Prop.fontVariationSettings),
     style.keywordOf(Prop.fontOpticalSizing),
   );
@@ -1632,6 +1633,7 @@ final class ParagraphScript {
           b.rawAtom(Prop.fontVariantNumeric) &&
       a.rawAtom(Prop.fontVariantLigatures) ==
           b.rawAtom(Prop.fontVariantLigatures) &&
+      a.rawAtom(Prop.fontKerning) == b.rawAtom(Prop.fontKerning) &&
       a.rawAtom(Prop.fontVariationSettings) ==
           b.rawAtom(Prop.fontVariationSettings) &&
       a.keywordOf(Prop.fontOpticalSizing) ==

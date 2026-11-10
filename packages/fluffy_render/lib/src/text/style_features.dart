@@ -3,9 +3,10 @@ import 'dart:ui' as ui;
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 
-/// The OpenType features a style turns on or off: `font-variant-ligatures`
-/// and `font-variant-numeric` by their keywords, `font-variant-alternates` through the numbers the
-/// page's `@font-feature-values` rules give its names, then
+/// The OpenType features a style turns on or off: `font-kerning`,
+/// `font-variant-ligatures` and `font-variant-numeric` by their keywords,
+/// `font-variant-alternates` through the numbers the page's
+/// `@font-feature-values` rules give its names, then
 /// `font-feature-settings`, which wins, as Chrome applies them.
 final class StyleFeatures {
   StyleFeatures(this.atoms);
@@ -18,7 +19,7 @@ final class StyleFeatures {
 
   static Map<String, Map<String, List<int>>> _none() => const {};
 
-  final Map<(int, int, int, int, int), List<ui.FontFeature>?> _cache = {};
+  final Map<(int, int, int, int, int, int), List<ui.FontFeature>?> _cache = {};
 
   /// The features of [style], or `null` when it asks for none.
   List<ui.FontFeature>? of(ComputedStyle style) {
@@ -26,13 +27,15 @@ final class StyleFeatures {
     final alternates = style.rawAtom(Prop.fontVariantAlternates);
     final numeric = style.rawAtom(Prop.fontVariantNumeric);
     final ligatures = style.rawAtom(Prop.fontVariantLigatures);
+    final kerning = style.rawAtom(Prop.fontKerning);
     final none = settings < 0 && alternates < 0 && numeric < 0;
-    if (none && ligatures < 0) return null;
+    if (none && ligatures < 0 && kerning < 0) return null;
     final key = (
       settings,
       alternates,
       numeric,
       ligatures,
+      kerning,
       style.fontFamilyAtom,
     );
     if (_cache.length > 256) _cache.clear();
@@ -43,6 +46,7 @@ final class StyleFeatures {
         alternates,
         numeric,
         ligatures,
+        kerning,
         style.fontFamilyAtom,
       ),
     );
@@ -62,9 +66,18 @@ final class StyleFeatures {
     int alternates,
     int numeric,
     int ligatures,
+    int kerning,
     int family,
   ) {
     final features = <String, int>{};
+    if (kerning >= 0) {
+      switch (atoms.resolve(kerning).trim().toLowerCase()) {
+        case 'none':
+          features['kern'] = 0;
+        case 'normal':
+          features['kern'] = 1;
+      }
+    }
     if (ligatures >= 0) {
       for (final word in atoms.resolve(ligatures).toLowerCase().split(' ')) {
         final turned = _ligatureFeatures[word.trim()];

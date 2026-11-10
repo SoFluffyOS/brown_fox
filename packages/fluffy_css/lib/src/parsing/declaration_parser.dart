@@ -501,6 +501,7 @@ final class DeclarationParser {
         'font-variant-caps',
         'font-variant-numeric',
         'font-variant-ligatures',
+        'font-kerning',
       ]),
       'font-variant' => ids([
         'font-variant-caps',
@@ -2608,6 +2609,7 @@ final class DeclarationParser {
       ),
       (prop: Prop.fontVariantNumeric, value: CssValue.normal),
       (prop: Prop.fontVariantLigatures, value: CssValue.normal),
+      (prop: Prop.fontKerning, value: CssValue.auto),
     ];
   }
 
