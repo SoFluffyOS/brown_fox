@@ -101,6 +101,7 @@ final class DeclarationParser {
     if (PropertyGrammar.checkedOnly.contains(property)) return true;
     if (_logical.containsKey(property)) return true;
     if (property == 'white-space' || property == 'text-wrap') return true;
+    if (property == 'word-wrap') return true;
     if (_positionAxes.containsKey(property)) return true;
     if (property.startsWith('-webkit-') && property.length > 8) {
       return knows(property.substring(8));
@@ -142,6 +143,8 @@ final class DeclarationParser {
     }
     // The legacy spelling's `avoid` is `break-inside: avoid`.
     if (property == 'page-break-inside') property = 'break-inside';
+    // `word-wrap` is the legacy name of `overflow-wrap`.
+    if (property == 'word-wrap') property = 'overflow-wrap';
     property = _logical[property] ?? property;
     var value = raw.trim();
     if (value.isEmpty) return null;
