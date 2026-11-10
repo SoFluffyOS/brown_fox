@@ -1356,6 +1356,15 @@ final class InlineBuilder {
   /// it is marked, so a line beside a float can end at it.
   void _glueBefore(int node) {
     final before = script.lastUnit;
+    // Right after an inline element set apart that is not glued to it,
+    // the text engine would keep the two boxes on one line.
+    final afterInlineBox =
+        script.endsInBox && script.inlineBoxes.contains(script.lastBoxAt);
+    if (before < 0 && afterInlineBox) {
+      script.addText(String.fromCharCode(WrapMarks.zeroWidth));
+      _length++;
+      return;
+    }
     if (before < 0) return;
     final (first, _) = _edgeUnits(node);
     if (first < 0) return;
@@ -1371,14 +1380,41 @@ final class InlineBuilder {
   }
 
   /// Keeps the text after an inline element set apart as a box with it,
-  /// unless its own text ends where a line may break: a space after it
+  /// unless its own text ends where a line may break before the text that
+  /// follows, as between the references of `[21][31]`: a space after it
   /// still breaks.
   void _glueAfter(int node) {
     final (_, last) = _edgeUnits(node);
     if (last < 0) return;
-    final pair = String.fromCharCodes([last, 0x61]);
+    final after = _unitAfter(node);
+    final next = switch (after < 0) {
+      true => 0x61,
+      false => after,
+    };
+    final pair = String.fromCharCodes([last, next]);
     if (LineBreakRules.mayBreakInside(pair)) return;
     _join();
+  }
+
+  /// The first code unit of the text that follows [node] in its block, -1
+  /// for none or for an element without text.
+  int _unitAfter(int node) {
+    var at = node;
+    while (at != blockNode && at != DocumentArena.noNode) {
+      final sibling = _arena.flatNextSibling(at);
+      if (sibling == DocumentArena.noNode) {
+        at = _arena.flatParent(at);
+        continue;
+      }
+      if (_arena.tagAtom[sibling] != Atoms.text) {
+        final (first, _) = _edgeUnits(sibling);
+        return first;
+      }
+      final text = _arena.textOf(sibling);
+      if (text.isNotEmpty) return text.codeUnitAt(0);
+      at = sibling;
+    }
+    return -1;
   }
 
   /// Marks the wrap the text engine makes before an atomic inline box after

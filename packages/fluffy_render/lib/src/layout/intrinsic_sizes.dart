@@ -167,6 +167,10 @@ final class IntrinsicSizer {
       final next = text.codeUnitAt(before + 1);
       if (_breaksAfter(unit) || _isSpace(next)) return true;
       if (isBox(before)) return true;
+      // Two inline boxes glued together have a word joiner between them.
+      final twoBoxes =
+          inlineBoxes.contains(before) && inlineBoxes.contains(before + 1);
+      if (twoBoxes) return true;
       if (isBox(before + 1)) return !_glues(unit);
       return false;
     }
