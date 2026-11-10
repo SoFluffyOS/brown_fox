@@ -518,7 +518,19 @@ abstract final class Prop {
   /// written; `page-break-inside` sets it too.
   static const int breakInside = 244;
 
-  static const int count = 245;
+  /// `scroll-padding-*` and `scroll-margin-*`: how far in from a scroll
+  /// container's edges, and out from a box's, scrolling to it stops. Kept
+  /// for `@supports` and the cascade; no scrolling here reads them.
+  static const int scrollPaddingTop = 245;
+  static const int scrollPaddingRight = 246;
+  static const int scrollPaddingBottom = 247;
+  static const int scrollPaddingLeft = 248;
+  static const int scrollMarginTop = 249;
+  static const int scrollMarginRight = 250;
+  static const int scrollMarginBottom = 251;
+  static const int scrollMarginLeft = 252;
+
+  static const int count = 253;
 }
 
 abstract final class PropertyTable {
@@ -2763,6 +2775,70 @@ abstract final class PropertyTable {
       inherited: false,
       affectsLayout: true,
       initial: CssValue.keyword(Kw.auto),
+      keywords: null,
+    ),
+    PropertyInfo(
+      'scroll-padding-top',
+      Grammar.lengthAuto,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.auto,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'scroll-padding-right',
+      Grammar.lengthAuto,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.auto,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'scroll-padding-bottom',
+      Grammar.lengthAuto,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.auto,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'scroll-padding-left',
+      Grammar.lengthAuto,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.auto,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'scroll-margin-top',
+      Grammar.length,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.px(0),
+      keywords: null,
+    ),
+    PropertyInfo(
+      'scroll-margin-right',
+      Grammar.length,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.px(0),
+      keywords: null,
+    ),
+    PropertyInfo(
+      'scroll-margin-bottom',
+      Grammar.length,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.px(0),
+      keywords: null,
+    ),
+    PropertyInfo(
+      'scroll-margin-left',
+      Grammar.length,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.px(0),
       keywords: null,
     ),
   ];

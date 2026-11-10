@@ -342,6 +342,8 @@ final class DeclarationParser {
       ],
       'margin' => ids([for (final s in sides) 'margin-$s']),
       'padding' => ids([for (final s in sides) 'padding-$s']),
+      'scroll-padding' => ids([for (final s in sides) 'scroll-padding-$s']),
+      'scroll-margin' => ids([for (final s in sides) 'scroll-margin-$s']),
       'inset' => ids(sides),
       'margin-inline' => ids(['margin-left', 'margin-right']),
       'inset-inline' => ids(['left', 'right']),
@@ -1308,6 +1310,8 @@ final class DeclarationParser {
         }
         return [order, (prop: id, value: _rawValue(fallbacks))];
       case 'margin' || 'padding' || 'inset':
+        return _box(property, tokens);
+      case 'scroll-padding' || 'scroll-margin':
         return _box(property, tokens);
       case 'margin-inline' || 'padding-inline':
         return _pair(property, ['left', 'right'], tokens);

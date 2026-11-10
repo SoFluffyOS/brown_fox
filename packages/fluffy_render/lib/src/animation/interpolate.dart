@@ -29,16 +29,24 @@ abstract final class Interpolate {
     };
     return [
       for (var prop = 0; prop < PropertyTable.infos.length; prop++)
-        if (grammars.contains(PropertyTable.infos[prop].grammar) ||
-            prop == Prop.transform ||
-            positions.contains(prop))
+        if ((grammars.contains(PropertyTable.infos[prop].grammar) ||
+                prop == Prop.transform ||
+                positions.contains(prop)) &&
+            !_scrollSnapSpacing(prop))
           prop,
     ];
   }
 
+  /// Whether [prop] is a `scroll-padding-*` or `scroll-margin-*`, which
+  /// Chrome starts no transition for (DOM sweep check
+  /// layout.trans.sh.scroll.margin).
+  static bool _scrollSnapSpacing(int prop) =>
+      prop >= Prop.scrollPaddingTop && prop <= Prop.scrollMarginLeft;
+
   /// The value [prop] has in [style] as something that can be blended, or
   /// `null` when it cannot be.
   static CssValue? of(ComputedStyle style, int prop) {
+    if (_scrollSnapSpacing(prop)) return null;
     switch (style.kindOf(prop)) {
       case ValueKind.length:
         final percent = style.numberOf(prop);
