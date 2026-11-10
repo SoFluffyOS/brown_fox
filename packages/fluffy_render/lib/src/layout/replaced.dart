@@ -361,6 +361,11 @@ class ReplacedSizes {
     switch (type) {
       case 'hidden':
         return (width: 0, height: 0, ratio: false);
+      // The theme draws a box 13px square; one the page draws itself has
+      // no size of its own.
+      case 'checkbox' || 'radio'
+          when style.keywordOf(Prop.appearance) == Kw.none:
+        return (width: 0, height: 0, ratio: false);
       case 'checkbox' || 'radio':
         return (width: 13, height: 13, ratio: false);
       case 'submit' || 'button' || 'reset':
@@ -477,13 +482,19 @@ class ReplacedSizes {
     };
   }
 
-  /// Whether [node] is a box Chrome stands on the bottom of its border box
-  /// rather than of its margin box: a checkbox, a radio button or a range.
-  bool standsOnBorderBox(DocumentArena arena, int node) {
+  /// Whether [node], styled [style], is a box Chrome stands on the bottom
+  /// of its border box rather than of its margin box: a range, or a
+  /// checkbox or radio button the theme draws; one the page draws itself
+  /// stands on its margin box as a picture does.
+  bool standsOnBorderBox(DocumentArena arena, int node, ComputedStyle style) {
     if (arena.tagAtom[node] != Atoms.input) return false;
     final type = (arena.attribute(node, Atoms.typeAttr) ?? 'text')
         .toLowerCase();
-    return type == 'checkbox' || type == 'radio' || type == 'range';
+    return switch (type) {
+      'range' => true,
+      'checkbox' || 'radio' => style.keywordOf(Prop.appearance) != Kw.none,
+      _ => false,
+    };
   }
 
   /// Whether [node] is an inline `<svg>` that has a `viewBox` but no size of

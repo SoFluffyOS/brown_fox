@@ -609,7 +609,8 @@ final class BlockLayouter {
     }
     // A checkbox or radio button stands on the bottom of its border box,
     // however tall a set height makes it.
-    if (replaced != null && engine.replaced.standsOnBorderBox(arena, node)) {
+    if (replaced != null &&
+        engine.replaced.standsOnBorderBox(arena, node, style)) {
       baseline =
           finalContentHeight + metrics.paddingBottom + metrics.borderBottom;
     }

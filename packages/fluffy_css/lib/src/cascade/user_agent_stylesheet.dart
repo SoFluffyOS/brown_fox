@@ -102,7 +102,7 @@ button { padding-block: 1px; padding-inline: 6px; border: 2px outset light-dark(
 input, textarea, select { padding: 1px 2px; border: 1px solid light-dark(#767676, #858585); background-color: field; }
 input { border: 2px inset light-dark(#767676, #858585); }
 input[type="hidden"] { display: none; }
-input[type="checkbox"], input[type="radio"] { width: 13px; height: 13px; padding: 0; border: none; }
+input[type="checkbox"], input[type="radio"] { padding: 0; border: none; }
 input[type="checkbox"] { margin: 3px 3px 3px 4px; }
 input[type="radio"] { margin: 3px 3px 0 5px; }
 input[type="range"], input[type="file"], input[type="image"] { border: none; }
