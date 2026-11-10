@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/layout/block_content_alignment.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/broken_alt.dart';
 import 'package:fluffy_render/src/layout/indented_widths.dart';
@@ -697,6 +698,7 @@ final class IntrinsicSizer {
     final style = engine.style(node);
     final display = style.display;
     return style.isScrollContainer ||
+        BlockContentAlignment.aligns(style) ||
         (style.clipsContent && engine.measureReplaced(node, style) != null) ||
         (display != Kw.block && display != Kw.listItem && display != Kw.inline);
   }

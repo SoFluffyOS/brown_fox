@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/layout/block_content_alignment.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/broken_alt.dart';
 import 'package:fluffy_render/src/layout/float_context.dart';
@@ -126,6 +127,7 @@ final class BlockLayouter {
             style.isScrollContainer ||
             style.isOutOfFlow ||
             style.isFloat ||
+            BlockContentAlignment.aligns(style) ||
             (display0 != Kw.block &&
                 display0 != Kw.listItem &&
                 display0 != Kw.inline));
@@ -351,6 +353,7 @@ final class BlockLayouter {
         !style.isScrollContainer &&
         !style.isOutOfFlow &&
         !_isMultiColumn(style) &&
+        !BlockContentAlignment.aligns(style) &&
         (display == Kw.block || display == Kw.listItem || display == Kw.inline);
     final heightIsAuto = definiteHeight == null;
     final minHeightSet =
@@ -654,20 +657,23 @@ final class BlockLayouter {
       }
     }
     // A table cell taller than its content puts the content in its middle
-    // or at its bottom, as its vertical-align asks.
-    final cellRoom = switch (display == Kw.tableCell &&
-        replaced == null &&
-        !isFlex &&
-        !isGrid &&
-        !isTable) {
+    // or at its bottom, as its vertical-align asks; a block container, and
+    // a cell, whose `align-content` asks puts it where that says.
+    final alignsContent =
+        flows && !centresContent && BlockContentAlignment.aligns(style);
+    final cellRoom = switch ((flows && display == Kw.tableCell) ||
+        alignsContent) {
       true => finalContentHeight - contentHeight,
       false => 0.0,
     };
     if (cellRoom > 0) {
-      final drop = switch (style.keywordOf(Prop.verticalAlign)) {
-        Kw.middle => cellRoom / 2,
-        Kw.bottom => cellRoom,
-        _ => 0.0,
+      final drop = switch (alignsContent) {
+        true => BlockContentAlignment.drop(style, cellRoom),
+        false => switch (style.keywordOf(Prop.verticalAlign)) {
+          Kw.middle => cellRoom / 2,
+          Kw.bottom => cellRoom,
+          _ => 0.0,
+        },
       };
       if (drop > 0) {
         engine.shiftContent(node, drop);
@@ -2936,6 +2942,7 @@ final class BlockLayouter {
         // overflow.
         final formsContext =
             style.isScrollContainer ||
+            BlockContentAlignment.aligns(style) ||
             (style.clipsContent &&
                 engine.measureReplaced(child, style) != null) ||
             (display != Kw.block &&
