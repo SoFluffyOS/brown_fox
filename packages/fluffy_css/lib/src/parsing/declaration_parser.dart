@@ -363,6 +363,12 @@ final class DeclarationParser {
           'border-$s-color',
         ],
       ]),
+      'border-inline-width' => ids(['border-left-width', 'border-right-width']),
+      'border-inline-style' => ids(['border-left-style', 'border-right-style']),
+      'border-inline-color' => ids(['border-left-color', 'border-right-color']),
+      'border-block-width' => ids(['border-top-width', 'border-bottom-width']),
+      'border-block-style' => ids(['border-top-style', 'border-bottom-style']),
+      'border-block-color' => ids(['border-top-color', 'border-bottom-color']),
       'margin-block' => ids(['margin-top', 'margin-bottom']),
       'padding-inline' => ids(['padding-left', 'padding-right']),
       'padding-block' => ids(['padding-top', 'padding-bottom']),
@@ -1325,6 +1331,12 @@ final class DeclarationParser {
         return _border(['left', 'right'], tokens);
       case 'border-block':
         return _border(['top', 'bottom'], tokens);
+      case 'border-inline-width' ||
+          'border-inline-style' ||
+          'border-inline-color':
+        return _borderPair(['left', 'right'], property.substring(14), tokens);
+      case 'border-block-width' || 'border-block-style' || 'border-block-color':
+        return _borderPair(['top', 'bottom'], property.substring(13), tokens);
       case 'margin-block' || 'padding-block':
         return _pair(property, ['top', 'bottom'], tokens);
       case 'border-width' || 'border-style' || 'border-color':
@@ -1462,6 +1474,32 @@ final class DeclarationParser {
     return [
       (prop: PropertyTable.idOf('$base-${sides[0]}'), value: first),
       (prop: PropertyTable.idOf('$base-${sides[1]}'), value: second),
+    ];
+  }
+
+  /// `border-inline-width` and its kin: the width, style or color, as
+  /// [aspect] names, of both [sides], one value for both or one for each.
+  List<LonghandValue>? _borderPair(
+    List<String> sides,
+    String aspect,
+    List<String> tokens,
+  ) {
+    if (tokens.isEmpty || tokens.length > 2) return null;
+    final parsed = [
+      for (final token in tokens)
+        switch (aspect) {
+          'width' => _borderWidth(token.toLowerCase()),
+          'style' => _borderStyle(token),
+          _ => ValueParser.color(token),
+        },
+    ];
+    if (parsed.any((value) => value == null)) return null;
+    final first = parsed.first;
+    final second = parsed.last;
+    if (first == null || second == null) return null;
+    return [
+      (prop: PropertyTable.idOf('border-${sides[0]}-$aspect'), value: first),
+      (prop: PropertyTable.idOf('border-${sides[1]}-$aspect'), value: second),
     ];
   }
 
