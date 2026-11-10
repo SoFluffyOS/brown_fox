@@ -639,7 +639,11 @@ final class SvgRenderer
       cursor = arena.parentIdx[cursor];
     }
     if (!arena.isElement(target)) return null;
-    if (_hidden.contains(_atoms.resolve(arena.tagAtom[target]))) return null;
+    // What an element that draws nothing itself holds, such as a `<defs>`,
+    // is not shown where it stands.
+    for (final node in chain) {
+      if (_hidden.contains(_atoms.resolve(arena.tagAtom[node]))) return null;
+    }
     if (styleOf(target).isDisplayNone) return null;
     final savedWidth = _viewportWidth;
     final savedHeight = _viewportHeight;
