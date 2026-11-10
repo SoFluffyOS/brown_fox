@@ -1739,7 +1739,7 @@ final class BlockLayouter {
     final pictureWidth =
         replaced != null &&
         style.kindOf(Prop.width) != ValueKind.keyword &&
-        !engine.replaced.fillsContainer(engine.arena, node);
+        !engine.intrinsic.fillsContainer(node, style);
     final decided = forcedWidth != null || ownWidth || pictureWidth;
     if (!decided) return false;
     for (final prop in _widthPercentProps) {
@@ -1892,7 +1892,7 @@ final class BlockLayouter {
           !widthGiven) {
         return definiteHeight * replaced.width / replaced.height + extra;
       }
-      if (engine.replaced.fillsContainer(engine.arena, node)) {
+      if (!widthGiven && engine.intrinsic.fillsContainer(node, style)) {
         return math.max(0.0, containingWidth - metrics.marginWidth);
       }
       return replaced.width + extra;

@@ -317,6 +317,24 @@ final class PreviewImages extends ReplacedSizes {
     return true;
   }
 
+  /// Whether [node] is also a picture of an SVG whose root gives a viewBox
+  /// but no width or height: with no natural size, only the viewBox's
+  /// ratio, it takes the width there is and asks for none, as Chrome sizes
+  /// it.
+  @override
+  bool fillsContainer(DocumentArena arena, int node) {
+    if (arena.tagAtom[node] == Atoms.img) {
+      final source = _sourceOf(node);
+      if (source != null && _isSvg(source)) {
+        final vector = _vectors[source];
+        if (vector != null && vector.hasViewBox && !vector.sizesItself) {
+          return true;
+        }
+      }
+    }
+    return super.fillsContainer(arena, node);
+  }
+
   @override
   SvgImage? svgImage(int node) {
     final source = _sourceOf(node);

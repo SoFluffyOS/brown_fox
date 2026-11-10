@@ -328,7 +328,7 @@ final class IntrinsicSizer {
       }
       final follows =
           (_isCompressible(node, style) && !_showsAlt(node)) ||
-          engine.replaced.fillsContainer(engine.arena, node);
+          fillsContainer(node, style);
       if (follows) return extra;
       return _naturalWidth(style, replaced, style.sizesBorderBox) + extra;
     }
@@ -427,7 +427,7 @@ final class IntrinsicSizer {
       // Its width follows the container, so it can shrink to nothing; an
       // svg that fills its container asks for nothing either, as in Chrome.
       if (_isCompressible(node, style) && !_showsAlt(node)) minimum = extra;
-      if (engine.replaced.fillsContainer(engine.arena, node)) {
+      if (fillsContainer(node, style)) {
         minimum = extra;
         maximum = extra;
       }
@@ -690,6 +690,20 @@ final class IntrinsicSizer {
       maximum = math.max(maximum, floatRun + lineRun);
     }
     return (minimum, maximum);
+  }
+
+  /// Whether the replaced box [node], styled [style], has no natural width
+  /// and takes the width there is: an `<svg>`, or the picture of one, with
+  /// a viewBox and no size of its own, unless a `width` attribute gives the
+  /// picture one.
+  bool fillsContainer(int node, ComputedStyle style) {
+    if (!engine.replaced.fillsContainer(engine.arena, node)) return false;
+    return !BrokenAlt.givesSize(
+      engine.arena,
+      engine.sizedBy(node),
+      Atoms.width,
+      style: style,
+    );
   }
 
   /// Whether the block [node] lays out in a formatting context of its own,

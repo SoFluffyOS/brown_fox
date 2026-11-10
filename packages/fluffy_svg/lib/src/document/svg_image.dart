@@ -442,6 +442,11 @@ final class SvgImage {
   /// Whether the document has a `viewBox`.
   bool get hasViewBox => _hasViewBox;
 
+  /// Whether the root gives a width or a height of its own: one that does
+  /// not, but has a `viewBox`, has no natural size, only the viewBox's
+  /// ratio.
+  bool get sizesItself => _sized;
+
   /// The `href`s of the pictures the document shows.
   late final List<String> _imageHrefs = switch (_mayShowPictures) {
     true => _renderer.imageHrefs(_root),

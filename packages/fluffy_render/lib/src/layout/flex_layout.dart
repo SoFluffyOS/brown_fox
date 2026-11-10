@@ -794,6 +794,18 @@ final class FlexLayouter {
   }
 
   double _contentMain(_Item item, double contentWidth) {
+    // A picture with no natural width takes the width of the row, as its
+    // content size, before the row shares it out.
+    if (item.textItems.isEmpty) {
+      final style = engine.style(item.node);
+      final fills =
+          engine.measureReplaced(item.node, style) != null &&
+          engine.intrinsic.fillsContainer(item.node, style);
+      if (fills) {
+        final margins = BoxMetrics(style, contentWidth, engine.units);
+        return math.max(0.0, contentWidth - margins.marginWidth);
+      }
+    }
     if (item.textItems.isNotEmpty) {
       final (_, maximum) = engine.intrinsic.runIntrinsic(
         engine.arena.flatParent(item.node),
