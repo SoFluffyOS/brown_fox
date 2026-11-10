@@ -1024,7 +1024,8 @@ final class BlockLayouter {
       final width = switch ((specified, borderBox)) {
         (true, true) => style.lengthOf(Prop.width, run.width),
         (true, false) => style.lengthOf(Prop.width, run.width) + box.extraWidth,
-        _ => engine.intrinsic.maxContent(child) + box.extraWidth,
+        // The max-content width is a border box already.
+        _ => engine.intrinsic.maxContent(child),
       };
       final outer = width + box.marginWidth;
       final fits = outer <= room + 0.5;
