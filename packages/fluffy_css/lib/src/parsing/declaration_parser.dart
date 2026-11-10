@@ -490,6 +490,17 @@ final class DeclarationParser {
   CssValue? _longhand(int prop, String raw) {
     final info = PropertyTable.infos[prop];
     final source = raw.trim();
+    // `safe` stays on the keyword of the position, as a flag beside it.
+    final safe =
+        _safeAlignments.contains(prop) &&
+        source.toLowerCase().startsWith('safe ');
+    if (safe) {
+      final position = _longhand(prop, source.substring(5));
+      if (position == null || position.kind != ValueKind.keyword) {
+        return position;
+      }
+      return CssValue(ValueKind.keyword, number: position.number, px: 1);
+    }
     final text = _alias(info.name, source.toLowerCase()) ?? source;
     final lower = text.toLowerCase();
     // Insets and sizes placed against an anchor are worked out by layout,
@@ -803,6 +814,14 @@ final class DeclarationParser {
   };
 
   static const Set<String> _gaps = {'column-gap', 'row-gap'};
+
+  /// The self-alignment properties whose `safe` the cascade keeps.
+  static const Set<int> _safeAlignments = {
+    Prop.alignSelf,
+    Prop.justifySelf,
+    Prop.alignItems,
+    Prop.justifyItems,
+  };
 
   static const Set<String> _alignments = {
     'justify-content',

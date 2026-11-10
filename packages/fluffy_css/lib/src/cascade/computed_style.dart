@@ -46,6 +46,11 @@ final class ComputedStyle {
 
   int keywordOf(int prop) => _first[prop].toInt();
 
+  /// Whether the alignment keyword of [prop] is `safe`: a box that would
+  /// overflow its area stands at its start instead.
+  bool isSafe(int prop) =>
+      _kinds[prop] == ValueKind.keyword && _second[prop] != 0;
+
   /// The atom holding the source text of a raw property such as
   /// `grid-template-columns`, or `-1` when it was never set.
   int rawAtom(int prop) => switch (_kinds[prop] == ValueKind.atom) {

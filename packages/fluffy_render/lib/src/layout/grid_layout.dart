@@ -1533,6 +1533,18 @@ final class GridLayouter {
         final own => own,
       });
 
+  /// Whether the alignment [_justify] or [_align] reads for [item], its own
+  /// or its container's, as [self] and [items] name them, is `safe`.
+  static bool _isSafe(
+    _GridItem item,
+    ComputedStyle container,
+    int self,
+    int items,
+  ) => switch (item.style.keywordOf(self)) {
+    Kw.auto => container.isSafe(items),
+    _ => item.style.isSafe(self),
+  };
+
   /// Away from an anchor, `anchor-center` centres.
   static int _inFlow(int alignment) => switch (alignment) {
     Kw.anchorCenter => Kw.center,
@@ -2252,6 +2264,19 @@ final class GridLayouter {
     }
     // An item larger than its area overflows it as it is aligned, not kept
     // at its start: the overflow is not safe unless asked, as in Chrome.
+    final safeX =
+        freeWidth < 0 &&
+        _isSafe(item, container, Prop.justifySelf, Prop.justifyItems);
+    final safeY =
+        freeHeight < 0 &&
+        _isSafe(item, container, Prop.alignSelf, Prop.alignItems);
+    if (safeX) {
+      x = switch (rightToLeft) {
+        true => freeWidth,
+        false => 0.0,
+      };
+    }
+    if (safeY) y = 0;
     final left = metrics.contentLeft + columnPosition + x + item.marginLeft;
     final top = metrics.contentTop + rowPosition + y + item.marginTop;
     if (item.run case final run?) {

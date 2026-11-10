@@ -4700,7 +4700,8 @@ final class StyleEngine implements StyleInvalidation {
         }
         _kinds[prop] = ValueKind.keyword;
         _first[prop] = value.number;
-        _second[prop] = 0;
+        // A flag beside the keyword, as `safe` of an alignment.
+        _second[prop] = value.px;
       case ValueKind.atom:
         if (AnchorFallbacks.isAnchorProp(prop)) _sawAnchorFunction = true;
         _kinds[prop] = value.kind;
