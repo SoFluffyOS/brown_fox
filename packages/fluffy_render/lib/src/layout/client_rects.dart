@@ -274,7 +274,7 @@ final class ClientRects {
       block = _arena.flatParent(block);
     }
     if (block == DocumentArena.noNode || !_arena.isElement(block)) return null;
-    if (engine.store.runs[block] != null) return null;
+    if (_inRun(node, block)) return null;
     final style = engine.style(block);
     final box = engine.borderBoxInDocument(block);
     final metrics = BoxMetrics(style, box.width, engine.units);
@@ -312,6 +312,64 @@ final class ClientRects {
       0,
       0,
     );
+  }
+
+  /// Whether a run of lines of [block] holds the inline [node]: it, an
+  /// inline it is in, or what stands beside them up to the blocks around
+  /// them in [block]. A block's other inline content makes lines of its own
+  /// between its blocks, which an empty inline between two blocks is in
+  /// none of.
+  bool _inRun(int node, int block) {
+    final runs = engine.store.runs[block];
+    if (runs == null) return false;
+    bool held(int item) {
+      for (final run in runs) {
+        if (run.items.contains(item)) return true;
+        for (final box in run.boxes) {
+          if (box.node == item) return true;
+        }
+      }
+      return false;
+    }
+
+    bool isBlock(int item) {
+      if (!_arena.isElement(item)) return false;
+      final style = engine.style(item);
+      if (style.isDisplayNone || style.isFloat || style.isOutOfFlow) {
+        return false;
+      }
+      return style.display != Kw.inline;
+    }
+
+    var cursor = node;
+    while (cursor != DocumentArena.noNode && cursor != block) {
+      if (held(cursor)) return true;
+      final parent = _arena.flatParent(cursor);
+      if (parent == block) break;
+      cursor = parent;
+    }
+    if (cursor == DocumentArena.noNode || cursor == block) return false;
+    // The inline content between the blocks around [cursor].
+    var segmentHeld = false;
+    var child = _arena.flatFirstChild(block);
+    while (child != DocumentArena.noNode) {
+      if (isBlock(child)) {
+        if (child == cursor) return false;
+        segmentHeld = false;
+      } else {
+        segmentHeld = segmentHeld || held(child);
+        if (child == cursor) {
+          var next = _arena.flatNextSibling(child);
+          while (next != DocumentArena.noNode && !isBlock(next)) {
+            if (held(next)) return true;
+            next = _arena.flatNextSibling(next);
+          }
+          return segmentHeld;
+        }
+      }
+      child = _arena.flatNextSibling(child);
+    }
+    return false;
   }
 
   /// The box of the inline [node] that holds nothing in a line, beside a
