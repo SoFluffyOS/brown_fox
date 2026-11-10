@@ -886,7 +886,9 @@ final class AbsoluteLayouter {
   }
 
   /// The top margin of an out-of-flow box: automatic margins share the room
-  /// left between the two insets, and are zero when only one inset is set.
+  /// left between the two insets, even a negative one, so a box taller
+  /// than that room stands centred in it as in Chrome; they are zero when
+  /// only one inset is set.
   double _verticalMargin(
     BoxMetrics metrics, {
     required double? top,
@@ -899,7 +901,7 @@ final class AbsoluteLayouter {
       true => 0.0,
       false => metrics.marginBottom,
     };
-    final spare = math.max(0.0, room - top - bottom - fixedBottom);
+    final spare = room - top - bottom - fixedBottom;
     return switch (metrics.autoMarginBottom) {
       true => spare / 2,
       false => spare,
