@@ -76,7 +76,9 @@ abstract final class GluedLines {
       final before = units[lineEnd - 1];
       final after = units[lineEnd];
       final glued =
-          (before == _joiner || after == _joiner) &&
+          (before == _joiner ||
+              after == _joiner ||
+              script.keptBreaks.contains(lineEnd)) &&
           !_isBlank(before) &&
           !_isBlank(after);
       if (glued) {

@@ -666,6 +666,10 @@ final class ParagraphScript {
   /// the text it touches (see `GluedLines`).
   bool gluesBoxes = false;
 
+  /// The offsets a line may not end at: either side of an atomic box in
+  /// text that does not wrap (see `GluedLines`).
+  final Set<int> keptBreaks = {};
+
   /// The last code unit of text written, or -1 when a box or a spacer was
   /// written after it.
   int lastUnit = -1;

@@ -840,6 +840,14 @@ final class InlineBuilder {
         _pendingBreaks > 0 && (!holdsNothing || _followedByContent(node));
     if (opensLine) _flushPending();
     script.pushStyle(style, node: node);
+    // The outermost box whose text does not wrap: the boxes inside it are
+    // no place to break.
+    final opensNoWrap =
+        _noWrapScope == DocumentArena.noNode && _needsNbsp(style.whiteSpace);
+    if (opensNoWrap) {
+      _noWrapScope = node;
+      _noWrapStart = _length;
+    }
     final outer = _boxStyle;
     _boxStyle = style;
     if (isolated) {
@@ -938,7 +946,47 @@ final class InlineBuilder {
         ..add(first)
         ..add(_length - 1);
     }
+    if (_noWrapScope == node) {
+      _noWrapScope = DocumentArena.noNode;
+      _keptAfter = -1;
+    }
     script.pop();
+  }
+
+  /// The outermost inline box being written whose text does not wrap, and
+  /// where it starts.
+  var _noWrapScope = DocumentArena.noNode;
+  var _noWrapStart = 0;
+
+  /// The offset just past an atomic box in [_noWrapScope], kept from being
+  /// a line's end once more of the scope follows it; -1 for none.
+  var _keptAfter = -1;
+
+  /// Keeps the line from ending at [_keptAfter] now that the scope goes on.
+  void _keepPendingBreak() {
+    if (_keptAfter < 0) return;
+    if (_noWrapScope != DocumentArena.noNode) _keepBreakAt(_keptAfter);
+    _keptAfter = -1;
+  }
+
+  void _keepBreakAt(int offset) {
+    script
+      ..keptBreaks.add(offset)
+      ..gluesBoxes = true;
+  }
+
+  /// Notes the atomic box about to be written at [_length] in a scope
+  /// that does not wrap: no line ends before it after the scope's start.
+  void _keepAroundAtomic() {
+    _keepPendingBreak();
+    if (_noWrapScope == DocumentArena.noNode) return;
+    if (_length > _noWrapStart) _keepBreakAt(_length);
+  }
+
+  /// After an atomic box in a scope that does not wrap, the line may not end
+  /// there once the scope goes on.
+  void _keepAfterAtomic() {
+    if (_noWrapScope != DocumentArena.noNode) _keptAfter = _length;
   }
 
   /// The mark of the way [reading] reads: 1 from the right, else from the
@@ -1353,6 +1401,7 @@ final class InlineBuilder {
       return;
     }
     _flushPending();
+    _keepAroundAtomic();
     if (glued) _glueBefore(node);
     if (!glued && !inlineBox) _markBeforeBox();
     final store = engine.store;
@@ -1399,6 +1448,7 @@ final class InlineBuilder {
         placeholders.add(node);
         _length++;
         _markContent();
+        _keepAfterAtomic();
         return;
     }
     final boxWidth =
@@ -1454,6 +1504,7 @@ final class InlineBuilder {
     (_atomicAt ??= {})[node] = _length;
     _length++;
     _markContent();
+    _keepAfterAtomic();
   }
 
   /// Whether [node] is a `::before` or `::after` showing a picture: an
@@ -2076,6 +2127,7 @@ final class InlineBuilder {
         _length++;
       }
     }
+    _keepPendingBreak();
     if (_joinPending) {
       // The text before ended in a joiner for this text's first letter;
       // one stands before that letter in this text's run too.
