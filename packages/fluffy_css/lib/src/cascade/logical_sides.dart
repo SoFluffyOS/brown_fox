@@ -17,6 +17,7 @@ abstract final class LogicalSides {
 
   static const int _top = 0;
   static const int _right = 1;
+  static const int _bottom = 2;
   static const int _left = 3;
 
   /// The physical property a flow-relative one stands for in writing
@@ -41,7 +42,45 @@ abstract final class LogicalSides {
       if (side < 0 || side > 3) continue;
       return first + _sideOf(side, mode, rtl: rtl);
     }
+    for (final first in _corners) {
+      final corner = prop - first;
+      if (corner < 0 || corner > 3) continue;
+      return first + _cornerOf(corner, mode, rtl: rtl);
+    }
     return prop;
+  }
+
+  /// The first of each group of four corner radii, in top left, top right,
+  /// bottom right, bottom left order.
+  static const List<int> _corners = [
+    Prop.borderTopLeftRadius,
+    Prop.borderTopLeftRadiusY,
+  ];
+
+  /// The physical corner, 0 to 3 from the top left round, of the
+  /// flow-relative [corner] given as its corner in horizontal lines from
+  /// the left: where the physical sides of its two sides meet.
+  static int _cornerOf(int corner, int mode, {required bool rtl}) {
+    final vertical = switch (corner) {
+      0 || 1 => _top,
+      _ => _bottom,
+    };
+    final horizontal = switch (corner) {
+      0 || 3 => _left,
+      _ => _right,
+    };
+    final first = _sideOf(vertical, mode, rtl: rtl);
+    final second = _sideOf(horizontal, mode, rtl: rtl);
+    final across = switch (first) {
+      _top || _bottom => (first, second),
+      _ => (second, first),
+    };
+    return switch (across) {
+      (_top, _left) => 0,
+      (_top, _) => 1,
+      (_, _right) => 2,
+      _ => 3,
+    };
   }
 
   /// The physical side, top, right, bottom or left as 0 to 3, of the

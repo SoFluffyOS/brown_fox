@@ -61,14 +61,19 @@ final class DeclarationParser {
     'max-inline-size': 'max-width',
     'min-block-size': 'min-height',
     'max-block-size': 'max-height',
+    'border-start-start-radius': 'border-top-left-radius',
+    'border-start-end-radius': 'border-top-right-radius',
+    'border-end-end-radius': 'border-bottom-right-radius',
+    'border-end-start-radius': 'border-bottom-left-radius',
   };
 
   /// Whether the property [name] is flow-relative, set on the sides and
   /// axes of the element's lines rather than of the page: the inline and
-  /// block margins, paddings, borders, insets and sizes.
+  /// block margins, paddings, borders, insets, sizes and corners.
   static bool isLogical(String name) {
     final property = name.trim().toLowerCase();
     if (_logicalSizes.contains(property)) return true;
+    if (_logicalCorners.contains(property)) return true;
     return (property.contains('-inline') || property.contains('-block')) &&
         _logicalGroups.any(property.startsWith);
   }
@@ -80,6 +85,13 @@ final class DeclarationParser {
     'max-inline-size',
     'min-block-size',
     'max-block-size',
+  };
+
+  static const Set<String> _logicalCorners = {
+    'border-start-start-radius',
+    'border-start-end-radius',
+    'border-end-end-radius',
+    'border-end-start-radius',
   };
 
   static const List<String> _logicalGroups = [
