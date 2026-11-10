@@ -8,6 +8,7 @@ import 'package:fluffy_render/src/document/document.dart';
 import 'package:fluffy_render/src/interaction/selection/selection.dart';
 import 'package:fluffy_render/src/layout/first_line_styles.dart';
 import 'package:fluffy_render/src/layout/layout.dart';
+import 'package:fluffy_render/src/layout/range_parts.dart';
 import 'package:fluffy_render/src/layout/transform_style.dart';
 import 'package:fluffy_render/src/paint/background_painter.dart';
 import 'package:fluffy_render/src/paint/blend_plan.dart';
@@ -3378,6 +3379,68 @@ final class HtmlPainter {
     canvas.restore();
   }
 
+  /// Draws the track and the thumb of the range input [node] the page
+  /// draws with `appearance: none`, each with its shadow, background and
+  /// border, where [RangeParts.boxes] puts them in its border box, [width]
+  /// by [height] at [x], [y].
+  void _paintSliderParts(
+    ui.Canvas canvas,
+    int node,
+    ComputedStyle style,
+    double x,
+    double y,
+    double width,
+    double height,
+  ) {
+    if (style.keywordOf(Prop.appearance) != Kw.none) return;
+    final parts = _engine.styles.sliderPartsOf(node);
+    if (parts == null) return;
+    final metrics = BoxMetrics(style, width, _engine.units);
+    final content = ui.Rect.fromLTWH(
+      x + metrics.contentLeft,
+      y + metrics.contentTop,
+      width - metrics.extraWidth,
+      height - metrics.extraHeight,
+    );
+    final boxes = RangeParts.boxes(
+      style,
+      parts.track,
+      parts.thumb,
+      _engine.units,
+      content,
+      _controls.rangeFraction(node),
+    );
+    if (boxes == null) return;
+    _paintPart(canvas, parts.track, boxes.track);
+    if (boxes.thumb case final thumb?) _paintPart(canvas, parts.thumb, thumb);
+  }
+
+  /// Draws one part of a control, styled [style], whose border box is
+  /// [box]: its outer shadow, background and border.
+  void _paintPart(ui.Canvas canvas, ComputedStyle style, ui.Rect box) {
+    if (!style.isVisible) return;
+    final rounded = _decoration.roundedBox(
+      style,
+      box.left,
+      box.top,
+      box.width,
+      box.height,
+    );
+    _shadows.paintOuter(canvas, style, rounded);
+    _decoration.paintBackground(canvas, style, rounded);
+    if (_backgrounds.hasImages(style)) {
+      _backgrounds.paintImages(
+        canvas,
+        style,
+        rounded,
+        _decoration.paddingBox(style, rounded).outerRect,
+        _lookupImage,
+        _lookupSvg,
+      );
+    }
+    _paintBorders(canvas, style, rounded);
+  }
+
   void _paintReplaced(
     ui.Canvas canvas,
     int node,
@@ -3389,6 +3452,7 @@ final class HtmlPainter {
   ) {
     final arena = _engine.arena;
     if (_controls.paints(node)) {
+      _paintSliderParts(canvas, node, style, x, y, width, height);
       _controls.paint(canvas, node, x, y, width, height);
       return;
     }

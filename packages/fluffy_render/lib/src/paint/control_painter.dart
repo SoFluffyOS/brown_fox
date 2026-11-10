@@ -637,7 +637,7 @@ final class ControlPainter {
     const thumbSize = 16.0;
     final thumbLeft =
         box.left +
-        ((box.width - thumbSize) * _rangeFraction(node)).roundToDouble();
+        ((box.width - thumbSize) * rangeFraction(node)).roundToDouble();
     final thumbCenter = ui.Offset(thumbLeft + thumbSize / 2, middle);
     _paint.color = ui.Color(palette.track);
     canvas.drawRRect(track, _paint);
@@ -658,7 +658,7 @@ final class ControlPainter {
 
   /// How far along from its minimum to its maximum the value of the range
   /// [node] stands, its middle when it has none that reads.
-  double _rangeFraction(int node) {
+  double rangeFraction(int node) {
     final arena = engine.arena;
     double read(int atom, double fallback) =>
         double.tryParse(arena.attribute(node, atom) ?? '') ?? fallback;
