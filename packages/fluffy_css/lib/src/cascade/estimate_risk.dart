@@ -462,7 +462,8 @@ final class EstimateRisk {
             value.vh < 0 ||
             value.cqw < 0 ||
             value.cqh < 0 ||
-            value.ch < 0;
+            value.ch < 0 ||
+            value.ex < 0;
       default:
         return false;
     }

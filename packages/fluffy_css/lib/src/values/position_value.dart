@@ -130,7 +130,8 @@ abstract final class PositionValue {
         value.rem != 0 ||
         value.vw != 0 ||
         value.vh != 0 ||
-        value.ch != 0;
+        value.ch != 0 ||
+        value.ex != 0;
     if (relative) {
       return null;
     }

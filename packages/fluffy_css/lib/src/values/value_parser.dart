@@ -158,9 +158,8 @@ abstract final class ValueParser {
     '%' => CssValue.percent(value),
     'em' => CssValue(ValueKind.length, em: value),
     'rem' => CssValue(ValueKind.length, rem: value),
-    // The x-height of the default sans-serif font; the real one depends on
-    // the family, which a value parsed here does not know.
-    'ex' => CssValue(ValueKind.length, em: value * 0.528),
+    // The x-height of the element's first font, measured as it is styled.
+    'ex' => CssValue(ValueKind.length, ex: value),
     // The advance of `0` in the element's font, measured as it is styled.
     'ch' => CssValue(ValueKind.length, ch: value),
     'vw' ||
@@ -698,7 +697,8 @@ final class _CalcParser {
       return _Linear(
         percent: value.percent,
         px: value.px,
-        em: value.em,
+        // A math expression takes `ex` as the default font's.
+        em: value.em + value.ex * defaultExEms,
         rem: value.rem,
         vw: value.vw,
         vh: value.vh,

@@ -193,6 +193,7 @@ final class FluffyDocument extends ChangeNotifier {
     layout.onScrolled = _timelinesScrolled;
     styles
       ..zeroAdvance = layout.text.zeroAdvance
+      ..xHeight = layout.text.xHeight
       ..normalLineHeight = (style) =>
           layout.text.freshBoxes.normalLineHeight(style);
     _chFonts = fonts.version;

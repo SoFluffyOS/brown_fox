@@ -48,7 +48,8 @@ abstract final class FontSizes {
         value.vh == 0 &&
         value.cqw == 0 &&
         value.cqh == 0 &&
-        value.ch == 0;
+        value.ch == 0 &&
+        value.ex == 0;
     if (!onlyEm || parentOrigin < 0) return absolute;
     return relative;
   }

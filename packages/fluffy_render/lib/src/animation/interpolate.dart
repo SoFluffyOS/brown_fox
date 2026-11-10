@@ -118,7 +118,8 @@ abstract final class Interpolate {
       a.rem == b.rem &&
       a.vw == b.vw &&
       a.vh == b.vh &&
-      a.ch == b.ch;
+      a.ch == b.ch &&
+      a.ex == b.ex;
 
   /// The value [t] of the way from [from] to [to]; values that cannot blend
   /// switch at the halfway point.
@@ -153,6 +154,7 @@ abstract final class Interpolate {
         vw: mix(from.vw, to.vw),
         vh: mix(from.vh, to.vh),
         ch: mix(from.ch, to.ch),
+        ex: mix(from.ex, to.ex),
       );
     }
     if (from.kind == ValueKind.number && to.kind == ValueKind.number) {

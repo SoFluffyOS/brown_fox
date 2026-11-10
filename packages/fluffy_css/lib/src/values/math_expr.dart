@@ -46,6 +46,10 @@ const double defaultLineHeightEms = 1.2;
 /// `0` in the default sans-serif font, in ems.
 const double defaultChEms = 0.556;
 
+/// What `1ex` is taken to be without the element's font: the x-height of
+/// the default sans-serif font, in ems.
+const double defaultExEms = 0.528;
+
 /// `percent% + px + em + rem + vw + vh + cqw + cqh + ch` as a leaf.
 final class MathLinear extends MathExpr {
   const MathLinear({

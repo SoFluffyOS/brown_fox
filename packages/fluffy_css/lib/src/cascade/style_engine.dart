@@ -737,7 +737,7 @@ final class StyleEngine implements StyleInvalidation {
     ValueKind.revertLayer ||
     ValueKind.currentColor => false,
     ValueKind.keyword => prop != Prop.fontWeight,
-    ValueKind.length => value.em == 0 && value.percent == 0,
+    ValueKind.length => value.em == 0 && value.ex == 0 && value.percent == 0,
     _ => true,
   };
 
@@ -1804,6 +1804,12 @@ final class StyleEngine implements StyleInvalidation {
   /// element being styled. Without one, `1ch` is [defaultChEms] of the
   /// font size.
   double Function(ComputedStyle font)? zeroAdvance;
+
+  /// The x-height of the first font of a style, in pixels, which `ex`
+  /// resolves against; read at once as [zeroAdvance] is, and restyled with
+  /// it when the fonts change. Without one, `1ex` is [defaultExEms] of the
+  /// font size.
+  double Function(ComputedStyle font)? xHeight;
 
   /// The normal line height of the font of a style, in pixels, which `lh`
   /// resolves against when the line height is `normal`; read at once as
@@ -4489,6 +4495,20 @@ final class StyleEngine implements StyleInvalidation {
     };
   }
 
+  /// The x-height that `ex` in [prop] of the element being styled stands
+  /// for: in the parent's font for `font-size`, in its own font otherwise;
+  /// `null` when no one measures fonts.
+  double? _exHeight(int prop, ComputedStyle parent) {
+    final measure = xHeight;
+    if (measure == null) return null;
+    _readZeroAdvance = true;
+    if (_styledNode >= 0) _zeroReaders.add(_styledNode);
+    return switch (prop == Prop.fontSize) {
+      true => measure(parent),
+      false => measure(_styling),
+    };
+  }
+
   /// What `lh` and `rlh` in [prop] of the element being styled stand for:
   /// the parent's line height for `font-size` and `line-height`, its own
   /// otherwise, and the root's, its own on the root.
@@ -4653,6 +4673,10 @@ final class StyleEngine implements StyleInvalidation {
           containerWidth: containerWidth,
           containerHeight: containerHeight,
           chWidth: chWidth,
+          exHeight: switch (value.usesEx) {
+            true => _exHeight(prop, parent),
+            false => null,
+          },
         );
       case ValueKind.schemeColor:
         final bits = colorSchemes.bitsOf(

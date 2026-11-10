@@ -44,6 +44,7 @@ final class CssValue {
     this.cqw = 0,
     this.cqh = 0,
     this.ch = 0,
+    this.ex = 0,
     this.math,
   });
 
@@ -95,8 +96,15 @@ final class CssValue {
   /// How many advances of `0` in the element's font: `ch`.
   final double ch;
 
+  /// How many x-heights of the element's font: `ex`. Inside a math
+  /// expression it is [defaultExEms] of the font size instead.
+  final double ex;
+
   /// Whether the value needs the width of `0` in the element's font.
   bool get usesCh => ch != 0 || (math?.usesCh ?? false);
+
+  /// Whether the value needs the x-height of the element's font.
+  bool get usesEx => ex != 0;
 
   /// Whether the value needs the line height of the element or the root.
   bool get usesLh => math?.usesLh ?? false;
@@ -114,10 +122,12 @@ final class CssValue {
       cqw != 0 ||
       cqh != 0 ||
       ch != 0 ||
+      ex != 0 ||
       math != null;
 
   /// The pixel part once font sizes and the viewport are known; [chWidth]
-  /// is the advance of `0` in the element's font, in pixels.
+  /// is the advance of `0` in the element's font, in pixels, and
+  /// [exHeight] its x-height.
   double resolvePx({
     required double fontSize,
     required double rootFontSize,
@@ -126,6 +136,7 @@ final class CssValue {
     double containerWidth = 0,
     double containerHeight = 0,
     double? chWidth,
+    double? exHeight,
   }) =>
       px +
       em * fontSize +
@@ -134,7 +145,8 @@ final class CssValue {
       vh * viewportHeight / 100 +
       cqw * containerWidth / 100 +
       cqh * containerHeight / 100 +
-      ch * (chWidth ?? defaultChEms * fontSize);
+      ch * (chWidth ?? defaultChEms * fontSize) +
+      ex * (exHeight ?? defaultExEms * fontSize);
 
   @override
   String toString() =>
