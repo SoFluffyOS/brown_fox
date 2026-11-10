@@ -996,6 +996,49 @@ final class GridLayouter {
     );
   }
 
+  /// The border-box widths the items of [items] whose width follows their
+  /// height through `aspect-ratio` ask of the columns once the rows are
+  /// sized: an item with no width and no height of its own, or a
+  /// percentage width, as tall as its rows less its margins, that height
+  /// times its ratio across, within its min-width and max-width, those of
+  /// percentages taken of the grid's [contentWidth].
+  Map<_GridItem, double> _ratioWidths(
+    List<_GridItem> items,
+    List<_Track> rowTracks,
+    double rowGap,
+    double contentWidth,
+  ) {
+    final asked = <_GridItem, double>{};
+    for (final item in items) {
+      if (item.textItems.isNotEmpty || item.estimated) continue;
+      final style = item.style;
+      final ratio = engine.block.aspectRatio(style);
+      if (ratio == null) continue;
+      final fixedWidth =
+          style.kindOf(Prop.width) == ValueKind.length &&
+          style.percentOf(Prop.width) == 0;
+      if (fixedWidth || !style.isAuto(Prop.height)) continue;
+      final outer = _span(rowTracks, item.row ?? 0, item.rowSpan, rowGap);
+      final height = math.max(
+        0.0,
+        outer - item.marginTop - item.metrics.marginBottom,
+      );
+      final extraWidth = item.metrics.extraWidth;
+      final extraHeight = item.metrics.extraHeight;
+      final width = switch (style.sizesBorderBox) {
+        true => height * ratio,
+        false => math.max(0.0, height - extraHeight) * ratio + extraWidth,
+      };
+      asked[item] = BoxMetrics.clampWidth(
+        style,
+        width,
+        contentWidth,
+        engine.units,
+      );
+    }
+    return asked;
+  }
+
   /// Sizes the rows again when, sized to their content, they stand shorter
   /// than the container's `min-height`: the grid algorithm takes the room
   /// that minimum gives as definite, so flexible rows share what it leaves
@@ -1697,6 +1740,85 @@ final class GridLayouter {
         items,
         fontSize,
       );
+    }
+    // A box whose width follows its height through its ratio asks the
+    // columns again once the rows are sized, as tall as its rows, and the
+    // columns and rows are sized again for it (css-grid 12.1, step 3), as
+    // Chrome sizes them.
+    final asked = switch (stacksRows && deferral.active) {
+      true => const <_GridItem, double>{},
+      false => _ratioWidths(items, rowTracks, rowGap, contentWidth),
+    };
+    if (asked.isNotEmpty) {
+      double ask(_GridItem item, double contribution) =>
+          math.max(contribution, asked[item] ?? 0);
+      _sizeAxis(
+        columnTracks,
+        columnGap,
+        contentWidth,
+        [
+          for (final item in items)
+            _AxisItem(
+              item.column ?? 0,
+              item.columnSpan,
+              () => ask(item, _minContentOf(item)) + item.metrics.marginWidth,
+              () => ask(item, _maxContentOf(item)) + item.metrics.marginWidth,
+              autoMinimum: () => ask(item, _autoMinimumOf(item)),
+            ),
+        ],
+        fontSize,
+        stretchAuto: _stretchesTracks(style.keywordOf(Prop.justifyContent)),
+      );
+      _position(
+        columnTracks,
+        columnGap,
+        contentWidth,
+        style.keywordOf(Prop.justifyContent),
+      );
+      for (final item in items) {
+        final width = _span(
+          columnTracks,
+          item.column ?? 0,
+          item.columnSpan,
+          columnGap,
+        );
+        _layoutItem(item, width, null, null);
+      }
+      _sizeAxis(
+        rowTracks,
+        rowGap,
+        definiteHeight,
+        [
+          for (final item in items)
+            _AxisItem.known(
+              item.row ?? 0,
+              item.rowSpan,
+              item.height + item.marginTop + item.metrics.marginBottom,
+              item.height + item.marginTop + item.metrics.marginBottom,
+            ),
+        ],
+        fontSize,
+        stretchAuto: _stretchesTracks(style.keywordOf(Prop.alignContent)),
+        maximize: definiteHeight == null,
+      );
+      if (definiteHeight == null) {
+        _fitRowsUnderMaxHeight(
+          style,
+          metrics,
+          rowTracks,
+          rowGap,
+          items,
+          fontSize,
+        );
+        _fillRowsToMinHeight(
+          style,
+          metrics,
+          rowTracks,
+          rowGap,
+          items,
+          fontSize,
+        );
+      }
     }
     final rowsUsed = _position(
       rowTracks,
