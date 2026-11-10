@@ -489,7 +489,14 @@ final class AbsoluteLayouter {
     final boxHeight = engine.height(node);
     final marginLeft = switch (inArea || aligned) {
       true => metrics.marginLeft,
-      false => store.marginLeft[node],
+      false => _horizontalMargin(
+        node,
+        style,
+        metrics,
+        left: left,
+        right: right,
+        room: blockWidth - boxWidth,
+      ),
     };
     final marginTop = _verticalMargin(
       metrics,
@@ -717,6 +724,53 @@ final class AbsoluteLayouter {
     store.offsetX[node] = 0;
     store.offsetY[node] = 0;
     return (placedX, placedY);
+  }
+
+  /// The left margin of the positioned box [node] whose containing block
+  /// is [room] wider than it, as CSS solves it: auto margins share what
+  /// both insets leave, and are 0 when either inset is auto. Laid out as a
+  /// block in flow, the box had them centre it in its whole containing
+  /// block, and a `-webkit-center` there moved it. Where the insets leave
+  /// less than nothing, the end margin gives way.
+  double _horizontalMargin(
+    int node,
+    ComputedStyle style,
+    BoxMetrics metrics, {
+    required double? left,
+    required double? right,
+    required double room,
+  }) {
+    var marginLeft = switch (metrics.autoMarginLeft) {
+      true => 0.0,
+      false => metrics.marginLeft,
+    };
+    var marginRight = switch (metrics.autoMarginRight) {
+      true => 0.0,
+      false => metrics.marginRight,
+    };
+    if ((left, right) case (final from?, final to?)) {
+      final spare = room - from - to - marginLeft - marginRight;
+      final fromRight = style.keywordOf(Prop.direction) == Kw.rtl;
+      switch ((metrics.autoMarginLeft, metrics.autoMarginRight)) {
+        case (true, true) when spare >= 0:
+          marginLeft = spare / 2;
+          marginRight = spare / 2;
+        case (true, true) when fromRight:
+          marginLeft = spare;
+        case (true, true):
+          marginRight = spare;
+        case (true, false):
+          marginLeft = spare;
+        case (false, true):
+          marginRight = spare;
+        case (false, false):
+          break;
+      }
+    }
+    final store = engine.store;
+    store.marginLeft[node] = marginLeft;
+    store.marginRight[node] = marginRight;
+    return marginLeft;
   }
 
   /// The horizontal margins of [metrics] that are not auto.
