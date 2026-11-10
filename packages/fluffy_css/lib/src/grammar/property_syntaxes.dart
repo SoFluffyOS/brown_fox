@@ -115,6 +115,10 @@ const Map<String, String> propertySyntaxes = {
       '[ text | emoji | unicode ] || historical-forms || stylistic( <ident> ) || styleset( <ident># ) || '
       'character-variant( <ident># ) || swash( <ident> ) || '
       'ornaments( <ident> ) || annotation( <ident> ) ]',
+  'font-variant-numeric':
+      'normal | [ [ lining-nums | oldstyle-nums ] || '
+      '[ proportional-nums | tabular-nums ] || '
+      '[ diagonal-fractions | stacked-fractions ] || ordinal || slashed-zero ]',
   'font-family': '[ <string> | <custom-ident>+ ]#',
   'color-scheme': 'normal | [ light | dark | <scheme-ident> ]+ && only?',
   'container':

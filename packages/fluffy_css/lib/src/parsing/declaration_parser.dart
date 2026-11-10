@@ -480,8 +480,9 @@ final class DeclarationParser {
         'line-height',
         'font-family',
         'font-variant-caps',
+        'font-variant-numeric',
       ]),
-      'font-variant' => ids(['font-variant-caps']),
+      'font-variant' => ids(['font-variant-caps', 'font-variant-numeric']),
       _ => const [],
     };
   }
@@ -2562,22 +2563,45 @@ final class DeclarationParser {
           false => Kw.normal,
         }),
       ),
+      (prop: Prop.fontVariantNumeric, value: CssValue.normal),
     ];
   }
 
-  /// Only the caps part of `font-variant` is kept; ligatures, numerals and
-  /// the like do not change the layout this engine produces.
+  /// The caps and the numeric parts of `font-variant` are kept; ligatures
+  /// and the like do not change the layout this engine produces.
   List<LonghandValue> _fontVariant(List<String> tokens) {
     var caps = Kw.normal;
+    final numeric = <String>[];
     for (final token in tokens) {
-      caps = switch (token.toLowerCase()) {
+      final lower = token.toLowerCase();
+      caps = switch (lower) {
         'small-caps' || 'petite-caps' => Kw.smallCaps,
         'all-small-caps' || 'all-petite-caps' => Kw.allSmallCaps,
         _ => caps,
       };
+      if (_numericWords.contains(lower)) numeric.add(lower);
     }
-    return [(prop: Prop.fontVariantCaps, value: CssValue.keyword(caps))];
+    final numbers = switch (numeric.isEmpty) {
+      true => null,
+      false => _longhand(Prop.fontVariantNumeric, numeric.join(' ')),
+    };
+    return [
+      (prop: Prop.fontVariantCaps, value: CssValue.keyword(caps)),
+      (prop: Prop.fontVariantNumeric, value: numbers ?? CssValue.normal),
+    ];
   }
+
+  /// The keywords of `font-variant` that are `font-variant-numeric`'s.
+  static const Set<String> _numericWords = {
+    'lining-nums',
+    'oldstyle-nums',
+    'proportional-nums',
+    'tabular-nums',
+    'diagonal-fractions',
+    'stacked-fractions',
+    'ordinal',
+    'slashed-zero',
+  };
 }
 
 /// Bit flags of `text-decoration-line`.
