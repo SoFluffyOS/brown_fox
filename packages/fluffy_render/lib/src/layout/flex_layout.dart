@@ -65,6 +65,10 @@ final class _Item {
   /// container's `align-items`.
   int align = Kw.stretch;
 
+  /// Whether [align] is `safe`: an item too big for its line stays at the
+  /// line's cross start.
+  bool safeAlign = false;
+
   double get outerHypothetical =>
       hypothetical + mainMarginStart + mainMarginEnd;
   double get outerTarget => target + mainMarginStart + mainMarginEnd;
@@ -1121,6 +1125,7 @@ final class FlexLayouter {
     double? percentBase,
   }) {
     item.align = _align(item, containerStyle);
+    item.safeAlign = _safeAlign(item, containerStyle);
     if (item.textItems.isNotEmpty) {
       final width = switch (isRow) {
         true => item.target,
@@ -1317,6 +1322,19 @@ final class FlexLayouter {
       math.max(item.basis, item.minMain),
       item.maxMain,
     );
+  }
+
+  /// Whether the alignment [_align] gives [item] is `safe`: its own
+  /// `align-self`, or the container's `align-items` that `auto` takes.
+  static bool _safeAlign(_Item item, ComputedStyle containerStyle) {
+    final own = switch (item.textItems.isEmpty) {
+      true => item.alignSelf,
+      false => Kw.auto,
+    };
+    return switch (own) {
+      Kw.auto => containerStyle.isSafe(Prop.alignItems),
+      _ => item.style.isSafe(Prop.alignSelf),
+    };
   }
 
   int _align(_Item item, ComputedStyle containerStyle) {
@@ -1623,7 +1641,8 @@ final class FlexLayouter {
       final autoStart = !autoCentered && item.autoCrossStart && slack > 0;
       if (autoCentered) crossOffset += slack / 2;
       if (autoStart) crossOffset += slack;
-      if (!autoCentered && !autoStart) {
+      final safeStart = item.safeAlign && slack < 0;
+      if (!autoCentered && !autoStart && !safeStart) {
         switch (alignment) {
           case Kw.flexEnd || Kw.end || Kw.selfEnd:
             crossOffset += slack;
