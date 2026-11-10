@@ -996,6 +996,53 @@ final class GridLayouter {
     );
   }
 
+  /// Sizes the rows again when, sized to their content, they stand shorter
+  /// than the container's `min-height`: the grid algorithm takes the room
+  /// that minimum gives as definite, so flexible rows share what it leaves
+  /// and auto rows stretch into it as `align-content` lets them, as Chrome
+  /// lays them out.
+  void _fillRowsToMinHeight(
+    ComputedStyle style,
+    BoxMetrics metrics,
+    List<_Track> rowTracks,
+    double rowGap,
+    List<_GridItem> items,
+    double fontSize,
+  ) {
+    if (style.kindOf(Prop.minHeight) != ValueKind.length) return;
+    if (style.percentOf(Prop.minHeight) != 0) return;
+    final given = style.lengthOf(Prop.minHeight, 0);
+    final least = switch (style.sizesBorderBox) {
+      true => math.max(0.0, given - metrics.extraHeight),
+      false => given,
+    };
+    final active = [
+      for (final track in rowTracks)
+        if (!track.collapsed) track,
+    ];
+    if (active.isEmpty) return;
+    final used =
+        active.fold(0.0, (sum, track) => sum + track.base) +
+        rowGap * math.max(0, active.length - 1);
+    if (used >= least - 0.01) return;
+    _sizeAxis(
+      rowTracks,
+      rowGap,
+      least,
+      [
+        for (final item in items)
+          _AxisItem.known(
+            item.row ?? 0,
+            item.rowSpan,
+            item.height + item.marginTop + item.metrics.marginBottom,
+            item.height + item.marginTop + item.metrics.marginBottom,
+          ),
+      ],
+      fontSize,
+      stretchAuto: _stretchesTracks(style.keywordOf(Prop.alignContent)),
+    );
+  }
+
   static bool _scrolls(ComputedStyle style) => switch (style.overflowY) {
     Kw.auto || Kw.scroll || Kw.hidden => true,
     _ => false,
@@ -1635,6 +1682,14 @@ final class GridLayouter {
     );
     if (definiteHeight == null) {
       _fitRowsUnderMaxHeight(
+        style,
+        metrics,
+        rowTracks,
+        rowGap,
+        items,
+        fontSize,
+      );
+      _fillRowsToMinHeight(
         style,
         metrics,
         rowTracks,
