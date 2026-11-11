@@ -191,6 +191,14 @@ final class BoxDecorationPainter {
       style.numberOf(Prop.borderBottomColor).toInt(),
       style.numberOf(Prop.borderLeftColor).toInt(),
     ];
+    // An inset, outset, groove or ridge side whose color is currentcolor
+    // is shaded from light gray, as Chrome paints it.
+    final defaultShade = style.numberOf(Prop.borderDefaultShade).toInt();
+    if (defaultShade != 0) {
+      for (var side = 0; side < colors.length; side++) {
+        if (defaultShade & (1 << side) != 0) colors[side] = _defaultShade;
+      }
+    }
     // A styled button's sheet border is drawn in the colours [sheetColors]
     // maps it to.
     if (sheetColors != null) {
@@ -239,6 +247,9 @@ final class BoxDecorationPainter {
   }
 
   double _width(ComputedStyle style, int prop) => style.pxOf(prop);
+
+  /// The color Chrome shades a 3D border side of `currentcolor` from.
+  static const int _defaultShade = 0xFFEEEEEE;
 }
 
 extension on ui.RRect {

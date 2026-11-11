@@ -4287,12 +4287,19 @@ final class StyleEngine implements StyleInvalidation {
       (Prop.borderBottomColor, Prop.borderBottomStyle, Prop.borderBottomWidth),
       (Prop.borderLeftColor, Prop.borderLeftStyle, Prop.borderLeftWidth),
     ];
-    for (final (colorProp, styleProp, widthProp) in sides) {
+    var defaultShade = 0;
+    for (var side = 0; side < sides.length; side++) {
+      final (colorProp, styleProp, widthProp) = sides[side];
+      final style = _first[styleProp].toInt();
       if (_kinds[colorProp] == ValueKind.currentColor) {
         _kinds[colorProp] = ValueKind.color;
         _first[colorProp] = color;
+        final shaded = switch (style) {
+          Kw.inset || Kw.outset || Kw.groove || Kw.ridge => true,
+          _ => false,
+        };
+        if (shaded) defaultShade |= 1 << side;
       }
-      final style = _first[styleProp].toInt();
       if (style == Kw.none || style == Kw.hidden) {
         _kinds[widthProp] = ValueKind.length;
         _first[widthProp] = 0;
@@ -4309,6 +4316,7 @@ final class StyleEngine implements StyleInvalidation {
         };
       }
     }
+    _first[Prop.borderDefaultShade] = defaultShade.toDouble();
     // A select the platform draws has the line height of its font, whatever
     // the page asks for; one with `appearance: none` takes the page's.
     final drawnSelect =

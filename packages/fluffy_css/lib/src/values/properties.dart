@@ -592,7 +592,13 @@ abstract final class Prop {
   static const int maskClip = 270;
   static const int maskComposite = 271;
 
-  static const int count = 272;
+  /// A bit for each side, top first, whose inset, outset, groove or ridge
+  /// border has `currentcolor` for its color: Chrome shades such a side
+  /// from rgb(238, 238, 238), not from the color, which the side still
+  /// computes to. A longhand of its own that pages cannot name.
+  static const int borderDefaultShade = 272;
+
+  static const int count = 273;
 }
 
 abstract final class PropertyTable {
@@ -3054,6 +3060,14 @@ abstract final class PropertyTable {
       inherited: false,
       affectsLayout: false,
       initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      '-internal-border-default-shade',
+      Grammar.keyword,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.flags(0),
       keywords: null,
     ),
   ];
