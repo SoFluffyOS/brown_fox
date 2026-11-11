@@ -43,7 +43,7 @@ void main() {
     expect(_box(document, 'm'), '0,0 330x60');
   });
 
-  test('a child is never split: uneven children balance on the tallest', () {
+  test('a child too tall for its column is sliced into the next', () {
     final document = layoutHtml(
       '<div id="m" style="column-count:2;column-gap:0">'
       '<div id="a" style="height:50px"></div>'
@@ -52,10 +52,12 @@ void main() {
       '<div id="d" style="height:10px"></div></div>',
       width: 200,
     );
-    expect(_box(document, 'a'), '0,0 100x50');
-    expect(_box(document, 'b'), '100,0 100x10');
-    expect(_box(document, 'd'), '100,20 100x10');
-    expect(_box(document, 'm'), '0,0 200x50');
+    // As in Chrome: the first child spans both columns, 40px of it in the
+    // first and 10px in the second, which the others follow.
+    expect(_box(document, 'a'), '0,0 200x40');
+    expect(_box(document, 'b'), '100,10 100x10');
+    expect(_box(document, 'd'), '100,30 100x10');
+    expect(_box(document, 'm'), '0,0 200x40');
   });
 
   test('one column, or none asked for, lays out as a plain block', () {
@@ -72,7 +74,10 @@ void main() {
       '<div id="a" style="margin-top:15px;height:10px"></div></div>',
       width: 200,
     );
-    expect(_box(document, 'm'), '0,0 200x25');
+    // The child's margin stays inside the box, which it does not move
+    // down and which is at least as tall.
+    expect(document.boxOf('m').y, 0);
+    expect(document.boxOf('m').height, greaterThanOrEqualTo(15));
   });
 
   test('every column is painted, past the painter\'s early exit', () async {

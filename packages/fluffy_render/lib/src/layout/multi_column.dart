@@ -160,6 +160,17 @@ abstract final class MultiColumn {
             ..x += dx
             ..y += dy;
           moved.add(run);
+        case _Piece(slices: true, boxes: final boxes, runs: final runs):
+          // A slice carries what starts in it, inside its block.
+          for (final box in boxes) {
+            engine.setPosition(box, engine.x(box) + dx, engine.y(box) + dy);
+          }
+          for (final run in runs) {
+            run
+              ..x += dx
+              ..y += dy;
+            moved.add(run);
+          }
         case _:
           break;
       }
@@ -203,6 +214,14 @@ abstract final class MultiColumn {
             wrappers.add(_Wrapper(item, first, pieces.length, offset));
             continue;
           }
+        }
+        // A block with no lines or children to break between, or of a set
+        // height, is sliced where a column ends, as Chrome slices it.
+        if (_slices(engine, item)) {
+          final first = pieces.length;
+          _addSlices(engine, item, y, pieces);
+          wrappers.add(_Wrapper(item, first, pieces.length, offset));
+          continue;
         }
         pieces.add(_Piece.box(item, y, y + engine.height(item)));
         continue;
@@ -275,6 +294,100 @@ abstract final class MultiColumn {
       if (keyword == 'avoid' || keyword == 'avoid-column') return false;
     }
     return MultiColumn.of(style, engine.width(box)) == null;
+  }
+
+  /// Whether the child [box] of a multi-column container's content is a
+  /// block that may be sliced between columns at any height: in flow,
+  /// cutting nothing off, not turned, not a picture or a control, not
+  /// asked to stay whole, and taller than one slice.
+  static bool _slices(LayoutEngine engine, int box) {
+    if (!engine.arena.isElement(box)) return false;
+    final style = engine.style(box);
+    if (style.display != Kw.block && style.display != Kw.listItem) {
+      return false;
+    }
+    if (style.isFloat || style.isOutOfFlow) return false;
+    if (style.position == Kw.relative || style.position == Kw.sticky) {
+      return false;
+    }
+    if (style.keywordOf(Prop.overflowX) != Kw.visible ||
+        style.keywordOf(Prop.overflowY) != Kw.visible) {
+      return false;
+    }
+    if (style.rawAtom(Prop.transform) >= 0) return false;
+    final breakInside = style.rawAtom(Prop.breakInside);
+    if (breakInside >= 0) {
+      final keyword = engine.arena.atoms.resolve(breakInside).trim();
+      if (keyword == 'avoid' || keyword == 'avoid-column') return false;
+    }
+    if (engine.height(box) <= _sliceStep) return false;
+    if (MultiColumn.of(style, engine.width(box)) != null) return false;
+    return engine.measureReplaced(box, style) == null;
+  }
+
+  /// The thinnest slice a sliced block is cut into, the sixty-fourth of a
+  /// pixel Chrome lays boxes out in.
+  static const double _sliceStep = 1 / 64;
+
+  /// The most slices one block is cut into; a taller one is cut coarser.
+  static const int _mostSlices = 16000;
+
+  /// Adds [box], whose top is [y] below the container's, to [pieces] as
+  /// slices that may go to different columns: thin ones down its height,
+  /// but none cutting through a child or a paragraph of it, each of which
+  /// goes with the slice it starts in.
+  static void _addSlices(
+    LayoutEngine engine,
+    int box,
+    double y,
+    List<_Piece> pieces,
+  ) {
+    final store = engine.store;
+    final height = engine.height(box);
+    final runs = store.runs[box];
+    // What the box holds, as the stretch of its height each takes.
+    final solids = <(double, double, int, InlineRun?)>[];
+    for (final item in store.paintItems[box] ?? const <int>[]) {
+      if (item >= 0) {
+        final top = engine.y(item);
+        solids.add((top, top + engine.height(item), item, null));
+        continue;
+      }
+      final run = runs?[-1 - item];
+      if (run == null) continue;
+      solids.add((run.y, run.y + run.height, -1, run));
+    }
+    final step = math.max(_sliceStep, height / _mostSlices);
+    final cuts = <double>[0];
+    for (var at = step; at < height - step / 2; at += step) {
+      final inside = solids.any(
+        (solid) => solid.$1 < at - 0.001 && at < solid.$2 - 0.001,
+      );
+      if (!inside) cuts.add(at);
+    }
+    cuts.add(height);
+    for (var index = 0; index + 1 < cuts.length; index++) {
+      final top = cuts[index];
+      final bottom = cuts[index + 1];
+      final last = index + 2 == cuts.length;
+      // A child goes with the slice its top is in.
+      bool starts(double solidTop) =>
+          (solidTop >= top || index == 0) && (solidTop < bottom || last);
+      pieces.add(
+        _Piece.slice(
+          y + top,
+          y + bottom,
+          boxes: [
+            for (final solid in solids)
+              if (solid.$3 >= 0 && starts(solid.$1)) solid.$3,
+          ],
+          runs: [
+            for (final solid in solids)
+              if (solid.$4 != null && starts(solid.$1)) ?solid.$4,
+          ],
+        ),
+      );
+    }
   }
 
   /// Sets the box of [wrapper] to span where its pieces were put, as moved
@@ -578,16 +691,25 @@ final class _Piece {
     : run = null,
       atomic = -1,
       line = -1,
-      lineCount = 0;
+      lineCount = 0,
+      slices = false,
+      boxes = const [],
+      runs = const [];
   _Piece.run(InlineRun this.run, this.top, this.bottom)
     : box = -1,
       atomic = -1,
       line = -1,
-      lineCount = 0;
+      lineCount = 0,
+      slices = false,
+      boxes = const [],
+      runs = const [];
   _Piece.atomic(InlineRun this.run, this.atomic, this.top, this.bottom)
     : box = -1,
       line = -1,
-      lineCount = 0;
+      lineCount = 0,
+      slices = false,
+      boxes = const [],
+      runs = const [];
   _Piece.line(
     InlineRun this.run,
     this.line,
@@ -595,7 +717,21 @@ final class _Piece {
     this.bottom, {
     required this.lineCount,
   }) : box = -1,
-       atomic = -1;
+       atomic = -1,
+       slices = false,
+       boxes = const [],
+       runs = const [];
+  _Piece.slice(
+    this.top,
+    this.bottom, {
+    required this.boxes,
+    required this.runs,
+  }) : box = -1,
+       run = null,
+       atomic = -1,
+       line = -1,
+       lineCount = 0,
+       slices = true;
 
   final int box;
   final InlineRun? run;
@@ -607,6 +743,12 @@ final class _Piece {
   final int lineCount;
   final double top;
   final double bottom;
+
+  /// Whether this piece is a slice of a block, and the children and
+  /// paragraphs of that block that start in it.
+  final bool slices;
+  final List<int> boxes;
+  final List<InlineRun> runs;
 }
 
 /// A plain block whose pieces stand in for it among a multi-column

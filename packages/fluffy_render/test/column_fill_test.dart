@@ -30,6 +30,8 @@ void main() {
     expect(doc.boxOf('b2').x, 100);
     expect(doc.boxOf('d').height, 60);
     expect(doc.boxOf('d2').x, 0);
-    expect(doc.boxOf('e2').x, 150);
+    // Filled to its maximum, the second block is sliced between both.
+    expect(doc.boxOf('e2').x, 0);
+    expect(doc.boxOf('e2').width, 300);
   });
 }
