@@ -4402,18 +4402,22 @@ final class StyleEngine implements StyleInvalidation {
     if (_kinds[Prop.anchorName] == ValueKind.atom) usesAnchors = true;
     // A flex or grid item is a block box whatever it says, as an absolutely
     // positioned or floated box is.
-    // The boxes of an old flexible box keep their size, as its
-    // `-webkit-box-flex` is 0 unless set, and its inline ones stay inline,
-    // run into anonymous boxes.
+    // The boxes of an old flexible box grow and shrink by their
+    // `-webkit-box-flex`, 0 unless set, so they keep their size, and stand
+    // in the order of their `-webkit-box-ordinal-group`, 1 unless set, as
+    // the anonymous boxes its inline ones run into stand.
     final oldBox = switch (parent.specifiedDisplay) {
       Kw.webkitBox || Kw.webkitInlineBox => true,
       _ => false,
     };
     if (oldBox) {
+      final flex = _first[Prop.webkitBoxFlex];
       _kinds[Prop.flexGrow] = ValueKind.number;
-      _first[Prop.flexGrow] = 0;
+      _first[Prop.flexGrow] = flex;
       _kinds[Prop.flexShrink] = ValueKind.number;
-      _first[Prop.flexShrink] = 0;
+      _first[Prop.flexShrink] = flex;
+      _kinds[Prop.order] = ValueKind.number;
+      _first[Prop.order] = _first[Prop.webkitBoxOrdinalGroup] - 1;
     }
     final item = switch (parent.display) {
       _ when oldBox => false,
@@ -4464,13 +4468,37 @@ final class StyleEngine implements StyleInvalidation {
         _first[Prop.webkitBoxOrient].toInt() == Kw.vertical;
     if (box && !clamps) {
       // Otherwise it is Chrome's old flexible box: a flex container down
-      // its orientation, on one line.
-      _first[Prop.flexDirection] = switch (_first[Prop.webkitBoxOrient]
-          .toInt()) {
-        Kw.vertical => Kw.column * 1.0,
+      // its orientation, on one line, its boxes packed and aligned as its
+      // own properties say.
+      final reversed = _first[Prop.webkitBoxDirection].toInt() == Kw.reverse;
+      _first[Prop.flexDirection] = switch ((
+        _first[Prop.webkitBoxOrient].toInt(),
+        reversed,
+      )) {
+        (Kw.vertical, true) => Kw.columnReverse * 1.0,
+        (Kw.vertical, false) => Kw.column * 1.0,
+        (_, true) => Kw.rowReverse * 1.0,
         _ => Kw.row * 1.0,
       };
       _first[Prop.flexWrap] = Kw.nowrap * 1.0;
+      _kinds[Prop.justifyContent] = ValueKind.keyword;
+      _first[Prop.justifyContent] = switch (_first[Prop.webkitBoxPack]
+          .toInt()) {
+        Kw.end => Kw.flexEnd * 1.0,
+        Kw.center => Kw.center * 1.0,
+        Kw.justify => Kw.spaceBetween * 1.0,
+        _ => Kw.flexStart * 1.0,
+      };
+      _second[Prop.justifyContent] = 0;
+      _kinds[Prop.alignItems] = ValueKind.keyword;
+      _first[Prop.alignItems] = switch (_first[Prop.webkitBoxAlign].toInt()) {
+        Kw.start => Kw.flexStart * 1.0,
+        Kw.end => Kw.flexEnd * 1.0,
+        Kw.center => Kw.center * 1.0,
+        Kw.baseline => Kw.baseline * 1.0,
+        _ => Kw.stretch * 1.0,
+      };
+      _second[Prop.alignItems] = 0;
       return;
     }
     if (!clamps) return;

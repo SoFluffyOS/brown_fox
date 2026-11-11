@@ -565,7 +565,18 @@ abstract final class Prop {
   /// `anywhere`, which breaks between any two characters.
   static const int lineBreak = 261;
 
-  static const int count = 262;
+  /// Chrome's old flexible box, `display: -webkit-box`: where its boxes
+  /// stand along it (`start`, `end`, `center`, `justify`) and across it
+  /// (`start`, `end`, `center`, `baseline`, `stretch`), whether they run
+  /// reversed, and each box's share of the room left or missing and its
+  /// place in the order.
+  static const int webkitBoxPack = 262;
+  static const int webkitBoxAlign = 263;
+  static const int webkitBoxDirection = 264;
+  static const int webkitBoxFlex = 265;
+  static const int webkitBoxOrdinalGroup = 266;
+
+  static const int count = 267;
 }
 
 abstract final class PropertyTable {
@@ -2948,6 +2959,46 @@ abstract final class PropertyTable {
       affectsLayout: true,
       initial: CssValue.keyword(Kw.auto),
       keywords: {Kw.auto, Kw.loose, Kw.normal, Kw.strict, Kw.anywhere},
+    ),
+    PropertyInfo(
+      '-webkit-box-pack',
+      Grammar.keyword,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.keyword(Kw.start),
+      keywords: {Kw.start, Kw.end, Kw.center, Kw.justify},
+    ),
+    PropertyInfo(
+      '-webkit-box-align',
+      Grammar.keyword,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.keyword(Kw.stretch),
+      keywords: {Kw.start, Kw.end, Kw.center, Kw.baseline, Kw.stretch},
+    ),
+    PropertyInfo(
+      '-webkit-box-direction',
+      Grammar.keyword,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.keyword(Kw.normal),
+      keywords: {Kw.normal, Kw.reverse},
+    ),
+    PropertyInfo(
+      '-webkit-box-flex',
+      Grammar.nonNegativeNumber,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.number(0),
+      keywords: null,
+    ),
+    PropertyInfo(
+      '-webkit-box-ordinal-group',
+      Grammar.integer,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.number(1),
+      keywords: null,
     ),
   ];
 

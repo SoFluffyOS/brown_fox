@@ -283,6 +283,9 @@ abstract final class Kw {
   static const int loose = 227;
   static const int strict = 228;
 
+  /// `-webkit-box-direction: reverse`.
+  static const int reverse = 229;
+
   /// Keyword id by CSS spelling.
   static const Map<String, int> byName = {
     'flat': flat,
@@ -513,6 +516,7 @@ abstract final class Kw {
     '-webkit-match-parent': matchParent,
     'loose': loose,
     'strict': strict,
+    'reverse': reverse,
   };
 
   static String nameOf(int keyword) {
