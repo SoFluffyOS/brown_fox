@@ -1,5 +1,8 @@
+import 'dart:ui' as ui;
+
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/layout/replaced.dart';
 
 /// Where the marker of a list item sits and how much room it takes. Markers
 /// whose shape is drawn, not typeset, are the only ones that can be inside.
@@ -74,6 +77,51 @@ abstract final class ListMarker {
     if (quoted) inner = inner.substring(1, inner.length - 1);
     if (inner.isEmpty) return null;
     return inner;
+  }
+
+  /// The room a picture marker leaves after it, as Chrome sets it.
+  static const double imageGap = 7;
+
+  /// The natural size of the `list-style-image` picture of [style], once
+  /// [replaced] has it: an SVG file or a bitmap.
+  static ui.Size? imageSize(
+    ReplacedSizes replaced,
+    ComputedStyle style,
+    AtomTable atoms,
+  ) {
+    final url = imageOf(style, atoms);
+    if (url == null) return null;
+    if (replaced.svgForUrl(url) case final vector?) {
+      return ui.Size(vector.width, vector.height);
+    }
+    if (replaced.imageForUrl(url) case final image?) {
+      return ui.Size(image.width.toDouble(), image.height.toDouble());
+    }
+    return null;
+  }
+
+  /// Whether [style] asks for a picture marker inside the first line.
+  static bool hasInsideImage(ComputedStyle style) =>
+      style.keywordOf(Prop.listStylePosition) == Kw.inside &&
+      style.rawAtom(Prop.listStyleImage) >= 0;
+
+  /// The room an inside marker of [style] takes at the start of the first
+  /// line: its picture and [imageGap] once [replaced] has it, or the
+  /// symbol's.
+  static double insideRoom(
+    ReplacedSizes replaced,
+    ComputedStyle style,
+    AtomTable atoms,
+  ) {
+    if (hasInsideImage(style)) {
+      if (imageSize(replaced, style, atoms) case final size?) {
+        return size.width + imageGap;
+      }
+    }
+    return switch (isInside(style)) {
+      true => insideAdvance(style),
+      false => 0,
+    };
   }
 
   /// Whether a marker of [type] is a drawn symbol.

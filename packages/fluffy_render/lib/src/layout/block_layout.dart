@@ -1196,6 +1196,7 @@ final class BlockLayouter {
   bool _hasOutsideMarker(int node) {
     final style = engine.style(node);
     if (ListMarker.isInside(style)) return false;
+    if (ListMarker.hasInsideImage(style)) return false;
     final content = engine.styles.markerOf(node)?.content;
     if (content != null) return content.isNotEmpty;
     return ListMarker.typeOf(style) != Kw.none;
@@ -2670,9 +2671,12 @@ final class BlockLayouter {
         engine.clampLeft = 0;
         final startTop = bandTop();
         final isFirstRun = runs.isEmpty && paintList.isEmpty;
-        final markerRoom = switch (blockStyle.display == Kw.listItem &&
-            ListMarker.isInside(blockStyle)) {
-          true => ListMarker.insideAdvance(blockStyle),
+        final markerRoom = switch (blockStyle.display == Kw.listItem) {
+          true => ListMarker.insideRoom(
+            engine.replaced,
+            blockStyle,
+            engine.arena.atoms,
+          ),
           false => 0.0,
         };
         final indents = LineIndents.of(

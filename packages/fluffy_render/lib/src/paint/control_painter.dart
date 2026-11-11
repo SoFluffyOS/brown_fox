@@ -1048,10 +1048,8 @@ final class ControlPainter {
     final type = ListMarker.typeOf(style);
     // A list that reads from the right has its markers at the right.
     final fromRight = style.keywordOf(Prop.direction) == Kw.rtl;
-    final outside = style.keywordOf(Prop.listStylePosition) != Kw.inside;
     final drewImage =
         content == null &&
-        outside &&
         _paintMarkerImage(
           canvas,
           style,
@@ -1129,11 +1127,11 @@ final class ControlPainter {
     canvas.drawParagraph(paragraph, ui.Offset(left, top));
   }
 
-  /// Draws the picture of `list-style-image` as an outside marker of the
-  /// item whose border box starts at [x], [width] wide: its bottom on the
-  /// [baseline], 7px before the content edge, as Chrome draws it. Returns
-  /// whether there was one to draw; while it loads the marker of the type
-  /// stands in.
+  /// Draws the picture of `list-style-image` as the marker of the item
+  /// whose border box starts at [x], [width] wide: its bottom on the
+  /// [baseline], outside 7px before the content edge, inside at the start
+  /// of the content, as Chrome draws it. Returns whether there was one to
+  /// draw; while it loads the marker of the type stands in.
   bool _paintMarkerImage(
     ui.Canvas canvas,
     ComputedStyle style,
@@ -1156,10 +1154,15 @@ final class ControlPainter {
       _ => (0.0, 0.0),
     };
     if (imageWidth <= 0 || imageHeight <= 0) return false;
-    const gap = 7.0;
-    final left = switch (fromRight) {
-      true => x + width + gap,
-      false => x - gap - imageWidth,
+    const gap = ListMarker.imageGap;
+    final inside = style.keywordOf(Prop.listStylePosition) == Kw.inside;
+    final box = BoxMetrics(style, width, engine.units);
+    final left = switch ((inside, fromRight)) {
+      (true, false) => x + box.borderLeft + box.paddingLeft,
+      (true, true) =>
+        x + width - box.borderRight - box.paddingRight - imageWidth,
+      (false, true) => x + width + gap,
+      (false, false) => x - gap - imageWidth,
     };
     final target = ui.Rect.fromLTWH(
       left,
