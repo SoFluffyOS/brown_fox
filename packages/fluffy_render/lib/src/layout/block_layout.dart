@@ -1252,27 +1252,30 @@ final class BlockLayouter {
     return math.max(0, style.lengthOf(Prop.maxHeight, 0) - edges);
   }
 
-  /// How far the marker of the list item [node] reaches above and below the
-  /// baseline of its first line, as a box of its own style there, or `null`
-  /// when it reaches no further than the item's text: a picture's bottom
-  /// stands on the baseline, and below it an outside marker does not count,
-  /// as Chrome moves only the line down for it. Past the [firstRun] only an
-  /// outside marker counts, an inside one taking room on the first alone.
-  BoxExtent? _markerBox(
-    int node,
-    ComputedStyle style, {
-    required bool firstRun,
-  }) {
+  /// How far the inside marker of the list item [node] reaches above and
+  /// below the baseline of its first line, as a box of its own style on it,
+  /// or `null` when it reaches no further than the item's text or is
+  /// outside, where it moves the line down instead (see [_markerLead]): a
+  /// picture's bottom stands on the baseline.
+  BoxExtent? _markerBox(int node, ComputedStyle style) {
     final marker = _marker(node, style);
-    if (marker == null) return null;
-    if (marker.inside && !firstRun) return null;
-    final descent = switch (marker.inside) {
-      true => marker.descent,
-      false => 0.0,
-    };
+    if (marker == null || !marker.inside) return null;
     final text = engine.text.freshBoxes.box(style);
-    if (marker.ascent <= text.ascent && descent <= text.descent) return null;
-    return (ascent: marker.ascent, descent: descent);
+    if (marker.ascent <= text.ascent && marker.descent <= text.descent) {
+      return null;
+    }
+    return (ascent: marker.ascent, descent: marker.descent);
+  }
+
+  /// How far an outside marker of the list item [node] reaches higher above
+  /// the baseline than a line of the item's text does: Chrome moves the
+  /// line it stands on down that far, and what stands on the line with it.
+  /// Zero for none.
+  double _markerLead(int node, ComputedStyle style) {
+    final ascent = _outsideMarkerAscent(node, style);
+    final text = engine.text.freshBoxes.box(style).ascent;
+    if (ascent > text) return ascent - text;
+    return 0;
   }
 
   /// How far an outside marker of the list item [node] reaches above the
@@ -2728,12 +2731,28 @@ final class BlockLayouter {
       return false;
     }
 
+    // How far an outside marker taller than the text has moved down the
+    // line that gives the item its first baseline, with the floats and the
+    // boxes out of flow met with it; whether that is still to be decided.
+    var markerLead = 0.0;
+    var leadPending = blockStyle.display == Kw.listItem;
     while (index < children.length) {
       final child = children[index];
       final kind = engine.classify(child);
       if (kind == FlowKind.skip) {
         index++;
         continue;
+      }
+      if (leadPending && baseline.isNaN && kind != FlowKind.block) {
+        leadPending = false;
+        markerLead = _markerLead(node, blockStyle);
+        cursor += markerLead;
+      }
+      // A block gives the marker its line by moving down itself.
+      if (kind == FlowKind.block && baseline.isNaN && markerLead > 0) {
+        cursor -= markerLead;
+        markerLead = 0;
+        leadPending = true;
       }
       if (kind == FlowKind.outOfFlow && index > flowAt) {
         flowAt = engine.pastOutOfFlow(children, index);
@@ -2848,9 +2867,9 @@ final class BlockLayouter {
           false => 0.0,
         };
         // A marker taller than the text makes the first line taller.
-        final marker = switch (blockStyle.display == Kw.listItem &&
-            (isFirstRun || baseline.isNaN)) {
-          true => _markerBox(node, blockStyle, firstRun: isFirstRun),
+        final marker = switch (isFirstRun &&
+            blockStyle.display == Kw.listItem) {
+          true => _markerBox(node, blockStyle),
           false => null,
         };
         final indents = LineIndents.of(
@@ -3030,6 +3049,14 @@ final class BlockLayouter {
             placeFloat(waiting);
           }
           continue;
+        }
+        // The marker moves the line down only as far as it reaches past
+        // the line's own height above its baseline.
+        if (markerLead > 0 && baseline.isNaN) {
+          final strut = engine.text.freshBoxes.box(blockStyle).ascent;
+          final taller = run.baseline - strut;
+          if (taller > 0) cursor -= math.min(markerLead, taller);
+          markerLead = 0;
         }
         if (clearOfFloats && blockStyle.balancesLines) {
           run = _balanced(node, items, run, lineWidth, indent, breakIndent);
