@@ -1127,9 +1127,12 @@ final class FlexLayouter {
     item.align = _align(item, containerStyle);
     item.safeAlign = _safeAlign(item, containerStyle);
     if (item.textItems.isNotEmpty) {
-      final width = switch (isRow) {
-        true => item.target,
-        false => contentWidth,
+      // Down a column, the anonymous item is as wide as its text unless
+      // align-items stretches it, so the container can move it across.
+      final width = switch ((isRow, _stretchesText(containerStyle))) {
+        (true, _) => item.target,
+        (false, true) => contentWidth,
+        (false, false) => _fitContent(container, item.textItems, contentWidth),
       };
       final run = engine.inline.layoutRun(container, item.textItems, width);
       item.run = run;
@@ -1335,6 +1338,22 @@ final class FlexLayouter {
       Kw.auto => containerStyle.isSafe(Prop.alignItems),
       _ => item.style.isSafe(Prop.alignSelf),
     };
+  }
+
+  /// Whether the container's `align-items` stretches an anonymous item of
+  /// text across it.
+  static bool _stretchesText(ComputedStyle containerStyle) =>
+      switch (containerStyle.keywordOf(Prop.alignItems)) {
+        Kw.stretch || Kw.normal || Kw.auto => true,
+        _ => false,
+      };
+
+  /// The fit-content width of the text [items] of [container] in [room]:
+  /// their widest line unbroken when that fits, else [room], but never
+  /// narrower than their longest word.
+  double _fitContent(int container, List<int> items, double room) {
+    final (minimum, maximum) = engine.intrinsic.runIntrinsic(container, items);
+    return math.max(minimum, math.min(maximum, room));
   }
 
   int _align(_Item item, ComputedStyle containerStyle) {
