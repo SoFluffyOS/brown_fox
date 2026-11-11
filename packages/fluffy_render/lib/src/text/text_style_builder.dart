@@ -1035,15 +1035,20 @@ final class TextStyleBuilder {
     );
   }
 
-  /// The weight [font] is asked for in: that of [style], or the regular
-  /// one where the web font has no bold face and `font-synthesis` lets the
-  /// browser make none up, so the text engine does not.
+  /// The weight [font] is asked for in: that of [style]; the regular one
+  /// where the web font has no bold face and `font-synthesis` lets the
+  /// browser make none up, so the text engine does not; or, for text
+  /// heavier than the font's heaviest face when that face is bold, that
+  /// face's weight, as Chrome makes up no bold over a bold face where the
+  /// text engine emboldens it for a weight 200 past it.
   ui.FontWeight _faceWeight(ComputedStyle style, ResolvedFont font) {
     final keeps = font.lacksBold && !_synthesizes(style, 'weight');
-    return switch (keeps) {
-      true => ui.FontWeight.normal,
-      false => weight(style.fontWeight),
-    };
+    if (keeps) return ui.FontWeight.normal;
+    final heaviest = font.heaviestFace;
+    if (heaviest >= 600 && style.fontWeight > heaviest) {
+      return weight(heaviest);
+    }
+    return weight(style.fontWeight);
   }
 
   /// The style [font] is asked for in: italic for italic text, unless the

@@ -79,6 +79,7 @@ final class FontconfigCatalog implements FontCatalog {
         coverage: CodepointCoverage(fields[5]),
         bold: weight >= _semiBoldWeight,
         italic: (int.tryParse(fields[4]) ?? 0) > 0,
+        weight: cssWeightOf(weight),
       );
       final id = _faces.length;
       _faces.add(face);
@@ -87,6 +88,33 @@ final class FontconfigCatalog implements FontCatalog {
         _byName.putIfAbsent(name.toLowerCase(), () => []).add(id);
       }
     }
+  }
+
+  /// The CSS weight of fontconfig's [weight], as fontconfig maps its scale
+  /// to OpenType's: 80 is 400, 200 is 700, 210 is 900, between them along
+  /// the lines through its named weights.
+  static double cssWeightOf(int weight) {
+    const points = [
+      (0, 100.0),
+      (40, 200.0),
+      (50, 300.0),
+      (75, 380.0),
+      (80, 400.0),
+      (100, 500.0),
+      (180, 600.0),
+      (200, 700.0),
+      (205, 800.0),
+      (210, 900.0),
+      (215, 950.0),
+    ];
+    if (weight <= points.first.$1) return points.first.$2;
+    for (var index = 1; index < points.length; index++) {
+      final (high, highCss) = points[index];
+      if (weight > high) continue;
+      final (low, lowCss) = points[index - 1];
+      return lowCss + (highCss - lowCss) * (weight - low) / (high - low);
+    }
+    return points.last.$2;
   }
 
   static const int _regularWeight = 80;

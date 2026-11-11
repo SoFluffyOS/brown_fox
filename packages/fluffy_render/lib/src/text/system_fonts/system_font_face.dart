@@ -10,7 +10,13 @@ final class SystemFontFace {
     required this.coverage,
     this.bold = false,
     this.italic = false,
-  });
+    double? weight,
+  }) : weight =
+           weight ??
+           switch (bold) {
+             true => 700,
+             false => 400,
+           };
 
   final String path;
 
@@ -25,6 +31,10 @@ final class SystemFontFace {
   /// regular one.
   final bool bold;
   final bool italic;
+
+  /// The CSS weight of the face: 400 for regular, 700 for bold, unless the
+  /// system says otherwise.
+  final double weight;
 
   String get family => families.first;
 

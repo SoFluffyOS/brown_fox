@@ -89,6 +89,16 @@ final class PlatformFontChoices {
   /// Every face of each family a name resolved to, by engine name.
   final Map<String, List<SystemFontFace>> _familyFaces = {};
 
+  /// The weight of the heaviest face of the family [engineName] resolved
+  /// to, or 0 when no name resolved to it.
+  double heaviestWeightOf(String engineName) {
+    var heaviest = 0.0;
+    for (final face in _familyFaces[engineName] ?? const <SystemFontFace>[]) {
+      if (face.weight > heaviest) heaviest = face.weight;
+    }
+    return heaviest;
+  }
+
   /// Whether each family [_loadFamily] was asked for loaded, by engine name.
   final Map<String, bool> _familyLoaded = {};
 

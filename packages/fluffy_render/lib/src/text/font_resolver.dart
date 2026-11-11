@@ -15,6 +15,7 @@ final class ResolvedFont {
     this.isWebFont = false,
     this.lacksBold = false,
     this.lacksItalic = false,
+    this.heaviestFace = 0,
     String? metricsFamily,
   }) : _metricsFamily = metricsFamily;
 
@@ -43,6 +44,10 @@ final class ResolvedFont {
   /// or no italic one, which the text engine would make up.
   final bool lacksBold;
   final bool lacksItalic;
+
+  /// The weight of the heaviest face of that family, a web font's or the
+  /// system's, or 0 when it is not known.
+  final double heaviestFace;
 }
 
 /// Maps CSS font-family lists to Flutter font families. The host decides what
@@ -363,6 +368,13 @@ final class FontResolver {
     final lacksBold =
         faces.isNotEmpty && !faces.any((face) => face.weightMax >= 600);
     final lacksItalic = faces.isNotEmpty && !faces.any((face) => face.italic);
+    var heaviestFace = 0.0;
+    for (final face in faces) {
+      if (face.weightMax > heaviestFace) heaviestFace = face.weightMax;
+    }
+    if (faces.isEmpty && real.isNotEmpty) {
+      heaviestFace = _choices?.heaviestWeightOf(real.first) ?? 0;
+    }
     final platformFallbacks = _platformFallbacks(lang);
     if (real.isEmpty) {
       return ResolvedFont(_standard(lang), [
@@ -377,6 +389,7 @@ final class FontResolver {
       isWebFont: isWebFont,
       lacksBold: lacksBold,
       lacksItalic: lacksItalic,
+      heaviestFace: heaviestFace,
       metricsFamily: metricsFamily,
     );
   }
