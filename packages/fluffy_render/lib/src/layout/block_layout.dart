@@ -1317,9 +1317,11 @@ final class BlockLayouter {
   }
 
   /// Whether a block child of [style] gives a list item's marker its first
-  /// line, so the marker may move it down: a block container in the flow.
+  /// baseline, so the marker may move it down: a block container, or a
+  /// flex, grid or table box, by the baseline of its first line or row.
   static bool _takesMarker(ComputedStyle style) => switch (style.display) {
     Kw.block || Kw.listItem || Kw.flowRoot => true,
+    Kw.flex || Kw.grid || Kw.table => true,
     _ => false,
   };
 
