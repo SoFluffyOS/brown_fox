@@ -15,8 +15,8 @@ abstract final class PropertyGrammar {
   static final Map<String, bool> _verdicts = {};
 
   /// Properties this checks but the engine draws nothing for: their values
-  /// are valid and have no effect.
-  static const Set<String> checkedOnly = {'orphans', 'widows'};
+  /// are valid and have no effect. None at present.
+  static const Set<String> checkedOnly = {};
 
   /// Whether [property] has a definition.
   static bool covers(String property) => propertySyntaxes.containsKey(property);

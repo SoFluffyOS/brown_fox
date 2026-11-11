@@ -598,7 +598,12 @@ abstract final class Prop {
   /// computes to. A longhand of its own that pages cannot name.
   static const int borderDefaultShade = 272;
 
-  static const int count = 273;
+  /// The fewest lines of a paragraph left at the foot of a column and taken
+  /// to the head of the next where it breaks between them.
+  static const int orphans = 273;
+  static const int widows = 274;
+
+  static const int count = 275;
 }
 
 abstract final class PropertyTable {
@@ -3068,6 +3073,22 @@ abstract final class PropertyTable {
       inherited: false,
       affectsLayout: false,
       initial: CssValue.flags(0),
+      keywords: null,
+    ),
+    PropertyInfo(
+      'orphans',
+      Grammar.integer,
+      inherited: true,
+      affectsLayout: true,
+      initial: CssValue.number(2),
+      keywords: null,
+    ),
+    PropertyInfo(
+      'widows',
+      Grammar.integer,
+      inherited: true,
+      affectsLayout: true,
+      initial: CssValue.number(2),
       keywords: null,
     ),
   ];

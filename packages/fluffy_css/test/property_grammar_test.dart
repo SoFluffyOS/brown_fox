@@ -2307,11 +2307,11 @@ void main() {
     expect(PropertyGrammar.accepts('transform', 'translateX(1px))'), false);
   });
 
-  test('orphans and widows are valid and set nothing', () {
-    expect(parser.expand('orphans', '2'), isEmpty);
-    expect(parser.expand('widows', 'calc(2)'), isEmpty);
+  test('orphans and widows set their longhands, at least 1', () {
+    expect(parser.expand('orphans', '3'), isNotEmpty);
+    expect(parser.expand('widows', 'calc(2)'), isNotEmpty);
     expect(parser.expand('orphans', '0'), isNull);
-    expect(parser.expand('orphans', 'inherit'), isEmpty);
+    expect(parser.expand('orphans', 'inherit'), isNotEmpty);
     expect(parser.knows('orphans'), true);
   });
 }

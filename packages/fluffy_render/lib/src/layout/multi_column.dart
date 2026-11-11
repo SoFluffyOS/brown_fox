@@ -87,10 +87,26 @@ abstract final class MultiColumn {
       };
       tallest = math.max(tallest, whole);
     }
+    // A paragraph is cut no finer than its orphans at its head and its
+    // widows at its foot allow, as Chrome cuts it: the columns hold the
+    // taller of those runs of lines.
+    var uncut = 0.0;
+    for (var index = 0; index < pieces.length; index++) {
+      final piece = pieces[index];
+      if (piece.line != 0) continue;
+      final count = piece.lineCount;
+      final head = math.min(piece.orphans, count);
+      uncut = math.max(uncut, bottoms[index + head - 1] - tops[index]);
+      final foot = math.min(piece.widows, count - 1);
+      if (foot <= 0) continue;
+      final last = index + count - 1;
+      uncut = math.max(uncut, bottoms[last] - tops[last - foot + 1]);
+    }
     final total = math.max(bottoms.fold(top, math.max) - top, flowHeight);
     // The shortest column height that fits the content in the columns there
     // are, to a tenth of a pixel.
-    var low = math.max(tallest, total / columns.count);
+    final even = math.max(tallest, total / columns.count);
+    var low = math.max(even, uncut);
     var high = math.max(low, total);
     // Filled in turn, a column is as tall as the height given, or the
     // whole content where that is more.
@@ -99,8 +115,22 @@ abstract final class MultiColumn {
       high = low;
     }
     final searches = fillHeight == null;
-    if (searches &&
-        _cutStarts(pieces, tops, bottoms, top, low).length > columns.count) {
+    final fitsAtLow =
+        _cutStarts(pieces, tops, bottoms, top, low).length <= columns.count;
+    // Raised to hold a paragraph's uncut lines, the columns are as tall as
+    // the tallest one then needs, no shorter than an even share.
+    if (searches && fitsAtLow && uncut > even) {
+      low = math.max(
+        even,
+        _tallestCut(
+          tops,
+          bottoms,
+          top,
+          _cutStarts(pieces, tops, bottoms, top, low),
+        ),
+      );
+    }
+    if (searches && !fitsAtLow) {
       while (high - low > 0.1) {
         final middle = (low + high) / 2;
         final fits =
@@ -267,6 +297,9 @@ abstract final class MultiColumn {
         pieces.add(_Piece.run(run, y, y + run.height));
         continue;
       }
+      final paragraph = engine.style(run.block);
+      final orphans = math.max(1, paragraph.numberOf(Prop.orphans).toInt());
+      final widows = math.max(1, paragraph.numberOf(Prop.widows).toInt());
       for (var line = 0; line < lines.count; line++) {
         final lineTop = offset + run.y + lines.topOf(line);
         pieces.add(
@@ -276,6 +309,8 @@ abstract final class MultiColumn {
             lineTop,
             lineTop + lines.heightOf(line),
             lineCount: lines.count,
+            orphans: orphans,
+            widows: widows,
           ),
         );
       }
@@ -434,10 +469,11 @@ abstract final class MultiColumn {
   /// Where the columns start for columns [height] tall from [top], as the
   /// piece each starts in and how far down it starts: a column takes
   /// pieces while they fit and a stretch of a sliced block up to the last
-  /// step that fits; a paragraph leaves at least two lines at the foot of a
-  /// column and takes at least two to the next, as `orphans` and `widows`
-  /// ask by default, unless that leaves a column empty. A column takes its
-  /// first piece, or the first step of a stretch, whatever its height.
+  /// step that fits; a paragraph leaves its `orphans` lines at the foot of
+  /// a column, else goes on whole, and takes its `widows` lines to the next,
+  /// breaking earlier for them while its orphans stay, unless that leaves a
+  /// column empty. A column takes its first piece, or the first step of a
+  /// stretch, whatever its height.
   static List<(int, double)> _cutStarts(
     List<_Piece> pieces,
     List<double> tops,
@@ -445,8 +481,6 @@ abstract final class MultiColumn {
     double top,
     double height,
   ) {
-    const orphans = 2;
-    const widows = 2;
     final starts = <(int, double)>[(0, top)];
     var columnTop = top;
     var empty = true;
@@ -485,18 +519,19 @@ abstract final class MultiColumn {
       }
       var at = index;
       if (piece.line >= 0) {
-        final count = piece.lineCount;
-        final first = at - piece.line;
-        // Too few lines left behind: the paragraph goes on whole.
-        if (piece.line < orphans) at = first;
-        // Too few lines taken on: more of them go, if enough stay.
-        final after = count - piece.line;
-        if (at != first && after < widows) {
-          final back = at - (widows - after);
-          at = switch (back - first >= orphans) {
-            true => back,
-            false => first,
-          };
+        // The paragraph's first line, its first in this column, and how
+        // many of its lines the column holds and are left after it.
+        final first = index - piece.line;
+        final from = math.max(first, starts.last.$1);
+        final before = index - from;
+        final after = piece.lineCount - piece.line;
+        if (before < piece.orphans) {
+          // Too few lines left behind: the paragraph goes on whole.
+          at = first;
+        } else if (after < piece.widows) {
+          // Too few lines taken on: more of them go, as many as leave the
+          // orphans behind.
+          at = math.max(from + piece.orphans, index - (piece.widows - after));
         }
         if (at <= starts.last.$1) at = index;
       }
@@ -851,6 +886,8 @@ final class _Piece {
       atomic = -1,
       line = -1,
       lineCount = 0,
+      orphans = 1,
+      widows = 1,
       slices = false,
       boxes = const [],
       runs = const [];
@@ -859,6 +896,8 @@ final class _Piece {
       atomic = -1,
       line = -1,
       lineCount = 0,
+      orphans = 1,
+      widows = 1,
       slices = false,
       boxes = const [],
       runs = const [];
@@ -866,6 +905,8 @@ final class _Piece {
     : box = -1,
       line = -1,
       lineCount = 0,
+      orphans = 1,
+      widows = 1,
       slices = false,
       boxes = const [],
       runs = const [];
@@ -875,6 +916,8 @@ final class _Piece {
     this.top,
     this.bottom, {
     required this.lineCount,
+    required this.orphans,
+    required this.widows,
   }) : box = -1,
        atomic = -1,
        slices = false,
@@ -890,6 +933,8 @@ final class _Piece {
        atomic = -1,
        line = -1,
        lineCount = 0,
+       orphans = 1,
+       widows = 1,
        slices = true;
   _Piece.stretch(
     this.top,
@@ -902,6 +947,8 @@ final class _Piece {
       atomic = -1,
       line = -1,
       lineCount = 0,
+      orphans = 1,
+      widows = 1,
       slices = true,
       boxes = const [],
       runs = const [];
@@ -914,6 +961,10 @@ final class _Piece {
   /// has.
   final int line;
   final int lineCount;
+
+  /// The paragraph's `orphans` and `widows`, for a line; 1 for the rest.
+  final int orphans;
+  final int widows;
   final double top;
   final double bottom;
 
