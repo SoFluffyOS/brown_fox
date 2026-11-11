@@ -141,20 +141,65 @@ abstract final class CssColor {
     secondShare ??= 100 - firstShare;
     final total = firstShare + secondShare;
     if (total <= 0) return null;
-    final mix = firstShare / total;
+    return mixed(first.$1, firstShare / total, second.$1);
+  }
+
+  /// [first] mixed with [second], [share] of it [first]'s, as
+  /// `color-mix()` mixes them.
+  static int mixed(int first, double share, int second) {
     // Colors mix with their alpha premultiplied, so mixing with transparent
     // fades a color without turning it gray.
-    final firstAlpha = ((first.$1 >> 24) & 0xFF) / 255;
-    final secondAlpha = ((second.$1 >> 24) & 0xFF) / 255;
-    final alpha = firstAlpha * mix + secondAlpha * (1 - mix);
+    final firstAlpha = ((first >> 24) & 0xFF) / 255;
+    final secondAlpha = ((second >> 24) & 0xFF) / 255;
+    final alpha = firstAlpha * share + secondAlpha * (1 - share);
     if (alpha <= 0) return 0;
     int channel(int shift) =>
-        ((((first.$1 >> shift) & 0xFF) * firstAlpha * mix +
-                    ((second.$1 >> shift) & 0xFF) * secondAlpha * (1 - mix)) /
+        ((((first >> shift) & 0xFF) * firstAlpha * share +
+                    ((second >> shift) & 0xFF) * secondAlpha * (1 - share)) /
                 alpha)
             .round()
             .clamp(0, 255);
     return argb((alpha * 255).round(), channel(16), channel(8), channel(0));
+  }
+
+  /// The share of `currentcolor` and the other color of `color-mix()`
+  /// [inner], its arguments, when one of the two is `currentcolor`.
+  static (double, int)? currentMix(String inner) {
+    final arguments = topLevelArguments(inner);
+    if (arguments.length != 3 || !arguments.first.startsWith('in ')) {
+      return null;
+    }
+    final pattern = RegExp(r'^(.*?)(?:\s+(\d+(?:\.\d+)?)%)?$');
+    final parts = [
+      for (final argument in arguments.skip(1)) pattern.firstMatch(argument),
+    ];
+    final first = parts[0];
+    final second = parts[1];
+    if (first == null || second == null) return null;
+    final firstName = (first.group(1) ?? '').trim();
+    final secondName = (second.group(1) ?? '').trim();
+    final firstCurrent = firstName == 'currentcolor';
+    if (firstCurrent == (secondName == 'currentcolor')) return null;
+    final other = parse(switch (firstCurrent) {
+      true => secondName,
+      false => firstName,
+    });
+    if (other == null) return null;
+    var firstShare = double.tryParse(first.group(2) ?? '');
+    var secondShare = double.tryParse(second.group(2) ?? '');
+    if (firstShare == null && secondShare == null) {
+      firstShare = 50;
+      secondShare = 50;
+    }
+    firstShare ??= 100 - secondShare!;
+    secondShare ??= 100 - firstShare;
+    final total = firstShare + secondShare;
+    if (total <= 0) return null;
+    final current = switch (firstCurrent) {
+      true => firstShare / total,
+      false => secondShare / total,
+    };
+    return (current, other);
   }
 
   static (int, double?)? _weighted(String text) {

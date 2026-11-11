@@ -4059,6 +4059,7 @@ final class StyleEngine implements StyleInvalidation {
     _readZeroAdvance = false;
     _tookFromParent = false;
     _sawAnchorFunction = false;
+    _sawCurrentMix = false;
     final rootFont = switch (isRoot) {
       true => 16.0,
       false => _rootFontSize,
@@ -4202,6 +4203,31 @@ final class StyleEngine implements StyleInvalidation {
     return true;
   }
 
+  /// Mixes each `color-mix()` with `currentcolor` of the element being
+  /// styled: `color` with the parent's color, the others with its own.
+  void _mixCurrentColor(ComputedStyle parent) {
+    int mix(int prop, int current) => CssColor.mixed(
+      current,
+      _second[prop],
+      _first[prop].toInt(),
+    );
+    if (_kinds[Prop.color] == ValueKind.currentMix) {
+      _first[Prop.color] = mix(
+        Prop.color,
+        parent.numberOf(Prop.color).toInt(),
+      ).toDouble();
+      _kinds[Prop.color] = ValueKind.color;
+      _second[Prop.color] = 0;
+    }
+    final color = _first[Prop.color].toInt();
+    for (var prop = 0; prop < Prop.count; prop++) {
+      if (_kinds[prop] != ValueKind.currentMix) continue;
+      _first[prop] = mix(prop, color).toDouble();
+      _kinds[prop] = ValueKind.color;
+      _second[prop] = 0;
+    }
+  }
+
   void _finalize(ComputedStyle parent, {bool image = false}) {
     if (_first[Prop.display].toInt() == Kw.tableCaption) {
       _first[Prop.display] = Kw.block * 1.0;
@@ -4218,6 +4244,7 @@ final class StyleEngine implements StyleInvalidation {
       _kinds[Prop.color] = parent.kindOf(Prop.color);
       _first[Prop.color] = parent.numberOf(Prop.color);
     }
+    if (_sawCurrentMix) _mixCurrentColor(parent);
     final color = _first[Prop.color];
     // A background of `currentcolor` is the box's own color, which is not
     // handed down as the keyword.
@@ -4678,6 +4705,11 @@ final class StyleEngine implements StyleInvalidation {
             false => null,
           },
         );
+      case ValueKind.currentMix:
+        _kinds[prop] = ValueKind.currentMix;
+        _first[prop] = value.number;
+        _second[prop] = value.px;
+        _sawCurrentMix = true;
       case ValueKind.schemeColor:
         final bits = colorSchemes.bitsOf(
           _kinds[Prop.colorScheme],
@@ -4733,6 +4765,10 @@ final class StyleEngine implements StyleInvalidation {
   /// Whether a property that may hold `anchor()` or `anchor-size()` was
   /// assigned one for the element being styled.
   var _sawAnchorFunction = false;
+
+  /// Whether a value of the element being styled mixes with `currentcolor`,
+  /// which [_finalize] mixes once the color is known.
+  var _sawCurrentMix = false;
 
   /// Replaces the anchor functions of a box that is not absolutely
   /// positioned by their fallbacks, as they name no anchor there; a value

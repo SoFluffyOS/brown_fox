@@ -25,6 +25,11 @@ abstract final class ValueKind {
   /// for the value the rolled-back cascade gives, before any lane reads them.
   static const int revert = 15;
   static const int revertLayer = 16;
+
+  /// `color-mix()` with `currentcolor`: the other color's ARGB in `number`
+  /// and the share of `currentcolor`, 0 to 1, in `px`; the cascade mixes
+  /// it once the element's color is known.
+  static const int currentMix = 17;
 }
 
 /// A parsed, unresolved declaration value. Lengths are linear: they hold a

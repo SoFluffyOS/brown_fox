@@ -132,6 +132,20 @@ abstract final class ValueParser {
     if (text.startsWith('light-dark(') && text.endsWith(')')) {
       return _lightDark(text.substring(11, text.length - 1));
     }
+    // A mix with `currentcolor` waits for the element's color.
+    final mixesCurrent =
+        text.startsWith('color-mix(') &&
+        text.endsWith(')') &&
+        text.contains('currentcolor');
+    if (mixesCurrent) {
+      final mix = CssColor.currentMix(text.substring(10, text.length - 1));
+      if (mix == null) return null;
+      return CssValue(
+        ValueKind.currentMix,
+        number: mix.$2.toDouble(),
+        px: mix.$1,
+      );
+    }
     final argb = CssColor.parse(text);
     if (argb == null) return null;
     return CssValue.color(argb);
