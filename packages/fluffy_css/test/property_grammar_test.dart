@@ -208,6 +208,14 @@ const _rows = <(String, String, bool)>[
   ('background', 'inherit url(x)', false),
   ('background', 'linear-gradient(red)', true),
   ('background', 'conic-gradient(from 0deg at 50% 50%, red, blue)', true),
+  ('background-image', 'conic-gradient(from 0, red, blue)', true),
+  ('background-image', 'conic-gradient(from 1, red, blue)', false),
+  (
+    'background-image',
+    'repeating-conic-gradient(from 0 at 50% 50%, red, blue 10%)',
+    true,
+  ),
+  ('background-image', 'conic-gradient(from 0 in oklch, red, blue)', true),
   ('background', 'radial-gradient(circle at center, red 0%, blue 100%)', true),
   (
     'background',

@@ -58,10 +58,10 @@ const Map<String, String> macroSyntaxes = {
       '[ [ <radial-extent>? [ at <position> ]? || <interpolation> ] , ]? '
       '<color-stops> )',
   'conic-gradient':
-      'conic-gradient( [ [ [ from <angle> ]? [ at <position> ]? || '
+      'conic-gradient( [ [ [ from [ <angle> | <zero> ] ]? [ at <position> ]? || '
       '<interpolation> ] , ]? <angular-color-stop> [ , [ [ <angle> | '
       '<percentage> | <zero> ] , ]? <angular-color-stop> ]* )'
-      ' | repeating-conic-gradient( [ [ [ from <angle> ]? [ at <position> ]? || '
+      ' | repeating-conic-gradient( [ [ [ from [ <angle> | <zero> ] ]? [ at <position> ]? || '
       '<interpolation> ] , ]? <angular-color-stop> [ , [ [ <angle> | '
       '<percentage> | <zero> ] , ]? <angular-color-stop> ]* )',
   'bg-image': 'none | <image>',
