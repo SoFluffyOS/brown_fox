@@ -521,8 +521,19 @@ final class BlockLayouter {
           display == Kw.listItem && baseline.isNaN && _hasOutsideMarker(node);
       if (markerAlone) {
         final lines = engine.text.freshBoxes;
-        contentHeight = math.max(contentHeight, lines.lineHeight(style));
+        var lineHeight = lines.lineHeight(style);
         baseline = lines.box(style).ascent;
+        // With no block in the item, a marker taller than the text makes
+        // its line taller.
+        final ascent = switch (_holdsBlock(node)) {
+          true => double.nan,
+          false => _outsideMarkerAscent(node, style),
+        };
+        if (ascent > baseline) {
+          lineHeight += ascent - baseline;
+          baseline = ascent;
+        }
+        contentHeight = math.max(contentHeight, lineHeight);
       }
       if (columns != null) {
         contentHeight = MultiColumn.balance(
@@ -1306,6 +1317,15 @@ final class BlockLayouter {
     Kw.block || Kw.listItem || Kw.flowRoot => true,
     _ => false,
   };
+
+  /// Whether [node] holds a block in its flow, under which a marker with no
+  /// line keeps to the item's own line height.
+  bool _holdsBlock(int node) {
+    for (final child in engine.flowChildren(node)) {
+      if (engine.classify(child) == FlowKind.block) return true;
+    }
+    return false;
+  }
 
   /// Whether the list item [node] shows a marker outside its lines.
   bool _hasOutsideMarker(int node) {
