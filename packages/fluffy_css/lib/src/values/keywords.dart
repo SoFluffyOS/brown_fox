@@ -286,6 +286,9 @@ abstract final class Kw {
   /// `-webkit-box-direction: reverse`.
   static const int reverse = 229;
 
+  /// `column-fill: balance-all`.
+  static const int balanceAll = 230;
+
   /// Keyword id by CSS spelling.
   static const Map<String, int> byName = {
     'flat': flat,
@@ -517,6 +520,7 @@ abstract final class Kw {
     'loose': loose,
     'strict': strict,
     'reverse': reverse,
+    'balance-all': balanceAll,
   };
 
   static String nameOf(int keyword) {

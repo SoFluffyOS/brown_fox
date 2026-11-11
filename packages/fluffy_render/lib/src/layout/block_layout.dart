@@ -509,6 +509,10 @@ final class BlockLayouter {
           metrics.contentTop,
           columns,
           flowHeight: contentHeight,
+          fillHeight: switch (style.keywordOf(Prop.columnFill)) {
+            Kw.auto => _columnFillHeight(style, definiteHeight, metrics),
+            _ => null,
+          },
         );
       }
     }
@@ -1190,6 +1194,29 @@ final class BlockLayouter {
       forcedWidth != null || shrinkToFit,
     );
     _applyRelativeOffset(node, style, containingWidth, containingHeight);
+  }
+
+  /// The height `column-fill: auto` fills each column of [style] to: the
+  /// box's set height, or its maximum, or all of its content in the first
+  /// column when it has neither, as Chrome fills them.
+  static double _columnFillHeight(
+    ComputedStyle style,
+    double? definiteHeight,
+    BoxMetrics metrics,
+  ) {
+    if (definiteHeight != null) return definiteHeight;
+    if (style.kindOf(Prop.maxHeight) != ValueKind.length) {
+      return double.infinity;
+    }
+    final edges = switch (style.keywordOf(Prop.boxSizing) == Kw.borderBox) {
+      true =>
+        metrics.borderTop +
+            metrics.paddingTop +
+            metrics.paddingBottom +
+            metrics.borderBottom,
+      false => 0.0,
+    };
+    return math.max(0, style.lengthOf(Prop.maxHeight, 0) - edges);
   }
 
   /// Whether the list item [node] shows a marker outside its lines.

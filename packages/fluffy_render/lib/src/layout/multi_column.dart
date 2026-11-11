@@ -48,13 +48,15 @@ abstract final class MultiColumn {
   /// [flowHeight] tall, into [columns] balanced columns and returns their
   /// height: the shortest that holds the content, starting from an even
   /// share of that height, the last child's margin in it, as Chrome
-  /// balances them.
+  /// balances them. With [fillHeight], as `column-fill: auto` asks, each
+  /// column is filled in turn to that height instead.
   static double balance(
     LayoutEngine engine,
     int node,
     double top,
     ColumnBox columns, {
     double flowHeight = 0,
+    double? fillHeight,
   }) {
     // The pieces that may go to different columns: boxes, the lines of
     // paragraphs, and the boxes of a paragraph of nothing but boxes, each
@@ -84,7 +86,15 @@ abstract final class MultiColumn {
     // are, to a tenth of a pixel.
     var low = math.max(tallest, total / columns.count);
     var high = math.max(low, total);
-    if (_starts(pieces, tops, bottoms, top, low).length > columns.count) {
+    // Filled in turn, a column is as tall as the height given, or the
+    // whole content where that is more.
+    if (fillHeight != null) {
+      low = math.max(math.min(fillHeight, total), tallest);
+      high = low;
+    }
+    final searches = fillHeight == null;
+    if (searches &&
+        _starts(pieces, tops, bottoms, top, low).length > columns.count) {
       while (high - low > 0.1) {
         final middle = (low + high) / 2;
         final fits =

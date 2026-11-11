@@ -581,7 +581,11 @@ abstract final class Prop {
   /// Unset, all of them.
   static const int fontSynthesis = 267;
 
-  static const int count = 268;
+  /// How a multi-column box shares its content out: `balance`, evenly, or
+  /// `auto`, filling each column in turn to the box's height.
+  static const int columnFill = 268;
+
+  static const int count = 269;
 }
 
 abstract final class PropertyTable {
@@ -3012,6 +3016,14 @@ abstract final class PropertyTable {
       affectsLayout: true,
       initial: CssValue.none,
       keywords: null,
+    ),
+    PropertyInfo(
+      'column-fill',
+      Grammar.keyword,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.keyword(Kw.balance),
+      keywords: {Kw.balance, Kw.balanceAll, Kw.auto},
     ),
   ];
 
