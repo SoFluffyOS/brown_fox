@@ -216,7 +216,9 @@ abstract final class BorderRing {
             inner,
             paint,
           );
-      case Kw.groove || Kw.ridge:
+      // Thinner than 2 pixels of the screen, a groove or ridge is drawn
+      // solid, as Chrome draws it.
+      case Kw.groove || Kw.ridge when width * scale >= 2:
         final middle = deflated(
           outer,
           left / 2,
