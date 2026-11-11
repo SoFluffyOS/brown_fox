@@ -2005,6 +2005,33 @@ final class BlockLayouter {
   static bool _wasInline(ComputedStyle style) =>
       style.numberOf(Prop.inlineOrigin) == 1;
 
+  /// The boxes out of flow inside the inline boxes of [items], past
+  /// further inline boxes but not into atomic ones, which hold their own.
+  List<int> _outOfFlowInside(List<int> items) {
+    final found = <int>[];
+    final arena = engine.arena;
+    void visit(int node) {
+      var child = arena.flatFirstChild(node);
+      while (child != DocumentArena.noNode) {
+        if (arena.isElement(child)) {
+          final style = engine.style(child);
+          if (style.isOutOfFlow && !style.isDisplayNone) {
+            found.add(child);
+          } else if (style.display == Kw.inline) {
+            visit(child);
+          }
+        }
+        child = arena.flatNextSibling(child);
+      }
+    }
+
+    for (final item in items) {
+      if (!arena.isElement(item)) continue;
+      if (engine.style(item).display == Kw.inline) visit(item);
+    }
+    return found;
+  }
+
   /// Whether [node] is a picture that did not load and is given both its
   /// sizes, so it keeps its box.
   bool _isBrokenSizedPicture(int node, ComputedStyle style) =>
@@ -3079,9 +3106,19 @@ final class BlockLayouter {
         }
         engine.clampLeft = clampState;
         if (run == null) {
-          // Nothing took a line, so the floats stand where they were met.
+          // Nothing took a line, so the floats stand where they were met,
+          // and the boxes out of flow inside its inline boxes where an
+          // empty line would put them, drawn with the block's own.
           for (final waiting in trailing) {
             placeFloat(waiting);
+          }
+          for (final inner in _outOfFlowInside(items)) {
+            store.staticX[inner] = metrics.contentLeft;
+            store.staticLine[inner] = 0;
+            store.staticY[inner] =
+                metrics.contentTop + cursor + positive + negative;
+            engine.deferral.placedStatic(inner);
+            floating.add(inner);
           }
           continue;
         }
