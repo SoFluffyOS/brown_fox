@@ -1245,8 +1245,40 @@ final class BlockLayouter {
   /// baseline of its first line, as a box of its own style there, or `null`
   /// when it reaches no further than the item's text: a picture's bottom
   /// stands on the baseline, and below it an outside marker does not count,
-  /// as Chrome moves only the line down for it.
-  BoxExtent? _markerBox(int node, ComputedStyle style) {
+  /// as Chrome moves only the line down for it. Past the [firstRun] only an
+  /// outside marker counts, an inside one taking room on the first alone.
+  BoxExtent? _markerBox(
+    int node,
+    ComputedStyle style, {
+    required bool firstRun,
+  }) {
+    final marker = _marker(node, style);
+    if (marker == null) return null;
+    if (marker.inside && !firstRun) return null;
+    final descent = switch (marker.inside) {
+      true => marker.descent,
+      false => 0.0,
+    };
+    final text = engine.text.freshBoxes.box(style);
+    if (marker.ascent <= text.ascent && descent <= text.descent) return null;
+    return (ascent: marker.ascent, descent: descent);
+  }
+
+  /// How far an outside marker of the list item [node] reaches above the
+  /// baseline it stands on, or NaN for none.
+  double _outsideMarkerAscent(int node, ComputedStyle style) =>
+      switch (_marker(node, style)) {
+        (:final ascent, descent: _, inside: false) => ascent,
+        _ => double.nan,
+      };
+
+  /// The box the marker of the list item [node] makes about its baseline
+  /// in its own style, and whether it is inside the line, or `null` for
+  /// none.
+  ({double ascent, double descent, bool inside})? _marker(
+    int node,
+    ComputedStyle style,
+  ) {
     final rule = engine.styles.markerOf(node);
     final content = rule?.content;
     if (content != null && content.isEmpty) return null;
@@ -1265,14 +1297,15 @@ final class BlockLayouter {
       null => ListMarker.isInside(style),
       _ => style.keywordOf(Prop.listStylePosition) == Kw.inside,
     };
-    final descent = switch (inside) {
-      true => own.descent,
-      false => 0.0,
-    };
-    final text = lines.box(style);
-    if (own.ascent <= text.ascent && descent <= text.descent) return null;
-    return (ascent: own.ascent, descent: descent);
+    return (ascent: own.ascent, descent: own.descent, inside: inside);
   }
+
+  /// Whether a block child of [style] gives a list item's marker its first
+  /// line, so the marker may move it down: a block container in the flow.
+  static bool _takesMarker(ComputedStyle style) => switch (style.display) {
+    Kw.block || Kw.listItem || Kw.flowRoot => true,
+    _ => false,
+  };
 
   /// Whether the list item [node] shows a marker outside its lines.
   bool _hasOutsideMarker(int node) {
@@ -2792,9 +2825,9 @@ final class BlockLayouter {
           false => 0.0,
         };
         // A marker taller than the text makes the first line taller.
-        final marker = switch (isFirstRun &&
-            blockStyle.display == Kw.listItem) {
-          true => _markerBox(node, blockStyle),
+        final marker = switch (blockStyle.display == Kw.listItem &&
+            (isFirstRun || baseline.isNaN)) {
+          true => _markerBox(node, blockStyle, firstRun: isFirstRun),
           false => null,
         };
         final indents = LineIndents.of(
@@ -3196,12 +3229,22 @@ final class BlockLayouter {
       } else {
         advanceBeforeContent();
       }
+      final childBaseline = store.baseline[child];
+      // An outside marker reaching higher above the first baseline than the
+      // block holding it stands below the item's top moves the block down,
+      // as Chrome places it.
+      if (baseline.isNaN &&
+          !childBaseline.isNaN &&
+          blockStyle.display == Kw.listItem &&
+          _takesMarker(style)) {
+        final ascent = _outsideMarkerAscent(node, blockStyle);
+        if (ascent > childBaseline) cursor += ascent - childBaseline;
+      }
       engine.setPosition(
         child,
         metrics.contentLeft + shiftX + marginLeft,
         metrics.contentTop + cursor,
       );
-      final childBaseline = store.baseline[child];
       if (baseline.isNaN && !childBaseline.isNaN) {
         baseline = cursor + childBaseline;
       }
