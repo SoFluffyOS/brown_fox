@@ -136,6 +136,9 @@ abstract final class ListMarker {
     ComputedStyle style,
   ) {
     final marker = engine.styles.markerOf(node)?.style ?? style;
+    if (insideTextOf(engine, node, style) case final text?) {
+      return engine.text.textWidth(marker, text);
+    }
     return insideRoom(
       engine.replaced,
       style,
@@ -179,4 +182,128 @@ abstract final class ListMarker {
   /// The width a disclosure triangle takes before its text, outside.
   static double outsideDisclosureAdvance(ComputedStyle style) =>
       style.fontSize * 1.06;
+
+  /// [text] with its trailing spaces made no-break, so the paragraph
+  /// measures them instead of dropping them at the line end.
+  static String keepTrailingSpaces(String text) => text.replaceAllMapped(
+    RegExp(r' +$'),
+    (match) => '\u00A0' * (match.group(0) ?? '').length,
+  );
+
+  /// The text of the marker of the list item [node] of [style], laid out
+  /// by [engine]: its string, its symbol or its number and a full stop.
+  static String textOf(LayoutEngine engine, int node, ComputedStyle style) {
+    final type = typeOf(style);
+    if (type < 0) {
+      return keepTrailingSpaces(stringOf(style, engine.arena.atoms) ?? '');
+    }
+    switch (type) {
+      case Kw.none:
+        return '';
+      case Kw.disc:
+        return '•';
+      case Kw.circle:
+        return '◦';
+      case Kw.square:
+        return '▪';
+    }
+    final index = _ordinal(engine, node);
+    return switch (type) {
+      Kw.lowerAlpha => '${_alpha(index, false)}.',
+      Kw.upperAlpha => '${_alpha(index, true)}.',
+      Kw.lowerRoman => '${_roman(index).toLowerCase()}.',
+      Kw.upperRoman => '${_roman(index)}.',
+      _ => '$index.',
+    };
+  }
+
+  static int _ordinal(LayoutEngine engine, int node) {
+    final arena = engine.arena;
+    final parent = arena.flatParent(node);
+    var start = 1;
+    if (parent != DocumentArena.noNode) {
+      final startText = arena.attribute(parent, arena.atoms.intern('start'));
+      start = int.tryParse(startText ?? '') ?? 1;
+    }
+    var count = 0;
+    var cursor = arena.prevSiblingIdx[node];
+    while (cursor != DocumentArena.noNode) {
+      if (arena.isElement(cursor) &&
+          engine.style(cursor).display == Kw.listItem) {
+        count++;
+      }
+      cursor = arena.prevSiblingIdx[cursor];
+    }
+    return start + count;
+  }
+
+  static String _alpha(int index, bool upper) {
+    var value = index;
+    final buffer = StringBuffer();
+    while (value > 0) {
+      value--;
+      buffer.write(String.fromCharCode(0x61 + value % 26));
+      value ~/= 26;
+    }
+    final text = buffer.toString().split('').reversed.join();
+    return switch (upper) {
+      true => text.toUpperCase(),
+      false => text,
+    };
+  }
+
+  static String _roman(int index) {
+    const numerals = [
+      (1000, 'M'),
+      (900, 'CM'),
+      (500, 'D'),
+      (400, 'CD'),
+      (100, 'C'),
+      (90, 'XC'),
+      (50, 'L'),
+      (40, 'XL'),
+      (10, 'X'),
+      (9, 'IX'),
+      (5, 'V'),
+      (4, 'IV'),
+      (1, 'I'),
+    ];
+    var value = index;
+    final buffer = StringBuffer();
+    for (final (amount, symbol) in numerals) {
+      while (value >= amount) {
+        buffer.write(symbol);
+        value -= amount;
+      }
+    }
+    return buffer.toString();
+  }
+
+  /// The text an inside marker of the list item [node] of [style] sets at
+  /// the start of its first line when it is text, not a picture or a drawn
+  /// symbol: the `::marker` content, the string, or the number with a full
+  /// stop and a space, as Chrome sets it; `null` otherwise.
+  static String? insideTextOf(
+    LayoutEngine engine,
+    int node,
+    ComputedStyle style,
+  ) {
+    if (style.keywordOf(Prop.listStylePosition) != Kw.inside) return null;
+    final content = engine.styles.markerOf(node)?.content;
+    if (content != null) {
+      if (content.isEmpty) return null;
+      return keepTrailingSpaces(content);
+    }
+    if (imageSize(engine.replaced, style, engine.arena.atoms) != null) {
+      return null;
+    }
+    final type = typeOf(style);
+    if (type == Kw.none || isSymbol(type)) return null;
+    final text = textOf(engine, node, style);
+    if (text.isEmpty) return null;
+    return switch (type < 0) {
+      true => text,
+      false => '$text\u00A0',
+    };
+  }
 }

@@ -1305,7 +1305,9 @@ final class BlockLayouter {
       null => lines.box(rule?.style ?? style),
     };
     final inside = switch (picture) {
-      null => ListMarker.isInside(style),
+      null =>
+        ListMarker.isInside(style) ||
+            ListMarker.insideTextOf(engine, node, style) != null,
       _ => style.keywordOf(Prop.listStylePosition) == Kw.inside,
     };
     return (ascent: own.ascent, descent: own.descent, inside: inside);
@@ -1332,6 +1334,7 @@ final class BlockLayouter {
     final style = engine.style(node);
     if (ListMarker.isInside(style)) return false;
     if (ListMarker.hasInsideImage(style)) return false;
+    if (ListMarker.insideTextOf(engine, node, style) != null) return false;
     final content = engine.styles.markerOf(node)?.content;
     if (content != null) return content.isNotEmpty;
     return ListMarker.typeOf(style) != Kw.none;

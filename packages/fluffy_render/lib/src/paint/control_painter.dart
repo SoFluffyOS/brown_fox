@@ -1079,9 +1079,11 @@ final class ControlPainter {
       );
       return;
     }
-    final marker = switch (content) {
-      final text? => _keepTrailingSpaces(text),
-      null => _markerText(node, style),
+    final insideText = ListMarker.insideTextOf(engine, node, style);
+    final marker = switch ((insideText, content)) {
+      (final text?, _) => text,
+      (null, final text?) => ListMarker.keepTrailingSpaces(text),
+      (null, null) => ListMarker.textOf(engine, node, style),
     };
     if (marker.isEmpty) return;
     final key = _markerKeyBase + node;
@@ -1119,9 +1121,13 @@ final class ControlPainter {
       true => 0.0,
       false => markerStyle.fontSize * 0.5,
     };
-    final left = switch (fromRight) {
-      true => x + width + gap * 0.5,
-      false => x - paragraph.longestLine - gap,
+    final box = BoxMetrics(style, width, engine.units);
+    final left = switch ((insideText != null, fromRight)) {
+      (true, false) => x + box.borderLeft + box.paddingLeft,
+      (true, true) =>
+        x + width - box.borderRight - box.paddingRight - paragraph.longestLine,
+      (false, true) => x + width + gap * 0.5,
+      (false, false) => x - paragraph.longestLine - gap,
     };
     final top = y + baseline - paragraph.alphabeticBaseline;
     canvas.drawParagraph(paragraph, ui.Offset(left, top));
@@ -1279,101 +1285,5 @@ final class ControlPainter {
         ..color = ui.Color(style.color)
         ..isAntiAlias = true,
     );
-  }
-
-  /// [text] with its trailing spaces made no-break, so the paragraph
-  /// measures them instead of dropping them at the line end.
-  static String _keepTrailingSpaces(String text) => text.replaceAllMapped(
-    RegExp(r' +$'),
-    (match) => '\u00A0' * (match.group(0) ?? '').length,
-  );
-
-  String _markerText(int node, ComputedStyle style) {
-    final type = ListMarker.typeOf(style);
-    if (type < 0) {
-      return _keepTrailingSpaces(
-        ListMarker.stringOf(style, engine.arena.atoms) ?? '',
-      );
-    }
-    switch (type) {
-      case Kw.none:
-        return '';
-      case Kw.disc:
-        return '•';
-      case Kw.circle:
-        return '◦';
-      case Kw.square:
-        return '▪';
-    }
-    final index = _ordinal(node);
-    return switch (type) {
-      Kw.lowerAlpha => '${_alpha(index, false)}.',
-      Kw.upperAlpha => '${_alpha(index, true)}.',
-      Kw.lowerRoman => '${_roman(index).toLowerCase()}.',
-      Kw.upperRoman => '${_roman(index)}.',
-      _ => '$index.',
-    };
-  }
-
-  int _ordinal(int node) {
-    final arena = engine.arena;
-    final parent = arena.flatParent(node);
-    var start = 1;
-    if (parent != DocumentArena.noNode) {
-      final startText = arena.attribute(parent, arena.atoms.intern('start'));
-      start = int.tryParse(startText ?? '') ?? 1;
-    }
-    var count = 0;
-    var cursor = arena.prevSiblingIdx[node];
-    while (cursor != DocumentArena.noNode) {
-      if (arena.isElement(cursor) &&
-          engine.style(cursor).display == Kw.listItem) {
-        count++;
-      }
-      cursor = arena.prevSiblingIdx[cursor];
-    }
-    return start + count;
-  }
-
-  static String _alpha(int index, bool upper) {
-    var value = index;
-    final buffer = StringBuffer();
-    while (value > 0) {
-      value--;
-      buffer.write(String.fromCharCode(0x61 + value % 26));
-      value ~/= 26;
-    }
-    final text = buffer.toString().split('').reversed.join();
-    return switch (upper) {
-      true => text.toUpperCase(),
-      false => text,
-    };
-  }
-
-  static String _roman(int index) {
-    const numerals = [
-      (1000, 'M'),
-      (900, 'CM'),
-      (500, 'D'),
-      (400, 'CD'),
-      (100, 'C'),
-      (90, 'XC'),
-      (50, 'L'),
-      (40, 'XL'),
-      (10, 'X'),
-      (9, 'IX'),
-      (5, 'V'),
-      (4, 'IV'),
-      (1, 'I'),
-    ];
-    var value = index;
-    final buffer = StringBuffer();
-    for (final (amount, symbol) in numerals) {
-      while (value >= amount) {
-        buffer.write(symbol);
-        value -= amount;
-      }
-    }
-    return buffer.toString();
   }
 }

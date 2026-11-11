@@ -1162,9 +1162,7 @@ final class HtmlPainter {
       // A marker outside the box is cut away by the box's own clip, as in
       // a browser, where a list item that hides its overflow shows none.
       final markerClipped =
-          clips &&
-          !ListMarker.isInside(style) &&
-          !ListMarker.hasInsideImage(style);
+          clips && style.keywordOf(Prop.listStylePosition) != Kw.inside;
       if (style.display == Kw.listItem && !markerClipped) {
         _controls.paintMarker(canvas, node, style, x, y, width);
       }
