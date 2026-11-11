@@ -121,6 +121,7 @@ const Map<String, String> propertySyntaxes = {
       'character-variant( <ident># ) || swash( <ident> ) || '
       'ornaments( <ident> ) || annotation( <ident> ) ]',
   'font-kerning': 'auto | normal | none',
+  'font-synthesis': 'none | [ weight || style || small-caps || position ]',
   'font-variant-ligatures':
       'normal | none | [ [ common-ligatures | no-common-ligatures ] || '
       '[ discretionary-ligatures | no-discretionary-ligatures ] || '

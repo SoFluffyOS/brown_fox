@@ -630,12 +630,9 @@ final class TextStyleBuilder {
         false => colorOverride ?? fillColor(style),
       }),
       fontSize: fontSize,
-      fontWeight: weight(style.fontWeight),
+      fontWeight: _faceWeight(style, font),
       fontVariations: _variationsOf(style, fontSize, webFont: font.isWebFont),
-      fontStyle: switch (style.isItalic) {
-        true => ui.FontStyle.italic,
-        false => ui.FontStyle.normal,
-      },
+      fontStyle: _faceStyle(style, font),
       fontFamily: font.family,
       fontFamilyFallback: font.fallbacks,
       // Always given, so text set to none inside text spaced out is not
@@ -1036,6 +1033,37 @@ final class TextStyleBuilder {
         if (optical) ui.FontVariation('opsz', fontSize),
       ],
     );
+  }
+
+  /// The weight [font] is asked for in: that of [style], or the regular
+  /// one where the web font has no bold face and `font-synthesis` lets the
+  /// browser make none up, so the text engine does not.
+  ui.FontWeight _faceWeight(ComputedStyle style, ResolvedFont font) {
+    final keeps = font.lacksBold && !_synthesizes(style, 'weight');
+    return switch (keeps) {
+      true => ui.FontWeight.normal,
+      false => weight(style.fontWeight),
+    };
+  }
+
+  /// The style [font] is asked for in: italic for italic text, unless the
+  /// web font has no italic face and `font-synthesis` lets the browser make
+  /// none up.
+  ui.FontStyle _faceStyle(ComputedStyle style, ResolvedFont font) {
+    final italic =
+        style.isItalic && !(font.lacksItalic && !_synthesizes(style, 'style'));
+    return switch (italic) {
+      true => ui.FontStyle.italic,
+      false => ui.FontStyle.normal,
+    };
+  }
+
+  /// Whether `font-synthesis` of [style] lets the browser make up [what],
+  /// `weight` or `style`: unset, it does.
+  bool _synthesizes(ComputedStyle style, String what) {
+    final atom = style.rawAtom(Prop.fontSynthesis);
+    if (atom < 0) return true;
+    return atoms.resolve(atom).toLowerCase().split(' ').contains(what);
   }
 
   static ui.FontWeight weight(double value) {

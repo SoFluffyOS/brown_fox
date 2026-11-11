@@ -13,6 +13,8 @@ final class ResolvedFont {
     this.fallbacks, {
     this.blocked = false,
     this.isWebFont = false,
+    this.lacksBold = false,
+    this.lacksItalic = false,
     String? metricsFamily,
   }) : _metricsFamily = metricsFamily;
 
@@ -36,6 +38,11 @@ final class ResolvedFont {
   /// defines with `@font-face`: Chrome applies `font-variation-settings` to
   /// such a font alone, not to a font of the system.
   final bool isWebFont;
+
+  /// Whether that web font defines no bold face (of weight 600 or more),
+  /// or no italic one, which the text engine would make up.
+  final bool lacksBold;
+  final bool lacksItalic;
 }
 
 /// Maps CSS font-family lists to Flutter font families. The host decides what
@@ -303,6 +310,7 @@ final class FontResolver {
     var blocked = false;
     var decided = false;
     var isWebFont = false;
+    String? webFont;
     // The first family a name of the list maps to, past the subsets added
     // after a name whose own face did not load.
     String? firstOwn;
@@ -327,6 +335,7 @@ final class FontResolver {
         blocked = isWaiting;
         decided = isWaiting || mapped.isNotEmpty;
         isWebFont = decided && _webFonts.contains(lower);
+        if (isWebFont) webFont = lower;
       }
       if (_extras[lower] case final extras?) names.addAll(extras);
     }
@@ -350,6 +359,10 @@ final class FontResolver {
         isWebFont: isWebFont,
       );
     }
+    final faces = _faces[webFont] ?? const <DeclaredFace>[];
+    final lacksBold =
+        faces.isNotEmpty && !faces.any((face) => face.weightMax >= 600);
+    final lacksItalic = faces.isNotEmpty && !faces.any((face) => face.italic);
     final platformFallbacks = _platformFallbacks(lang);
     if (real.isEmpty) {
       return ResolvedFont(_standard(lang), [
@@ -362,6 +375,8 @@ final class FontResolver {
       [...real.skip(1), ...fallbacks, ...platformFallbacks],
       blocked: blocked,
       isWebFont: isWebFont,
+      lacksBold: lacksBold,
+      lacksItalic: lacksItalic,
       metricsFamily: metricsFamily,
     );
   }

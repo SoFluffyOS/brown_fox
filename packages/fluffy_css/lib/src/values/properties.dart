@@ -576,7 +576,12 @@ abstract final class Prop {
   static const int webkitBoxFlex = 265;
   static const int webkitBoxOrdinalGroup = 266;
 
-  static const int count = 267;
+  /// What the browser may make up for a font that lacks a face, kept as
+  /// written: `none`, or `weight`, `style`, `small-caps` and `position`.
+  /// Unset, all of them.
+  static const int fontSynthesis = 267;
+
+  static const int count = 268;
 }
 
 abstract final class PropertyTable {
@@ -2998,6 +3003,14 @@ abstract final class PropertyTable {
       inherited: false,
       affectsLayout: true,
       initial: CssValue.number(1),
+      keywords: null,
+    ),
+    PropertyInfo(
+      'font-synthesis',
+      Grammar.raw,
+      inherited: true,
+      affectsLayout: true,
+      initial: CssValue.none,
       keywords: null,
     ),
   ];
