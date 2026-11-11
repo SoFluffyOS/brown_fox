@@ -68,12 +68,13 @@ void main() {
     expect(doc.boxOf('f').width, 80);
   });
 
-  test('padding and a border-box height are taken out of the ratio', () {
+  test('a border-box height gives a border-box width through the ratio', () {
     final doc = layoutHtml(
       '<div id="f" style="float:left;box-sizing:border-box;height:60px;'
-      'padding:10px;aspect-ratio:2"><div style="width:900px"></div></div>',
+      'padding:10px;aspect-ratio:2"></div>',
     );
-    expect(doc.boxOf('f').width, 100);
+    // As in Chrome: the ratio is the border box's, 60px tall, 120px wide.
+    expect(doc.boxOf('f').width, 120);
   });
 
   test('tall content stretches a ratio box only through its automatic '
