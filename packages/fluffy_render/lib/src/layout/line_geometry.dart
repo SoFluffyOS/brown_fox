@@ -620,6 +620,7 @@ final class _LineWalk implements ScriptVisitor {
     double baselineOffset,
     LineAlign align, {
     required bool spacer,
+    bool raises = false,
   }) {
     final line = _lineOf(_offset) ?? -1;
     _offset += 1;
@@ -629,6 +630,9 @@ final class _LineWalk implements ScriptVisitor {
     _offsets.add(baselineOffset);
     if (spacer) {
       if (!_quirks && _reach.isNotEmpty) _lift(line, _reach.last);
+      if (raises) {
+        _lift(line, (ascent: baselineOffset, descent: height - baselineOffset));
+      }
       return;
     }
     _markFilled();

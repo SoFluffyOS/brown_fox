@@ -19,6 +19,7 @@ import 'package:fluffy_render/src/layout/quirk_margins.dart';
 import 'package:fluffy_render/src/layout/replaced.dart';
 import 'package:fluffy_render/src/layout/split_edge_lines.dart';
 import 'package:fluffy_render/src/layout/transform_style.dart';
+import 'package:fluffy_render/src/text/inline_metrics.dart';
 
 typedef _FlowResult = ({
   double height,
@@ -1240,6 +1241,39 @@ final class BlockLayouter {
     return math.max(0, style.lengthOf(Prop.maxHeight, 0) - edges);
   }
 
+  /// How far the marker of the list item [node] reaches above and below the
+  /// baseline of its first line, as a box of its own style there, or `null`
+  /// when it reaches no further than the item's text: a picture's bottom
+  /// stands on the baseline, and below it an outside marker does not count,
+  /// as Chrome moves only the line down for it.
+  BoxExtent? _markerBox(int node, ComputedStyle style) {
+    final rule = engine.styles.markerOf(node);
+    final content = rule?.content;
+    if (content != null && content.isEmpty) return null;
+    final picture = switch (content) {
+      null => ListMarker.imageSize(engine.replaced, style, engine.arena.atoms),
+      _ => null,
+    };
+    final drawn = picture != null || content != null;
+    if (!drawn && ListMarker.typeOf(style) == Kw.none) return null;
+    final lines = engine.text.freshBoxes;
+    final own = switch (picture) {
+      final size? => (ascent: size.height, descent: 0.0),
+      null => lines.box(rule?.style ?? style),
+    };
+    final inside = switch (picture) {
+      null => ListMarker.isInside(style),
+      _ => style.keywordOf(Prop.listStylePosition) == Kw.inside,
+    };
+    final descent = switch (inside) {
+      true => own.descent,
+      false => 0.0,
+    };
+    final text = lines.box(style);
+    if (own.ascent <= text.ascent && descent <= text.descent) return null;
+    return (ascent: own.ascent, descent: descent);
+  }
+
   /// Whether the list item [node] shows a marker outside its lines.
   bool _hasOutsideMarker(int node) {
     final style = engine.style(node);
@@ -1671,6 +1705,7 @@ final class BlockLayouter {
         middle,
         indent: indent,
         breakIndent: breakIndent,
+        marker: run.marker,
         scoreBalance: false,
       );
       if (trial == null) break;
@@ -1715,12 +1750,15 @@ final class BlockLayouter {
     double width,
     double indent,
     double breakIndent,
+    BoxExtent? marker,
   ) {
     final old = engine.store.lastRuns[node];
     if (old == null || items.isEmpty) return null;
     for (final run in old) {
       final candidate =
-          run.items.length == items.length && run.items.first == items.first;
+          run.items.length == items.length &&
+          run.items.first == items.first &&
+          run.marker == marker;
       if (!candidate) continue;
       return engine.inline.reuse(
         run,
@@ -2757,6 +2795,12 @@ final class BlockLayouter {
           ),
           false => 0.0,
         };
+        // A marker taller than the text makes the first line taller.
+        final marker = switch (isFirstRun &&
+            blockStyle.display == Kw.listItem) {
+          true => _markerBox(node, blockStyle),
+          false => null,
+        };
         final indents = LineIndents.of(
           blockStyle,
           contentWidth,
@@ -2795,7 +2839,14 @@ final class BlockLayouter {
           _ => null,
         };
         var run = switch (clearOfFloats && clamp == 0) {
-          true => _keptRun(node, items, lineWidth, indent, breakIndent),
+          true => _keptRun(
+            node,
+            items,
+            lineWidth,
+            indent,
+            breakIndent,
+            marker,
+          ),
           false => null,
         };
         // A run whose lines all have the room its first has is laid out that
@@ -2818,6 +2869,7 @@ final class BlockLayouter {
             room,
             indent: indent,
             breakIndent: breakIndent,
+            marker: marker,
           );
           if (narrow != null) {
             final same =
@@ -2840,6 +2892,7 @@ final class BlockLayouter {
           lineWidth,
           indent: indent,
           breakIndent: breakIndent,
+          marker: marker,
           previous: switch (clearOfFloats && clamp == 0) {
             true => _previousRun(node, items, lineWidth),
             false => null,
@@ -2890,6 +2943,7 @@ final class BlockLayouter {
                   lineWidth,
                   indent: indent,
                   breakIndent: breakIndent,
+                  marker: marker,
                 );
               }
               break;
@@ -2902,6 +2956,7 @@ final class BlockLayouter {
               clampLines: clamp,
               indent: indent,
               breakIndent: breakIndent,
+              marker: marker,
             );
             final narrow = run;
             if (narrow == null) break;

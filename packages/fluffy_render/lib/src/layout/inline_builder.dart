@@ -50,6 +50,7 @@ final class InlineBuilder {
     required this.mode,
     this.indent = 0,
     this.breakIndent = 0,
+    this.marker,
     this.collapseFrom = DocumentArena.noNode,
     this.isolatedEdges = const {},
     this.alignedApart,
@@ -92,7 +93,7 @@ final class InlineBuilder {
       quirks: engine.styles.quirksMode,
       firstLine: firstLine,
     );
-    if (indent != 0) _indentBy(indent);
+    if (indent != 0 || marker != null) _indentBy(indent, marker);
   }
 
   /// `Kw.ltr` or `Kw.rtl` as the first letter of a strong direction in the
@@ -185,6 +186,10 @@ final class InlineBuilder {
 
   /// The `text-indent` of the first line, as leading space.
   final double indent;
+
+  /// How far a list marker reaches about the first line's baseline, which
+  /// the line is at least as tall as; the room before it stands that tall.
+  final BoxExtent? marker;
 
   /// Whether the places text may wrap without a space are marked, so lines
   /// beside floats can end there (see [WrapMarks]).
@@ -1304,9 +1309,9 @@ final class InlineBuilder {
   static bool _isCollapsibleSpace(int unit) =>
       unit == 0x20 || unit == 0x09 || unit == 0x0A || unit == 0x0D;
 
-  void _indentBy(double room) {
+  void _indentBy(double room, [BoxExtent? extent]) {
     _flushPending();
-    script.addIndent(room);
+    script.addIndent(room, extent: extent);
     placeholders.add(-1);
     _length++;
   }

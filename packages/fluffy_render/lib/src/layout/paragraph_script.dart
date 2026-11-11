@@ -52,6 +52,7 @@ abstract interface class ScriptVisitor {
     double baselineOffset,
     LineAlign align, {
     required bool spacer,
+    bool raises = false,
   });
 }
 
@@ -1384,9 +1385,12 @@ final class ParagraphScript {
   /// Room of [width] before the text of a line for `text-indent`; negative,
   /// the line starts that far before the content's start edge with as much
   /// more room, as a spacer of negative width gives it.
-  void addIndent(double width) {
+  ///
+  /// With an [extent], the room is a box that reaches that far about the
+  /// baseline and makes the line as tall: a list marker's.
+  void addIndent(double width, {BoxExtent? extent}) {
     if (width < 0) pullbacks[_end] = width;
-    addSpacer(width, indent: true);
+    addSpacer(width, indent: true, extent: extent);
   }
 
   /// Where in the text the spacers stand that are not `text-indent`: the
@@ -1402,7 +1406,12 @@ final class ParagraphScript {
 
   /// Room of [width] on the line that holds nothing, for the padding,
   /// border and margin of inline boxes and for `text-indent`.
-  void addSpacer(double width, {int? hash, bool indent = false}) {
+  void addSpacer(
+    double width, {
+    int? hash,
+    bool indent = false,
+    BoxExtent? extent,
+  }) {
     _leaveFirstLine();
     if (!indent) edgeSpacers.add(_end);
     hasPlaceholders = true;
@@ -1412,10 +1421,27 @@ final class ParagraphScript {
     _lineKnown = _lineKnown && _tracking;
     if (_lineKnown) _lineX += width;
     _end++;
+    final placeholder = switch (extent) {
+      (:final ascent, :final descent) => _Placeholder(
+        width,
+        ascent + descent,
+        ascent,
+        LineAlign.baseline,
+        spacer: true,
+        raises: true,
+      ),
+      null => _Placeholder(
+        width,
+        _spacerHeight,
+        0,
+        LineAlign.baseline,
+        spacer: true,
+      ),
+    };
     _record(
       _placeholder,
-      _Placeholder(width, _spacerHeight, 0, LineAlign.baseline, spacer: true),
-      hash ?? width.hashCode,
+      placeholder,
+      hash ?? Object.hash(width, extent),
     );
   }
 
@@ -1521,6 +1547,7 @@ final class ParagraphScript {
             arg.baselineOffset,
             arg.align,
             spacer: arg.spacer,
+            raises: arg.raises,
           );
       }
     }
@@ -1819,7 +1846,8 @@ final class ParagraphScript {
             ),
           );
           index += 2;
-        case _placeholder when arg is _Placeholder && reach.isNotEmpty:
+        case _placeholder
+            when arg is _Placeholder && !arg.raises && reach.isNotEmpty:
           close();
           runs.add(
             StyledRun.spacer(arg.width, switch (quirks) {
@@ -2469,6 +2497,7 @@ final class _Placeholder {
     this.baselineOffset,
     this.align, {
     required this.spacer,
+    this.raises = false,
   });
 
   final double width;
@@ -2477,11 +2506,16 @@ final class _Placeholder {
   final LineAlign align;
   final bool spacer;
 
+  /// Whether the spacer is as tall as its [height] on the line, as a list
+  /// marker's room is, rather than flat.
+  final bool raises;
+
   bool sameAs(_Placeholder other) =>
       width == other.width &&
       height == other.height &&
       align == other.align &&
-      baselineOffset == other.baselineOffset;
+      baselineOffset == other.baselineOffset &&
+      raises == other.raises;
 }
 
 /// Fades the text of inline boxes with `opacity` while a paragraph is

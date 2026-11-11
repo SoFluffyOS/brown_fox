@@ -49,6 +49,7 @@ final class InlineLayouter {
     double width, {
     double indent = 0,
     double breakIndent = 0,
+    BoxExtent? marker,
     InlineRun? previous,
     FloatRoom? beside,
     int clampLines = 0,
@@ -63,6 +64,7 @@ final class InlineLayouter {
       width,
       indent: indent,
       breakIndent: breakIndent,
+      marker: marker,
       previous: previous,
       beside: beside,
       clampLines: clampLines,
@@ -81,6 +83,7 @@ final class InlineLayouter {
     double width, {
     required double indent,
     required double breakIndent,
+    required BoxExtent? marker,
     required InlineRun? previous,
     required FloatRoom? beside,
     required int clampLines,
@@ -90,8 +93,9 @@ final class InlineLayouter {
         InlineRun(id: engine.store.nextRunId(), items: items, block: block)
           ..indent = indent
           ..breakIndent = breakIndent
+          ..marker = marker
           ..clampLines = clampLines;
-    final indented = indent != 0 || breakIndent != 0;
+    final indented = indent != 0 || breakIndent != 0 || marker != null;
     final found = switch (indented) {
       true => null,
       false => _headOf(previous, items),
@@ -146,6 +150,7 @@ final class InlineLayouter {
         width,
         indent,
         breakIndent,
+        marker: marker,
         head: head,
         isolated: isolated,
         cloneBreaks: cloneBreaks,
@@ -944,6 +949,7 @@ final class InlineLayouter {
     double width,
     double indent,
     double breakIndent, {
+    BoxExtent? marker,
     ({int count, int atomics, double height})? head,
     Set<int> isolated = const {},
     Set<int> cloneBreaks = const {},
@@ -963,6 +969,7 @@ final class InlineLayouter {
       mode: AtomicMode.layout,
       indent: indent,
       breakIndent: breakIndent,
+      marker: marker,
       isolatedEdges: isolated,
       cloneBreaks: cloneBreaks,
       wrapMarks: marksWraps,
@@ -1261,6 +1268,7 @@ final class InlineLayouter {
       mode: AtomicMode.reuse,
       indent: run.indent,
       breakIndent: run.breakIndent,
+      marker: run.marker,
       collapseFrom: switch (run.tailNodes.isEmpty) {
         true => DocumentArena.noNode,
         false => run.tailNodes.first,

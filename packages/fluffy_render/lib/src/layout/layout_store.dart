@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/line_plan.dart';
+import 'package:fluffy_render/src/text/inline_metrics.dart';
 import 'package:fluffy_render/src/text/text_shadows.dart';
 
 /// One paragraph of inline content inside a block: consecutive inline-level
@@ -40,6 +41,10 @@ final class InlineRun {
 
   /// Room after each forced break, for `text-indent: each-line`.
   double breakIndent = 0;
+
+  /// How far a list marker reaches about the first line's baseline, past
+  /// the text's, kept so the paragraph is built the same way again.
+  BoxExtent? marker;
   bool breaksLongWords = false;
 
   /// The width the paragraph was laid out at: the run's width, or the widest
