@@ -61,12 +61,12 @@ abstract final class MultiColumn {
     // The pieces that may go to different columns: boxes, the lines of
     // paragraphs, and the boxes of a paragraph of nothing but boxes, each
     // on its own; a plain block's own pieces stand in for it.
-    final pieces = <_Piece>[];
-    final wrappers = <_Wrapper>[];
+    var pieces = <_Piece>[];
+    var wrappers = <_Wrapper>[];
     _collect(engine, node, 0, pieces, wrappers);
     if (pieces.isEmpty) return 0;
-    final tops = [for (final piece in pieces) piece.top];
-    final bottoms = [
+    var tops = [for (final piece in pieces) piece.top];
+    var bottoms = [
       for (final piece in pieces) math.max(piece.top, piece.bottom),
     ];
     // A block's top edge goes with its first piece and its bottom edge with
@@ -77,9 +77,15 @@ abstract final class MultiColumn {
       tops[wrapper.first] = math.min(tops[wrapper.first], boxTop);
       bottoms[wrapper.end - 1] = math.max(bottoms[wrapper.end - 1], boxBottom);
     }
+    // The tallest piece a column must take whole; a stretch of a sliced
+    // block goes a step at a time.
     var tallest = 0.0;
     for (var index = 0; index < pieces.length; index++) {
-      tallest = math.max(tallest, bottoms[index] - tops[index]);
+      final whole = switch (pieces[index].step > 0) {
+        true => pieces[index].step,
+        false => bottoms[index] - tops[index],
+      };
+      tallest = math.max(tallest, whole);
     }
     final total = math.max(bottoms.fold(top, math.max) - top, flowHeight);
     // The shortest column height that fits the content in the columns there
@@ -94,11 +100,12 @@ abstract final class MultiColumn {
     }
     final searches = fillHeight == null;
     if (searches &&
-        _starts(pieces, tops, bottoms, top, low).length > columns.count) {
+        _cutStarts(pieces, tops, bottoms, top, low).length > columns.count) {
       while (high - low > 0.1) {
         final middle = (low + high) / 2;
         final fits =
-            _starts(pieces, tops, bottoms, top, middle).length <= columns.count;
+            _cutStarts(pieces, tops, bottoms, top, middle).length <=
+            columns.count;
         switch (fits) {
           case true:
             high = middle;
@@ -108,14 +115,27 @@ abstract final class MultiColumn {
       }
       // The columns are as tall as the tallest one the search ended with
       // needs, not a hair taller as the search left it.
-      low = _tallestColumn(
+      low = _tallestCut(
         tops,
         bottoms,
         top,
-        _starts(pieces, tops, bottoms, top, high),
+        _cutStarts(pieces, tops, bottoms, top, high),
       );
     }
-    final starts = _starts(pieces, tops, bottoms, top, low);
+    // The stretches of sliced blocks the columns start inside of are cut
+    // into pieces of their own there, which the columns then take whole.
+    final cut = _materialize(
+      pieces,
+      tops,
+      bottoms,
+      wrappers,
+      _cutStarts(pieces, tops, bottoms, top, low),
+    );
+    pieces = cut.pieces;
+    tops = cut.tops;
+    bottoms = cut.bottoms;
+    wrappers = cut.wrappers;
+    final starts = cut.starts;
     var column = 0;
     var columnTop = top;
     var height = 0.0;
@@ -333,9 +353,10 @@ abstract final class MultiColumn {
   static const int _mostSlices = 16000;
 
   /// Adds [box], whose top is [y] below the container's, to [pieces] as
-  /// slices that may go to different columns: thin ones down its height,
-  /// but none cutting through a child or a paragraph of it, each of which
-  /// goes with the slice it starts in.
+  /// slices that may go to different columns, cut at whole steps down its
+  /// height: a piece for each child or paragraph of it, or for those that
+  /// overlap, which goes whole and carries them, and between them a
+  /// stretch a column may end in at any step.
   static void _addSlices(
     LayoutEngine engine,
     int box,
@@ -345,49 +366,260 @@ abstract final class MultiColumn {
     final store = engine.store;
     final height = engine.height(box);
     final runs = store.runs[box];
-    // What the box holds, as the stretch of its height each takes.
-    final solids = <(double, double, int, InlineRun?)>[];
+    final step = math.max(_sliceStep, height / _mostSlices);
+    // The last step a cut may fall at, half a step short of the bottom.
+    final lastStep = ((height - step / 2) / step).ceil() - 1;
+    double at(int index) => switch (index > lastStep) {
+      true => height,
+      false => index * step,
+    };
+    // What the box holds, as the steps it spans: from the last step at or
+    // above its top to the first at or below its bottom.
+    final solids = <_Solid>[];
+    void hold(double solidTop, double solidBottom, int child, InlineRun? run) {
+      final first = math.min(
+        math.max(0, ((solidTop + 0.001) / step).floor()),
+        math.max(0, lastStep),
+      );
+      final last = math.max(
+        first + 1,
+        ((solidBottom - 0.001) / step).ceil(),
+      );
+      solids.add(_Solid(first, last, child, run));
+    }
+
     for (final item in store.paintItems[box] ?? const <int>[]) {
       if (item >= 0) {
         final top = engine.y(item);
-        solids.add((top, top + engine.height(item), item, null));
+        hold(top, top + engine.height(item), item, null);
         continue;
       }
       final run = runs?[-1 - item];
       if (run == null) continue;
-      solids.add((run.y, run.y + run.height, -1, run));
+      hold(run.y, run.y + run.height, -1, run);
     }
-    final step = math.max(_sliceStep, height / _mostSlices);
-    final cuts = <double>[0];
-    for (var at = step; at < height - step / 2; at += step) {
-      final inside = solids.any(
-        (solid) => solid.$1 < at - 0.001 && at < solid.$2 - 0.001,
-      );
-      if (!inside) cuts.add(at);
-    }
-    cuts.add(height);
-    for (var index = 0; index + 1 < cuts.length; index++) {
-      final top = cuts[index];
-      final bottom = cuts[index + 1];
-      final last = index + 2 == cuts.length;
-      // A child goes with the slice its top is in.
-      bool starts(double solidTop) =>
-          (solidTop >= top || index == 0) && (solidTop < bottom || last);
+    solids.sort((a, b) => a.first.compareTo(b.first));
+    var reached = 0;
+    var index = 0;
+    while (index < solids.length) {
+      final first = solids[index].first;
+      var last = solids[index].last;
+      final boxes = <int>[];
+      final held = <InlineRun>[];
+      // Children that overlap go whole together.
+      while (index < solids.length && solids[index].first < last) {
+        final solid = solids[index];
+        last = math.max(last, solid.last);
+        if (solid.child >= 0) boxes.add(solid.child);
+        if (solid.run case final run?) held.add(run);
+        index++;
+      }
+      if (first > reached) {
+        pieces.add(
+          _Piece.stretch(y + at(reached), y + at(first), y, step, lastStep),
+        );
+      }
       pieces.add(
-        _Piece.slice(
-          y + top,
-          y + bottom,
-          boxes: [
-            for (final solid in solids)
-              if (solid.$3 >= 0 && starts(solid.$1)) solid.$3,
-          ],
-          runs: [
-            for (final solid in solids)
-              if (solid.$4 != null && starts(solid.$1)) ?solid.$4,
-          ],
-        ),
+        _Piece.slice(y + at(first), y + at(last), boxes: boxes, runs: held),
+      );
+      reached = last;
+    }
+    if (at(reached) < height) {
+      pieces.add(
+        _Piece.stretch(y + at(reached), y + height, y, step, lastStep),
       );
     }
+  }
+
+  /// Where the columns start for columns [height] tall from [top], as the
+  /// piece each starts in and how far down it starts: a column takes
+  /// pieces while they fit and a stretch of a sliced block up to the last
+  /// step that fits; a paragraph leaves at least two lines at the foot of a
+  /// column and takes at least two to the next, as `orphans` and `widows`
+  /// ask by default, unless that leaves a column empty. A column takes its
+  /// first piece, or the first step of a stretch, whatever its height.
+  static List<(int, double)> _cutStarts(
+    List<_Piece> pieces,
+    List<double> tops,
+    List<double> bottoms,
+    double top,
+    double height,
+  ) {
+    const orphans = 2;
+    const widows = 2;
+    final starts = <(int, double)>[(0, top)];
+    var columnTop = top;
+    var empty = true;
+    var index = 0;
+    while (index < pieces.length) {
+      final piece = pieces[index];
+      final fits = bottoms[index] - columnTop <= height + 0.01;
+      if (fits || (empty && piece.step == 0)) {
+        index++;
+        empty = false;
+        continue;
+      }
+      if (piece.step > 0) {
+        // How far into the stretch the column already is.
+        final from = math.max(tops[index], columnTop);
+        final last = piece.lastCutBefore(columnTop + height + 0.01, from);
+        final forced = switch ((last, empty)) {
+          (null, true) => piece.firstCutAfter(from),
+          _ => last,
+        };
+        if (forced != null) {
+          starts.add((index, forced));
+          columnTop = forced;
+          empty = true;
+          continue;
+        }
+        if (empty) {
+          index++;
+          empty = false;
+          continue;
+        }
+        starts.add((index, tops[index]));
+        columnTop = tops[index];
+        empty = true;
+        continue;
+      }
+      var at = index;
+      if (piece.line >= 0) {
+        final count = piece.lineCount;
+        final first = at - piece.line;
+        // Too few lines left behind: the paragraph goes on whole.
+        if (piece.line < orphans) at = first;
+        // Too few lines taken on: more of them go, if enough stay.
+        final after = count - piece.line;
+        if (at != first && after < widows) {
+          final back = at - (widows - after);
+          at = switch (back - first >= orphans) {
+            true => back,
+            false => first,
+          };
+        }
+        if (at <= starts.last.$1) at = index;
+      }
+      starts.add((at, tops[at]));
+      columnTop = tops[at];
+      index = at;
+      empty = true;
+    }
+    return starts;
+  }
+
+  /// How tall the tallest column is with the columns starting where
+  /// [starts] says, each from where it starts, the first from [top].
+  static double _tallestCut(
+    List<double> tops,
+    List<double> bottoms,
+    double top,
+    List<(int, double)> starts,
+  ) {
+    var tallest = 0.0;
+    for (var column = 0; column < starts.length; column++) {
+      final (first, from) = starts[column];
+      final columnTop = switch (column) {
+        0 => top,
+        _ => from,
+      };
+      final (end, endAt) = switch (column + 1 < starts.length) {
+        true => starts[column + 1],
+        false => (bottoms.length, double.infinity),
+      };
+      for (var index = first; index < bottoms.length; index++) {
+        if (index < end) {
+          tallest = math.max(tallest, bottoms[index] - columnTop);
+          continue;
+        }
+        // The piece the next column starts inside of, down to there.
+        if (endAt > tops[index] + 0.000001) {
+          tallest = math.max(tallest, endAt - columnTop);
+        }
+        break;
+      }
+    }
+    return tallest;
+  }
+
+  /// [pieces] with each stretch a column of [starts] starts inside of cut
+  /// in two there, with their [tops], [bottoms] and [wrappers] to match,
+  /// and the piece each column starts with.
+  static ({
+    List<_Piece> pieces,
+    List<double> tops,
+    List<double> bottoms,
+    List<_Wrapper> wrappers,
+    List<int> starts,
+  })
+  _materialize(
+    List<_Piece> pieces,
+    List<double> tops,
+    List<double> bottoms,
+    List<_Wrapper> wrappers,
+    List<(int, double)> starts,
+  ) {
+    final cutsAt = <int, List<double>>{};
+    for (final (index, at) in starts.skip(1)) {
+      if (index < pieces.length && at > tops[index] + 0.000001) {
+        (cutsAt[index] ??= []).add(at);
+      }
+    }
+    if (cutsAt.isEmpty) {
+      return (
+        pieces: pieces,
+        tops: tops,
+        bottoms: bottoms,
+        wrappers: wrappers,
+        starts: [for (final (index, _) in starts) index],
+      );
+    }
+    final outPieces = <_Piece>[];
+    final outTops = <double>[];
+    final outBottoms = <double>[];
+    // Where each piece went, and each cut, in the new list.
+    final moved = List<int>.filled(pieces.length + 1, 0);
+    final cutIndex = <(int, double), int>{};
+    for (var index = 0; index < pieces.length; index++) {
+      moved[index] = outPieces.length;
+      final cuts = cutsAt[index];
+      if (cuts == null) {
+        outPieces.add(pieces[index]);
+        outTops.add(tops[index]);
+        outBottoms.add(bottoms[index]);
+        continue;
+      }
+      cuts.sort();
+      var from = tops[index];
+      for (final cut in [...cuts, bottoms[index]]) {
+        if (cut != bottoms[index]) {
+          cutIndex[(index, cut)] = outPieces.length + 1;
+        }
+        outPieces.add(_Piece.slice(from, cut, boxes: const [], runs: const []));
+        outTops.add(from);
+        outBottoms.add(cut);
+        from = cut;
+      }
+    }
+    moved[pieces.length] = outPieces.length;
+    return (
+      pieces: outPieces,
+      tops: outTops,
+      bottoms: outBottoms,
+      wrappers: [
+        for (final wrapper in wrappers)
+          _Wrapper(
+            wrapper.box,
+            moved[wrapper.first],
+            moved[wrapper.end],
+            wrapper.offset,
+          ),
+      ],
+      starts: [
+        for (final (index, at) in starts)
+          cutIndex[(index, at)] ?? moved[math.min(index, pieces.length)],
+      ],
+    );
   }
 
   /// Sets the box of [wrapper] to span where its pieces were put, as moved
@@ -527,79 +759,6 @@ abstract final class MultiColumn {
     return Float64List.fromList(out);
   }
 
-  /// How tall the tallest column is with the columns starting at the
-  /// pieces of [starts], each from the top of its first piece, the first
-  /// from [top].
-  static double _tallestColumn(
-    List<double> tops,
-    List<double> bottoms,
-    double top,
-    List<int> starts,
-  ) {
-    var tallest = 0.0;
-    for (var column = 0; column < starts.length; column++) {
-      final columnTop = switch (column) {
-        0 => top,
-        _ => tops[starts[column]],
-      };
-      final end = switch (column + 1 < starts.length) {
-        true => starts[column + 1],
-        false => bottoms.length,
-      };
-      for (var index = starts[column]; index < end; index++) {
-        tallest = math.max(tallest, bottoms[index] - columnTop);
-      }
-    }
-    return tallest;
-  }
-
-  /// The pieces that start each column for columns [height] tall from
-  /// [top]: a column takes pieces while they fit, and a paragraph leaves at
-  /// least two lines at the foot of a column and takes at least two to the
-  /// next, as `orphans` and `widows` ask by default, unless that leaves a
-  /// column empty.
-  static List<int> _starts(
-    List<_Piece> pieces,
-    List<double> tops,
-    List<double> bottoms,
-    double top,
-    double height,
-  ) {
-    const orphans = 2;
-    const widows = 2;
-    final starts = [0];
-    var columnTop = top;
-    var index = 1;
-    while (index < pieces.length) {
-      if (bottoms[index] - columnTop <= height + 0.01) {
-        index++;
-        continue;
-      }
-      var at = index;
-      final piece = pieces[at];
-      if (piece.line >= 0) {
-        final count = piece.lineCount;
-        final first = at - piece.line;
-        // Too few lines left behind: the paragraph goes on whole.
-        if (piece.line < orphans) at = first;
-        // Too few lines taken on: more of them go, if enough stay.
-        final after = count - piece.line;
-        if (at != first && after < widows) {
-          final back = at - (widows - after);
-          at = switch (back - first >= orphans) {
-            true => back,
-            false => first,
-          };
-        }
-        if (at <= starts.last) at = index;
-      }
-      starts.add(at);
-      columnTop = tops[at];
-      index = at + 1;
-    }
-    return starts;
-  }
-
   /// The lines of [run] as laid out, or `null` when its paragraph keeps no
   /// line geometry.
   static LineGeometry? _linesOf(LayoutEngine engine, InlineRun run) =>
@@ -732,6 +891,20 @@ final class _Piece {
        line = -1,
        lineCount = 0,
        slices = true;
+  _Piece.stretch(
+    this.top,
+    this.bottom,
+    this.origin,
+    this.step,
+    this.lastStep,
+  ) : box = -1,
+      run = null,
+      atomic = -1,
+      line = -1,
+      lineCount = 0,
+      slices = true,
+      boxes = const [],
+      runs = const [];
 
   final int box;
   final InlineRun? run;
@@ -749,6 +922,48 @@ final class _Piece {
   final bool slices;
   final List<int> boxes;
   final List<InlineRun> runs;
+
+  /// For a stretch of a sliced block a column may end in: the block's top,
+  /// the step it is cut at from there, and the last step a cut may fall
+  /// at; [step] is 0 for any other piece.
+  double origin = 0;
+  double step = 0;
+  int lastStep = 0;
+
+  /// The last step of this stretch below [from] and at most [limit] down,
+  /// short of its bottom, or `null` for none.
+  double? lastCutBefore(double limit, double from) {
+    var index = ((limit - origin) / step + 0.000001).floor();
+    index = math.min(index, lastStep);
+    var cut = origin + index * step;
+    if (cut >= bottom - 0.000001) {
+      index = ((bottom - origin) / step - 0.000001).ceil() - 1;
+      cut = origin + index * step;
+    }
+    if (cut <= from + 0.000001 || cut > limit + 0.000001) return null;
+    return cut;
+  }
+
+  /// The first step of this stretch below [from], short of its bottom, or
+  /// `null` for none.
+  double? firstCutAfter(double from) {
+    final index = ((from - origin) / step + 0.000001).floor() + 1;
+    if (index > lastStep) return null;
+    final cut = origin + index * step;
+    if (cut >= bottom - 0.000001) return null;
+    return cut;
+  }
+}
+
+/// What a sliced block holds, as the steps of its height it spans: a
+/// child box or a paragraph.
+final class _Solid {
+  _Solid(this.first, this.last, this.child, this.run);
+
+  final int first;
+  final int last;
+  final int child;
+  final InlineRun? run;
 }
 
 /// A plain block whose pieces stand in for it among a multi-column
