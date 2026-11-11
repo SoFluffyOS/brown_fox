@@ -587,12 +587,17 @@ final class IntrinsicSizer {
     if (!hasDefiniteHeight) return null;
     final ratio = engine.block.aspectRatio(style);
     if (ratio == null) return null;
-    // The ratio is that of the box `box-sizing` names: the border box's
-    // own, or the content box's with the padding and borders added.
+    // The ratio is that of the box `box-sizing` names, unless `auto` makes
+    // it the content box's: the border box's own, or the content box's
+    // with the padding and borders added.
     final specified = math.max(0.0, style.pxOf(Prop.height));
-    return switch (borderBox) {
+    final contentHeight = switch (borderBox) {
+      true => math.max(0.0, specified - metrics.extraHeight),
+      false => specified,
+    };
+    return switch (engine.block.ratioSizesBorderBox(style)) {
       true => specified * ratio,
-      false => specified * ratio + extraWidth,
+      false => contentHeight * ratio + extraWidth,
     };
   }
 

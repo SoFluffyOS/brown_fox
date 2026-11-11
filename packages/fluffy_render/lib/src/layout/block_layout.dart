@@ -311,7 +311,7 @@ final class BlockLayouter {
       replaced == null && definiteHeight == null,
       aspectRatio(style),
     )) {
-      (true, final ratio?) => switch (borderBox) {
+      (true, final ratio?) => switch (ratioSizesBorderBox(style)) {
         true => math.max(0.0, borderBoxWidth / ratio - extraHeight),
         false => contentWidth / ratio,
       },
@@ -392,6 +392,15 @@ final class BlockLayouter {
         true => contentWidth * replaced.height / replaced.width,
         false => replaced.height,
       };
+      // An `aspect-ratio` of the border box gives it the height of its
+      // border box.
+      final styleRatio = aspectRatio(style);
+      if (styleRatio != null && ratioSizesBorderBox(style) && !heightGiven) {
+        contentHeight = math.max(
+          0.0,
+          borderBoxWidth / styleRatio - extraHeight,
+        );
+      }
       final arena = engine.arena;
       if (engine.replaced.heightAt(arena, node, contentWidth) case final at?) {
         contentHeight = at;
@@ -402,7 +411,13 @@ final class BlockLayouter {
           replaced.ratio && replaced.width > 0 && replaced.height > 0;
       if (!ownRatio) {
         if (aspectRatio(style) case final ratio?) {
-          contentHeight = contentWidth / ratio;
+          contentHeight = _ratioHeight(
+            style,
+            ratio,
+            borderBoxWidth,
+            contentWidth,
+            extraHeight,
+          );
         }
       }
       if (engine.replaced.baselineOf(arena, node) case final hostBaseline?) {
@@ -425,7 +440,13 @@ final class BlockLayouter {
         // An `aspect-ratio` gives it the height its width asks, whatever it
         // shows, as in Chrome.
         contentHeight = switch (aspectRatio(style)) {
-          final ratio? => contentWidth / ratio,
+          final ratio? => _ratioHeight(
+            style,
+            ratio,
+            borderBoxWidth,
+            contentWidth,
+            extraHeight,
+          ),
           null => BrokenAlt.heightAt(engine, node, style, contentWidth),
         };
       }
@@ -1247,6 +1268,31 @@ final class BlockLayouter {
     return first / second;
   }
 
+  /// Whether the `aspect-ratio` of [style] is the border box's: under
+  /// `box-sizing: border-box` and without `auto`, which makes it the
+  /// content box's whatever the box sizing, as Chrome reads it.
+  bool ratioSizesBorderBox(ComputedStyle style) {
+    if (!style.sizesBorderBox) return false;
+    final atom = style.rawAtom(Prop.aspectRatio);
+    if (atom < 0) return false;
+    return !engine.arena.atoms.resolve(atom).toLowerCase().contains('auto');
+  }
+
+  /// The content height [ratio] gives a box of [style] [borderBoxWidth]
+  /// wide, [contentWidth] inside, [extraHeight] of padding and borders
+  /// down: from its border box or its content box, as
+  /// [ratioSizesBorderBox] says.
+  double _ratioHeight(
+    ComputedStyle style,
+    double ratio,
+    double borderBoxWidth,
+    double contentWidth,
+    double extraHeight,
+  ) => switch (ratioSizesBorderBox(style)) {
+    true => math.max(0.0, borderBoxWidth / ratio - extraHeight),
+    false => contentWidth / ratio,
+  };
+
   /// The baseline of the table [table] from its border box: that of the
   /// first cell of its first row that has one, as a table stands in a line
   /// or a row of flex items; `NaN` when no cell has a line.
@@ -1934,6 +1980,11 @@ final class BlockLayouter {
           definiteHeight != null &&
           replaced.height > 0 &&
           !widthGiven) {
+        // An `aspect-ratio` of the border box makes its border box so wide.
+        if (aspectRatio(style) case final ratio?
+            when ratioSizesBorderBox(style)) {
+          return (definiteHeight + metrics.extraHeight) * ratio;
+        }
         return definiteHeight * replaced.width / replaced.height + extra;
       }
       if (!widthGiven && engine.intrinsic.fillsContainer(node, style)) {
