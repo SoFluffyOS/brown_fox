@@ -1048,6 +1048,19 @@ final class ControlPainter {
     final type = ListMarker.typeOf(style);
     // A list that reads from the right has its markers at the right.
     final fromRight = style.keywordOf(Prop.direction) == Kw.rtl;
+    final outside = style.keywordOf(Prop.listStylePosition) != Kw.inside;
+    final drewImage =
+        content == null &&
+        outside &&
+        _paintMarkerImage(
+          canvas,
+          style,
+          x,
+          y + baseline,
+          width,
+          fromRight: fromRight,
+        );
+    if (drewImage) return;
     if (content == null && ListMarker.isSymbol(type)) {
       final inside = ListMarker.isInside(style);
       final box = BoxMetrics(style, width, engine.units);
@@ -1114,6 +1127,59 @@ final class ControlPainter {
     };
     final top = y + baseline - paragraph.alphabeticBaseline;
     canvas.drawParagraph(paragraph, ui.Offset(left, top));
+  }
+
+  /// Draws the picture of `list-style-image` as an outside marker of the
+  /// item whose border box starts at [x], [width] wide: its bottom on the
+  /// [baseline], 7px before the content edge, as Chrome draws it. Returns
+  /// whether there was one to draw; while it loads the marker of the type
+  /// stands in.
+  bool _paintMarkerImage(
+    ui.Canvas canvas,
+    ComputedStyle style,
+    double x,
+    double baseline,
+    double width, {
+    required bool fromRight,
+  }) {
+    final url = ListMarker.imageOf(style, engine.arena.atoms);
+    if (url == null) return false;
+    final replaced = engine.replaced;
+    final vector = replaced.svgForUrl(url);
+    final image = switch (vector) {
+      null => replaced.imageForUrl(url),
+      _ => null,
+    };
+    final (imageWidth, imageHeight) = switch ((vector, image)) {
+      (final svg?, _) => (svg.width, svg.height),
+      (_, final bitmap?) => (bitmap.width.toDouble(), bitmap.height.toDouble()),
+      _ => (0.0, 0.0),
+    };
+    if (imageWidth <= 0 || imageHeight <= 0) return false;
+    const gap = 7.0;
+    final left = switch (fromRight) {
+      true => x + width + gap,
+      false => x - gap - imageWidth,
+    };
+    final target = ui.Rect.fromLTWH(
+      left,
+      baseline - imageHeight,
+      imageWidth,
+      imageHeight,
+    );
+    if (vector != null) {
+      vector.paint(canvas, target);
+      return true;
+    }
+    if (image != null) {
+      canvas.drawImageRect(
+        image,
+        ui.Rect.fromLTWH(0, 0, imageWidth, imageHeight),
+        target,
+        ui.Paint()..filterQuality = ui.FilterQuality.medium,
+      );
+    }
+    return true;
   }
 
   /// Draws a bullet the way browsers do, as a shape sized from the font's

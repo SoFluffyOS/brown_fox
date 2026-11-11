@@ -548,7 +548,11 @@ abstract final class Prop {
   /// `content-box`.
   static const int backgroundOrigin = 256;
 
-  static const int count = 257;
+  /// The picture a list item's marker shows, kept as written: `none` or
+  /// an image.
+  static const int listStyleImage = 257;
+
+  static const int count = 258;
 }
 
 abstract final class PropertyTable {
@@ -2887,6 +2891,14 @@ abstract final class PropertyTable {
       'background-origin',
       Grammar.raw,
       inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'list-style-image',
+      Grammar.raw,
+      inherited: true,
       affectsLayout: false,
       initial: CssValue.none,
       keywords: null,

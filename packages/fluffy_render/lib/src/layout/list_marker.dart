@@ -59,6 +59,23 @@ abstract final class ListMarker {
         (unit >= 0x61 && unit <= 0x66);
   }
 
+  /// The address in the `list-style-image` of [style], or `null` for none
+  /// or a picture that is not a `url()`.
+  static String? imageOf(ComputedStyle style, AtomTable atoms) {
+    final atom = style.rawAtom(Prop.listStyleImage);
+    if (atom < 0) return null;
+    final raw = atoms.resolve(atom).trim();
+    if (!raw.toLowerCase().startsWith('url(') || !raw.endsWith(')')) {
+      return null;
+    }
+    var inner = raw.substring(4, raw.length - 1).trim();
+    final quoted =
+        inner.length >= 2 && (inner.startsWith('"') || inner.startsWith("'"));
+    if (quoted) inner = inner.substring(1, inner.length - 1);
+    if (inner.isEmpty) return null;
+    return inner;
+  }
+
   /// Whether a marker of [type] is a drawn symbol.
   static bool isSymbol(int type) => switch (type) {
     Kw.disc || Kw.circle || Kw.square => true,

@@ -493,7 +493,11 @@ final class DeclarationParser {
         'text-decoration-style',
         'text-decoration-thickness',
       ]),
-      'list-style' => ids(['list-style-type', 'list-style-position']),
+      'list-style' => ids([
+        'list-style-type',
+        'list-style-position',
+        'list-style-image',
+      ]),
       'font' => ids([
         'font-style',
         'font-weight',
@@ -2512,7 +2516,13 @@ final class DeclarationParser {
     final allowed = PropertyTable.infos[Prop.listStyleType].keywords;
     CssValue type = const CssValue.keyword(Kw.disc);
     CssValue position = const CssValue.keyword(Kw.outside);
+    CssValue image = CssValue.none;
     for (final token in tokens) {
+      final lower = token.toLowerCase();
+      if (lower.startsWith('url(') || lower.contains('gradient(')) {
+        image = _rawValue(token);
+        continue;
+      }
       if (_isString(token)) {
         type = _stringValue(token);
         continue;
@@ -2529,6 +2539,7 @@ final class DeclarationParser {
     return [
       (prop: Prop.listStyleType, value: type),
       (prop: Prop.listStylePosition, value: position),
+      (prop: Prop.listStyleImage, value: image),
     ];
   }
 

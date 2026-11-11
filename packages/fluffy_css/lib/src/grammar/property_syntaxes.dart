@@ -34,6 +34,7 @@ const Map<String, String> propertySyntaxes = {
   'background-repeat': '<repeat-style>#',
   'background-clip': '<bg-clip>#',
   'background-origin': '<visual-box>#',
+  'list-style-image': '<image> | none',
   'background-blend-mode': '<blend-mode>#',
   'mix-blend-mode': '<blend-mode> | plus-lighter',
   'background': '<bg-layer>#? , <final-bg-layer> | <final-bg-layer>',
