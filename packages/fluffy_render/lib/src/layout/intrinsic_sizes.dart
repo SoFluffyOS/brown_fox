@@ -387,7 +387,22 @@ final class IntrinsicSizer {
         borderBox,
       ),
     };
-    if (transferred != null) return transferred;
+    if (transferred != null) {
+      return math.max(transferred, _ratioMinimum(node, style, extra));
+    }
+    return _content(node, style).$1 + extra;
+  }
+
+  /// The automatic minimum width of a box whose width an `aspect-ratio`
+  /// gives: its content at its narrowest, unless it has a `min-width` of
+  /// its own or clips its content, as Chrome sizes it; else 0.
+  double _ratioMinimum(int node, ComputedStyle style, double extra) {
+    if (style.kindOf(Prop.minWidth) != ValueKind.auto) return 0;
+    final clips = switch (style.keywordOf(Prop.overflowX)) {
+      Kw.visible || Kw.clip => false,
+      _ => true,
+    };
+    if (clips) return 0;
     return _content(node, style).$1 + extra;
   }
 
@@ -485,8 +500,9 @@ final class IntrinsicSizer {
       false => _widthFromHeight(style, metrics, extra, borderBox),
     };
     if (transferred != null) {
-      minimum = transferred;
-      maximum = transferred;
+      final width = math.max(transferred, _ratioMinimum(node, style, extra));
+      minimum = width;
+      maximum = width;
     }
     if (!hasDefiniteWidth && replaced == null && transferred == null) {
       final content = _content(node, style);

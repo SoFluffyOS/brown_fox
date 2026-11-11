@@ -30,7 +30,7 @@ void main() {
   test('a shrink-wrapped box with a height and a ratio takes its width', () {
     final doc = layoutHtml(
       '<div id="f" style="float:left;height:50px;aspect-ratio:16/9">'
-      '<div style="width:900px;height:10px"></div></div>',
+      '<div style="width:10px;height:10px"></div></div>',
     );
     expect(doc.boxOf('f').width, closeTo(50 * 16 / 9, 0.01));
   });
@@ -63,7 +63,7 @@ void main() {
     final doc = layoutHtml(
       '<div style="display:flex;width:300px">'
       '<div id="f" style="flex:none;height:40px;aspect-ratio:2">'
-      '<div style="width:900px;height:10px"></div></div></div>',
+      '<div style="width:10px;height:10px"></div></div></div>',
     );
     expect(doc.boxOf('f').width, 80);
   });
