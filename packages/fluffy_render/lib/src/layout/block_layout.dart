@@ -2788,11 +2788,7 @@ final class BlockLayouter {
         final startTop = bandTop();
         final isFirstRun = runs.isEmpty && paintList.isEmpty;
         final markerRoom = switch (blockStyle.display == Kw.listItem) {
-          true => ListMarker.insideRoom(
-            engine.replaced,
-            blockStyle,
-            engine.arena.atoms,
-          ),
+          true => ListMarker.insideRoomOf(engine, node, blockStyle),
           false => 0.0,
         };
         // A marker taller than the text makes the first line taller.

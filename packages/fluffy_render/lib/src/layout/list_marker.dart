@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/replaced.dart';
 
 /// Where the marker of a list item sits and how much room it takes. Markers
@@ -107,21 +108,41 @@ abstract final class ListMarker {
 
   /// The room an inside marker of [style] takes at the start of the first
   /// line: its picture and [imageGap] once [replaced] has it, or the
-  /// symbol's.
+  /// symbol's, in the [marker] style whose font reaches [ascent] above the
+  /// baseline.
   static double insideRoom(
     ReplacedSizes replaced,
     ComputedStyle style,
-    AtomTable atoms,
-  ) {
+    AtomTable atoms, {
+    required ComputedStyle marker,
+    required double ascent,
+  }) {
     if (hasInsideImage(style)) {
       if (imageSize(replaced, style, atoms) case final size?) {
         return size.width + imageGap;
       }
     }
     return switch (isInside(style)) {
-      true => insideAdvance(style),
+      true => insideAdvance(style, marker, ascent),
       false => 0,
     };
+  }
+
+  /// [insideRoom] for the list item [node] of [style] laid out by [engine],
+  /// in the style its `::marker` rule gives the marker.
+  static double insideRoomOf(
+    LayoutEngine engine,
+    int node,
+    ComputedStyle style,
+  ) {
+    final marker = engine.styles.markerOf(node)?.style ?? style;
+    return insideRoom(
+      engine.replaced,
+      style,
+      engine.arena.atoms,
+      marker: marker,
+      ascent: engine.text.freshBoxes.font(marker).ascent,
+    );
   }
 
   /// Whether a marker of [type] is a drawn symbol.
@@ -140,13 +161,19 @@ abstract final class ListMarker {
     return inside && isSymbol(typeOf(style));
   }
 
-  /// The width an inside marker takes from the start of the first line.
-  static double insideAdvance(ComputedStyle style) {
-    final fontSize = style.fontSize;
-    return switch (isDisclosure(typeOf(style))) {
-      true => fontSize * 1.06,
-      false => fontSize * 1.375,
-    };
+  /// The width an inside marker of [style] takes from the start of the
+  /// first line, in the [marker] style whose font reaches [ascent] above
+  /// the baseline, as Chrome measures it: a bullet is a third of the
+  /// whole-pixel ascent wide, with a pixel and an em after it.
+  static double insideAdvance(
+    ComputedStyle style,
+    ComputedStyle marker,
+    double ascent,
+  ) {
+    final fontSize = marker.fontSize;
+    if (isDisclosure(typeOf(style))) return fontSize * 1.06;
+    final symbol = (ascent.round() * 2 ~/ 3 + 1) ~/ 2;
+    return fontSize + symbol + 1;
   }
 
   /// The width a disclosure triangle takes before its text, outside.

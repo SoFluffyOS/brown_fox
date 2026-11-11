@@ -31,7 +31,8 @@ void main() {
       css:
           'ul { margin: 0; padding: 0; list-style: disc outside; font: 16px sans-serif }',
     );
-    expect(indentOf(inside, 'a'), closeTo(22, 0.5));
+    // An em, a third of the 13px ascent and a pixel, as Chrome measures it.
+    expect(indentOf(inside, 'a'), 21);
     expect(indentOf(outside, 'a'), 0);
   });
 

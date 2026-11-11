@@ -800,11 +800,7 @@ final class IntrinsicSizer {
     // An inside marker takes room at the start of the first line, as the
     // block lays it out, which its widths count as Chrome counts them.
     final markerRoom = switch (firstRun && style.display == Kw.listItem) {
-      true => ListMarker.insideRoom(
-        engine.replaced,
-        style,
-        engine.arena.atoms,
-      ),
+      true => ListMarker.insideRoomOf(engine, block, style),
       false => 0.0,
     };
     if (style.lengthOf(Prop.textIndent, 0) == 0 && markerRoom == 0) {
