@@ -575,14 +575,19 @@ final class BackgroundPainter {
   }
 
   /// Draws the mask layers into the current layer with `dstIn`, so only what
-  /// the mask covers stays visible.
+  /// the mask covers stays visible: each placed against and clipped to the
+  /// border box, or the [paddingBox] or [contentBox] `mask-origin` and
+  /// `mask-clip` name, and combined with the layers under it as
+  /// `mask-composite` says.
   void paintMask(
     ui.Canvas canvas,
     ComputedStyle style,
     ui.RRect box,
     ImageLookup lookup,
-    SvgLookup svgLookup,
-  ) {
+    SvgLookup svgLookup, {
+    ui.RRect? paddingBox,
+    ui.RRect? contentBox,
+  }) {
     canvas.saveLayer(box.outerRect, ui.Paint()..blendMode = ui.BlendMode.dstIn);
     _paintLayers(
       canvas,
@@ -595,9 +600,24 @@ final class BackgroundPainter {
       Prop.maskSize,
       Prop.maskPosition,
       Prop.maskRepeat,
+      clipProp: Prop.maskClip,
+      originProp: Prop.maskOrigin,
+      firstOrigin: 'border-box',
+      compositeProp: Prop.maskComposite,
+      paddingBox: paddingBox ?? box,
+      contentBox: contentBox,
     );
     canvas.restore();
   }
+
+  /// The blend mode a layer of `mask-composite` [name] is drawn over the
+  /// layers under it in, or `null` for `add`.
+  static ui.BlendMode? _compositeMode(String name) => switch (name) {
+    'subtract' => ui.BlendMode.srcOut,
+    'intersect' => ui.BlendMode.srcIn,
+    'exclude' => ui.BlendMode.xor,
+    _ => null,
+  };
 
   void _paintLayers(
     ui.Canvas canvas,
@@ -614,6 +634,10 @@ final class BackgroundPainter {
     bool fixedScrolls = false,
     ui.RRect? paddingBox,
     ui.RRect? contentBox,
+    int clipProp = Prop.backgroundClip,
+    int originProp = Prop.backgroundOrigin,
+    String firstOrigin = 'padding-box',
+    int? compositeProp,
   }) {
     final atom = style.rawAtom(imageProp);
     if (atom < 0) return;
@@ -642,11 +666,15 @@ final class BackgroundPainter {
     };
     final clips = switch (paddingBox == null) {
       true => const <String>[],
-      false => _perLayer(style.rawAtom(Prop.backgroundClip)),
+      false => _perLayer(style.rawAtom(clipProp)),
     };
     final origins = switch (paddingBox == null) {
       true => const <String>[],
-      false => _perLayer(style.rawAtom(Prop.backgroundOrigin)),
+      false => _perLayer(style.rawAtom(originProp)),
+    };
+    final composites = switch (compositeProp) {
+      final prop? => _perLayer(style.rawAtom(prop)),
+      null => const <String>[],
     };
     final boxArea = _snapped(canvas, origin);
     canvas.save();
@@ -655,8 +683,12 @@ final class BackgroundPainter {
       final layer = layers[index];
       final fixed =
           !fixedScrolls && _at(attachments, index, 'scroll') == 'fixed';
-      final placed = switch (_at(origins, index, 'padding-box')) {
+      final placed = switch (_at(origins, index, firstOrigin)) {
         'border-box' => _snapped(canvas, clip.outerRect),
+        'padding-box' => switch (paddingBox) {
+          final padding? => _snapped(canvas, padding.outerRect),
+          null => boxArea,
+        },
         'content-box' => switch (contentBox) {
           final content? => _snapped(canvas, content.outerRect),
           null => boxArea,
@@ -670,8 +702,14 @@ final class BackgroundPainter {
       final size = _at(sizes, index, 'auto');
       final position = _at(positions, index, '0% 0%');
       final repeat = _at(repeats, index, 'repeat');
-      final blend = switch (blends.isEmpty) {
+      // A mask layer combines with the layers under it; the lowest has
+      // none to combine with.
+      final composite = switch (index == layers.length - 1) {
         true => null,
+        false => _compositeMode(_at(composites, index, 'add')),
+      };
+      final blend = switch (blends.isEmpty) {
+        true => composite,
         false => blends[index % blends.length],
       };
       if (blend != null) {

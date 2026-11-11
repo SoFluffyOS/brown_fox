@@ -585,7 +585,14 @@ abstract final class Prop {
   /// `auto`, filling each column in turn to the box's height.
   static const int columnFill = 268;
 
-  static const int count = 269;
+  /// The box each mask layer is placed against and the one it is clipped
+  /// to, and how it combines with the layers under it, comma lists as
+  /// written; unset, the border box and `add`.
+  static const int maskOrigin = 269;
+  static const int maskClip = 270;
+  static const int maskComposite = 271;
+
+  static const int count = 272;
 }
 
 abstract final class PropertyTable {
@@ -3024,6 +3031,30 @@ abstract final class PropertyTable {
       affectsLayout: true,
       initial: CssValue.keyword(Kw.balance),
       keywords: {Kw.balance, Kw.balanceAll, Kw.auto},
+    ),
+    PropertyInfo(
+      'mask-origin',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'mask-clip',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'mask-composite',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
     ),
   ];
 

@@ -169,6 +169,8 @@ final class DeclarationParser {
       value = value.substring(value.lastIndexOf(',') + 1).trim();
     }
     if (property == 'scrollbar-gutter') value = _scrollbarGutter(value);
+    // The `-webkit-` spelling names its operators as Porter-Duff ones.
+    if (written == '-webkit-mask-composite') value = _webkitComposite(value);
     // `auto` lets a box keep the size it last had; a box here has had none
     // yet, so the length after it stands.
     if (_intrinsicSizes.contains(property)) value = _withoutAuto(value);
@@ -469,6 +471,9 @@ final class DeclarationParser {
         'mask-position',
         'mask-size',
         'mask-repeat',
+        'mask-origin',
+        'mask-clip',
+        'mask-composite',
       ]),
       'animation' => ids([
         'animation-name',
@@ -1980,10 +1985,78 @@ final class DeclarationParser {
     ];
   }
 
-  /// `mask`: the image layers of `background`, without a color.
+  /// The operators of a `-webkit-mask-composite` [value] as
+  /// `mask-composite` names them.
+  static String _webkitComposite(String value) => [
+    for (final part in value.split(','))
+      switch (part.trim().toLowerCase()) {
+        'xor' => 'exclude',
+        'source-in' => 'intersect',
+        'source-out' => 'subtract',
+        'source-over' => 'add',
+        final other => other,
+      },
+  ].join(', ');
+
+  /// `mask`: the image layers of `background`, without a color, with the
+  /// boxes and the operator of each layer.
   List<LonghandValue>? _mask(List<String> tokens) {
-    final layers = _background(tokens);
+    // Each layer's boxes and operator are the mask's own: one box is the
+    // origin and the clip, two the origin then the clip; unset, the border
+    // box and `add`.
+    final rest = <String>[];
+    final origins = <String>[];
+    final clips = <String>[];
+    final composites = <String>[];
+    var boxes = <String>[];
+    var composite = 'add';
+    var set = false;
+    void endLayer() {
+      origins.add(switch (boxes) {
+        [final first, ...] => first,
+        _ => 'border-box',
+      });
+      clips.add(switch (boxes) {
+        [_, final second, ...] => second,
+        [final first] => first,
+        _ => 'border-box',
+      });
+      composites.add(composite);
+      boxes = <String>[];
+      composite = 'add';
+    }
+
+    for (final token in tokens) {
+      final lower = token.toLowerCase();
+      switch (lower) {
+        case ',':
+          endLayer();
+          rest.add(token);
+        case 'border-box' ||
+            'padding-box' ||
+            'content-box' ||
+            'fill-box' ||
+            'stroke-box' ||
+            'view-box' ||
+            'no-clip':
+          boxes.add(lower);
+          set = true;
+        case 'add' || 'subtract' || 'intersect' || 'exclude':
+          composite = lower;
+          set = true;
+        case 'alpha' || 'luminance' || 'match-source':
+          break;
+        default:
+          rest.add(token);
+      }
+    }
+    endLayer();
+    final layers = _background(rest);
     if (layers == null) return null;
+    CssValue listOf(List<String> parts) => switch (set) {
+      true => _rawValue(parts.join(', ')),
+      false => CssValue.none,
+    };
     LonghandValue pick(int from, int to) {
       for (final layer in layers) {
         if (layer.prop == from) return (prop: to, value: layer.value);
@@ -1996,6 +2069,9 @@ final class DeclarationParser {
       pick(Prop.backgroundPosition, Prop.maskPosition),
       pick(Prop.backgroundSize, Prop.maskSize),
       pick(Prop.backgroundRepeat, Prop.maskRepeat),
+      (prop: Prop.maskOrigin, value: listOf(origins)),
+      (prop: Prop.maskClip, value: listOf(clips)),
+      (prop: Prop.maskComposite, value: listOf(composites)),
     ];
   }
 

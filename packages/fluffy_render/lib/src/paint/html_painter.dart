@@ -1288,7 +1288,28 @@ final class HtmlPainter {
     }
     if (clips) canvas.restore();
     if (masked) {
-      _backgrounds.paintMask(canvas, style, rounded, _lookupImage, _lookupSvg);
+      // A mask layer may be clipped to or placed against the padding or
+      // the content box.
+      final boxes =
+          style.rawAtom(Prop.maskClip) >= 0 ||
+          style.rawAtom(Prop.maskOrigin) >= 0;
+      final paddingBox = switch (boxes) {
+        true => _decoration.paddingBox(style, rounded),
+        false => null,
+      };
+      final contentBox = switch (paddingBox) {
+        final padding? => _maskContentBox(style, padding, width),
+        null => null,
+      };
+      _backgrounds.paintMask(
+        canvas,
+        style,
+        rounded,
+        _lookupImage,
+        _lookupSvg,
+        paddingBox: paddingBox,
+        contentBox: contentBox,
+      );
       canvas.restore();
     }
     if (visibleBox) _paintOutline(canvas, node, style, [rounded]);
@@ -1567,6 +1588,23 @@ final class HtmlPainter {
     if (mirrors) _mirror(canvas, sums.block, sums.lines, x, y);
     _paintChildren(canvas, node, x, y, area, active);
     if (mirrors) canvas.restore();
+  }
+
+  /// The content box inside the padding box [padding] of a box of [style]
+  /// [width] wide.
+  ui.RRect _maskContentBox(
+    ComputedStyle style,
+    ui.RRect padding,
+    double width,
+  ) {
+    final box = BoxMetrics(style, width, _engine.units);
+    return _decoration.contentBox(
+      padding,
+      box.paddingLeft,
+      box.paddingTop,
+      box.paddingRight,
+      box.paddingBottom,
+    );
   }
 
   bool _clipsToText(ComputedStyle style) {
