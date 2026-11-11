@@ -4059,7 +4059,9 @@ final class StyleEngine implements StyleInvalidation {
     _readZeroAdvance = false;
     _tookFromParent = false;
     _sawAnchorFunction = false;
-    _sawCurrentMix = false;
+    // An inherited color the parent mixed with `currentcolor` is mixed
+    // again with this element's.
+    _sawCurrentMix = _mixedInherited.any(_carriesMix);
     final rootFont = switch (isRoot) {
       true => 16.0,
       false => _rootFontSize,
@@ -4204,28 +4206,53 @@ final class StyleEngine implements StyleInvalidation {
   }
 
   /// Mixes each `color-mix()` with `currentcolor` of the element being
-  /// styled: `color` with the parent's color, the others with its own.
+  /// styled: `color` with the parent's color, which its children inherit
+  /// mixed; the others with its own, keeping the mix beside the color, so
+  /// a child that inherits one mixes it again with its own color, as
+  /// Chrome computes them.
   void _mixCurrentColor(ComputedStyle parent) {
-    int mix(int prop, int current) => CssColor.mixed(
-      current,
-      _second[prop],
-      _first[prop].toInt(),
-    );
-    if (_kinds[Prop.color] == ValueKind.currentMix) {
-      _first[Prop.color] = mix(
-        Prop.color,
+    if (_carriesMix(Prop.color)) {
+      _first[Prop.color] = _mixed(
+        _second[Prop.color],
         parent.numberOf(Prop.color).toInt(),
       ).toDouble();
-      _kinds[Prop.color] = ValueKind.color;
       _second[Prop.color] = 0;
     }
     final color = _first[Prop.color].toInt();
     for (var prop = 0; prop < Prop.count; prop++) {
-      if (_kinds[prop] != ValueKind.currentMix) continue;
-      _first[prop] = mix(prop, color).toDouble();
-      _kinds[prop] = ValueKind.color;
-      _second[prop] = 0;
+      if (!_carriesMix(prop)) continue;
+      _first[prop] = _mixed(_second[prop], color).toDouble();
     }
+  }
+
+  /// The inherited colors other than `color`, which a parent's mix with
+  /// `currentcolor` reaches mixed again.
+  static const List<int> _mixedInherited = [
+    Prop.fill,
+    Prop.stroke,
+    Prop.textFillColor,
+    Prop.accentColor,
+  ];
+
+  /// Whether [prop] holds a color with a mix with `currentcolor` kept
+  /// beside it, in the lane a color leaves empty.
+  bool _carriesMix(int prop) =>
+      _kinds[prop] == ValueKind.color && _second[prop] != 0;
+
+  static const double _mixMark = 1125899906842624; // 2^50
+  static const double _shareUnit = 4294967296; // 2^32
+
+  /// The other color of a mix and the share of `currentcolor` in it, 0 to
+  /// 1 in steps of 1/65536, in one number above [_mixMark].
+  static double _packedMix(int other, double share) =>
+      _mixMark + (share * 65536).round() * _shareUnit + other;
+
+  /// The mix [packed] holds worked out with [current] as `currentcolor`.
+  static int _mixed(double packed, int current) {
+    final rest = packed - _mixMark;
+    final share = (rest / _shareUnit).floorToDouble();
+    final other = (rest - share * _shareUnit).toInt();
+    return CssColor.mixed(current, share / 65536, other);
   }
 
   void _finalize(ComputedStyle parent, {bool image = false}) {
@@ -4654,6 +4681,7 @@ final class StyleEngine implements StyleInvalidation {
         _kinds[prop] = parent.kindOf(prop);
         _first[prop] = parent.numberOf(prop);
         _second[prop] = parent.pxOf(prop);
+        if (_carriesMix(prop)) _sawCurrentMix = true;
       case ValueKind.initial:
         _kinds[prop] = _initialKinds[prop];
         _first[prop] = _initialFirst[prop];
@@ -4720,9 +4748,9 @@ final class StyleEngine implements StyleInvalidation {
           },
         );
       case ValueKind.currentMix:
-        _kinds[prop] = ValueKind.currentMix;
+        _kinds[prop] = ValueKind.color;
         _first[prop] = value.number;
-        _second[prop] = value.px;
+        _second[prop] = _packedMix(value.number.toInt(), value.px);
         _sawCurrentMix = true;
       case ValueKind.schemeColor:
         final bits = colorSchemes.bitsOf(
