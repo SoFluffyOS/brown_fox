@@ -119,10 +119,12 @@ final class BackgroundPainter {
   double _ch = 16 * defaultChEms;
   double _rem = 16;
 
-  /// The width and height of the container the box being painted takes
-  /// `cqw` and `cqh` from, set by the painter for that box; none for a
-  /// box that sets none.
-  (double, double) Function()? containerBasis;
+  /// The width and height of the container a box takes `cqw` and `cqh`
+  /// from, given the box: what places a gradient stop in those units.
+  (double, double) Function(int node)? containerBasis;
+
+  /// The box whose layers are being drawn, or -1 when no box was given.
+  int _node = -1;
 
   /// Gradient shaders reused from frame to frame.
   final ShaderCache shaders = ShaderCache();
@@ -525,7 +527,8 @@ final class BackgroundPainter {
   /// `padding-box` or `content-box` is clipped to [paddingBox] or
   /// [contentBox] as well, and one whose `background-origin` is
   /// `border-box` or `content-box` is placed against [clip] or
-  /// [contentBox] instead, where they are given.
+  /// [contentBox] instead, where they are given. Gradient stops in a
+  /// container's units take it from [node]'s.
   void paintImages(
     ui.Canvas canvas,
     ComputedStyle style,
@@ -536,22 +539,27 @@ final class BackgroundPainter {
     bool fixedScrolls = false,
     ui.RRect? paddingBox,
     ui.RRect? contentBox,
-  }) => _paintLayers(
-    canvas,
-    style,
-    clip,
-    origin,
-    lookup,
-    svgLookup,
-    Prop.backgroundImage,
-    Prop.backgroundSize,
-    Prop.backgroundPosition,
-    Prop.backgroundRepeat,
-    blendProp: Prop.backgroundBlendMode,
-    fixedScrolls: fixedScrolls,
-    paddingBox: paddingBox,
-    contentBox: contentBox,
-  );
+    int node = -1,
+  }) {
+    _node = node;
+    _paintLayers(
+      canvas,
+      style,
+      clip,
+      origin,
+      lookup,
+      svgLookup,
+      Prop.backgroundImage,
+      Prop.backgroundSize,
+      Prop.backgroundPosition,
+      Prop.backgroundRepeat,
+      blendProp: Prop.backgroundBlendMode,
+      fixedScrolls: fixedScrolls,
+      paddingBox: paddingBox,
+      contentBox: contentBox,
+    );
+    _node = -1;
+  }
 
   /// Whether a layer of [style] has `background-attachment: fixed`.
   bool hasFixedLayer(ComputedStyle style) {
@@ -1079,7 +1087,10 @@ final class BackgroundPainter {
     if (relative == null) return stop.pixels;
     final view = viewport?.call() ?? ui.Rect.zero;
     final (width, height) = switch (relative.usesContainerUnits) {
-      true => containerBasis?.call() ?? (0.0, 0.0),
+      true => switch ((containerBasis, _node >= 0)) {
+        (final basis?, true) => basis(_node),
+        _ => (0.0, 0.0),
+      },
       false => (0.0, 0.0),
     };
     return relative.resolvePx(

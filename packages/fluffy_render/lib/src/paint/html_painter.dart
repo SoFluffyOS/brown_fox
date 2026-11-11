@@ -142,6 +142,7 @@ final class HtmlPainter {
       _borderImages = BorderImagePainter(document.arena.atoms),
       _svgEmbeds = _PageSvgEmbeds(document.layout) {
     _backgrounds.viewport = _fixedBackgroundArea;
+    _backgrounds.containerBasis = _engine.styles.containerUnitBasis;
   }
 
   /// The view a fixed background is placed against: it stands still as the
@@ -628,6 +629,7 @@ final class HtmlPainter {
       rootBox,
       _lookupImage,
       _lookupSvg,
+      node: _backgroundSource,
     );
   }
 
@@ -704,6 +706,7 @@ final class HtmlPainter {
             _lookupImage,
             _lookupSvg,
             fixedScrolls: _fixedScrolls(node, style),
+            node: node,
           );
         }
       }
@@ -1118,8 +1121,6 @@ final class HtmlPainter {
           themed: themed,
         );
         if (_backgrounds.hasImages(style)) {
-          _backgrounds.containerBasis = () =>
-              engine.styles.containerUnitBasis(node);
           _backgrounds.paintImages(
             canvas,
             style,
@@ -1135,8 +1136,8 @@ final class HtmlPainter {
             fixedScrolls: _fixedScrolls(node, style),
             paddingBox: paddingBox,
             contentBox: contentBox,
+            node: node,
           );
-          _backgrounds.containerBasis = null;
         }
         if (blendsLayers) canvas.restore();
         if (!textClip) {
@@ -2180,6 +2181,7 @@ final class HtmlPainter {
         ui.Rect.fromLTWH(0, 0, width, height),
         _lookupImage,
         _lookupSvg,
+        node: node,
       );
     }
     if (layered) canvas.restore();
@@ -3194,6 +3196,7 @@ final class HtmlPainter {
       _lookupImage,
       _lookupSvg,
       fixedScrolls: _fixedScrolls(node, style),
+      node: node,
     );
   }
 
