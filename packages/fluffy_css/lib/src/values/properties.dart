@@ -552,7 +552,16 @@ abstract final class Prop {
   /// an image.
   static const int listStyleImage = 257;
 
-  static const int count = 258;
+  /// Whether a box's contents are drawn and sized: `visible`, `auto` or
+  /// `hidden`, which skips them and contains the box's size.
+  static const int contentVisibility = 258;
+
+  /// The width and the height a box that contains its size takes as if
+  /// its content were that size: `none` or a length.
+  static const int containIntrinsicWidth = 259;
+  static const int containIntrinsicHeight = 260;
+
+  static const int count = 261;
 }
 
 abstract final class PropertyTable {
@@ -2900,6 +2909,30 @@ abstract final class PropertyTable {
       Grammar.raw,
       inherited: true,
       affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'content-visibility',
+      Grammar.keyword,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.keyword(Kw.visible),
+      keywords: {Kw.visible, Kw.auto, Kw.hidden},
+    ),
+    PropertyInfo(
+      'contain-intrinsic-width',
+      Grammar.lengthNone,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'contain-intrinsic-height',
+      Grammar.lengthNone,
+      inherited: false,
+      affectsLayout: true,
       initial: CssValue.none,
       keywords: null,
     ),

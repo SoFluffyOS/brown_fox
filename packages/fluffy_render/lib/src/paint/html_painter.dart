@@ -2135,6 +2135,8 @@ final class HtmlPainter {
     ui.Rect visible,
     _Context context,
   ) {
+    // `content-visibility: hidden` draws none of the box's contents.
+    if (LayoutEngine.skipsContents(_engine.style(node))) return;
     final store = _engine.store;
     final items = store.paintItems[node];
     if (items == null) return;

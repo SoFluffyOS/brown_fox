@@ -1584,6 +1584,7 @@ final class LayoutEngine {
   /// `strict` asks, or, with [inline], its width only, as `inline-size`
   /// does too: the box is sized as if it held nothing on those axes.
   bool containsSize(ComputedStyle style, {bool inline = false}) {
+    if (skipsContents(style)) return true;
     final atom = style.rawAtom(Prop.contain);
     if (atom < 0) return false;
     final words = _containWords[atom] ??= arena.atoms
@@ -1596,6 +1597,20 @@ final class LayoutEngine {
   }
 
   final Map<int, Set<String>> _containWords = {};
+
+  /// Whether [style] skips the contents of its box, as
+  /// `content-visibility: hidden` does: they are neither drawn nor sized.
+  static bool skipsContents(ComputedStyle style) =>
+      style.keywordOf(Prop.contentVisibility) == Kw.hidden;
+
+  /// The size a box that contains its size takes along [prop],
+  /// `contain-intrinsic-width` or `-height`, as if its content were that
+  /// size: 0 for `none`.
+  static double intrinsicSizeOf(ComputedStyle style, int prop) =>
+      switch (style.kindOf(prop)) {
+        ValueKind.length => style.pxOf(prop),
+        _ => 0,
+      };
 
   /// Whether [node] is text of only white space that a flex or grid
   /// container passes over: any but the text a `::before` or `::after` box

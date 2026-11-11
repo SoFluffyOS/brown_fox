@@ -534,13 +534,18 @@ final class BlockLayouter {
       );
     }
 
-    // A box that contains its size is as tall as if it held nothing, its
-    // content overflowing it.
+    // A box that contains its size is as tall as if it held nothing, or
+    // what `contain-intrinsic-height` gives, its content overflowing it.
     final sizeContained =
         replaced == null &&
         (engine.containsSize(style) ||
             style.keywordOf(Prop.containerType) == Kw.size);
-    if (sizeContained) contentHeight = 0;
+    if (sizeContained) {
+      contentHeight = LayoutEngine.intrinsicSizeOf(
+        style,
+        Prop.containIntrinsicHeight,
+      );
+    }
     // What the content takes, before an aspect-ratio sizes the box.
     final contentTaken = contentHeight;
     if (replaced == null && definiteHeight == null && !isTable) {

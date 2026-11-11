@@ -169,6 +169,9 @@ final class DeclarationParser {
       value = value.substring(value.lastIndexOf(',') + 1).trim();
     }
     if (property == 'scrollbar-gutter') value = _scrollbarGutter(value);
+    // `auto` lets a box keep the size it last had; a box here has had none
+    // yet, so the length after it stands.
+    if (_intrinsicSizes.contains(property)) value = _withoutAuto(value);
     final global = value.toLowerCase();
     if (_globals.contains(global)) {
       if (PropertyGrammar.checkedOnly.contains(property)) return const [];
@@ -200,6 +203,39 @@ final class DeclarationParser {
     }
     return _shorthand(property, value);
   }
+
+  /// `contain-intrinsic-size`: the width and the height, one value for
+  /// both or one each, `none` or a length.
+  List<LonghandValue>? _containIntrinsicSize(List<String> tokens) {
+    if (tokens.isEmpty || tokens.length > 2) return null;
+    final parsed = [
+      for (final token in tokens)
+        switch (token.toLowerCase()) {
+          'none' => CssValue.none,
+          _ => ValueParser.length(token),
+        },
+    ];
+    final width = parsed.first;
+    final height = parsed.last;
+    if (width == null || height == null) return null;
+    return [
+      (prop: Prop.containIntrinsicWidth, value: width),
+      (prop: Prop.containIntrinsicHeight, value: height),
+    ];
+  }
+
+  /// The properties that give a box that contains its size a size.
+  static const Set<String> _intrinsicSizes = {
+    'contain-intrinsic-size',
+    'contain-intrinsic-width',
+    'contain-intrinsic-height',
+  };
+
+  /// [value] with each `auto` before a length left out.
+  static String _withoutAuto(String value) => value
+      .split(RegExp(r'\s+'))
+      .where((word) => word.toLowerCase() != 'auto')
+      .join(' ');
 
   /// `scrollbar-gutter: stable both-edges`, in either order, as the one
   /// keyword the property's longhand keeps.
@@ -497,6 +533,10 @@ final class DeclarationParser {
         'list-style-type',
         'list-style-position',
         'list-style-image',
+      ]),
+      'contain-intrinsic-size' => ids([
+        'contain-intrinsic-width',
+        'contain-intrinsic-height',
       ]),
       'font' => ids([
         'font-style',
@@ -1444,6 +1484,8 @@ final class DeclarationParser {
         return _font(tokens);
       case 'font-variant':
         return _fontVariant(tokens);
+      case 'contain-intrinsic-size':
+        return _containIntrinsicSize(tokens);
     }
     return null;
   }

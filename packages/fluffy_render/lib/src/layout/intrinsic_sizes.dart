@@ -615,7 +615,13 @@ final class IntrinsicSizer {
     if (containerType == Kw.inlineSize || containerType == Kw.size) {
       return (0, 0);
     }
-    if (engine.containsSize(style, inline: true)) return (0, 0);
+    if (engine.containsSize(style, inline: true)) {
+      final width = LayoutEngine.intrinsicSizeOf(
+        style,
+        Prop.containIntrinsicWidth,
+      );
+      return (width, width);
+    }
     final display = style.display;
     if (display == Kw.flex || display == Kw.inlineFlex) {
       return engine.flex.intrinsic(node);
