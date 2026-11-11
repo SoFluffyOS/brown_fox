@@ -37,6 +37,7 @@ final class ComputedText {
     'animation-range-end': 'normal',
     'aspect-ratio': 'auto',
     'background-clip': 'border-box',
+    'background-origin': 'padding-box',
     'background-position': '0% 0%',
     'background-repeat': 'repeat',
     'background-size': 'auto',
