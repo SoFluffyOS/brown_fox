@@ -3860,6 +3860,8 @@ final class StyleEngine implements StyleInvalidation {
   }) {
     final buffer = StringBuffer();
     for (final token in ValueParser.tokens(raw)) {
+      // What follows a slash is the alternative text, which is not drawn.
+      if (token == '/') break;
       if (token.startsWith('"') || token.startsWith("'")) {
         buffer.write(_unescape(token.substring(1, token.length - 1)));
         continue;
