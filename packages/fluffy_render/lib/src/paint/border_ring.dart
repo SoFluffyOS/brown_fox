@@ -416,38 +416,62 @@ abstract final class BorderRing {
   /// other way when raised, as Chrome shades them.
   static int shaded(int color, int side, {required bool sunk}) {
     final darker = (side == 0 || side == 3) == sunk;
-    final alpha = color & 0xFF000000;
-    // Black is shaded from a dark grey.
-    if (color & 0xFFFFFF == 0) {
-      return alpha |
-          switch (darker) {
-            true => 0x545454,
-            false => 0xA8A8A8,
-          };
+    // A color near black is shaded as black is: lightened first, its dark
+    // side drawn in that and its light side lightened again. One near white
+    // keeps its own color on its light side. Near is no further from black
+    // or white than #202020 or #EBEBEB is, as Chrome measures it.
+    if (_distance(color, 0x000000) <= _distance(0x202020, 0x000000)) {
+      final base = _lighter(color);
+      return switch (darker) {
+        true => base,
+        false => _lighter(base),
+      };
     }
-    final red = (color >> 16) & 0xFF;
-    final green = (color >> 8) & 0xFF;
-    final blue = color & 0xFF;
-    int distance(int other) {
-      final dr = red - ((other >> 16) & 0xFF);
-      final dg = green - ((other >> 8) & 0xFF);
-      final db = blue - (other & 0xFF);
-      return dr * dr + dg * dg + db * db;
+    if (darker) return _darker(color);
+    if (_distance(color, 0xFFFFFF) <= _distance(0xEBEBEB, 0xFFFFFF)) {
+      return color;
     }
+    return _lighter(color);
+  }
 
-    final peak = math.max(red, math.max(green, blue)) / 255;
-    final double factor;
-    if (darker) {
-      // Colors near black stay as they are.
-      if (distance(0x000000) <= distance(0x202020)) return color;
-      factor = math.max(0.0, (peak - 0.33) / peak);
-    } else {
-      if (distance(0xFFFFFF) <= distance(0xEBEBEB)) return color;
-      factor = math.min(1.0, peak + 0.33) / peak;
-    }
+  /// The square of how far apart the RGB channels of [one] and [other] are.
+  static int _distance(int one, int other) {
+    final dr = ((one >> 16) & 0xFF) - ((other >> 16) & 0xFF);
+    final dg = ((one >> 8) & 0xFF) - ((other >> 8) & 0xFF);
+    final db = (one & 0xFF) - (other & 0xFF);
+    return dr * dr + dg * dg + db * db;
+  }
+
+  /// [color] darkened as Chrome darkens a 3D border: its brightest channel
+  /// down by a third of the range, the others in proportion.
+  static int _darker(int color) {
+    final peak = _peak(color);
+    return _scaled(color, math.max(0.0, (peak - 0.33) / peak));
+  }
+
+  /// [color] lightened as Chrome lightens a 3D border: its brightest
+  /// channel up by a third of the range, the others in proportion; black
+  /// becomes #545454.
+  static int _lighter(int color) {
+    if (color & 0xFFFFFF == 0) return (color & 0xFF000000) | 0x545454;
+    final peak = _peak(color);
+    return _scaled(color, math.min(1.0, peak + 0.33) / peak);
+  }
+
+  static double _peak(int color) =>
+      math.max(
+        (color >> 16) & 0xFF,
+        math.max((color >> 8) & 0xFF, color & 0xFF),
+      ) /
+      255;
+
+  static int _scaled(int color, double factor) {
     int channel(int value) =>
         math.min(255, (value / 255 * factor * _scale).floor());
-    return alpha | (channel(red) << 16) | (channel(green) << 8) | channel(blue);
+    return (color & 0xFF000000) |
+        (channel((color >> 16) & 0xFF) << 16) |
+        (channel((color >> 8) & 0xFF) << 8) |
+        channel(color & 0xFF);
   }
 
   /// Just under 256, which Chrome scales channels by.
