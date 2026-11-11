@@ -511,7 +511,6 @@ abstract final class Kw {
     'horizontal': horizontal,
     'vertical': vertical,
     '-webkit-match-parent': matchParent,
-    'match-parent': matchParent,
     'loose': loose,
     'strict': strict,
   };
