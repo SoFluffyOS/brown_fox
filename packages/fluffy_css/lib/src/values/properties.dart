@@ -543,7 +543,12 @@ abstract final class Prop {
   /// the OpenType kerning on, or `none`, which turns it off.
   static const int fontKerning = 255;
 
-  static const int count = 256;
+  /// The box each background image layer is placed against, a comma list
+  /// as written: `padding-box`, the initial one, `border-box` or
+  /// `content-box`.
+  static const int backgroundOrigin = 256;
+
+  static const int count = 257;
 }
 
 abstract final class PropertyTable {
@@ -2876,6 +2881,14 @@ abstract final class PropertyTable {
       inherited: true,
       affectsLayout: true,
       initial: CssValue.auto,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'background-origin',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
       keywords: null,
     ),
   ];

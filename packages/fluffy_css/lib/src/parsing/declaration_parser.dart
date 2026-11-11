@@ -424,6 +424,8 @@ final class DeclarationParser {
         'background-size',
         'background-repeat',
         'background-attachment',
+        'background-origin',
+        'background-clip',
       ]),
       'outline' => ids(['outline-width', 'outline-style', 'outline-color']),
       'mask' => ids([
@@ -1687,9 +1689,13 @@ final class DeclarationParser {
     final sizes = <String>[];
     final repeats = <String>[];
     final attachments = <String>[];
+    final origins = <String>[];
+    final clips = <String>[];
+    var boxes = false;
     for (final layer in layers) {
       var image = 'none';
       var attachment = 'scroll';
+      final box = <String>[];
       final position = <String>[];
       final size = <String>[];
       final repeat = <String>[];
@@ -1723,7 +1729,7 @@ final class DeclarationParser {
           case 'fixed' || 'local' || 'scroll':
             attachment = lower;
           case 'border-box' || 'padding-box' || 'content-box' || 'text':
-            break;
+            box.add(lower);
           default:
             if (afterSlash) {
               size.add(token);
@@ -1737,7 +1743,30 @@ final class DeclarationParser {
       sizes.add(size.isEmpty ? 'auto' : size.join(' '));
       repeats.add(repeat.isEmpty ? 'repeat' : repeat.join(' '));
       attachments.add(attachment);
+      // One box keyword is the origin and the clip, two the origin then
+      // the clip.
+      if (box.isNotEmpty) boxes = true;
+      final (origin, clip) = switch (box) {
+        [final one] => (one, one),
+        [final first, final second, ...] => (first, second),
+        _ => ('padding-box', 'border-box'),
+      };
+      origins.add(switch (origin) {
+        'text' => 'padding-box',
+        _ => origin,
+      });
+      clips.add(clip);
     }
+    // Boxes left as they start keep their initial values, which draw
+    // without working the boxes out.
+    final originValue = switch (boxes) {
+      true => _rawValue(origins.join(', ')),
+      false => CssValue.none,
+    };
+    final clipValue = switch (boxes) {
+      true => _rawValue(clips.join(', ')),
+      false => CssValue.none,
+    };
     return [
       (prop: Prop.backgroundColor, value: color),
       (prop: Prop.backgroundImage, value: _rawValue(images.join(', '))),
@@ -1748,6 +1777,8 @@ final class DeclarationParser {
         prop: Prop.backgroundAttachment,
         value: _rawValue(attachments.join(', ')),
       ),
+      (prop: Prop.backgroundOrigin, value: originValue),
+      (prop: Prop.backgroundClip, value: clipValue),
     ];
   }
 

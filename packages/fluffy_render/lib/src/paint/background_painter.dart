@@ -513,7 +513,9 @@ final class BackgroundPainter {
   /// viewport, unless [fixedScrolls]: in a transformed box Chrome places it
   /// against the box, as `scroll` does. A layer whose `background-clip` is
   /// `padding-box` or `content-box` is clipped to [paddingBox] or
-  /// [contentBox] as well, where they are given.
+  /// [contentBox] as well, and one whose `background-origin` is
+  /// `border-box` or `content-box` is placed against [clip] or
+  /// [contentBox] instead, where they are given.
   void paintImages(
     ui.Canvas canvas,
     ComputedStyle style,
@@ -642,6 +644,10 @@ final class BackgroundPainter {
       true => const <String>[],
       false => _perLayer(style.rawAtom(Prop.backgroundClip)),
     };
+    final origins = switch (paddingBox == null) {
+      true => const <String>[],
+      false => _perLayer(style.rawAtom(Prop.backgroundOrigin)),
+    };
     final boxArea = _snapped(canvas, origin);
     canvas.save();
     _clipLayers(canvas, clip);
@@ -649,9 +655,17 @@ final class BackgroundPainter {
       final layer = layers[index];
       final fixed =
           !fixedScrolls && _at(attachments, index, 'scroll') == 'fixed';
+      final placed = switch (_at(origins, index, 'padding-box')) {
+        'border-box' => _snapped(canvas, clip.outerRect),
+        'content-box' => switch (contentBox) {
+          final content? => _snapped(canvas, content.outerRect),
+          null => boxArea,
+        },
+        _ => boxArea,
+      };
       final origin = switch ((fixed, viewport)) {
         (true, final area?) => area(),
-        _ => boxArea,
+        _ => placed,
       };
       final size = _at(sizes, index, 'auto');
       final position = _at(positions, index, '0% 0%');

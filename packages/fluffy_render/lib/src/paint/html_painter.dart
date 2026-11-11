@@ -1079,8 +1079,11 @@ final class HtmlPainter {
         final blendsLayers = _backgrounds.blendsLayers(style);
         if (blendsLayers) canvas.saveLayer(rounded.outerRect, ui.Paint());
         // A background clipped to the padding or the content box keeps off
-        // the border, or the border and the padding.
-        final clipsBoxes = style.rawAtom(Prop.backgroundClip) >= 0;
+        // the border, or the border and the padding; one may be placed
+        // against the border or the content box.
+        final clipsBoxes =
+            style.rawAtom(Prop.backgroundClip) >= 0 ||
+            style.rawAtom(Prop.backgroundOrigin) >= 0;
         late final box = BoxMetrics(style, width, engine.units);
         final paddingBox = switch (clipsBoxes) {
           true => _decoration.paddingBox(style, rounded),
