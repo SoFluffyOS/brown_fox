@@ -1325,6 +1325,22 @@ final class BlockLayouter {
     _ => false,
   };
 
+  /// Whether a block comes in [children] before any text or inline box, or
+  /// nothing does: past boxes out of flow, floats and collapsible spaces.
+  bool _blockComesFirst(List<int> children) {
+    for (final child in children) {
+      switch (engine.classify(child)) {
+        case FlowKind.block:
+          return true;
+        case FlowKind.inline when !engine.isCollapsibleBlank(child):
+          return false;
+        default:
+          continue;
+      }
+    }
+    return true;
+  }
+
   /// Whether [node] holds a block in its flow, under which a marker with no
   /// line keeps to the item's own line height.
   bool _holdsBlock(int node) {
@@ -2738,6 +2754,23 @@ final class BlockLayouter {
     // boxes out of flow met with it; whether that is still to be decided.
     var markerLead = 0.0;
     var leadPending = blockStyle.display == Kw.listItem;
+    // An inside marker with no text before the item's first block, or in
+    // an item that holds none, stands on a line of its own above it, as tall
+    // as a line of the item's text or the marker, as Chrome sets it.
+    if (blockStyle.display == Kw.listItem && _blockComesFirst(children)) {
+      if (_marker(node, blockStyle) case (
+        :final ascent,
+        :final descent,
+        inside: true,
+      )) {
+        final text = engine.text.freshBoxes.box(blockStyle);
+        final above = math.max(text.ascent, ascent);
+        advanceBeforeContent();
+        baseline = cursor + above;
+        lastBaseline = baseline;
+        cursor += above + math.max(text.descent, descent);
+      }
+    }
     while (index < children.length) {
       final child = children[index];
       final kind = engine.classify(child);
