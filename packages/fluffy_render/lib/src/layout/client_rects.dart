@@ -1567,7 +1567,7 @@ final class ClientRects {
     }
     // `word-break: break-all` follows each character with a break point.
     final wordBreak = engine.style(node).keywordOf(Prop.wordBreak);
-    final breaksAll = wordBreak == Kw.breakAll;
+    final breaksAll = LineBreakRules.breaksAll(engine.style(node));
     final keepsAll = wordBreak == Kw.keepAll;
     // Text kept on its line in a paragraph that wraps has a word joiner
     // wherever the text engine could break it (LineBreakRules.keepWhole).
@@ -1727,12 +1727,12 @@ final class ClientRects {
   /// every character is a break point, and the word joiners `keep-all`
   /// writes between letters.
   int _joinersBefore(int node, int offset) {
-    final wordBreak = engine.style(node).keywordOf(Prop.wordBreak);
-    if (wordBreak == Kw.breakAll) return 0;
+    final style = engine.style(node);
+    if (LineBreakRules.breaksAll(style)) return 0;
     final text = _arena.textOf(node);
     if (_keptWhole(node)) return LineBreakRules.wholeBefore(text, offset);
     final marks = LineBreakRules.marksBefore(text, offset);
-    if (wordBreak != Kw.keepAll) return marks;
+    if (style.keywordOf(Prop.wordBreak) != Kw.keepAll) return marks;
     return marks + LineBreakRules.keptBefore(text, offset);
   }
 

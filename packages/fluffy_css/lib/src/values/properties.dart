@@ -561,7 +561,11 @@ abstract final class Prop {
   static const int containIntrinsicWidth = 259;
   static const int containIntrinsicHeight = 260;
 
-  static const int count = 261;
+  /// How strictly lines break: `auto`, `loose`, `normal`, `strict`, or
+  /// `anywhere`, which breaks between any two characters.
+  static const int lineBreak = 261;
+
+  static const int count = 262;
 }
 
 abstract final class PropertyTable {
@@ -2936,6 +2940,14 @@ abstract final class PropertyTable {
       affectsLayout: true,
       initial: CssValue.none,
       keywords: null,
+    ),
+    PropertyInfo(
+      'line-break',
+      Grammar.keyword,
+      inherited: true,
+      affectsLayout: true,
+      initial: CssValue.keyword(Kw.auto),
+      keywords: {Kw.auto, Kw.loose, Kw.normal, Kw.strict, Kw.anywhere},
     ),
   ];
 

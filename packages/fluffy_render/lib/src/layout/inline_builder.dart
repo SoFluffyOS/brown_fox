@@ -2202,16 +2202,14 @@ final class InlineBuilder {
     final wrapsAfterSpace =
         whiteSpace == Kw.normal &&
         afterPendingSpace &&
-        style.keywordOf(Prop.wordBreak) != Kw.breakAll &&
+        !LineBreakRules.breaksAll(style) &&
         LineBreakRules.wrapsBefore(text.codeUnitAt(0));
     if (wrapsAfterSpace) text = '\u200B$text';
     // The text before ends in a character Chrome keeps with this text's
     // first, or wraps after, otherwise than the text engine: its mark
     // stands between the two texts (LineBreakRules.markPairs).
     final touches =
-        !waitsBefore &&
-        !startsWithSpace &&
-        style.keywordOf(Prop.wordBreak) != Kw.breakAll;
+        !waitsBefore && !startsWithSpace && !LineBreakRules.breaksAll(style);
     if (touches) {
       final mark = LineBreakRules.markAfter(
         script.unitBeforeLast,
@@ -2778,7 +2776,7 @@ final class InlineBuilder {
         (style.keywordOf(Prop.overflowWrap) == Kw.anywhere ||
             style.keywordOf(Prop.wordBreak) == Kw.breakWord);
     final wordBreak = style.keywordOf(Prop.wordBreak);
-    final breakAll = wordBreak == Kw.breakAll;
+    final breakAll = LineBreakRules.breaksAll(style);
     // Text kept on its line in a paragraph that wraps breaks nowhere, under
     // `pre` as under `nowrap`.
     final keptWhole = _needsNbsp(style.whiteSpace);

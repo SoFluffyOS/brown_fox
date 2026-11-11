@@ -6,6 +6,7 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/arabic_joining.dart';
 import 'package:fluffy_render/src/layout/first_line_styles.dart';
+import 'package:fluffy_render/src/layout/line_break_rules.dart';
 import 'package:fluffy_render/src/layout/line_plan.dart';
 import 'package:fluffy_render/src/layout/middle_dots.dart';
 import 'package:fluffy_render/src/layout/punctuation_trim.dart';
@@ -1652,7 +1653,7 @@ final class ParagraphScript {
   static bool breaksLongWords(ComputedStyle style) =>
       style.keywordOf(Prop.overflowWrap) != Kw.normal ||
       style.keywordOf(Prop.wordBreak) == Kw.breakWord ||
-      style.keywordOf(Prop.wordBreak) == Kw.breakAll;
+      LineBreakRules.breaksAll(style);
 
   /// Whether the box is centred with `vertical-align: middle`, which moves
   /// its box in the line.

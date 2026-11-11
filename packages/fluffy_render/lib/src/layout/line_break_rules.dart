@@ -1,9 +1,17 @@
+import 'package:fluffy_css/fluffy_css.dart';
+
 /// The part of the Unicode line breaking rules that text broken into lines
 /// in Dart relies on: which characters are plain enough to shape and break
 /// without a native paragraph, and where a line may not end. Anything in
 /// doubt counts as a place a native paragraph could break, so the text is
 /// left to one.
 abstract final class LineBreakRules {
+  /// Whether a line of text styled [style] may break between any two of
+  /// its characters: `word-break: break-all` or `line-break: anywhere`.
+  static bool breaksAll(ComputedStyle style) =>
+      style.keywordOf(Prop.wordBreak) == Kw.breakAll ||
+      style.keywordOf(Prop.lineBreak) == Kw.anywhere;
+
   /// Typographic punctuation outside Latin-1 that common fonts carry and
   /// that shapes and breaks as simply: curly quotes, en and em dashes, the
   /// ellipsis, the narrow no-break space, the word joiner and the trade

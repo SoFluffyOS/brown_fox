@@ -279,6 +279,10 @@ abstract final class Kw {
   /// computed.
   static const int matchParent = 226;
 
+  /// `line-break: loose` and `strict`.
+  static const int loose = 227;
+  static const int strict = 228;
+
   /// Keyword id by CSS spelling.
   static const Map<String, int> byName = {
     'flat': flat,
@@ -508,6 +512,8 @@ abstract final class Kw {
     'vertical': vertical,
     '-webkit-match-parent': matchParent,
     'match-parent': matchParent,
+    'loose': loose,
+    'strict': strict,
   };
 
   static String nameOf(int keyword) {
