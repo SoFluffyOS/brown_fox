@@ -1118,6 +1118,8 @@ final class HtmlPainter {
           themed: themed,
         );
         if (_backgrounds.hasImages(style)) {
+          _backgrounds.containerBasis = () =>
+              engine.styles.containerUnitBasis(node);
           _backgrounds.paintImages(
             canvas,
             style,
@@ -1134,6 +1136,7 @@ final class HtmlPainter {
             paddingBox: paddingBox,
             contentBox: contentBox,
           );
+          _backgrounds.containerBasis = null;
         }
         if (blendsLayers) canvas.restore();
         if (!textClip) {

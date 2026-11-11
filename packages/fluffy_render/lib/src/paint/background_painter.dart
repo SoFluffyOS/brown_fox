@@ -23,6 +23,10 @@ final class _Stop {
   int color;
   double? fraction;
   double? pixels;
+
+  /// The length of the stop when it is in units of the box painted, such
+  /// as em or a container's, worked out for each box that draws it.
+  CssValue? relative;
 }
 
 enum _Kind { none, url, linear, radial, conic }
@@ -114,6 +118,11 @@ final class BackgroundPainter {
   double _em = 16;
   double _ch = 16 * defaultChEms;
   double _rem = 16;
+
+  /// The width and height of the container the box being painted takes
+  /// `cqw` and `cqh` from, set by the painter for that box; none for a
+  /// box that sets none.
+  (double, double) Function()? containerBasis;
 
   /// Gradient shaders reused from frame to frame.
   final ShaderCache shaders = ShaderCache();
@@ -240,6 +249,7 @@ final class BackgroundPainter {
           // A calc() of a percentage and pixels sits at their sum.
           if (value.percent != 0) stop.fraction = value.percent / 100;
           stop.pixels = value.px;
+          if (value.isRelative && value.math == null) stop.relative = value;
         } else if (lower.endsWith('deg')) {
           stop.fraction =
               (double.tryParse(lower.substring(0, lower.length - 3)) ?? 0) /
@@ -1062,6 +1072,37 @@ final class BackgroundPainter {
 
   // ───────────── gradients ─────────────
 
+  /// The pixels of [stop]'s length, its units worked out for the box
+  /// being painted.
+  double? _stopPixels(_Stop stop) {
+    final relative = stop.relative;
+    if (relative == null) return stop.pixels;
+    final view = viewport?.call() ?? ui.Rect.zero;
+    final (width, height) = switch (relative.usesContainerUnits) {
+      true => containerBasis?.call() ?? (0.0, 0.0),
+      false => (0.0, 0.0),
+    };
+    return relative.resolvePx(
+      fontSize: _em,
+      rootFontSize: _rem,
+      viewportWidth: view.width,
+      viewportHeight: view.height,
+      containerWidth: width,
+      containerHeight: height,
+      chWidth: _ch,
+    );
+  }
+
+  /// What a shader of [layer] is kept under: the layer, with the pixels of
+  /// its stops when units of the box place them.
+  Object _shaderKey(_Layer layer) {
+    if (!layer.stops.any((stop) => stop.relative != null)) return layer;
+    return (
+      layer,
+      Object.hashAll([for (final stop in layer.stops) _stopPixels(stop)]),
+    );
+  }
+
   /// Stop colors and positions along a line [length] long, normalised to
   /// 0..1 over the range `lo..hi` of the original line. A range wider than
   /// 0..1 means the stops reach past the ends, so the caller stretches the
@@ -1075,7 +1116,7 @@ final class BackgroundPainter {
     }
     final positions = <double?>[
       for (final stop in stops)
-        switch ((stop.fraction, stop.pixels)) {
+        switch ((stop.fraction, _stopPixels(stop))) {
           (final fraction?, final pixels?) when length > 0 =>
             fraction + pixels / length,
           (final fraction?, _) => fraction,
@@ -1170,7 +1211,7 @@ final class BackgroundPainter {
     // Built at the origin and moved by the canvas, so it survives scrolling
     // and serves every tile of a repeating background.
     final shader = shaders.lookup(
-      layer,
+      _shaderKey(layer),
       tileW,
       tileH,
       currentColor,
