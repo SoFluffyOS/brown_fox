@@ -274,6 +274,11 @@ abstract final class Kw {
   static const int webkitBox = 224;
   static const int webkitInlineBox = 225;
 
+  /// `text-align: -webkit-match-parent`, the parent's alignment with its
+  /// `start` or `end` turned to the side its direction puts it on, once
+  /// computed.
+  static const int matchParent = 226;
+
   /// Keyword id by CSS spelling.
   static const Map<String, int> byName = {
     'flat': flat,
@@ -501,6 +506,8 @@ abstract final class Kw {
     'clone': clone,
     'horizontal': horizontal,
     'vertical': vertical,
+    '-webkit-match-parent': matchParent,
+    'match-parent': matchParent,
   };
 
   static String nameOf(int keyword) {

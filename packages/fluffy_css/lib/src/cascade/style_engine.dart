@@ -4312,6 +4312,20 @@ final class StyleEngine implements StyleInvalidation {
         _second[side] = 0;
       }
     }
+    // `match-parent` is the parent's alignment, its start or end the side
+    // the parent's direction puts it on.
+    if (_first[Prop.textAlign].toInt() == Kw.matchParent) {
+      final fromRight = parent.keywordOf(Prop.direction) == Kw.rtl;
+      _first[Prop.textAlign] = switch ((
+        parent.keywordOf(Prop.textAlign),
+        fromRight,
+      )) {
+        (Kw.start, false) || (Kw.end, true) => Kw.left * 1.0,
+        (Kw.start, true) || (Kw.end, false) => Kw.right * 1.0,
+        (Kw.matchParent, _) => Kw.start * 1.0,
+        (final align, _) => align * 1.0,
+      };
+    }
     // A table sets the `-webkit-` alignments that `<center>` and `align`
     // hand down back to the start, as Blink does.
     if (arena.tagAtom[_styledNode] == Atoms.table) {

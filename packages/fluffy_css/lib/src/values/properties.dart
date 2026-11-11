@@ -754,6 +754,7 @@ abstract final class PropertyTable {
         Kw.webkitCenter,
         Kw.webkitLeft,
         Kw.webkitRight,
+        Kw.matchParent,
       },
     ),
     PropertyInfo(
