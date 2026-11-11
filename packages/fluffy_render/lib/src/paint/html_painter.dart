@@ -1043,6 +1043,9 @@ final class HtmlPainter {
     final masking = _maskDepth > 0;
     final textClip =
         visibleBox && !propagated && !masking && _clipsToText(style);
+    // The text clips the background alone: the shadows and the border are
+    // drawn round the layer it cuts, as Chrome draws them.
+    if (textClip) _shadows.paintOuter(canvas, style, rounded);
     if (textClip) {
       canvas.saveLayer(
         ui.Rect.fromLTWH(x, y, extentRight, extentBottom),
@@ -1073,7 +1076,7 @@ final class HtmlPainter {
       );
     } else if (visibleBox && !nativeField && !masking) {
       if (!propagated) {
-        _shadows.paintOuter(canvas, style, rounded);
+        if (!textClip) _shadows.paintOuter(canvas, style, rounded);
         // The layers blend with each other and the colour, not with what is
         // behind the box.
         final blendsLayers = _backgrounds.blendsLayers(style);
@@ -1133,25 +1136,29 @@ final class HtmlPainter {
           );
         }
         if (blendsLayers) canvas.restore();
-        _shadows.paintInset(
+        if (!textClip) {
+          _shadows.paintInset(
+            canvas,
+            style,
+            _decoration.paddingBox(style, rounded),
+          );
+        }
+      }
+      if (!textClip) {
+        _paintBorders(
           canvas,
           style,
-          _decoration.paddingBox(style, rounded),
+          rounded,
+          nativeLine:
+              nativeButton ||
+              _controls.drawsNativeInputLine(node, style, decorated: decorated),
+          themed: themed,
+          sheetColors: switch (nativeButton) {
+            true => null,
+            false => _controls.sheetButtonBorder(node, style),
+          },
         );
       }
-      _paintBorders(
-        canvas,
-        style,
-        rounded,
-        nativeLine:
-            nativeButton ||
-            _controls.drawsNativeInputLine(node, style, decorated: decorated),
-        themed: themed,
-        sheetColors: switch (nativeButton) {
-          true => null,
-          false => _controls.sheetButtonBorder(node, style),
-        },
-      );
       // A marker outside the box is cut away by the box's own clip, as in
       // a browser, where a list item that hides its overflow shows none.
       final markerClipped = clips && !ListMarker.isInside(style);
@@ -1242,6 +1249,15 @@ final class HtmlPainter {
       canvas
         ..restore()
         ..restore();
+      // A box in fragments draws its border with them.
+      if (fragments == null) {
+        _shadows.paintInset(
+          canvas,
+          style,
+          _decoration.paddingBox(style, rounded),
+        );
+        _paintBorders(canvas, style, rounded, themed: themed);
+      }
       // The text cut the background out; then the content is drawn as it
       // is over it, as Chrome draws it: text in its own color, and a child
       // with a clipped background of its own showing it over this one.
