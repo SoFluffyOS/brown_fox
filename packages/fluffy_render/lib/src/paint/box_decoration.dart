@@ -135,6 +135,16 @@ final class BoxDecorationPainter {
     _width(style, Prop.borderBottomWidth),
   );
 
+  /// The content box inside the padding box [padding], the given paddings
+  /// in: its corners are the radii less the paddings.
+  ui.RRect contentBox(
+    ui.RRect padding,
+    double left,
+    double top,
+    double right,
+    double bottom,
+  ) => padding.deflate2(left, top, right, bottom);
+
   /// The face and border colours of a native button, light and dark, and
   /// those Chrome's theme draws while it is pressed.
   static const Map<int, int> pressedColors = {

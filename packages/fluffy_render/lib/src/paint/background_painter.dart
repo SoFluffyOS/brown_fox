@@ -468,6 +468,37 @@ final class BackgroundPainter {
 
   // ───────────── background images ─────────────
 
+  /// The box the background color of [style] fills, the clip of its last
+  /// layer: the border box [border], or its [padding] or [content] box.
+  ui.RRect colorBox(
+    ComputedStyle style,
+    ui.RRect border,
+    ui.RRect padding,
+    ui.RRect content,
+  ) {
+    final clips = _perLayer(style.rawAtom(Prop.backgroundClip));
+    if (clips.isEmpty) return border;
+    final image = style.rawAtom(Prop.backgroundImage);
+    final layers = switch (image < 0) {
+      true => 1,
+      false => math.max(1, _layersOf(image).length),
+    };
+    return _clipBox(_at(clips, layers - 1, 'border-box'), padding, content) ??
+        border;
+  }
+
+  /// The box `background-clip` [keyword] names, or `null` for the border
+  /// box, which the layers are clipped to anyway.
+  static ui.RRect? _clipBox(
+    String keyword,
+    ui.RRect? padding,
+    ui.RRect? content,
+  ) => switch (keyword) {
+    'padding-box' => padding,
+    'content-box' => content ?? padding,
+    _ => null,
+  };
+
   /// Whether [style] has any `background-image` to draw.
   bool hasImages(ComputedStyle style) {
     final atom = style.rawAtom(Prop.backgroundImage);
@@ -480,7 +511,9 @@ final class BackgroundPainter {
   ///
   /// A layer with `background-attachment: fixed` is placed against the
   /// viewport, unless [fixedScrolls]: in a transformed box Chrome places it
-  /// against the box, as `scroll` does.
+  /// against the box, as `scroll` does. A layer whose `background-clip` is
+  /// `padding-box` or `content-box` is clipped to [paddingBox] or
+  /// [contentBox] as well, where they are given.
   void paintImages(
     ui.Canvas canvas,
     ComputedStyle style,
@@ -489,6 +522,8 @@ final class BackgroundPainter {
     ImageLookup lookup,
     SvgLookup svgLookup, {
     bool fixedScrolls = false,
+    ui.RRect? paddingBox,
+    ui.RRect? contentBox,
   }) => _paintLayers(
     canvas,
     style,
@@ -502,6 +537,8 @@ final class BackgroundPainter {
     Prop.backgroundRepeat,
     blendProp: Prop.backgroundBlendMode,
     fixedScrolls: fixedScrolls,
+    paddingBox: paddingBox,
+    contentBox: contentBox,
   );
 
   /// Whether a layer of [style] has `background-attachment: fixed`.
@@ -573,6 +610,8 @@ final class BackgroundPainter {
     int repeatProp, {
     int? blendProp,
     bool fixedScrolls = false,
+    ui.RRect? paddingBox,
+    ui.RRect? contentBox,
   }) {
     final atom = style.rawAtom(imageProp);
     if (atom < 0) return;
@@ -599,6 +638,10 @@ final class BackgroundPainter {
       true => _perLayer(style.rawAtom(Prop.backgroundAttachment)),
       false => const <String>[],
     };
+    final clips = switch (paddingBox == null) {
+      true => const <String>[],
+      false => _perLayer(style.rawAtom(Prop.backgroundClip)),
+    };
     final boxArea = _snapped(canvas, origin);
     canvas.save();
     _clipLayers(canvas, clip);
@@ -619,6 +662,15 @@ final class BackgroundPainter {
       };
       if (blend != null) {
         canvas.saveLayer(clip.outerRect, ui.Paint()..blendMode = blend);
+      }
+      final layerClip = _clipBox(
+        _at(clips, index, 'border-box'),
+        paddingBox,
+        contentBox,
+      );
+      if (layerClip != null) {
+        canvas.save();
+        _clipLayers(canvas, layerClip);
       }
       switch (layer.kind) {
         case _Kind.none:
@@ -661,6 +713,7 @@ final class BackgroundPainter {
             repeat,
           );
       }
+      if (layerClip != null) canvas.restore();
       if (blend != null) canvas.restore();
     }
     canvas.restore();

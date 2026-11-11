@@ -1078,14 +1078,40 @@ final class HtmlPainter {
         // behind the box.
         final blendsLayers = _backgrounds.blendsLayers(style);
         if (blendsLayers) canvas.saveLayer(rounded.outerRect, ui.Paint());
+        // A background clipped to the padding or the content box keeps off
+        // the border, or the border and the padding.
+        final clipsBoxes = style.rawAtom(Prop.backgroundClip) >= 0;
+        late final box = BoxMetrics(style, width, engine.units);
+        final paddingBox = switch (clipsBoxes) {
+          true => _decoration.paddingBox(style, rounded),
+          false => null,
+        };
+        final contentBox = switch (paddingBox) {
+          final padding? => _decoration.contentBox(
+            padding,
+            box.paddingLeft,
+            box.paddingTop,
+            box.paddingRight,
+            box.paddingBottom,
+          ),
+          null => null,
+        };
+        final colorBox = switch ((paddingBox, contentBox)) {
+          (final padding?, final content?) => _backgrounds.colorBox(
+            style,
+            rounded,
+            padding,
+            content,
+          ),
+          _ => rounded,
+        };
         _decoration.paintBackground(
           canvas,
           style,
-          rounded,
+          colorBox,
           themed: themed,
         );
         if (_backgrounds.hasImages(style)) {
-          final box = BoxMetrics(style, width, engine.units);
           _backgrounds.paintImages(
             canvas,
             style,
@@ -1099,6 +1125,8 @@ final class HtmlPainter {
             _lookupImage,
             _lookupSvg,
             fixedScrolls: _fixedScrolls(node, style),
+            paddingBox: paddingBox,
+            contentBox: contentBox,
           );
         }
         if (blendsLayers) canvas.restore();
