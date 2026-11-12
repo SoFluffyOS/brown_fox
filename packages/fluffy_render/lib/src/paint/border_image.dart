@@ -49,19 +49,22 @@ final class BorderImagePainter {
   };
 
   /// Draws the image into the border area of [border], whose sides are
-  /// [widths] as top, right, bottom and left. Returns whether it drew.
+  /// [widths] as top, right, bottom and left. The image has [scale] of its
+  /// pixels to each CSS pixel of the picture it is, which the slice numbers
+  /// count in. Returns whether it drew.
   bool paint(
     ui.Canvas canvas,
     ComputedStyle style,
     ui.Rect border,
     List<double> widths,
-    ui.Image? image,
-  ) {
+    ui.Image? image, {
+    double scale = 1,
+  }) {
     final spec = _parsed(style);
     if (spec == null || image == null) return false;
     final iw = image.width.toDouble();
     final ih = image.height.toDouble();
-    final slices = _slices(spec.slice, iw, ih);
+    final slices = _slices(spec.slice, iw, ih, scale);
     final sides = _sides(spec, widths);
     final left = sides[3];
     final right = sides[1];
@@ -247,14 +250,19 @@ final class BorderImagePainter {
     return -1;
   }
 
-  List<double> _slices(List<String> tokens, double iw, double ih) {
+  List<double> _slices(
+    List<String> tokens,
+    double iw,
+    double ih,
+    double scale,
+  ) {
     double one(String token, double basis) {
       final lower = token.toLowerCase();
       if (lower.endsWith('%')) {
         final number = double.tryParse(lower.substring(0, lower.length - 1));
         return (number ?? 0) / 100 * basis;
       }
-      return math.min(basis, double.tryParse(lower) ?? 0);
+      return math.min(basis, (double.tryParse(lower) ?? 0) * scale);
     }
 
     final values = switch (tokens.length) {

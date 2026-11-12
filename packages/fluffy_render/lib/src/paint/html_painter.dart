@@ -1043,19 +1043,32 @@ final class HtmlPainter {
     Map<int, int>? sheetColors,
   }) {
     final borderImage = switch (_borderImages.urlOf(style)) {
-      final source? => _lookupImage(source),
+      final source? => switch (_lookupImage(source)) {
+        final image? => (image, 1.0),
+        null => switch (_lookupSvg(source)) {
+          final vector? => _svgImage(source, vector, box.outerRect),
+          null => null,
+        },
+      },
       null => switch (_borderImages.gradientOf(style)) {
         final gradient? => _gradientImage(style, gradient, box.outerRect),
         null => null,
       },
     };
-    if (borderImage != null) {
-      final drawn = _borderImages.paint(canvas, style, box.outerRect, [
-        style.pxOf(Prop.borderTopWidth),
-        style.pxOf(Prop.borderRightWidth),
-        style.pxOf(Prop.borderBottomWidth),
-        style.pxOf(Prop.borderLeftWidth),
-      ], borderImage);
+    if (borderImage case (final image, final scale)) {
+      final drawn = _borderImages.paint(
+        canvas,
+        style,
+        box.outerRect,
+        [
+          style.pxOf(Prop.borderTopWidth),
+          style.pxOf(Prop.borderRightWidth),
+          style.pxOf(Prop.borderBottomWidth),
+          style.pxOf(Prop.borderLeftWidth),
+        ],
+        image,
+        scale: scale,
+      );
       if (drawn) return;
     }
     _decoration.paintBorders(
@@ -1071,41 +1084,80 @@ final class HtmlPainter {
 
   ui.Image? _lookupImage(String url) => _engine.replaced.imageForUrl(url);
 
-  /// [gradient] drawn as an image as large as [box], the border box whose
-  /// border image it is, as a gradient has no size of its own; `null` for
-  /// an empty box or one too large to draw as an image.
-  ui.Image? _gradientImage(ComputedStyle style, String gradient, ui.Rect box) {
-    final width = box.width.ceil();
-    final height = box.height.ceil();
-    if (width <= 0 || height <= 0 || width > 4096 || height > 4096) {
-      return null;
-    }
-    final key = (gradient, width, height, style.color);
-    if (_gradientImages[key] case final image?) return image;
-    final shader = _backgrounds.gradientShader(
-      style,
-      gradient,
-      ui.Rect.fromLTWH(0, 0, box.width, box.height),
-    );
+  /// [gradient] drawn as a border image as large as [box], the border box
+  /// whose border image it is, as a gradient has no size of its own, at
+  /// the screen's pixels, with how many of them there are to a CSS pixel;
+  /// `null` for an empty box or one too large to draw as an image.
+  (ui.Image, double)? _gradientImage(
+    ComputedStyle style,
+    String gradient,
+    ui.Rect box,
+  ) {
+    final size = ui.Rect.fromLTWH(0, 0, box.width, box.height);
+    final shader = _backgrounds.gradientShader(style, gradient, size);
     if (shader == null) return null;
-    final recorder = ui.PictureRecorder();
-    ui.Canvas(recorder).drawRect(
-      ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
-      ui.Paint()..shader = shader,
+    return _drawnImage(
+      (gradient, style.color),
+      box.width,
+      box.height,
+      (canvas) => canvas.drawRect(size, ui.Paint()..shader = shader),
     );
-    final picture = recorder.endRecording();
-    final image = picture.toImageSync(width, height);
-    picture.dispose();
-    if (_gradientImages.length >= 32) {
-      for (final old in _gradientImages.values) {
-        old.dispose();
-      }
-      _gradientImages.clear();
-    }
-    return _gradientImages[key] = image;
   }
 
-  final Map<(String, int, int, int), ui.Image> _gradientImages = {};
+  /// The SVG [vector] at [source] drawn as a border image at its own size,
+  /// or as large as the border box [box] when it has none, at the screen's
+  /// pixels, with how many of them there are to a CSS pixel.
+  (ui.Image, double)? _svgImage(String source, SvgImage vector, ui.Rect box) {
+    final width = switch (vector.width > 0) {
+      true => vector.width,
+      false => box.width,
+    };
+    final height = switch (vector.height > 0) {
+      true => vector.height,
+      false => box.height,
+    };
+    return _drawnImage(
+      (source, 0),
+      width,
+      height,
+      (canvas) => vector.paint(canvas, ui.Rect.fromLTWH(0, 0, width, height)),
+    );
+  }
+
+  /// What [draw] draws in [width] by [height] CSS pixels, as an image at
+  /// the screen's pixels kept under [key], with how many of them there are
+  /// to a CSS pixel; `null` when it is empty or too large to keep.
+  (ui.Image, double)? _drawnImage(
+    (String, int) key,
+    double width,
+    double height,
+    void Function(ui.Canvas canvas) draw,
+  ) {
+    final scale = _engine.deviceScale;
+    final pixelWidth = (width * scale).ceil();
+    final pixelHeight = (height * scale).ceil();
+    if (pixelWidth <= 0 || pixelHeight <= 0) return null;
+    if (pixelWidth > 4096 || pixelHeight > 4096) return null;
+    final (source, color) = key;
+    final kept = (source, pixelWidth, pixelHeight, color);
+    if (_borderImageCache[kept] case final image?) return (image, scale);
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(recorder)..scale(scale);
+    draw(canvas);
+    final picture = recorder.endRecording();
+    final image = picture.toImageSync(pixelWidth, pixelHeight);
+    picture.dispose();
+    if (_borderImageCache.length >= 32) {
+      for (final old in _borderImageCache.values) {
+        old.dispose();
+      }
+      _borderImageCache.clear();
+    }
+    _borderImageCache[kept] = image;
+    return (image, scale);
+  }
+
+  final Map<(String, int, int, int), ui.Image> _borderImageCache = {};
 
   SvgImage? _lookupSvg(String url) => _engine.replaced.svgForUrl(url);
 
