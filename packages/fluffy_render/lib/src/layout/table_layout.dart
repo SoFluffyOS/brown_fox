@@ -100,7 +100,7 @@ final class TableLayouter {
   final LayoutEngine engine;
 
   List<_Row> _rows(int table, List<int> captions, List<int> others) => _rowsOf(
-    [
+    _inGroupOrder(table, [
       for (final child in engine.flowChildren(table))
         if (engine.arena.isElement(child) &&
             switch (engine.classify(child)) {
@@ -108,10 +108,46 @@ final class TableLayouter {
               _ => true,
             })
           child,
-    ],
+    ]),
     captions,
     others,
   );
+
+  /// [children], the boxes of [table], with those of its first header
+  /// group first and those of its first footer group last, as Chrome
+  /// orders the rows: a later header or footer group stays in place as a
+  /// body. Row groups lay out as `contents`, so their rows stand among
+  /// [children] and their group is their parent.
+  List<int> _inGroupOrder(int table, List<int> children) {
+    final arena = engine.arena;
+    var header = DocumentArena.noNode;
+    var footer = DocumentArena.noNode;
+    for (final child in children) {
+      final group = arena.parentIdx[child];
+      if (group == table || group < 0) continue;
+      switch (engine.style(group).specifiedDisplay) {
+        case Kw.tableHeaderGroup when header == DocumentArena.noNode:
+          header = group;
+        case Kw.tableFooterGroup when footer == DocumentArena.noNode:
+          footer = group;
+        case _:
+          break;
+      }
+    }
+    if (header == DocumentArena.noNode && footer == DocumentArena.noNode) {
+      return children;
+    }
+    return [
+      for (final child in children)
+        if (arena.parentIdx[child] == header) child,
+      for (final child in children)
+        if (arena.parentIdx[child] != header &&
+            arena.parentIdx[child] != footer)
+          child,
+      for (final child in children)
+        if (arena.parentIdx[child] == footer) child,
+    ];
+  }
 
   /// The rows [children], the boxes of a table, make: rows, and cells
   /// straight in the table in anonymous rows.
