@@ -283,6 +283,8 @@ final class GridTracks {
     this.rowPositions = const [],
     this.explicitColumns = 0,
     this.explicitRows = 0,
+    this.columnShift = 0,
+    this.rowShift = 0,
   });
 
   final List<double> columns;
@@ -302,6 +304,11 @@ final class GridTracks {
   /// count back from.
   final int explicitColumns;
   final int explicitRows;
+
+  /// How many implicit tracks come before the explicit grid, placed there
+  /// by lines that reach before its first line.
+  final int columnShift;
+  final int rowShift;
 }
 
 /// Per-node layout state that lives beside the arena's geometry lanes.

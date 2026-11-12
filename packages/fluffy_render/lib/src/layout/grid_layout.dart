@@ -74,7 +74,8 @@ final class _Areas {
 final class _Line {
   const _Line(this.kind, {this.number = 0, this.name = ''});
 
-  /// 0 auto, 1 line number, 2 span, 3 name.
+  /// 0 auto, 1 line number, 2 span (to the [number]th line called [name]
+  /// when it has one), 3 name.
   final int kind;
   final int number;
   final String name;
@@ -560,22 +561,28 @@ final class GridLayouter {
     var line = _Line.auto;
     final first = tokens.first.toLowerCase();
     if (tokens.isNotEmpty && first != 'auto') {
-      if (first == 'span') {
-        final count = switch (tokens.length > 1) {
-          true => int.tryParse(tokens[1]) ?? 1,
-          false => 1,
-        };
-        line = _Line(2, number: math.max(1, count));
-      } else if (int.tryParse(first) case final number?) {
-        line = _Line(1, number: number);
-      } else {
-        // A bare name keeps 0, which also matches its area's edge lines.
-        final nth = switch (tokens.length > 1) {
-          true => int.tryParse(tokens[1]) ?? 1,
-          false => 0,
-        };
-        line = _Line(3, name: tokens.first, number: nth);
+      final isSpan = first == 'span';
+      // A count and a name may come in either order.
+      int? count;
+      var name = '';
+      for (final token in tokens.skip(switch (isSpan) {
+        true => 1,
+        false => 0,
+      })) {
+        switch (int.tryParse(token)) {
+          case final number?:
+            count = number;
+          case null:
+            name = token;
+        }
       }
+      line = switch ((isSpan, count, name.isEmpty)) {
+        (true, _, _) => _Line(2, number: math.max(1, count ?? 1), name: name),
+        (false, final number?, true) => _Line(1, number: number),
+        // A bare name keeps 0, which also matches its area's edge lines.
+        (false, _, false) => _Line(3, name: name, number: count ?? 0),
+        _ => _Line.auto,
+      };
     }
     return _lineCache[atom] = line;
   }
@@ -702,18 +709,23 @@ final class GridLayouter {
     final areas = _areasOf(
       engine.style(grid).rawAtom(Prop.gridTemplateAreas),
     );
-    final (names, explicit, count) = switch (isColumn) {
+    final (padded, explicit, count, shift) = switch (isColumn) {
       true => (
         tracks.columnNames,
         tracks.explicitColumns,
         tracks.columnPositions.length,
+        tracks.columnShift,
       ),
       false => (
         tracks.rowNames,
         tracks.explicitRows,
         tracks.rowPositions.length,
+        tracks.rowShift,
       ),
     };
+    // The lines are named and numbered from the explicit grid, after the
+    // implicit tracks before it.
+    final names = padded.sublist(math.min(shift, padded.length));
     final (startProp, endProp) = switch (isColumn) {
       true => (Prop.gridColumnStart, Prop.gridColumnEnd),
       false => (Prop.gridRowStart, Prop.gridRowEnd),
@@ -723,8 +735,14 @@ final class GridLayouter {
     var from = _lineIndex(start, true, isColumn, areas, names, explicit);
     var to = _lineIndex(end, false, isColumn, areas, names, explicit);
     // A span counts from the line across from it.
-    if (from == null && to != null && start.kind == 2) from = to - start.number;
-    if (to == null && from != null && end.kind == 2) to = from + end.number;
+    if (from == null && to != null && start.kind == 2) {
+      from = _spanBack(start, to, isColumn, areas, names, explicit);
+    }
+    if (to == null && from != null && end.kind == 2) {
+      to = _spanOn(end, from, isColumn, areas, names, explicit);
+    }
+    if (from != null) from += shift;
+    if (to != null) to += shift;
     if (from != null && to != null) {
       if (to < from) (from, to) = (to, from);
       if (to == from) to = from + 1;
@@ -735,8 +753,11 @@ final class GridLayouter {
     return (from, to);
   }
 
-  /// The 0-based index of the grid line [line] names, or `null` for an auto
-  /// line, a span or a name no line has.
+  /// The 0-based index of the grid line [line] names, counted from the
+  /// first line of the explicit grid, or `null` for an auto line or a span.
+  /// A line before the explicit grid has a negative index; a name with too
+  /// few lines runs on into the implicit lines, which all carry every name
+  /// (css-grid-1, 8.3).
   int? _lineIndex(
     _Line line,
     bool isStart,
@@ -753,32 +774,7 @@ final class GridLayouter {
         return null;
       case 3:
         final name = line.name;
-        if (areas != null) {
-          final rect = areas.rects[name];
-          if (rect != null) {
-            final (r0, c0, r1, c1) = rect;
-            return switch ((isColumn, isStart)) {
-              (true, true) => c0 - 1,
-              (true, false) => c1 - 1,
-              (false, true) => r0 - 1,
-              (false, false) => r1 - 1,
-            };
-          }
-          for (final suffix in const ['-start', '-end']) {
-            if (!name.endsWith(suffix)) continue;
-            final base = name.substring(0, name.length - suffix.length);
-            final rect = areas.rects[base];
-            if (rect == null) continue;
-            final (r0, c0, r1, c1) = rect;
-            final atStart = suffix == '-start';
-            return switch ((isColumn, atStart)) {
-              (true, true) => c0 - 1,
-              (true, false) => c1 - 1,
-              (false, true) => r0 - 1,
-              (false, false) => r1 - 1,
-            };
-          }
-        }
+        final lines = explicitCount + 1;
         // A bare name first matches the edge of the area it names: the
         // first line called `name-start`, or `name-end` for an end line.
         if (line.number == 0) {
@@ -786,25 +782,111 @@ final class GridLayouter {
             true => '$name-start',
             false => '$name-end',
           };
-          for (var index = 0; index < names.length; index++) {
-            if (names[index].contains(edge)) return index;
+          for (var index = 0; index < lines; index++) {
+            if (_named(index, edge, isColumn, areas, names)) return index;
           }
         }
+        final wanted = switch (line.number) {
+          0 => 1,
+          final number => number,
+        };
         var seen = 0;
-        for (var index = 0; index < names.length; index++) {
-          if (!names[index].contains(name)) continue;
-          seen++;
-          if (seen == math.max(1, line.number)) return index;
+        if (wanted > 0) {
+          for (var index = 0; index < lines; index++) {
+            if (!_named(index, name, isColumn, areas, names)) continue;
+            seen++;
+            if (seen == wanted) return index;
+          }
+          return lines - 1 + wanted - seen;
         }
-        return null;
+        for (var index = lines - 1; index >= 0; index--) {
+          if (!_named(index, name, isColumn, areas, names)) continue;
+          seen++;
+          if (seen == -wanted) return index;
+        }
+        return -(-wanted - seen);
     }
     return null;
+  }
+
+  /// Whether the explicit line [index] is called [name], in the template
+  /// or as the `-start` or `-end` line of a named area.
+  static bool _named(
+    int index,
+    String name,
+    bool isColumn,
+    _Areas? areas,
+    List<List<String>> names,
+  ) {
+    if (index < names.length && names[index].contains(name)) return true;
+    if (areas == null) return false;
+    for (final (suffix, atStart) in const [('-start', true), ('-end', false)]) {
+      if (!name.endsWith(suffix)) continue;
+      final rect = areas.rects[name.substring(0, name.length - suffix.length)];
+      if (rect == null) continue;
+      final (r0, c0, r1, c1) = rect;
+      final edge = switch ((isColumn, atStart)) {
+        (true, true) => c0 - 1,
+        (true, false) => c1 - 1,
+        (false, true) => r0 - 1,
+        (false, false) => r1 - 1,
+      };
+      if (edge == index) return true;
+    }
+    return false;
+  }
+
+  /// The end line of the span [end] from the line [from]: [end]'s count of
+  /// lines on, or of lines called its name, implicit lines all counting.
+  int _spanOn(
+    _Line end,
+    int from,
+    bool isColumn,
+    _Areas? areas,
+    List<List<String>> names,
+    int explicitCount,
+  ) {
+    if (end.name.isEmpty) return from + end.number;
+    final lines = explicitCount + 1;
+    var seen = 0;
+    for (var index = from + 1; index < lines; index++) {
+      if (index >= 0 && !_named(index, end.name, isColumn, areas, names)) {
+        continue;
+      }
+      seen++;
+      if (seen == end.number) return index;
+    }
+    return math.max(from, lines - 1) + end.number - seen;
+  }
+
+  /// The start line of the span [start] back from the line [to], as
+  /// [_spanOn] counts.
+  int _spanBack(
+    _Line start,
+    int to,
+    bool isColumn,
+    _Areas? areas,
+    List<List<String>> names,
+    int explicitCount,
+  ) {
+    if (start.name.isEmpty) return to - start.number;
+    final lines = explicitCount + 1;
+    var seen = 0;
+    for (var index = to - 1; index >= 0; index--) {
+      if (index < lines && !_named(index, start.name, isColumn, areas, names)) {
+        continue;
+      }
+      seen++;
+      if (seen == start.number) return index;
+    }
+    return math.min(to, 0) - (start.number - seen);
   }
 
   // ───────────── placement ─────────────
 
   /// Resolves one axis of [item]: a definite 0-based start (or `null`) and a
-  /// span, from its two `grid-*-start/end` lines.
+  /// span, from its two `grid-*-start/end` lines. The start may stand
+  /// before the explicit grid (negative).
   (int?, int) _axis(
     _Line start,
     _Line end,
@@ -813,33 +895,77 @@ final class GridLayouter {
     List<List<String>> names,
     int explicitCount,
   ) {
-    int? lineIndex(_Line line, bool isStart) =>
-        _lineIndex(line, isStart, isColumn, areas, names, explicitCount);
-
-    final startIndex = lineIndex(start, true);
-    final endIndex = lineIndex(end, false);
-    final startSpan = switch (start.kind == 2) {
-      true => start.number,
-      false => 0,
-    };
-    final endSpan = switch (end.kind == 2) {
-      true => end.number,
-      false => 0,
-    };
+    final startIndex = _lineIndex(
+      start,
+      true,
+      isColumn,
+      areas,
+      names,
+      explicitCount,
+    );
+    final endIndex = _lineIndex(
+      end,
+      false,
+      isColumn,
+      areas,
+      names,
+      explicitCount,
+    );
     if (startIndex != null && endIndex != null) {
       final low = math.min(startIndex, endIndex);
       final high = math.max(startIndex, endIndex);
       return (low, math.max(1, high - low));
     }
     if (startIndex != null) {
-      return (startIndex, math.max(1, endSpan));
+      final to = switch (end.kind == 2) {
+        true => _spanOn(end, startIndex, isColumn, areas, names, explicitCount),
+        false => startIndex + 1,
+      };
+      return (startIndex, math.max(1, to - startIndex));
     }
     if (endIndex != null) {
-      final span = math.max(1, startSpan);
-      return (math.max(0, endIndex - span), span);
+      final from = switch (start.kind == 2) {
+        true => _spanBack(
+          start,
+          endIndex,
+          isColumn,
+          areas,
+          names,
+          explicitCount,
+        ),
+        false => endIndex - 1,
+      };
+      return (math.min(from, endIndex - 1), math.max(1, endIndex - from));
     }
-    final span = math.max(math.max(1, startSpan), endSpan);
-    return (null, span);
+    // An auto-placed item spans its count of tracks, one for a named span.
+    int spanOf(_Line line) => switch ((line.kind, line.name.isEmpty)) {
+      (2, true) => line.number,
+      _ => 1,
+    };
+    return (null, math.max(spanOf(start), spanOf(end)));
+  }
+
+  /// How many implicit tracks the definite starts of [items] on one axis
+  /// reach before the explicit grid.
+  static int _shiftOf(List<_GridItem> items, {required bool isColumn}) {
+    var least = 0;
+    for (final item in items) {
+      final start = switch (isColumn) {
+        true => item.column,
+        false => item.row,
+      };
+      if (start != null) least = math.min(least, start);
+    }
+    return -least;
+  }
+
+  /// Moves the definite starts of [items] past the implicit tracks before
+  /// the explicit grid, [columns] and [rows] of them.
+  static void _shift(List<_GridItem> items, int columns, int rows) {
+    for (final item in items) {
+      if (item.column case final column?) item.column = column + columns;
+      if (item.row case final row?) item.row = row + rows;
+    }
   }
 
   /// Auto-placement in `grid-auto-flow` order. Returns the number of columns
@@ -1562,21 +1688,29 @@ final class GridLayouter {
     }
   }
 
+  /// The [total] tracks of one axis: [shift] implicit ones before the
+  /// explicit grid, sized by [autoPattern] counted back from its last entry,
+  /// then the explicit ones, then implicit ones counting it on.
   List<_Track> _tracks(
     _Expanded explicit,
     List<_TrackDef> autoPattern,
-    int total,
-  ) {
+    int total, {
+    int shift = 0,
+  }) {
     final tracks = <_Track>[];
+    final repeat = autoPattern.length;
     for (var index = 0; index < total; index++) {
-      switch (index < explicit.defs.length) {
-        case true:
+      final local = index - shift;
+      switch ((local < 0, local < explicit.defs.length)) {
+        case (true, _):
+          tracks.add(_Track(autoPattern[(repeat - -local % repeat) % repeat]));
+        case (false, true):
           tracks.add(
-            _Track(explicit.defs[index])..fit = explicit.fits[index],
+            _Track(explicit.defs[local])..fit = explicit.fits[local],
           );
-        case false:
-          final offset = index - explicit.defs.length;
-          tracks.add(_Track(autoPattern[offset % autoPattern.length]));
+        case (false, false):
+          final offset = local - explicit.defs.length;
+          tracks.add(_Track(autoPattern[offset % repeat]));
       }
     }
     return tracks;
@@ -1677,14 +1811,18 @@ final class GridLayouter {
 
     final items = _collect(node, style, contentWidth);
     _resolveLines(items, areas, columns, rows, explicitColumns, explicitRows);
+    // Lines before the explicit grid add implicit tracks ahead of it.
+    final columnShift = _shiftOf(items, isColumn: true);
+    final rowShift = _shiftOf(items, isColumn: false);
+    _shift(items, columnShift, rowShift);
     final flowText = switch (style.rawAtom(Prop.gridAutoFlow)) {
       final atom when atom >= 0 => _text(atom).toLowerCase(),
       _ => 'row',
     };
     final (columnCount, rowCount) = _place(
       items,
-      explicitColumns,
-      explicitRows,
+      columnShift + explicitColumns,
+      rowShift + explicitRows,
       flowText.contains('column'),
       flowText.contains('dense'),
     );
@@ -1692,11 +1830,13 @@ final class GridLayouter {
       columns,
       _autoTrackDefs(style.rawAtom(Prop.gridAutoColumns)),
       columnCount,
+      shift: columnShift,
     );
     final rowTracks = _tracks(
       rows,
       _autoTrackDefs(style.rawAtom(Prop.gridAutoRows)),
       rowCount,
+      shift: rowShift,
     );
     _collapseEmptyFits(columnTracks, items, true);
     _collapseEmptyFits(rowTracks, items, false);
@@ -1983,12 +2123,20 @@ final class GridLayouter {
             false => track.size,
           },
       ],
-      columnNames: columns.names,
-      rowNames: rows.names,
+      columnNames: [
+        for (var index = 0; index < columnShift; index++) const <String>[],
+        ...columns.names,
+      ],
+      rowNames: [
+        for (var index = 0; index < rowShift; index++) const <String>[],
+        ...rows.names,
+      ],
       columnPositions: [for (final track in columnTracks) track.position],
       rowPositions: [for (final track in rowTracks) track.position],
       explicitColumns: explicitColumns,
       explicitRows: explicitRows,
+      columnShift: columnShift,
+      rowShift: rowShift,
     );
     _recordBaseline(node, items, metrics);
     return definiteHeight ?? rowsUsed;
@@ -2394,14 +2542,17 @@ final class GridLayouter {
     final items = _collect(node, style, 0);
     if (items.isEmpty) return (0, 0);
     _resolveLines(items, areas, columns, rows, explicitColumns, explicitRows);
+    final columnShift = _shiftOf(items, isColumn: true);
+    final rowShift = _shiftOf(items, isColumn: false);
+    _shift(items, columnShift, rowShift);
     final flowText = switch (style.rawAtom(Prop.gridAutoFlow)) {
       final atom when atom >= 0 => _text(atom).toLowerCase(),
       _ => 'row',
     };
     final (columnCount, _) = _place(
       items,
-      explicitColumns,
-      explicitRows,
+      columnShift + explicitColumns,
+      rowShift + explicitRows,
       flowText.contains('column'),
       flowText.contains('dense'),
     );
@@ -2417,7 +2568,12 @@ final class GridLayouter {
     ];
     final autoColumns = _autoTrackDefs(style.rawAtom(Prop.gridAutoColumns));
     double total({required bool maximize}) {
-      final tracks = _tracks(columns, autoColumns, columnCount);
+      final tracks = _tracks(
+        columns,
+        autoColumns,
+        columnCount,
+        shift: columnShift,
+      );
       _sizeAxis(
         tracks,
         columnGap,
