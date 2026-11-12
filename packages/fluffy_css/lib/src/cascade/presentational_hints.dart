@@ -268,8 +268,11 @@ final class PresentationalHints {
           out.write('border-spacing:${spacing}px;');
         }
         if (_number(arena, node, _border) case final border? when border > 0) {
+          // Drawn in the colour around it, shaded as a colour of its own
+          // is, not from the gray a currentcolor 3D border is, as Chrome.
           out.write(
-            'border-width:${border}px;border-style:outset;border-color:gray;',
+            'border-width:${border}px;border-style:outset;'
+            'border-color:inherit;',
           );
         }
         final tableAlign = arena.attribute(node, _align);
@@ -292,7 +295,7 @@ final class PresentationalHints {
           }
           if (_number(arena, table, _border) case final border?
               when border > 0) {
-            out.write('border:1px inset gray;');
+            out.write('border:1px inset;border-color:inherit;');
           }
         }
       case Atoms.col || Atoms.colgroup:
