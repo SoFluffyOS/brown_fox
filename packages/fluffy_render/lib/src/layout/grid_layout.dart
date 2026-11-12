@@ -122,6 +122,16 @@ final class _GridItem {
   /// container's border box, and how tall its box is.
   double emptyTop = 0;
   double emptyHeight = 0;
+
+  /// How far `baseline` alignment moves the item down from the start of
+  /// its area, or `last baseline` alignment up from its end, to share the
+  /// baseline of the others so aligned in its row.
+  double baselineShift = 0;
+
+  /// The height the item asks of its rows: its margin box, and the room
+  /// its baseline alignment takes.
+  double get rowContribution =>
+      height + marginTop + metrics.marginBottom + baselineShift;
 }
 
 /// Grows the base sizes of the intrinsically sized tracks a [group] of
@@ -1297,9 +1307,9 @@ final class GridLayouter {
                 item.marginTop +
                     item.metrics.marginBottom +
                     item.metrics.extraHeight,
-              false => item.height + item.marginTop + item.metrics.marginBottom,
+              false => item.rowContribution,
             },
-            item.height + item.marginTop + item.metrics.marginBottom,
+            item.rowContribution,
           ),
       ],
       fontSize,
@@ -1388,8 +1398,8 @@ final class GridLayouter {
           _AxisItem.known(
             item.row ?? 0,
             item.rowSpan,
-            item.height + item.marginTop + item.metrics.marginBottom,
-            item.height + item.marginTop + item.metrics.marginBottom,
+            item.rowContribution,
+            item.rowContribution,
           ),
       ],
       fontSize,
@@ -2137,6 +2147,7 @@ final class GridLayouter {
           _layoutItem(item, width, null, null);
         }
     }
+    _baselineShifts(items, style);
     _sizeAxis(
       rowTracks,
       rowGap,
@@ -2146,8 +2157,8 @@ final class GridLayouter {
           _AxisItem.known(
             item.row ?? 0,
             item.rowSpan,
-            item.height + item.marginTop + item.metrics.marginBottom,
-            item.height + item.marginTop + item.metrics.marginBottom,
+            item.rowContribution,
+            item.rowContribution,
           ),
       ],
       fontSize,
@@ -2218,6 +2229,7 @@ final class GridLayouter {
         );
         _layoutItem(item, width, null, null);
       }
+      _baselineShifts(items, style);
       _sizeAxis(
         rowTracks,
         rowGap,
@@ -2227,8 +2239,8 @@ final class GridLayouter {
             _AxisItem.known(
               item.row ?? 0,
               item.rowSpan,
-              item.height + item.marginTop + item.metrics.marginBottom,
-              item.height + item.marginTop + item.metrics.marginBottom,
+              item.rowContribution,
+              item.rowContribution,
             ),
         ],
         fontSize,
@@ -2288,8 +2300,8 @@ final class GridLayouter {
             _AxisItem.known(
               item.row ?? 0,
               item.rowSpan,
-              item.height + item.marginTop + item.metrics.marginBottom,
-              item.height + item.marginTop + item.metrics.marginBottom,
+              item.rowContribution,
+              item.rowContribution,
             ),
         ],
         fontSize,
@@ -2620,6 +2632,69 @@ final class GridLayouter {
     return true;
   }
 
+  /// Works out the [_GridItem.baselineShift] of each item aligned by
+  /// `baseline`, among those in the row it starts in, or by `last
+  /// baseline`, among those in the row it ends in (css-align-3, 9.3): an
+  /// item with no baseline has one synthesized from its border box's
+  /// bottom edge; one with an auto margin down its row is left out.
+  void _baselineShifts(List<_GridItem> items, ComputedStyle container) {
+    final ascents = <int, double>{};
+    final descents = <int, double>{};
+    final aligned = <_GridItem, int>{};
+    for (final item in items) {
+      item.baselineShift = 0;
+      if (item.metrics.autoMarginTop || item.metrics.autoMarginBottom) {
+        continue;
+      }
+      final alignment = _align(item, container);
+      switch (alignment) {
+        case Kw.baseline:
+          final row = item.row ?? 0;
+          final ascent = item.marginTop + _baselineOf(item, last: false);
+          ascents[row] = math.max(ascents[row] ?? 0, ascent);
+        case Kw.lastBaseline:
+          final row = (item.row ?? 0) + item.rowSpan - 1;
+          final descent =
+              item.height -
+              _baselineOf(item, last: true) +
+              item.metrics.marginBottom;
+          descents[row] = math.max(descents[row] ?? 0, descent);
+        default:
+          continue;
+      }
+      aligned[item] = alignment;
+    }
+    aligned.forEach((item, alignment) {
+      item.baselineShift = switch (alignment) {
+        Kw.baseline =>
+          (ascents[item.row ?? 0] ?? 0) -
+              item.marginTop -
+              _baselineOf(item, last: false),
+        _ =>
+          (descents[(item.row ?? 0) + item.rowSpan - 1] ?? 0) -
+              (item.height -
+                  _baselineOf(item, last: true) +
+                  item.metrics.marginBottom),
+      };
+    });
+  }
+
+  /// The first or [last] baseline of [item] from its border box's top, or
+  /// its bottom edge when it has none.
+  double _baselineOf(_GridItem item, {required bool last}) {
+    final own = switch ((item.run, item.textItems.isNotEmpty, last)) {
+      (final run?, _, false) => run.baseline,
+      (final run?, _, true) => run.lastBaseline,
+      (null, true, _) => double.nan,
+      (null, false, false) => engine.store.baseline[item.node],
+      (null, false, true) => engine.store.lastBaseline[item.node],
+    };
+    return switch (own.isNaN || item.estimated) {
+      true => item.height,
+      false => own,
+    };
+  }
+
   /// Lays out [item] when it has an aspect ratio and is stretched down its
   /// area but not across it: as tall as the area of [areaHeight] less its
   /// margins, as wide as that height makes it through the ratio within its
@@ -2799,6 +2874,8 @@ final class GridLayouter {
       y = switch (_align(item, container)) {
         Kw.center => freeHeight / 2,
         Kw.end || Kw.flexEnd || Kw.selfEnd => freeHeight,
+        Kw.baseline => item.baselineShift,
+        Kw.lastBaseline => freeHeight - item.baselineShift,
         _ => 0,
       };
     }
