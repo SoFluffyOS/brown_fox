@@ -85,6 +85,16 @@ final class _Item {
     false => baseline,
   };
 
+  /// The baseline of its last line, from its border box top.
+  double lastBaseline = double.nan;
+
+  /// The baseline it is aligned by under `last baseline`: that of its last
+  /// line, or, when it has none, the bottom of its border box.
+  double get alignedLastBaseline => switch (lastBaseline.isNaN) {
+    true => cross,
+    false => lastBaseline,
+  };
+
   double get outerContentCross => switch (contentCross.isNaN) {
     true => outerCross,
     false => contentCross + crossMarginStart + crossMarginEnd,
@@ -96,6 +106,10 @@ final class _Line {
   double cross = 0;
   double crossPosition = 0;
   double maxBaseline = 0;
+
+  /// How far below their last baselines the items aligned by them reach,
+  /// margins included: the group stands that far above the line's end.
+  double maxLastDescent = 0;
 }
 
 /// Flexbox layout: lines, flexible lengths with min and max clamping, cross
@@ -1165,9 +1179,10 @@ final class FlexLayouter {
     double? percentBase,
   }) {
     // Down a column, baselines do not run across the line: baseline
-    // alignment falls back to flex-start.
+    // alignment falls back to flex-start, last baseline to flex-end.
     item.align = switch ((_align(item, containerStyle), isRow)) {
       (Kw.baseline, false) => Kw.flexStart,
+      (Kw.lastBaseline, false) => Kw.flexEnd,
       (final alignment, _) => alignment,
     };
     item.safeAlign = _safeAlign(item, containerStyle);
@@ -1188,6 +1203,10 @@ final class FlexLayouter {
       if (!isRow) item.target = run?.height ?? 0;
       item.baseline = switch (run) {
         final value? => value.baseline,
+        null => double.nan,
+      };
+      item.lastBaseline = switch (run) {
+        final value? => value.lastBaseline,
         null => double.nan,
       };
       return;
@@ -1230,6 +1249,7 @@ final class FlexLayouter {
         _ => engine.store.flowHeight[node] + item.metrics.extraHeight,
       };
       item.baseline = engine.store.baseline[node];
+      item.lastBaseline = engine.store.lastBaseline[node];
       return;
     }
     // In a column that wraps, each line is as wide as its widest item, so
@@ -1438,7 +1458,17 @@ final class FlexLayouter {
       var ascent = 0.0;
       var descent = 0.0;
       var hasBaseline = false;
+      var lastAscent = 0.0;
+      var lastDescent = 0.0;
       for (final item in line.items) {
+        if (item.align == Kw.lastBaseline) {
+          final baseline = item.alignedLastBaseline;
+          lastAscent = math.max(lastAscent, item.crossMarginStart + baseline);
+          lastDescent = math.max(
+            lastDescent,
+            item.cross - baseline + item.crossMarginEnd,
+          );
+        }
         cross = math.max(cross, item.outerCross);
         final alignment = item.align;
         if (alignment == Kw.baseline) {
@@ -1452,7 +1482,9 @@ final class FlexLayouter {
         }
       }
       if (hasBaseline) cross = math.max(cross, ascent + descent);
+      cross = math.max(cross, lastAscent + lastDescent);
       line.maxBaseline = ascent;
+      line.maxLastDescent = lastDescent;
       line.cross = cross;
     }
     if (!wraps && lines.length == 1 && containerCross != null) {
@@ -1727,6 +1759,9 @@ final class FlexLayouter {
             crossOffset += slack / 2;
           case Kw.baseline:
             crossOffset = line.maxBaseline - item.alignedBaseline;
+          case Kw.lastBaseline:
+            crossOffset =
+                line.cross - line.maxLastDescent - item.alignedLastBaseline;
         }
       }
       item.crossPosition = line.crossPosition + crossOffset;

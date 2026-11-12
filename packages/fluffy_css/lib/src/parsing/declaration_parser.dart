@@ -1047,7 +1047,8 @@ final class DeclarationParser {
     return switch ((first, second)) {
       ('safe' || 'unsafe', final position) => position,
       ('first', 'baseline') => 'baseline',
-      ('last', 'baseline') when !property.endsWith('content') => 'baseline',
+      ('last', 'baseline') when !property.endsWith('content') =>
+        'last-baseline',
       ('legacy', final position) => position,
       (final position, 'legacy') => position,
       _ => null,
