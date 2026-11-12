@@ -215,6 +215,86 @@ void _spanGrowths(List<_Track> tracks, List<_AxisItem> group, double gap) {
   }
 }
 
+/// Grows the base sizes of the flexible tracks with an intrinsic minimum that
+/// the items of [group], all spanning a flexible track, cross, all together
+/// (css-grid-1, 11.5, step 4): each needs its max-content contribution
+/// under a [maxContent] constraint and otherwise its minimum contribution,
+/// nothing unless it has a `min-width` set, as an item spanning flexible
+/// tracks has no content-based minimum. The space is shared by flex
+/// factor, the smallest tracks for their flex filled first.
+void _flexBases(
+  List<_Track> tracks,
+  List<_AxisItem> group,
+  double gap, {
+  required bool maxContent,
+}) {
+  final planned = <_Track, double>{};
+  for (final item in group) {
+    final span = tracks.sublist(item.start, item.start + item.span);
+    final active = [
+      for (final track in span)
+        if (!track.collapsed) track,
+    ];
+    final targets = [
+      for (final track in active)
+        if (track.fr > 0 && track.def.min.isIntrinsic) track,
+    ];
+    if (targets.isEmpty) continue;
+    final contribution = switch (maxContent) {
+      true => item.maxContribution,
+      false => item.setMinimum,
+    };
+    final sum = active.fold(0.0, (total, track) => total + track.base);
+    final space = contribution - sum - gap * (active.length - 1);
+    if (space <= 0) continue;
+    final room = targets.fold(space, (total, track) => total + track.base);
+    final frSize = _frSize(targets, room, 0);
+    for (final track in targets) {
+      final increase = frSize * track.fr - track.base;
+      if (increase > 0) {
+        planned[track] = math.max(planned[track] ?? 0, increase);
+      }
+    }
+  }
+  planned.forEach((track, value) => track.base += value);
+}
+
+/// The size of an fr that fills [space] with the [tracks] crossed and the
+/// [gap]s between them: what the tracks that are not flexible take, and
+/// the flexible ones too big for their share, is left out (css-grid-1,
+/// 11.7.1).
+double _frSize(List<_Track> tracks, double space, double gap) {
+  final active = [
+    for (final track in tracks)
+      if (!track.collapsed) track,
+  ];
+  var leftover = space - gap * math.max(0, active.length - 1);
+  final flexible = <_Track>[];
+  for (final track in active) {
+    switch (track.fr > 0) {
+      case true:
+        flexible.add(track);
+      case false:
+        leftover -= track.base;
+    }
+  }
+  var frSize = 0.0;
+  while (flexible.isNotEmpty) {
+    final sumFr = flexible.fold(0.0, (total, track) => total + track.fr);
+    frSize = leftover / math.max(1.0, sumFr);
+    final frozen = [
+      for (final track in flexible)
+        if (frSize * track.fr < track.base) track,
+    ];
+    if (frozen.isEmpty) break;
+    for (final track in frozen) {
+      flexible.remove(track);
+      leftover -= track.base;
+    }
+  }
+  return math.max(0.0, frSize);
+}
+
 /// [space] shared equally among [targets] from their [size]s, each stopping
 /// at its [limit]; what is left once all have stopped is shared equally
 /// among [overflow]. Returns each track's increase.
@@ -322,6 +402,13 @@ final class _AxisItem {
   late final bool contentMinimum = switch (_contentMin) {
     final read? => read(),
     null => false,
+  };
+
+  /// The item's minimum contribution where it has no content-based one: its
+  /// set `min-width`, or nothing.
+  double get setMinimum => switch (_autoMin != null && !contentMinimum) {
+    true => autoMinimum,
+    false => 0,
   };
 
   /// [minimum] held to the fixed maximum of the [tracks] the item spans,
@@ -1317,7 +1404,8 @@ final class GridLayouter {
 
   /// Sizes the tracks of one axis. [available] is the space to fill, or
   /// `null` for intrinsic measurement; [maximize] picks max-content over
-  /// min-content then.
+  /// min-content then. [maxContent] marks sizing under a max-content
+  /// constraint, as a grid's max-content width is found.
   void _sizeAxis(
     List<_Track> tracks,
     double gap,
@@ -1326,6 +1414,7 @@ final class GridLayouter {
     double fontSize, {
     required bool stretchAuto,
     bool maximize = false,
+    bool maxContent = false,
   }) {
     final active = [
       for (final track in tracks)
@@ -1353,10 +1442,16 @@ final class GridLayouter {
     }
     final sorted = [...items]..sort((a, b) => a.span.compareTo(b.span));
     final spanning = <_AxisItem>[];
+    final flexSpanning = <_AxisItem>[];
     for (final item in sorted) {
       final span = tracks.sublist(item.start, item.start + item.span);
       if (item.span != 1) {
-        if (!span.any((track) => track.fr > 0)) spanning.add(item);
+        switch (span.any((track) => track.fr > 0 && !track.collapsed)) {
+          case true:
+            flexSpanning.add(item);
+          case false:
+            if (!span.any((track) => track.fr > 0)) spanning.add(item);
+        }
         continue;
       }
       final track = span.first;
@@ -1403,6 +1498,7 @@ final class GridLayouter {
       _spanBases(tracks, group, gap);
       _spanGrowths(tracks, group, gap);
     }
+    _flexBases(tracks, flexSpanning, gap, maxContent: maxContent);
     for (final track in tracks) {
       if (track.def.fitContent) {
         track.limit = math.max(track.base, math.min(track.growth, track.limit));
@@ -1416,20 +1512,30 @@ final class GridLayouter {
     final hasFr = tracks.any((track) => track.fr > 0 && !track.collapsed);
     if (available == null) {
       if (maximize) {
+        for (final track in active) {
+          if (track.fr == 0 && track.limit.isFinite) {
+            track.base = math.max(track.base, track.limit);
+          }
+        }
+        // The fr is as big as any flexible track or item needs it to be
+        // (css-grid-1, 11.7: free space of an indefinite length).
         var frSize = 0.0;
         for (final track in active) {
           if (track.fr > 0) {
             frSize = math.max(frSize, track.growth / math.max(track.fr, 1e-9));
+            frSize = math.max(frSize, switch (track.fr > 1) {
+              true => track.base / track.fr,
+              false => track.base,
+            });
           }
+        }
+        for (final item in flexSpanning) {
+          final span = tracks.sublist(item.start, item.start + item.span);
+          frSize = math.max(frSize, _frSize(span, item.maxContribution, gap));
         }
         for (final track in active) {
           if (track.fr > 0) {
             track.base = math.max(track.base, frSize * track.fr);
-          } else {
-            track.base = math.max(
-              track.base,
-              track.limit.isFinite ? track.limit : track.base,
-            );
           }
         }
       }
@@ -2746,6 +2852,7 @@ final class GridLayouter {
         fontSize,
         stretchAuto: false,
         maximize: maximize,
+        maxContent: maximize,
       );
       var sum = columnGap * math.max(0, tracks.length - 1);
       for (final track in tracks) {
