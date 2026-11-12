@@ -290,6 +290,24 @@ final class IntrinsicSizer {
     return width;
   }
 
+  /// The content size suggestion of the flex item [node]: its min-content
+  /// width from its content alone, except that a picture whose width or
+  /// max-width is a percentage counts its natural width, which it gives up
+  /// only as a contribution to the box around it, as Chrome sizes it.
+  double contentSizeSuggestion(int node) {
+    final style = engine.style(node);
+    final replaced = engine.measureReplaced(node, style);
+    if (replaced == null) return contentMinContent(node);
+    final compressed =
+        _isCompressible(node, style) &&
+        !_showsAlt(node) &&
+        _fallbackWidths(node, style) == null &&
+        !fillsContainer(node, style);
+    if (!compressed) return contentMinContent(node);
+    final extra = BoxMetrics(style, 0, engine.units).extraWidth;
+    return _naturalWidth(style, replaced, style.sizesBorderBox) + extra;
+  }
+
   /// The min-content and max-content widths of what [node] holds, without
   /// its own box.
   (double, double) contentWidths(int node) =>

@@ -757,7 +757,7 @@ final class FlexLayouter {
           _widthFromHeight(item, percentHeight) ??
           _widthFromStretch(item, percentHeight, containerStyle);
       final content = switch (transferred) {
-        null => engine.intrinsic.contentMinContent(item.node),
+        null => engine.intrinsic.contentSizeSuggestion(item.node),
         final double width
             when engine.measureReplaced(item.node, style) == null =>
           math.max(width, engine.intrinsic.contentMinContent(item.node)),
