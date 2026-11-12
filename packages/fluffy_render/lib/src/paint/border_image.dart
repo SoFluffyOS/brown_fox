@@ -250,6 +250,52 @@ final class BorderImagePainter {
     return -1;
   }
 
+  /// How far the area of [style]'s border image reaches past the border
+  /// box, top, right, bottom and left, from `border-image-outset`: a number
+  /// counts that many of the border's [widths] on its side, and a length is
+  /// worked out by [px].
+  List<double> outsetsOf(
+    ComputedStyle style,
+    List<double> widths,
+    double Function(CssValue length) px,
+  ) {
+    final atom = style.rawAtom(Prop.borderImageOutset);
+    if (atom < 0) return const [0, 0, 0, 0];
+    final parsed = _outsets[atom] ??= _parseOutsets(atoms.resolve(atom));
+    if (parsed.isEmpty) return const [0, 0, 0, 0];
+    final list = switch (parsed.length) {
+      1 => [parsed[0], parsed[0], parsed[0], parsed[0]],
+      2 => [parsed[0], parsed[1], parsed[0], parsed[1]],
+      3 => [parsed[0], parsed[1], parsed[2], parsed[1]],
+      _ => parsed.take(4).toList(),
+    };
+    return [
+      for (var side = 0; side < 4; side++)
+        switch (list[side]) {
+          (final number?, _) => number * widths[side],
+          (_, final length?) => px(length),
+          _ => 0.0,
+        },
+    ];
+  }
+
+  final Map<int, List<(double?, CssValue?)>> _outsets = {};
+
+  static List<(double?, CssValue?)> _parseOutsets(String text) {
+    final parsed = <(double?, CssValue?)>[];
+    for (final word in ValueParser.tokens(text)) {
+      final number = double.tryParse(word);
+      if (number != null) {
+        parsed.add((number, null));
+        continue;
+      }
+      if (ValueParser.length(word) case final length?) {
+        parsed.add((null, length));
+      }
+    }
+    return parsed;
+  }
+
   List<double> _slices(
     List<String> tokens,
     double iw,

@@ -622,7 +622,11 @@ abstract final class Prop {
   /// at all (`none`).
   static const int hyphens = 280;
 
-  static const int count = 281;
+  /// How far a border image's area reaches past the border box on each
+  /// side: lengths, or numbers of border widths.
+  static const int borderImageOutset = 281;
+
+  static const int count = 282;
 }
 
 abstract final class PropertyTable {
@@ -3176,6 +3180,14 @@ abstract final class PropertyTable {
       affectsLayout: true,
       initial: CssValue.keyword(Kw.manual),
       keywords: {Kw.none, Kw.manual, Kw.auto},
+    ),
+    PropertyInfo(
+      'border-image-outset',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
     ),
   ];
 

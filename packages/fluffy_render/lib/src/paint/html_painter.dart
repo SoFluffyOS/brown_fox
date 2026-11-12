@@ -1042,34 +1042,57 @@ final class HtmlPainter {
     Map<int, int>? themed,
     Map<int, int>? sheetColors,
   }) {
-    final borderImage = switch (_borderImages.urlOf(style)) {
-      final source? => switch (_lookupImage(source)) {
-        final image? => (image, 1.0),
-        null => switch (_lookupSvg(source)) {
-          final vector? => _svgImage(source, vector, box.outerRect),
+    final url = _borderImages.urlOf(style);
+    final gradient = _borderImages.gradientOf(style);
+    if (url != null || gradient != null) {
+      final widths = [
+        style.pxOf(Prop.borderTopWidth),
+        style.pxOf(Prop.borderRightWidth),
+        style.pxOf(Prop.borderBottomWidth),
+        style.pxOf(Prop.borderLeftWidth),
+      ];
+      // The border image area: the border box grown by the outsets.
+      final outsets = _borderImages.outsetsOf(
+        style,
+        widths,
+        (length) => length.resolvePx(
+          fontSize: style.fontSize,
+          rootFontSize: _engine.rootFontSize,
+          viewportWidth: _engine.viewportWidth,
+          viewportHeight: _engine.viewportHeight,
+        ),
+      );
+      final outer = box.outerRect;
+      final area = ui.Rect.fromLTRB(
+        outer.left - outsets[3],
+        outer.top - outsets[0],
+        outer.right + outsets[1],
+        outer.bottom + outsets[2],
+      );
+      final borderImage = switch (url) {
+        final source? => switch (_lookupImage(source)) {
+          final image? => (image, 1.0),
+          null => switch (_lookupSvg(source)) {
+            final vector? => _svgImage(source, vector, area),
+            null => null,
+          },
+        },
+        null => switch (gradient) {
+          final text? => _gradientImage(style, text, area),
           null => null,
         },
-      },
-      null => switch (_borderImages.gradientOf(style)) {
-        final gradient? => _gradientImage(style, gradient, box.outerRect),
-        null => null,
-      },
-    };
-    if (borderImage case (final image, final scale)) {
-      final drawn = _borderImages.paint(
-        canvas,
-        style,
-        box.outerRect,
-        [
-          style.pxOf(Prop.borderTopWidth),
-          style.pxOf(Prop.borderRightWidth),
-          style.pxOf(Prop.borderBottomWidth),
-          style.pxOf(Prop.borderLeftWidth),
-        ],
-        image,
-        scale: scale,
-      );
-      if (drawn) return;
+      };
+      if (borderImage case (final image, final scale)) {
+        final drawn = _borderImages.paint(
+          canvas,
+          style,
+          area,
+          widths,
+          image,
+          scale: scale,
+        );
+        if (drawn) return;
+      }
     }
     _decoration.paintBorders(
       canvas,

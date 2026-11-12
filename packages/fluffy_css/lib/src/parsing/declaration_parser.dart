@@ -202,12 +202,64 @@ final class DeclarationParser {
       return _cornerRadiusPair(direct, vertical, value);
     }
     if (direct == Prop.borderSpacing) return _borderSpacing(value);
+    if (direct == Prop.borderImage) return _borderImage(value);
     if (direct >= 0) {
       final parsed = _longhand(direct, value);
       if (parsed == null) return null;
       return [(prop: direct, value: parsed)];
     }
     return _shorthand(property, value);
+  }
+
+  /// `border-image`: the whole value, which is drawn from, and its outset,
+  /// the third of its parts between slashes, which `border-image-outset`
+  /// sets alone and the shorthand sets back to none when it has none.
+  List<LonghandValue>? _borderImage(String value) {
+    final parsed = _longhand(Prop.borderImage, value);
+    if (parsed == null) return null;
+    final parts = _slashParts(value);
+    final outset = switch (parts.length > 2) {
+      true => parts[2].trim(),
+      false => '',
+    };
+    return [
+      (prop: Prop.borderImage, value: parsed),
+      (
+        prop: Prop.borderImageOutset,
+        value: switch (outset.isEmpty) {
+          true => CssValue.none,
+          false => _rawValue(outset),
+        },
+      ),
+    ];
+  }
+
+  /// [value] cut at the slashes outside parentheses and quotes.
+  static List<String> _slashParts(String value) {
+    final parts = <String>[];
+    var depth = 0;
+    String? quote;
+    var from = 0;
+    for (var index = 0; index < value.length; index++) {
+      final char = value[index];
+      if (quote != null) {
+        if (char == quote) quote = null;
+        continue;
+      }
+      switch (char) {
+        case '"' || "'":
+          quote = char;
+        case '(':
+          depth++;
+        case ')':
+          depth--;
+        case '/' when depth == 0:
+          parts.add(value.substring(from, index));
+          from = index + 1;
+      }
+    }
+    parts.add(value.substring(from));
+    return parts;
   }
 
   /// `contain-intrinsic-size`: the width and the height, one value for
