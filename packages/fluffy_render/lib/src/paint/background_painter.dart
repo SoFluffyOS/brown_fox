@@ -664,12 +664,7 @@ final class BackgroundPainter {
     if (atom < 0) return;
     final layers = _layersOf(atom);
     if (layers.isEmpty) return;
-    _em = style.fontSize;
-    _ch = switch (zeroAdvance) {
-      final advance? => advance(style),
-      null => style.fontSize * defaultChEms,
-    };
-    _rem = rootFontSize?.call() ?? 16;
+    _unitsOf(style);
     final blendAtom = switch (blendProp) {
       final prop? => style.rawAtom(prop),
       null => -1,
@@ -791,6 +786,32 @@ final class BackgroundPainter {
     }
     canvas.restore();
   }
+
+  /// Takes the font-relative units of [style] for the lengths of the
+  /// layers about to be drawn.
+  void _unitsOf(ComputedStyle style) {
+    _em = style.fontSize;
+    _ch = switch (zeroAdvance) {
+      final advance? => advance(style),
+      null => style.fontSize * defaultChEms,
+    };
+    _rem = rootFontSize?.call() ?? 16;
+  }
+
+  /// The shader that draws [gradient], the text of a gradient function such
+  /// as `linear-gradient(red, blue)`, over [box], its lengths in the units
+  /// of [style]; `null` when the text is no gradient this painter draws.
+  ui.Shader? gradientShader(
+    ComputedStyle style,
+    String gradient,
+    ui.Rect box,
+  ) {
+    final layer = _gradients[gradient] ??= _parseLayer(gradient.trim());
+    _unitsOf(style);
+    return _gradientShader(layer, box, style.color);
+  }
+
+  final Map<String, _Layer> _gradients = {};
 
   List<String> _perLayer(int atom) {
     if (atom < 0) return const [];

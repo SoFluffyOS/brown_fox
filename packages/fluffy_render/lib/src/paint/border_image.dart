@@ -8,9 +8,13 @@ enum _Repeat { stretch, repeat, round, space }
 
 /// A parsed `border-image`: the image, how it is sliced and how its edges fill.
 final class _BorderImage {
-  _BorderImage(this.url);
+  _BorderImage(this.source, {required this.gradient});
 
-  final String url;
+  /// The image's URL, or the text of the gradient that is the image.
+  final String source;
+
+  /// Whether [source] is a gradient function rather than a URL.
+  final bool gradient;
   List<String> slice = const ['100%'];
   bool fill = false;
 
@@ -21,7 +25,7 @@ final class _BorderImage {
   _Repeat vertical = _Repeat.stretch;
 }
 
-/// Paints `border-image` with an image source, in nine slices.
+/// Paints `border-image` with an image or a gradient source, in nine slices.
 final class BorderImagePainter {
   BorderImagePainter(this.atoms);
 
@@ -31,7 +35,18 @@ final class BorderImagePainter {
 
   /// The URL of the image of [style]'s `border-image`, or `null` when it has
   /// none or names something other than an image file.
-  String? urlOf(ComputedStyle style) => _parsed(style)?.url;
+  String? urlOf(ComputedStyle style) => switch (_parsed(style)) {
+    final spec? when !spec.gradient => spec.source,
+    _ => null,
+  };
+
+  /// The text of the gradient that is [style]'s `border-image`, such as
+  /// `linear-gradient(red, blue)`, or `null` when it is none. A gradient has
+  /// no size of its own: it is drawn as large as the border box.
+  String? gradientOf(ComputedStyle style) => switch (_parsed(style)) {
+    final spec? when spec.gradient => spec.source,
+    _ => null,
+  };
 
   /// Draws the image into the border area of [border], whose sides are
   /// [widths] as top, right, bottom and left. Returns whether it drew.
@@ -211,6 +226,27 @@ final class BorderImagePainter {
     canvas.restore();
   }
 
+  static final RegExp _gradientStart = RegExp(
+    r'^(-webkit-)?(repeating-)?(linear|radial|conic)-gradient\(',
+    caseSensitive: false,
+  );
+
+  /// The index of the parenthesis that closes the one at [open] in [text],
+  /// or -1 when none does.
+  static int _closing(String text, int open) {
+    var depth = 0;
+    for (var index = open; index < text.length; index++) {
+      switch (text.codeUnitAt(index)) {
+        case 0x28:
+          depth++;
+        case 0x29:
+          depth--;
+          if (depth == 0) return index;
+      }
+    }
+    return -1;
+  }
+
   List<double> _slices(List<String> tokens, double iw, double ih) {
     double one(String token, double basis) {
       final lower = token.toLowerCase();
@@ -261,14 +297,24 @@ final class BorderImagePainter {
   }
 
   _BorderImage? _parse(String text) {
-    if (!text.toLowerCase().startsWith('url(')) return null;
-    final close = text.indexOf(')');
-    if (close < 0) return null;
-    var inner = text.substring(4, close).trim();
-    if (inner.length >= 2 && (inner.startsWith('"') || inner.startsWith("'"))) {
-      inner = inner.substring(1, inner.length - 1);
+    final int close;
+    final _BorderImage spec;
+    if (text.toLowerCase().startsWith('url(')) {
+      close = text.indexOf(')');
+      if (close < 0) return null;
+      var inner = text.substring(4, close).trim();
+      if (inner.length >= 2 &&
+          (inner.startsWith('"') || inner.startsWith("'"))) {
+        inner = inner.substring(1, inner.length - 1);
+      }
+      spec = _BorderImage(inner, gradient: false);
+    } else if (_gradientStart.hasMatch(text)) {
+      close = _closing(text, text.indexOf('('));
+      if (close < 0) return null;
+      spec = _BorderImage(text.substring(0, close + 1), gradient: true);
+    } else {
+      return null;
     }
-    final spec = _BorderImage(inner);
     final rest = text
         .substring(close + 1)
         .replaceAll('/', ' / ')

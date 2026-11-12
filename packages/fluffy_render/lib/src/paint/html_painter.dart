@@ -1042,13 +1042,20 @@ final class HtmlPainter {
     Map<int, int>? themed,
     Map<int, int>? sheetColors,
   }) {
-    if (_borderImages.urlOf(style) case final source?) {
+    final borderImage = switch (_borderImages.urlOf(style)) {
+      final source? => _lookupImage(source),
+      null => switch (_borderImages.gradientOf(style)) {
+        final gradient? => _gradientImage(style, gradient, box.outerRect),
+        null => null,
+      },
+    };
+    if (borderImage != null) {
       final drawn = _borderImages.paint(canvas, style, box.outerRect, [
         style.pxOf(Prop.borderTopWidth),
         style.pxOf(Prop.borderRightWidth),
         style.pxOf(Prop.borderBottomWidth),
         style.pxOf(Prop.borderLeftWidth),
-      ], _lookupImage(source));
+      ], borderImage);
       if (drawn) return;
     }
     _decoration.paintBorders(
@@ -1063,6 +1070,42 @@ final class HtmlPainter {
   }
 
   ui.Image? _lookupImage(String url) => _engine.replaced.imageForUrl(url);
+
+  /// [gradient] drawn as an image as large as [box], the border box whose
+  /// border image it is, as a gradient has no size of its own; `null` for
+  /// an empty box or one too large to draw as an image.
+  ui.Image? _gradientImage(ComputedStyle style, String gradient, ui.Rect box) {
+    final width = box.width.ceil();
+    final height = box.height.ceil();
+    if (width <= 0 || height <= 0 || width > 4096 || height > 4096) {
+      return null;
+    }
+    final key = (gradient, width, height, style.color);
+    if (_gradientImages[key] case final image?) return image;
+    final shader = _backgrounds.gradientShader(
+      style,
+      gradient,
+      ui.Rect.fromLTWH(0, 0, box.width, box.height),
+    );
+    if (shader == null) return null;
+    final recorder = ui.PictureRecorder();
+    ui.Canvas(recorder).drawRect(
+      ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
+      ui.Paint()..shader = shader,
+    );
+    final picture = recorder.endRecording();
+    final image = picture.toImageSync(width, height);
+    picture.dispose();
+    if (_gradientImages.length >= 32) {
+      for (final old in _gradientImages.values) {
+        old.dispose();
+      }
+      _gradientImages.clear();
+    }
+    return _gradientImages[key] = image;
+  }
+
+  final Map<(String, int, int, int), ui.Image> _gradientImages = {};
 
   SvgImage? _lookupSvg(String url) => _engine.replaced.svgForUrl(url);
 
