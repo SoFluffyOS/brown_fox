@@ -88,7 +88,10 @@ final class _GridItem {
 
   final int node;
   final ComputedStyle style;
-  final BoxMetrics metrics;
+
+  /// Margins and padding against the container's content width while the
+  /// columns are sized, then against the item's grid area.
+  BoxMetrics metrics;
   final int order;
 
   /// Set for bare text, which a grid wraps in an anonymous item of its own.
@@ -1751,6 +1754,31 @@ final class GridLayouter {
     return alignment == Kw.stretch || alignment == Kw.normal;
   }
 
+  /// Resolves the percentage margins and padding of each block item against
+  /// the width of its grid area across [columns], as block layout resolves
+  /// them inside it; with no [columns], against the container's
+  /// [contentWidth] again, as the columns are sized.
+  void _fitMetrics(
+    List<_GridItem> items,
+    List<_Track>? columns,
+    double gap, {
+    double contentWidth = 0,
+  }) {
+    for (final item in items) {
+      if (item.textItems.isNotEmpty) continue;
+      final width = switch (columns) {
+        final tracks? => _span(
+          tracks,
+          item.column ?? 0,
+          item.columnSpan,
+          gap,
+        ),
+        null => contentWidth,
+      };
+      item.metrics = BoxMetrics(item.style, width, engine.units);
+    }
+  }
+
   double _span(List<_Track> tracks, int start, int span, double gap) {
     var total = 0.0;
     var counted = 0;
@@ -1886,6 +1914,7 @@ final class GridLayouter {
       style.keywordOf(Prop.justifyContent),
       safe: style.isSafe(Prop.justifyContent),
     );
+    _fitMetrics(items, columnTracks, columnGap);
 
     // Then lay the items out at their column widths to learn their heights.
     // Rows that grow with their items stack down the page, so those that
@@ -1966,6 +1995,7 @@ final class GridLayouter {
     if (asked.isNotEmpty) {
       double ask(_GridItem item, double contribution) =>
           math.max(contribution, asked[item] ?? 0);
+      _fitMetrics(items, null, columnGap, contentWidth: contentWidth);
       _sizeAxis(
         columnTracks,
         columnGap,
@@ -1989,6 +2019,7 @@ final class GridLayouter {
         contentWidth,
         style.keywordOf(Prop.justifyContent),
       );
+      _fitMetrics(items, columnTracks, columnGap);
       for (final item in items) {
         final width = _span(
           columnTracks,
