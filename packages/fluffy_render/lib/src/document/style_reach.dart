@@ -1,5 +1,6 @@
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/layout/transform_style.dart';
 
 /// How far in document order a restyle must go before a geometry read of
 /// one box, so the read sees every style that places or sizes it.
@@ -85,12 +86,15 @@ abstract final class StyleReach {
     int node,
     ComputedStyle style,
   ) {
-    if (style.position == Kw.fixed) return DocumentArena.noNode;
+    final fixed = style.position == Kw.fixed;
     var cursor = arena.flatParent(node);
     while (cursor > 0 && arena.isElement(cursor)) {
       final isRoot = arena.flatParent(cursor) <= 0;
       if (isRoot) return DocumentArena.noNode;
-      if (styles.styleOf(cursor).position != Kw.staticPosition) return cursor;
+      final holder = styles.styleOf(cursor);
+      // A transformed box holds fixed boxes too.
+      if (holder.containsByTransform) return cursor;
+      if (!fixed && holder.position != Kw.staticPosition) return cursor;
       cursor = arena.flatParent(cursor);
     }
     return DocumentArena.noNode;

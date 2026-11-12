@@ -24,7 +24,7 @@ final class AbsoluteLayouter {
   List<int> layoutAll(int root) {
     final queue = <(int, int)>[];
     final layer = engine.arena.topLayer;
-    _collect(root, root, queue);
+    _collect(root, root, engine.rootElement(), queue);
     // The top layer is the last thing the page lays out, so a box in it can
     // be placed against any anchor that is not in it.
     if (layer.isNotEmpty) _topLayerLast(queue, layer);
@@ -77,24 +77,40 @@ final class AbsoluteLayouter {
     );
   }
 
-  void _collect(int node, int container, List<(int, int)> queue) {
+  /// Queues the out-of-flow boxes under [node] with what each is placed
+  /// against: an absolute one [container], a fixed one [fixedContainer].
+  void _collect(
+    int node,
+    int container,
+    int fixedContainer,
+    List<(int, int)> queue,
+  ) {
     final arena = engine.arena;
     final hasPseudo = arena.pseudoNodes.isNotEmpty;
     if (hasPseudo) {
       final before = arena.pseudoOf(node, before: true);
-      if (before != DocumentArena.noNode) _visit(before, container, queue);
+      if (before != DocumentArena.noNode) {
+        _visit(before, container, fixedContainer, queue);
+      }
     }
     var child = arena.flatFirstChild(node);
     while (child != DocumentArena.noNode) {
-      _visit(child, container, queue);
+      _visit(child, container, fixedContainer, queue);
       child = arena.flatNextSibling(child);
     }
     if (!hasPseudo) return;
     final after = arena.pseudoOf(node, before: false);
-    if (after != DocumentArena.noNode) _visit(after, container, queue);
+    if (after != DocumentArena.noNode) {
+      _visit(after, container, fixedContainer, queue);
+    }
   }
 
-  void _visit(int child, int container, List<(int, int)> queue) {
+  void _visit(
+    int child,
+    int container,
+    int fixedContainer,
+    List<(int, int)> queue,
+  ) {
     if (!engine.arena.isElement(child)) return;
     // An estimated box holds only out-of-flow boxes placed against it.
     if (engine.deferral.isDeferred(child)) return;
@@ -111,17 +127,28 @@ final class AbsoluteLayouter {
       final atTop =
           engine.arena.topLayer.isNotEmpty &&
           engine.arena.topLayer.contains(child);
-      final home = switch (position == Kw.fixed || atTop) {
-        true => engine.rootElement(),
-        false => container,
+      final home = switch ((atTop, position == Kw.fixed)) {
+        (true, _) => engine.rootElement(),
+        (false, true) => fixedContainer,
+        (false, false) => container,
       };
       queue.add((child, home));
     }
-    final isContainer = position != Kw.staticPosition;
-    _collect(child, switch (isContainer) {
-      true => child,
-      false => container,
-    }, queue);
+    // A transformed or filtered box holds the fixed boxes inside it too.
+    final holdsAll = engine.paintOrder.containsOutOfFlow(child, style);
+    final isContainer = position != Kw.staticPosition || holdsAll;
+    _collect(
+      child,
+      switch (isContainer) {
+        true => child,
+        false => container,
+      },
+      switch (holdsAll) {
+        true => child,
+        false => fixedContainer,
+      },
+      queue,
+    );
   }
 
   (double, double) _origin(int node) {
@@ -874,10 +901,11 @@ final class AbsoluteLayouter {
   }
 
   /// Records what holds [node] now that it is placed: its ancestors'
-  /// overflow, or for a fixed box the flags that keep it painted.
+  /// overflow, or for a fixed box on the viewport the flags that keep it
+  /// painted.
   void _finish(int node, ComputedStyle style, BoxMetrics metrics) {
     if (metrics.extraWidth < 0) return;
-    switch (style.position == Kw.fixed) {
+    switch (style.position == Kw.fixed && engine.isViewportFixed(node)) {
       case true:
         _markEscapes(node);
       case false:

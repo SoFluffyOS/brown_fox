@@ -4,7 +4,6 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
-import 'package:fluffy_render/src/layout/transform_style.dart';
 
 /// The used values of the lengths `getComputedStyle` resolves against
 /// layout, where the computed value is `auto` or a percentage: margins and
@@ -55,12 +54,12 @@ final class UsedStyle {
     final isOutOfFlow =
         style.position == Kw.absolute || style.position == Kw.fixed;
     if (!isOutOfFlow) return _blockParent(node);
-    if (style.position == Kw.fixed) return DocumentArena.noNode;
+    if (style.position == Kw.fixed) return engine.fixedContainerOf(node);
     var cursor = _arena.flatParent(node);
     while (cursor != DocumentArena.noNode && _arena.isElement(cursor)) {
       final ancestor = engine.style(cursor);
       if (ancestor.position != Kw.staticPosition ||
-          ancestor.containsByTransform) {
+          engine.paintOrder.containsOutOfFlow(cursor, ancestor)) {
         return cursor;
       }
       cursor = _arena.flatParent(cursor);
@@ -121,9 +120,14 @@ final class UsedStyle {
         final ancestor = engine.style(cursor);
         final places =
             ancestor.position != Kw.staticPosition ||
-            ancestor.containsByTransform;
+            engine.paintOrder.containsOutOfFlow(cursor, ancestor);
         if (places) return _paddingBox(cursor, ancestor);
         cursor = _arena.flatParent(cursor);
+      }
+    } else {
+      final holder = engine.fixedContainerOf(node);
+      if (holder != DocumentArena.noNode) {
+        return _paddingBox(holder, engine.style(holder));
       }
     }
     return (

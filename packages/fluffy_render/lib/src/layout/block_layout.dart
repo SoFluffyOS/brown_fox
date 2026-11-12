@@ -1604,7 +1604,9 @@ final class BlockLayouter {
       for (final child in floating) {
         final childStyle = engine.style(child);
         escapes |= _escapes(child, childStyle, inFlow: false);
-        if (childStyle.position == Kw.fixed) continue;
+        if (childStyle.position == Kw.fixed && engine.isViewportFixed(child)) {
+          continue;
+        }
         right = math.max(right, _extentRight(child, childStyle));
         bottom = math.max(bottom, _extentBottom(child, childStyle));
       }

@@ -2436,7 +2436,7 @@ final class HtmlPainter {
     final node = item.node;
     final layer = _engine.arena.topLayer;
     final atTop = layer.isNotEmpty && layer.contains(node);
-    final isFixed = _engine.style(node).position == Kw.fixed;
+    final isFixed = _engine.isViewportFixed(node);
     if (!isFixed && !atTop) {
       _paintBox(canvas, node, item.originX, item.originY, visible, context);
       return;

@@ -127,7 +127,10 @@ final class ClientRects {
   double _fixedShift(int node) {
     var cursor = node;
     while (cursor != DocumentArena.noNode && _arena.isElement(cursor)) {
-      if (engine.style(cursor).position == Kw.fixed) return scrollY;
+      if (engine.style(cursor).position == Kw.fixed &&
+          engine.isViewportFixed(cursor)) {
+        return scrollY;
+      }
       cursor = _arena.flatParent(cursor);
     }
     return 0;

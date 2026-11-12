@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 
 import 'package:fluffy_core/fluffy_core.dart';
-import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/used_style.dart';
 
@@ -29,7 +28,7 @@ final class ScrollReach {
     for (final boxes in store.outOfFlow.values) {
       for (final box in boxes) {
         if (!_arena.isElement(box) || !_isInside(box, node)) continue;
-        if (engine.style(box).position == Kw.fixed) continue;
+        if (engine.isViewportFixed(box)) continue;
         final container = used.containerOf(box);
         if (container == DocumentArena.noNode) continue;
         final held = container == node || _isInside(container, node);

@@ -240,6 +240,79 @@ final class PaintOrder {
     'content',
   };
 
+  /// Whether [node] is the containing block of the absolute and fixed boxes
+  /// inside it though it need not be positioned, as in Chrome: it has a
+  /// transform, a perspective or a 3D space it shares, a filter, or
+  /// `will-change` of one of those, or paint or layout containment.
+  bool containsOutOfFlow(int node, ComputedStyle style) {
+    final id = _arena.styleId[node];
+    final pooled =
+        id >= 0 &&
+        id < engine.styles.pool.length &&
+        identical(engine.styles.pool[id], style);
+    if (!pooled) return _containsAlone(style);
+    if (id >= _contains.length) {
+      _contains = Uint8List(id + (id >> 1) + 64)
+        ..setRange(0, _contains.length, _contains);
+    }
+    switch (_contains[id]) {
+      case 1:
+        return false;
+      case 2:
+        return true;
+    }
+    final contains = _containsAlone(style);
+    _contains[id] = switch (contains) {
+      true => 2,
+      false => 1,
+    };
+    return contains;
+  }
+
+  /// Per style, whether it holds out-of-flow boxes by [containsOutOfFlow]:
+  /// 0 not yet known, 1 no, 2 yes.
+  Uint8List _contains = Uint8List(0);
+
+  bool _containsAlone(ComputedStyle style) {
+    if (_set(style, Prop.transform)) return true;
+    if (_set(style, Prop.translate) ||
+        _set(style, Prop.rotate) ||
+        _set(style, Prop.scale)) {
+      return true;
+    }
+    if (style.kindOf(Prop.perspective) == ValueKind.length) return true;
+    if (style.keywordOf(Prop.transformStyle) == Kw.preserve3d) return true;
+    if (_set(style, Prop.filter) || _set(style, Prop.backdropFilter)) {
+      return true;
+    }
+    return _holdsBy(style, Prop.willChange) || _holdsBy(style, Prop.contain);
+  }
+
+  bool _holdsBy(ComputedStyle style, int prop) {
+    final atom = style.rawAtom(prop);
+    if (atom < 0) return false;
+    final words = _arena.atoms
+        .resolve(atom)
+        .toLowerCase()
+        .split(RegExp(r'[\s,]+'))
+        .where((word) => word.isNotEmpty);
+    final holding = switch (prop) {
+      Prop.willChange => _willChangeHolding,
+      _ => _containStacking,
+    };
+    return words.any(holding.contains);
+  }
+
+  static const Set<String> _willChangeHolding = {
+    'transform',
+    'translate',
+    'rotate',
+    'scale',
+    'perspective',
+    'filter',
+    'backdrop-filter',
+  };
+
   /// Whether a property kept as written, such as `transform`, holds
   /// anything but `none`.
   bool _set(ComputedStyle style, int prop) {

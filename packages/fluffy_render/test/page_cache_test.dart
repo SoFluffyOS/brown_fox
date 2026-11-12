@@ -375,10 +375,12 @@ void main() {
     });
 
     test(
-      'a fixed box inside a transform keeps the page tied to its offset',
+      'a fixed box inside a translucent box keeps the page tied to its offset',
       () {
+        // A transform would hold the fixed box, which then scrolls with the
+        // page; opacity does not.
         final doc = layoutHtml(
-          '<div style="transform:translateX(5px)"><div style="position:fixed;'
+          '<div style="opacity:0.5"><div style="position:fixed;'
           'top:0;width:10px;height:10px"></div></div>',
           css: 'body { margin: 0 }',
           height: 100,

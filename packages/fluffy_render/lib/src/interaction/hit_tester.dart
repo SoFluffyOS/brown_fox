@@ -774,7 +774,8 @@ final class HitTester {
     final topLayer = engine.arena.topLayer;
     final atTop = topLayer.isNotEmpty && topLayer.contains(node);
     if (atTop) _addBackdrop(candidates, node, px, py, scrollY);
-    if (engine.style(node).position != Kw.fixed && !atTop) {
+    final isFixed = engine.isViewportFixed(node);
+    if (!isFixed && !atTop) {
       var pointerX = px + item.scrollX;
       var pointerY = py + item.scrollY;
       if (item.mirror case final mirror?) {
@@ -799,7 +800,6 @@ final class HitTester {
     final (parentX, parentY) = engine.layoutOrigin(
       engine.arena.flatParent(node),
     );
-    final isFixed = engine.style(node).position == Kw.fixed;
     _visit(
       node,
       parentX,

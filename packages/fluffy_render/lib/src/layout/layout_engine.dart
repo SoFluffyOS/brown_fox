@@ -867,6 +867,29 @@ final class LayoutEngine {
     return writing.styleOf(node, written);
   }
 
+  /// The box a fixed box [node] is placed against: the nearest above it
+  /// that holds out-of-flow boxes though it may not be positioned (a
+  /// transformed or filtered box, [PaintOrder.containsOutOfFlow]), or
+  /// [DocumentArena.noNode] for the viewport.
+  int fixedContainerOf(int node) {
+    final root = rootElement();
+    var cursor = arena.flatParent(node);
+    while (cursor != DocumentArena.noNode &&
+        cursor != root &&
+        arena.isElement(cursor)) {
+      if (paintOrder.containsOutOfFlow(cursor, style(cursor))) return cursor;
+      cursor = arena.flatParent(cursor);
+    }
+    return DocumentArena.noNode;
+  }
+
+  /// Whether [node] is a fixed box placed against the viewport, which no
+  /// box above it holds ([fixedContainerOf]): it stays in the view as the
+  /// page scrolls.
+  bool isViewportFixed(int node) =>
+      style(node).position == Kw.fixed &&
+      fixedContainerOf(node) == DocumentArena.noNode;
+
   /// The borders of tables whose borders collapse.
   late final CollapsedBorders collapsed = CollapsedBorders(this);
 
@@ -1166,7 +1189,7 @@ final class LayoutEngine {
         y(cursor) + store.offsetY[cursor],
       );
       final parent = arena.flatParent(cursor);
-      if (style(cursor).position == Kw.fixed) {
+      if (style(cursor).position == Kw.fixed && isViewportFixed(cursor)) {
         // A fixed box is placed against the viewport, and stored as far from
         // the layout origin of its parent as that is from the viewport, so
         // the boxes around it, which turn and mirror what they hold, have

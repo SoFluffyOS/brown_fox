@@ -416,18 +416,23 @@ final class ViewportDeferral {
     return (root: root, viaOutOfFlow: viaOutOfFlow);
   }
 
-  /// The positioned box the absolute box [node] is placed against, or
-  /// [DocumentArena.noNode] when it is placed against the viewport, as a
-  /// fixed box always is.
+  /// The box the out-of-flow box [node] is placed against, or
+  /// [DocumentArena.noNode] when it is placed against the viewport: the
+  /// nearest positioned box for an absolute one, and for both the nearest
+  /// transformed or filtered box ([PaintOrder.containsOutOfFlow]).
   int _containingBlock(int node, ComputedStyle style) {
-    if (style.position == Kw.fixed) return DocumentArena.noNode;
+    if (style.position == Kw.fixed) return engine.fixedContainerOf(node);
     final arena = engine.arena;
     final root = engine.rootElement();
     var cursor = arena.flatParent(node);
     while (cursor != DocumentArena.noNode &&
         cursor != root &&
         arena.isElement(cursor)) {
-      if (engine.style(cursor).position != Kw.staticPosition) return cursor;
+      final holder = engine.style(cursor);
+      if (holder.position != Kw.staticPosition ||
+          engine.paintOrder.containsOutOfFlow(cursor, holder)) {
+        return cursor;
+      }
       cursor = arena.flatParent(cursor);
     }
     return DocumentArena.noNode;
