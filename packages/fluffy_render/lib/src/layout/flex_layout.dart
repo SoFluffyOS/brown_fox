@@ -1649,7 +1649,7 @@ final class FlexLayouter {
     final distributes = autoMargins == 0 && free > 0;
     // Items too wide for the line overflow the side their alignment puts
     // them away from: an end-justified line spills out at its start, a
-    // centred one on both sides, as the spaced ones are centred then.
+    // centred one on both sides.
     final overflows = autoMargins == 0 && free < 0;
     // `start` and `end` are the sides of the writing mode, which a reversed
     // line runs against.
@@ -1660,8 +1660,14 @@ final class FlexLayouter {
       style.keywordOf(Prop.justifyContent),
       reversed: reversed,
     );
-    // A safe alignment puts an overflowing line at the start instead.
-    final overflowing = switch (style.isSafe(Prop.justifyContent)) {
+    // A safe alignment puts an overflowing line at the start instead, as
+    // space-around and space-evenly do, whose fallback is safe center
+    // (css-align-3, 5.3), as in Chrome.
+    final safe =
+        style.isSafe(Prop.justifyContent) ||
+        justify == Kw.spaceAround ||
+        justify == Kw.spaceEvenly;
+    final overflowing = switch (safe) {
       true => _alongLine(Kw.start, reversed: reversed),
       false => justify,
     };
@@ -1676,7 +1682,7 @@ final class FlexLayouter {
           true => free,
           false => 0.0,
         },
-        Kw.center || Kw.spaceAround || Kw.spaceEvenly => free / 2,
+        Kw.center => free / 2,
         _ => 0.0,
       };
     }
