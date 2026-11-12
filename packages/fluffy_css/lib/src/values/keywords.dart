@@ -289,6 +289,9 @@ abstract final class Kw {
   /// `column-fill: balance-all`.
   static const int balanceAll = 230;
 
+  /// `hyphens: manual`: words break at their soft hyphens alone.
+  static const int manual = 231;
+
   /// Keyword id by CSS spelling.
   static const Map<String, int> byName = {
     'flat': flat,
@@ -488,6 +491,7 @@ abstract final class Kw {
     'balance': balance,
     'pretty': pretty,
     'stable': stable,
+    'manual': manual,
     'space-all': spaceAll,
     'space-first': spaceFirst,
     'trim-start': trimStart,

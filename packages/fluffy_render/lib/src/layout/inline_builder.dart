@@ -2763,12 +2763,21 @@ final class InlineBuilder {
     return '\u2060${text.substring(1)}';
   }
 
+  static const String _softHyphen = '­';
+
   /// Adds break opportunities inside words for `word-break: break-all` and,
   /// when the paragraph is measured for the narrowest its lines can be, for
   /// the styles that let a word break anywhere (`overflow-wrap: anywhere`,
   /// `word-break: break-word`), as those count in min-content. A laid out
   /// paragraph breaks a word that does not fit by itself.
-  String _withBreaks(String text, ComputedStyle style) {
+  String _withBreaks(String written, ComputedStyle style) {
+    // Under `hyphens: none` a soft hyphen is no break: a word joiner, as
+    // wide as it and one unit long, stands for it.
+    final text = switch (style.keywordOf(Prop.hyphens) == Kw.none &&
+        written.contains(_softHyphen)) {
+      true => written.replaceAll(_softHyphen, '⁠'),
+      false => written,
+    };
     final measuring =
         mode == AtomicMode.measure || mode == AtomicMode.measureLeast;
     // Text that does not wrap has no breaks to add, and a break added cuts

@@ -618,7 +618,11 @@ abstract final class Prop {
   /// `start`, `end`, `left`, `right`, `center` or `justify`.
   static const int textAlignLast = 279;
 
-  static const int count = 280;
+  /// Whether words break at their soft hyphens (`manual`, `auto`) or not
+  /// at all (`none`).
+  static const int hyphens = 280;
+
+  static const int count = 281;
 }
 
 abstract final class PropertyTable {
@@ -3164,6 +3168,14 @@ abstract final class PropertyTable {
         Kw.center,
         Kw.justify,
       },
+    ),
+    PropertyInfo(
+      'hyphens',
+      Grammar.keyword,
+      inherited: true,
+      affectsLayout: true,
+      initial: CssValue.keyword(Kw.manual),
+      keywords: {Kw.none, Kw.manual, Kw.auto},
     ),
   ];
 
