@@ -1664,12 +1664,20 @@ final class FlexLayouter {
       true => used,
       false => containerMain,
     };
+    // Lines that wrap in reverse start across at their far side: flex-start
+    // is there, flex-end at the near side. `start` and `end` stay the
+    // writing mode's.
+    final farStart = style.keywordOf(Prop.flexWrap) == Kw.wrapReverse;
     for (final item in items) {
       final start = switch (reverse) {
         true => mainEnd - item.mainPosition - item.target,
         false => item.mainPosition,
       };
-      final alignment = item.align;
+      final alignment = switch ((item.align, farStart)) {
+        (Kw.flexStart || Kw.stretch, true) => Kw.flexEnd,
+        (Kw.flexEnd, true) => Kw.flexStart,
+        (final keyword, _) => keyword,
+      };
       final slack = line.cross - item.outerCross;
       var crossOffset = item.crossMarginStart;
       final autoCentered =
