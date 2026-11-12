@@ -160,9 +160,14 @@ final class ParagraphScript {
   final bool strut;
 
   /// The lines a `-webkit-line-clamp` cuts the paragraph to, the last ending
-  /// in the [ellipsis] when text follows; 0 for one line cut by
+  /// in the [ellipsis] when text follows; 0 for lines cut by
   /// `text-overflow`, or none.
   final int clampLines;
+
+  /// Whether `text-overflow: ellipsis` cuts each line that overflows the
+  /// line box, which is drawn rather than left to the text engine: the
+  /// paragraph is laid out as wide as its lines, and keeps them all.
+  bool get cutsOverflow => ellipsis && clampLines == 0;
 
   /// The width of the line box the lines stand in, which the paragraph is
   /// laid out wider than when a word overflows it.
@@ -1955,11 +1960,8 @@ final class ParagraphScript {
     final native = ui.ParagraphBuilder(
       _styles.paragraphStyle(
         blockStyle,
-        ellipsis: ellipsis && (clamped || clampLines == 0),
-        maxLines: switch (clampLines) {
-          0 => 1,
-          final lines => lines,
-        },
+        ellipsis: ellipsis && clamped && clampLines > 0,
+        maxLines: clampLines,
         strut: strut,
         justify: justify,
       ),
