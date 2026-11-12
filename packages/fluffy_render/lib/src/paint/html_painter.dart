@@ -1479,8 +1479,16 @@ final class HtmlPainter {
     // A table's captions stand in its box, outside the border box its
     // background and border fill; an inline box set apart on its line holds
     // its line height, of which its background and border fill its text.
-    final (roomAbove, roomBelow) =
-        store.captionRoom[node] ?? _roomAroundText(node, style, width, height);
+    // A fieldset's border runs through the middle of its legend.
+    final legendBand = switch (store.legendBands.isEmpty) {
+      true => null,
+      false => store.legendBands[node],
+    };
+    final (roomAbove, roomBelow) = switch (legendBand) {
+      (final shift, _, _)? => (shift, 0.0),
+      null =>
+        store.captionRoom[node] ?? _roomAroundText(node, style, width, height),
+    };
     final boxY = y + roomAbove;
     final boxHeight = height - roomAbove - roomBelow;
     final (rounded, nativeButton, decorated) = _controlBox(
@@ -1611,6 +1619,20 @@ final class HtmlPainter {
         }
       }
       if (!textClip && !_tablePaintsBorder(node)) {
+        // The legend leaves a gap in the top border as wide as it is.
+        if (legendBand case (_, final left, final right)) {
+          canvas
+            ..save()
+            ..clipRect(
+              ui.Rect.fromLTRB(
+                x + left,
+                boxY - 1,
+                x + right,
+                boxY + style.pxOf(Prop.borderTopWidth) + 1,
+              ),
+              clipOp: ui.ClipOp.difference,
+            );
+        }
         _paintBorders(
           canvas,
           style,
@@ -1624,6 +1646,7 @@ final class HtmlPainter {
             false => _controls.sheetButtonBorder(node, style),
           },
         );
+        if (legendBand != null) canvas.restore();
       }
       // A marker outside the box is cut away by the box's own clip, as in
       // a browser, where a list item that hides its overflow shows none.

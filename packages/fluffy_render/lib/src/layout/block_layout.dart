@@ -118,9 +118,12 @@ final class BlockLayouter {
     // is laid out again every pass, since floats before it change its lines.
     final floatsOn = engine.styles.usesFloats;
     final display0 = style.display;
+    // A fieldset holds its own block formatting context, as in Chrome.
+    final isFieldset = arena.tagAtom[node] == Atoms.fieldset;
     final isBfc =
         floatsOn &&
         (isRoot ||
+            isFieldset ||
             _isMultiColumn(style) ||
             bfcRoot ||
             shrinkToFit ||
@@ -205,6 +208,7 @@ final class BlockLayouter {
     if (store.columnRules.isNotEmpty) store.columnRules.remove(node);
     if (store.tableColumns.isNotEmpty) store.tableColumns.remove(node);
     if (store.collapsedLines.isNotEmpty) store.collapsedLines.remove(node);
+    if (store.legendBands.isNotEmpty) store.legendBands.remove(node);
     final percentBefore = engine.percentReads;
     final savedFloats = engine.floats;
     final savedFloatX = engine.floatX;
@@ -350,6 +354,7 @@ final class BlockLayouter {
     final canCollapse =
         !isRoot &&
         !bfcRoot &&
+        !isFieldset &&
         !shrinkToFit &&
         replaced == null &&
         !isFlex &&
@@ -499,18 +504,43 @@ final class BlockLayouter {
       true => MultiColumn.of(style, contentWidth),
       false => null,
     };
+    // The legend a fieldset shows in its top border, and the room it takes
+    // there beyond the border, which comes out of the content box.
+    var legend = DocumentArena.noNode;
+    ({double room, double shift, double left, double right})? legendBand;
+    final flowsLegend =
+        isFieldset &&
+        replaced == null &&
+        !isFlex &&
+        !isTable &&
+        !isGrid &&
+        columns == null &&
+        turnedStyle == null;
+    if (flowsLegend) legend = _renderedLegend(node);
+    if (legend != DocumentArena.noNode) {
+      legendBand = _placeLegend(legend, style, contentWidth, metrics);
+    }
+    final legendRoom = legendBand?.room ?? 0.0;
     if (replaced == null && !isFlex && !isTable && !isGrid) {
+      final flowHeight = switch (definiteHeight ?? ratioHeight) {
+        final height? when legendRoom > 0 => math.max(0.0, height - legendRoom),
+        final height => height,
+      };
+      if (legendRoom > 0 && flowHeight != null) {
+        store.contentHeight[node] = flowHeight;
+      }
       final flow = _flow(
         node,
         columns?.width ?? contentWidth,
         metrics,
         collapseTop,
         collapseBottom,
-        definiteHeight ?? ratioHeight,
+        flowHeight,
         spanWidth: switch (columns) {
           null => null,
           _ => contentWidth,
         },
+        legend: legend,
       );
       _forgetReplaced(node);
       contentHeight = flow.height;
@@ -608,6 +638,18 @@ final class BlockLayouter {
         contentHeight,
         ownFloats.bottom - metrics.contentTop,
       );
+    }
+    // What the fieldset holds starts below its legend, which goes first
+    // among what it paints.
+    if (legendBand case (:final shift, :final left, :final right, room: _)) {
+      if (legendRoom > 0) {
+        engine.shiftContent(node, legendRoom);
+        contentHeight += legendRoom;
+        baseline += legendRoom;
+        lastBaseline += legendRoom;
+      }
+      store.paintItems[node] = [legend, ...?store.paintItems[node]];
+      store.legendBands[node] = (shift, left, right);
     }
 
     // A box that contains its size is as tall as if it held nothing, or
@@ -931,6 +973,73 @@ final class BlockLayouter {
 
   static const int _percentBits =
       LayoutStore.heightPercent | LayoutStore.heightPercentBelow;
+
+  /// The legend the fieldset [node] shows in its border: its first legend
+  /// child that is neither floated nor positioned out of flow, or none.
+  int _renderedLegend(int node) {
+    final arena = engine.arena;
+    var child = arena.flatFirstChild(node);
+    while (child != DocumentArena.noNode) {
+      if (arena.isElement(child) && arena.tagAtom[child] == Atoms.legend) {
+        final style = engine.style(child);
+        final shown =
+            !style.isDisplayNone && !style.isFloat && !style.isOutOfFlow;
+        if (shown) return child;
+      }
+      child = arena.flatNextSibling(child);
+    }
+    return DocumentArena.noNode;
+  }
+
+  /// Lays out the legend [legend] of a fieldset of [style], whose content
+  /// box is [contentWidth] wide, as wide as its content, and places it in
+  /// the fieldset's top border: centred in a border taller than it, else
+  /// at the top, its top margin dropped, at the start of the content box
+  /// or where its auto margins put it, as Chrome places it. Gives the room
+  /// it takes beyond the border with its bottom margin, how far down the
+  /// border is drawn through its middle, and its left and right edges.
+  ({double room, double shift, double left, double right}) _placeLegend(
+    int legend,
+    ComputedStyle style,
+    double contentWidth,
+    BoxMetrics metrics,
+  ) {
+    final store = engine.store;
+    final floatX = engine.floatX;
+    final floatY = engine.floatY;
+    final clampLeft = engine.clampLeft;
+    engine.clampLeft = 0;
+    layout(legend, contentWidth, shrinkToFit: true, bfcRoot: true);
+    engine
+      ..clampLeft = clampLeft
+      ..floatX = floatX
+      ..floatY = floatY;
+    final legendStyle = engine.style(legend);
+    final width = engine.width(legend);
+    final height = engine.height(legend);
+    final border = metrics.borderTop;
+    final top = math.max(0.0, (border - height) / 2);
+    final area = math.max(border, top + height + store.marginBottom[legend]);
+    final start = metrics.contentLeft;
+    final end = start + contentWidth;
+    final x = switch ((
+      legendStyle.isAuto(Prop.marginLeft),
+      legendStyle.isAuto(Prop.marginRight),
+      style.keywordOf(Prop.direction) == Kw.rtl,
+    )) {
+      (true, true, _) => start + (contentWidth - width) / 2,
+      (true, false, _) ||
+      (false, false, true) => end - width - store.marginRight[legend],
+      _ => start + store.marginLeft[legend],
+    };
+    engine.setPosition(legend, x, top);
+    return (
+      room: area - border,
+      shift: math.max(0.0, top + height / 2 - border / 2),
+      left: x,
+      right: x + width,
+    );
+  }
 
   /// Whether [style] asks for columns; such a box is laid out as its own
   /// formatting context.
@@ -2652,6 +2761,7 @@ final class BlockLayouter {
     bool collapseBottom,
     double? definiteHeight, {
     double? spanWidth,
+    int legend = DocumentArena.noNode,
   }) {
     final store = engine.store;
     final floats = engine.floats;
@@ -2662,6 +2772,8 @@ final class BlockLayouter {
     final ownTop = deferral.flowY;
     final split = <int>[];
     final children = engine.flowChildren(node, split: true, splitInto: split);
+    // A fieldset's legend stands in its border, out of the flow.
+    if (legend != DocumentArena.noNode) children.remove(legend);
     final runs = <InlineRun>[];
     final paintList = <int>[];
     final floating = <int>[];

@@ -440,6 +440,12 @@ final class LayoutStore {
   /// border box but inside its box, for the tables that have any.
   final Map<int, (double, double)> captionRoom = {};
 
+  /// For a fieldset with a legend in its top border: how far down its
+  /// border and background start, the border drawn through the legend's
+  /// middle, and the left and right of the gap the legend leaves in it,
+  /// relative to the fieldset's border box.
+  final Map<int, (double, double, double)> legendBands = {};
+
   /// How far a box's own content reaches past its border box, relative to
   /// its top-left, for culling. Equal to the size when nothing overflows.
   late Float32List overflowRight;
@@ -604,6 +610,7 @@ final class LayoutStore {
       autoMargins.remove(node);
       gridTracks.remove(node);
       captionRoom.remove(node);
+      legendBands.remove(node);
       pictureDrops.remove(node);
     }
     end = math.min(end, _capacity);
@@ -678,6 +685,7 @@ final class LayoutStore {
     autoMargins.clear();
     gridTracks.clear();
     captionRoom.clear();
+    legendBands.clear();
     _allocate(_releasedCapacity);
     epoch++;
   }
