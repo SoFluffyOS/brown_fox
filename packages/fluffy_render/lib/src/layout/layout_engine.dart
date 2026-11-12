@@ -1743,6 +1743,16 @@ final class LayoutEngine {
     shadowPictures.clear();
   }
 
+  /// Lets go of text measured in the fonts the platform had before: a face
+  /// it loaded since, such as the emoji font a browser fetches for a page
+  /// that shows emoji, draws characters that showed as boxes.
+  void fontsChanged() {
+    text.fonts.version++;
+    store.invalidateAll();
+    pictures.clear();
+    shadowPictures.clear();
+  }
+
   void _forgetTextInside(int node) {
     var child = arena.flatFirstChild(node);
     while (child != DocumentArena.noNode) {

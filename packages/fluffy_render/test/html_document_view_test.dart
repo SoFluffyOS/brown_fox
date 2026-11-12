@@ -43,6 +43,30 @@ HtmlSlot? _preAsBox(HtmlSlotElement element, double height) =>
     };
 
 void main() {
+  testWidgets('lays the page out again when the platform loads fonts', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _host(
+        const HtmlDocumentView(html: '<p>one</p>', styleSheet: _style),
+      ),
+    );
+    final render = tester.renderObject<RenderHtmlDocument>(
+      find.byType(HtmlDocumentView),
+    );
+    final fonts = render.source.document.layout.text.fonts;
+    final before = fonts.version;
+
+    // What the web engine sends once a fallback face it fetched arrives.
+    await PaintingBinding.instance.handleSystemMessage(const {
+      'type': 'fontsChange',
+    });
+    await tester.pump();
+
+    expect(fonts.version, greaterThan(before));
+    expect(find.byType(HtmlDocumentView), findsOneWidget);
+  });
+
   testWidgets('is as tall as its text, in the host text style', (
     tester,
   ) async {

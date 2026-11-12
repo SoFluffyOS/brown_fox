@@ -145,11 +145,25 @@ class RenderHtmlDocument extends RenderBox
   void _listen() {
     _source.addListener(_sourceChanged);
     _source.repaints.addListener(_repainted);
+    PaintingBinding.instance.systemFonts.addListener(_systemFontsChanged);
   }
 
   void _unlisten() {
     _source.removeListener(_sourceChanged);
     _source.repaints.removeListener(_repainted);
+    PaintingBinding.instance.systemFonts.removeListener(_systemFontsChanged);
+  }
+
+  /// Lays the page out again in the fonts the platform loaded, as Flutter's
+  /// own text does: on the web, characters no font had draw once the
+  /// fallback face the engine fetched for them arrives.
+  void _systemFontsChanged() {
+    if (_source.isLoaded) _source.document.layout.fontsChanged();
+    _contentChanged = true;
+    _widths = null;
+    _keptBefore = 0;
+    _pictureStale = true;
+    markNeedsLayout();
   }
 
   void _sourceChanged() {
