@@ -7,8 +7,9 @@ import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
 import 'package:fluffy_render/src/layout/line_geometry.dart';
 
-/// The columns of a multi-column container: how many and how wide.
-typedef ColumnBox = ({int count, double width, double gap});
+/// The columns of a multi-column container: how many and how wide, and
+/// whether they run from the right, as they do right to left.
+typedef ColumnBox = ({int count, double width, double gap, bool rtl});
 
 /// CSS multi-column layout for a block container whose content is laid out
 /// at the width of one column and then shared out between the columns,
@@ -41,7 +42,12 @@ abstract final class MultiColumn {
       0.0,
       (available - gap * (count - 1)) / count,
     );
-    return (count: count, width: columnWidth, gap: gap);
+    return (
+      count: count,
+      width: columnWidth,
+      gap: gap,
+      rtl: style.keywordOf(Prop.direction) == Kw.rtl,
+    );
   }
 
   /// Moves the content of [node], laid out in one column from [top] down
@@ -292,7 +298,12 @@ abstract final class MultiColumn {
         column++;
         columnTop = tops[index];
       }
-      final dx = column * (columns.width + columns.gap);
+      // Right to left, the first column stands at the right.
+      final place = switch (columns.rtl) {
+        true => columns.count - 1 - column,
+        false => column,
+      };
+      final dx = place * (columns.width + columns.gap);
       final dy = placeTop - columnTop;
       placed[index * 2] = dx;
       placed[index * 2 + 1] = dy;
