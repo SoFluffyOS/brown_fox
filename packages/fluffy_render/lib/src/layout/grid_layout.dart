@@ -1693,31 +1693,66 @@ final class GridLayouter {
 
   /// The [total] tracks of one axis: [shift] implicit ones before the
   /// explicit grid, sized by [autoPattern] counted back from its last entry,
-  /// then the explicit ones, then implicit ones counting it on.
+  /// then the explicit ones, then implicit ones counting it on. On an axis
+  /// with no [definite] size, a percentage counts as `auto`.
   List<_Track> _tracks(
     _Expanded explicit,
     List<_TrackDef> autoPattern,
     int total, {
     int shift = 0,
+    bool definite = true,
   }) {
+    _TrackDef sized(_TrackDef def) => switch (definite) {
+      true => def,
+      false => _indefinite(def),
+    };
     final tracks = <_Track>[];
     final repeat = autoPattern.length;
     for (var index = 0; index < total; index++) {
       final local = index - shift;
       switch ((local < 0, local < explicit.defs.length)) {
         case (true, _):
-          tracks.add(_Track(autoPattern[(repeat - -local % repeat) % repeat]));
+          tracks.add(
+            _Track(sized(autoPattern[(repeat - -local % repeat) % repeat])),
+          );
         case (false, true):
           tracks.add(
-            _Track(explicit.defs[local])..fit = explicit.fits[local],
+            _Track(sized(explicit.defs[local]))..fit = explicit.fits[local],
           );
         case (false, false):
           final offset = local - explicit.defs.length;
-          tracks.add(_Track(autoPattern[offset % repeat]));
+          tracks.add(_Track(sized(autoPattern[offset % repeat])));
       }
     }
     return tracks;
   }
+
+  /// [def] with each bound that is a percentage counted as `auto`, as the
+  /// tracks of an axis with no definite size to take it of are sized
+  /// (css-grid-1, 7.2.1); the grid then lays out at the size they give.
+  static _TrackDef _indefinite(_TrackDef def) {
+    if (!_hasPercent(def)) return def;
+    const auto = _Bound(_Size.auto);
+    return _TrackDef(
+      switch (_isPercent(def.min)) {
+        true => auto,
+        false => def.min,
+      },
+      switch (_isPercent(def.max)) {
+        true => auto,
+        false => def.max,
+      },
+      fitContent: def.fitContent,
+    );
+  }
+
+  static bool _hasPercent(_TrackDef def) =>
+      _isPercent(def.min) || _isPercent(def.max);
+
+  static bool _isPercent(_Bound bound) => switch (bound.value) {
+    final value? => value.percent != 0 || (value.math?.hasPercent ?? false),
+    null => false,
+  };
 
   int _justify(_GridItem item, ComputedStyle container) =>
       _inFlow(switch (item.style.keywordOf(Prop.justifySelf)) {
@@ -1828,7 +1863,7 @@ final class GridLayouter {
     final style = engine.style(node);
     final fontSize = style.fontSize;
     final columnGap = style.lengthOf(Prop.columnGap, contentWidth);
-    final rowGap = style.lengthOf(Prop.rowGap, definiteHeight ?? 0);
+    var rowGap = style.lengthOf(Prop.rowGap, definiteHeight ?? 0);
     final columnTemplate = _templateOf(style.rawAtom(Prop.gridTemplateColumns));
     final rowTemplate = _templateOf(style.rawAtom(Prop.gridTemplateRows));
     final areas = _areasOf(style.rawAtom(Prop.gridTemplateAreas));
@@ -1865,6 +1900,7 @@ final class GridLayouter {
       _autoTrackDefs(style.rawAtom(Prop.gridAutoRows)),
       rowCount,
       shift: rowShift,
+      definite: definiteHeight != null,
     );
     _collapseEmptyFits(columnTracks, items, true);
     _collapseEmptyFits(rowTracks, items, false);
@@ -2072,6 +2108,53 @@ final class GridLayouter {
       style.keywordOf(Prop.alignContent),
       safe: style.isSafe(Prop.alignContent),
     );
+    // Rows sized as auto for want of a height to take their percentages of
+    // are sized again for the height that gave the grid, which it keeps,
+    // their percentages and the row gap's taken of it (css-grid-1, 7.2.1),
+    // as Chrome lays them out.
+    final autoRows = _autoTrackDefs(style.rawAtom(Prop.gridAutoRows));
+    final percentRows =
+        style.percentOf(Prop.rowGap) != 0 ||
+        rows.defs.any(_hasPercent) ||
+        autoRows.any(_hasPercent);
+    if (definiteHeight == null && percentRows) {
+      rowGap = style.lengthOf(Prop.rowGap, rowsUsed);
+      final resolved = _tracks(
+        rows,
+        autoRows,
+        rowTracks.length,
+        shift: rowShift,
+      );
+      _collapseEmptyFits(resolved, items, false);
+      _sizeAxis(
+        resolved,
+        rowGap,
+        rowsUsed,
+        [
+          for (final item in items)
+            _AxisItem.known(
+              item.row ?? 0,
+              item.rowSpan,
+              item.height + item.marginTop + item.metrics.marginBottom,
+              item.height + item.marginTop + item.metrics.marginBottom,
+            ),
+        ],
+        fontSize,
+        stretchAuto: _stretchesTracks(style.keywordOf(Prop.alignContent)),
+      );
+      _position(
+        resolved,
+        rowGap,
+        rowsUsed,
+        style.keywordOf(Prop.alignContent),
+        safe: style.isSafe(Prop.alignContent),
+      );
+      for (var index = 0; index < resolved.length; index++) {
+        rowTracks[index]
+          ..base = resolved[index].base
+          ..position = resolved[index].position;
+      }
+    }
 
     // Finally place every item in its area, stretching where asked. Right
     // to left, the columns run from the right edge of the content box.
@@ -2604,6 +2687,7 @@ final class GridLayouter {
         autoColumns,
         columnCount,
         shift: columnShift,
+        definite: false,
       );
       _sizeAxis(
         tracks,
