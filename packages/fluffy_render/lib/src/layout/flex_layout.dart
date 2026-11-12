@@ -634,10 +634,18 @@ final class FlexLayouter {
     if (hasMin) minimum = toBorderBox(style.lengthOf(minProp, basisBasis));
     if (contentMin) {
       // A picture's content size comes through its ratio from a height it
-      // is given, as the spec's transferred size suggestion has it.
-      final content =
+      // is given or stretched to, as the spec's transferred size suggestion
+      // has it; a box with `aspect-ratio` is no narrower than its content.
+      final transferred =
           _widthFromHeight(item, percentHeight) ??
-          engine.intrinsic.contentMinContent(item.node);
+          _widthFromStretch(item, percentHeight, containerStyle);
+      final content = switch (transferred) {
+        null => engine.intrinsic.contentMinContent(item.node),
+        final double width
+            when engine.measureReplaced(item.node, style) == null =>
+          math.max(width, engine.intrinsic.contentMinContent(item.node)),
+        final double width => width,
+      };
       final specified = switch (style.kindOf(sizeProp) == ValueKind.length) {
         true => toBorderBox(style.lengthOf(sizeProp, basisBasis)),
         false => double.infinity,
@@ -701,10 +709,8 @@ final class FlexLayouter {
     if (style.kindOf(Prop.height) != ValueKind.length) return null;
     final percent = style.percentOf(Prop.height) != 0;
     if (percent && percentHeight == null) return null;
-    final replaced = engine.measureReplaced(node, style);
-    if (replaced == null || !replaced.ratio || replaced.height <= 0) {
-      return null;
-    }
+    final ratio = _ratioOf(node, style);
+    if (ratio == null) return null;
     final borderBox = style.boxSizing == Kw.borderBox;
     var height = style.lengthOf(Prop.height, percentHeight ?? 0);
     if (borderBox) height -= metrics.extraHeight;
@@ -725,9 +731,35 @@ final class FlexLayouter {
     if (limit(Prop.minHeight) case final minimum?) {
       height = math.max(height, minimum);
     }
-    final width = math.max(0.0, height) * replaced.width / replaced.height;
-    return width + metrics.extraWidth;
+    return _widthAt(ratio, math.max(0.0, height), metrics);
   }
+
+  /// The width over height [style] gives the box [node]: a picture's own
+  /// proportions, or the `aspect-ratio` of another box, with whether that
+  /// ratio is of its border box rather than its content box. `null` when it
+  /// has none.
+  (double, bool)? _ratioOf(int node, ComputedStyle style) {
+    final replaced = engine.measureReplaced(node, style);
+    if (replaced != null) {
+      final usable =
+          replaced.ratio && replaced.width > 0 && replaced.height > 0;
+      if (!usable) return null;
+      return (replaced.width / replaced.height, false);
+    }
+    final ratio = engine.block.aspectRatio(style);
+    if (ratio == null) return null;
+    return (ratio, engine.block.ratioSizesBorderBox(style));
+  }
+
+  /// The border-box width [ratio] gives a box [contentHeight] tall inside.
+  static double _widthAt(
+    (double, bool) ratio,
+    double contentHeight,
+    BoxMetrics metrics,
+  ) => switch (ratio) {
+    (final value, true) => (contentHeight + metrics.extraHeight) * value,
+    (final value, false) => contentHeight * value + metrics.extraWidth,
+  };
 
   /// The border-box width a picture of auto height in a row of one line
   /// takes through its ratio from the height it is stretched to, the row's
@@ -743,10 +775,8 @@ final class FlexLayouter {
     if (containerStyle.keywordOf(Prop.flexWrap) != Kw.nowrap) return null;
     if (_align(item, containerStyle) != Kw.stretch) return null;
     if (item.autoCrossStart || item.autoCrossEnd) return null;
-    final replaced = engine.measureReplaced(item.node, style);
-    if (replaced == null || !replaced.ratio || replaced.height <= 0) {
-      return null;
-    }
+    final ratio = _ratioOf(item.node, style);
+    if (ratio == null) return null;
     final metrics = item.metrics;
     final stretched = BoxMetrics.clampHeight(
       style,
@@ -757,8 +787,11 @@ final class FlexLayouter {
       percentHeight,
       engine.units,
     );
-    final height = math.max(0.0, stretched - metrics.extraHeight);
-    return height * replaced.width / replaced.height + metrics.extraWidth;
+    return _widthAt(
+      ratio,
+      math.max(0.0, stretched - metrics.extraHeight),
+      metrics,
+    );
   }
 
   /// The width of an item whose lines run down, laid out with them as long
