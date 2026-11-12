@@ -147,6 +147,17 @@ final class FlexLayouter {
       ),
       false => null,
     };
+    // A column that wraps within a fixed height puts its lines side by
+    // side; their items' heights are known when each sets its own.
+    final lineLimit = switch (!isRow && wraps) {
+      true =>
+        _fixedHeight(style, Prop.height) ?? _fixedHeight(style, Prop.maxHeight),
+      false => null,
+    };
+    List<(double, double)>? columnItems = switch (lineLimit) {
+      null => null,
+      _ => [],
+    };
     for (final group in engine.anonymousItems(node)) {
       final child = group.first;
       final isText = engine.joinsAnonymousItem(child);
@@ -155,6 +166,18 @@ final class FlexLayouter {
         false => _elementIntrinsic(child, ownHeight),
       };
       count++;
+      if (columnItems != null) {
+        final main = switch (isText) {
+          true => null,
+          false => _fixedOuterHeight(child),
+        };
+        switch (main) {
+          case final value?:
+            columnItems.add((value, childMax));
+          case null:
+            columnItems = null;
+        }
+      }
       if (isRow) {
         maximum += childMax;
         minimum = switch (wraps) {
@@ -170,7 +193,93 @@ final class FlexLayouter {
       maximum += gap * (count - 1);
       if (!wraps) minimum += gap * (count - 1);
     }
+    if ((lineLimit, columnItems) case (final limit?, final heights?)) {
+      maximum = math.max(
+        maximum,
+        _columnLinesWidth(style, heights, limit),
+      );
+    }
     return (minimum, maximum);
+  }
+
+  /// The width of the lines a column flex container of [style] that wraps
+  /// within [limit] breaks its items into, each item's outer height and
+  /// max-content width given, the lines side by side with the column gap
+  /// between them, as Chrome measures them.
+  double _columnLinesWidth(
+    ComputedStyle style,
+    List<(double, double)> items,
+    double limit,
+  ) {
+    final rowGap = style.lengthOf(Prop.rowGap, 0);
+    final columnGap = style.lengthOf(Prop.columnGap, 0);
+    var total = 0.0;
+    var lines = 0;
+    var lineMain = 0.0;
+    var lineCross = 0.0;
+    var inLine = 0;
+    for (final (main, cross) in items) {
+      if (inLine > 0 && lineMain + rowGap + main > limit + 0.01) {
+        total += lineCross;
+        lines++;
+        lineMain = 0;
+        lineCross = 0;
+        inLine = 0;
+      }
+      lineMain += switch (inLine) {
+        0 => main,
+        _ => rowGap + main,
+      };
+      lineCross = math.max(lineCross, cross);
+      inLine++;
+    }
+    if (inLine > 0) {
+      total += lineCross;
+      lines++;
+    }
+    return total + columnGap * math.max(0, lines - 1);
+  }
+
+  /// The content height a fixed `height` or `max-height` ([prop]) of
+  /// [style] gives, or `null` when it has none or a percentage one.
+  double? _fixedHeight(ComputedStyle style, int prop) {
+    if (style.kindOf(prop) != ValueKind.length) return null;
+    if (style.percentOf(prop) != 0) return null;
+    final value = style.pxOf(prop);
+    return switch (style.sizesBorderBox) {
+      true => math.max(
+        0.0,
+        value - BoxMetrics(style, 0, engine.units).extraHeight,
+      ),
+      false => value,
+    };
+  }
+
+  /// The outer height of the column flex item [child] when its flex basis
+  /// or its height is a fixed length, within its fixed min-height and
+  /// max-height; `null` when it would have to be laid out to know it.
+  double? _fixedOuterHeight(int child) {
+    final style = engine.style(child);
+    final basis = switch (style.kindOf(Prop.flexBasis)) {
+      ValueKind.auto => _fixedHeight(style, Prop.height),
+      _ => _fixedHeight(style, Prop.flexBasis),
+    };
+    if (basis == null) return null;
+    var height = basis;
+    for (final prop in [Prop.minHeight, Prop.maxHeight]) {
+      if (style.kindOf(prop) != ValueKind.length) continue;
+      final limit = _fixedHeight(style, prop);
+      if (limit == null) return null;
+      height = switch (prop == Prop.minHeight) {
+        true => math.max(height, limit),
+        false => math.min(height, limit),
+      };
+    }
+    final metrics = BoxMetrics(style, 0, engine.units);
+    return height +
+        metrics.extraHeight +
+        metrics.marginTop +
+        metrics.marginBottom;
   }
 
   (double, double) _elementIntrinsic(int child, double? rowHeight) {
