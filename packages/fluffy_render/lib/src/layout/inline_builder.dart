@@ -1470,12 +1470,17 @@ final class InlineBuilder {
     return DocumentArena.noNode;
   }
 
-  /// An inline box set as a box of its own takes only its line height in
-  /// the line: its vertical margins do nothing, as for any inline box.
-  void _keepToLineHeight(int node) {
+  /// An inline box set as a box of its own, raised or aligned, takes only
+  /// its line height box in the line, as any inline box does: its vertical
+  /// margins do nothing, and its padding and border are drawn around its
+  /// text without making the line taller. Margins that take them back out
+  /// leave the line inside it as its height on the line, the box standing
+  /// where its text puts it.
+  void _keepToLineHeight(int node, ComputedStyle style) {
     final store = engine.store;
-    store.marginTop[node] = 0;
-    store.marginBottom[node] = 0;
+    final metrics = BoxMetrics(style, width, engine.units);
+    store.marginTop[node] = -(metrics.borderTop + metrics.paddingTop);
+    store.marginBottom[node] = -(metrics.borderBottom + metrics.paddingBottom);
   }
 
   double? _baselineShift(int node, ComputedStyle style) =>
@@ -1530,7 +1535,7 @@ final class InlineBuilder {
               style,
             ),
           );
-          if (inlineBox) _keepToLineHeight(node);
+          if (style.display == Kw.inline) _keepToLineHeight(node, style);
           _sizeByStyle[engine.arena.styleId[node]] = (
             engine.width(node),
             engine.height(node),
