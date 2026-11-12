@@ -279,6 +279,10 @@ final class GridTracks {
     required this.rows,
     required this.columnNames,
     required this.rowNames,
+    this.columnPositions = const [],
+    this.rowPositions = const [],
+    this.explicitColumns = 0,
+    this.explicitRows = 0,
   });
 
   final List<double> columns;
@@ -288,6 +292,16 @@ final class GridTracks {
   /// or fewer when the lines past the template have none.
   final List<List<String>> columnNames;
   final List<List<String>> rowNames;
+
+  /// Where each track starts from the start of the content box, along the
+  /// way the axis reads, content distribution included.
+  final List<double> columnPositions;
+  final List<double> rowPositions;
+
+  /// How many tracks the template gives, which negative line numbers
+  /// count back from.
+  final int explicitColumns;
+  final int explicitRows;
 }
 
 /// Per-node layout state that lives beside the arena's geometry lanes.

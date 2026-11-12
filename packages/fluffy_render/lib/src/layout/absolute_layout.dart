@@ -213,12 +213,17 @@ final class AbsoluteLayouter {
             containerMetrics.borderTop -
             containerMetrics.borderBottom,
     };
-    final frame = (
+    final paddingFrame = (
       x: containerX + paddingLeft,
       y: containerY + paddingTop,
       width: blockWidth,
       height: blockHeight,
     );
+    // A grid container holds the box in the grid area its lines give.
+    final frame = switch (isViewport || turnedRoot) {
+      true => paddingFrame,
+      false => _gridArea(container, containerStyle, style, paddingFrame),
+    };
     if (AnchorPositioning.isAnchored(style)) {
       _layoutAnchored(node, container, root, style, frame);
       return;
@@ -234,19 +239,104 @@ final class AbsoluteLayouter {
       return style.lengthOf(prop, basis);
     }
 
-    final metrics = BoxMetrics(style, blockWidth, engine.units);
+    final metrics = BoxMetrics(style, frame.width, engine.units);
     _position(
       node,
       style,
       metrics,
       frame,
-      left: edge(Prop.left, blockWidth),
-      right: edge(Prop.right, blockWidth),
-      top: edge(Prop.top, blockHeight),
-      bottom: edge(Prop.bottom, blockHeight),
+      left: edge(Prop.left, frame.width),
+      right: edge(Prop.right, frame.width),
+      top: edge(Prop.top, frame.height),
+      bottom: edge(Prop.bottom, frame.height),
       blockReadsRight: containerStyle.keywordOf(Prop.direction) == Kw.rtl,
+      container: container,
     );
     _finish(node, style, metrics);
+  }
+
+  /// The part of [frame], the padding box of the grid container
+  /// [container], that the grid area of the out-of-flow box of [style]
+  /// covers: from the lines it names, an auto line at the padding edge, as
+  /// Chrome places it; [frame] itself when [container] is no grid.
+  PlacementFrame _gridArea(
+    int container,
+    ComputedStyle containerStyle,
+    ComputedStyle style,
+    PlacementFrame frame,
+  ) {
+    final display = containerStyle.display;
+    if (display != Kw.grid && display != Kw.inlineGrid) return frame;
+    final tracks = engine.store.gridTracks[container];
+    final columns = engine.grid.outOfFlowLines(
+      container,
+      style,
+      isColumn: true,
+    );
+    final rows = engine.grid.outOfFlowLines(container, style, isColumn: false);
+    if (tracks == null || columns == null || rows == null) return frame;
+    final box = BoxMetrics(
+      containerStyle,
+      engine.width(container),
+      engine.units,
+    );
+    // Where a line stands from the start of the content box.
+    double? at(List<double> starts, List<double> sizes, int? line, bool start) {
+      if (line == null || starts.isEmpty || sizes.length < starts.length) {
+        return null;
+      }
+      final count = starts.length;
+      if (start && line < count) return starts[line];
+      if (line == 0) return starts.first;
+      return starts[line - 1] + sizes[line - 1];
+    }
+
+    final (columnFrom, columnTo) = columns;
+    final (rowFrom, rowTo) = rows;
+    final from = at(tracks.columnPositions, tracks.columns, columnFrom, true);
+    final to = at(tracks.columnPositions, tracks.columns, columnTo, false);
+    final top = at(tracks.rowPositions, tracks.rows, rowFrom, true);
+    final bottom = at(tracks.rowPositions, tracks.rows, rowTo, false);
+    final contentLeft = frame.x + box.paddingLeft;
+    final contentRight = frame.x + frame.width - box.paddingRight;
+    final contentTop = frame.y + box.paddingTop;
+    final rightToLeft = containerStyle.keywordOf(Prop.direction) == Kw.rtl;
+    final (left, right) = switch (rightToLeft) {
+      true => (
+        switch (to) {
+          final end? => contentRight - end,
+          null => frame.x,
+        },
+        switch (from) {
+          final start? => contentRight - start,
+          null => frame.x + frame.width,
+        },
+      ),
+      false => (
+        switch (from) {
+          final start? => contentLeft + start,
+          null => frame.x,
+        },
+        switch (to) {
+          final end? => contentLeft + end,
+          null => frame.x + frame.width,
+        },
+      ),
+    };
+    final y0 = switch (top) {
+      final start? => contentTop + start,
+      null => frame.y,
+    };
+    final y1 = switch (bottom) {
+      final end? => contentTop + end,
+      null => frame.y + frame.height,
+    };
+    return (
+      x: left,
+      y: y0,
+      width: math.max(0.0, right - left),
+      height: math.max(0.0, y1 - y0),
+    );
   }
 
   /// Places [node] against its anchor: in the first of the positions it
@@ -423,6 +513,7 @@ final class AbsoluteLayouter {
     AreaAlignment? alignY,
     bool inArea = false,
     bool blockReadsRight = false,
+    int container = DocumentArena.noNode,
   }) {
     final arena = engine.arena;
     final store = engine.store;
@@ -550,15 +641,34 @@ final class AbsoluteLayouter {
       false => engine.style(parent),
     };
     final fromRight = parentStyle?.keywordOf(Prop.direction) == Kw.rtl;
+    final outerWidth = boxWidth + marginLeft + metrics.marginRight;
+    final outerHeight = boxHeight + marginTop + metrics.marginBottom;
     final flexStatic = switch (parentStyle) {
-      final style? => _flexStatic(
-        parent,
-        style,
-        engine.style(node),
-        boxWidth + marginLeft + metrics.marginRight,
-        boxHeight + marginTop + metrics.marginBottom,
-        fromRight: fromRight,
-      ),
+      final style? =>
+        _flexStatic(
+              parent,
+              style,
+              engine.style(node),
+              outerWidth,
+              outerHeight,
+              fromRight: fromRight,
+            ) ??
+            _gridStatic(
+              parent,
+              style,
+              engine.style(node),
+              outerWidth,
+              outerHeight,
+              switch (parent == container) {
+                true => (
+                  x: frame.x - parentX,
+                  y: frame.y - parentY,
+                  width: frame.width,
+                  height: frame.height,
+                ),
+                false => null,
+              },
+            ),
       null => null,
     };
     if (flexStatic case (final flexX, final flexY)) {
@@ -860,10 +970,16 @@ final class AbsoluteLayouter {
       Kw.auto || Kw.normal => parentStyle.keywordOf(Prop.alignItems),
       _ => ownAlign,
     };
-    final crossShare = switch (align) {
+    final alongCross = switch (align) {
       Kw.center => 0.5,
       Kw.flexEnd || Kw.end || Kw.selfEnd => 1.0,
       _ => 0.0,
+    };
+    // A container that wraps in reverse starts its cross axis at the end.
+    final crossShare = switch (parentStyle.keywordOf(Prop.flexWrap) ==
+        Kw.wrapReverse) {
+      true => 1 - alongCross,
+      false => alongCross,
     };
     final width = engine.width(parent);
     final box = BoxMetrics(parentStyle, width, engine.units);
@@ -882,6 +998,67 @@ final class AbsoluteLayouter {
     return (
       left + (contentWidth - outerWidth) * shareX,
       top + (contentHeight - outerHeight) * shareY,
+    );
+  }
+
+  /// Where the out-of-flow box of [style] whose insets leave it where the
+  /// grid container [parent] would put it stands, from the parent's border
+  /// box, its outer size [outerWidth] by [outerHeight]: in its grid area
+  /// [area] when the grid holds it, else in the grid's content box,
+  /// aligned by justify-self and align-self (or the grid's items), normal
+  /// and stretch as start; `null` when [parent] is no grid container.
+  (double, double)? _gridStatic(
+    int parent,
+    ComputedStyle parentStyle,
+    ComputedStyle style,
+    double outerWidth,
+    double outerHeight,
+    PlacementFrame? area,
+  ) {
+    final display = parentStyle.display;
+    if (display != Kw.grid && display != Kw.inlineGrid) return null;
+    final rightToLeft = parentStyle.keywordOf(Prop.direction) == Kw.rtl;
+    final rect = switch (area) {
+      final held? => held,
+      null => () {
+        final width = engine.width(parent);
+        final box = BoxMetrics(parentStyle, width, engine.units);
+        return (
+          x: box.borderLeft + box.paddingLeft,
+          y: box.borderTop + box.paddingTop,
+          width: width - box.extraWidth,
+          height: engine.height(parent) - box.extraHeight,
+        );
+      }(),
+    };
+    final justify = switch (style.keywordOf(Prop.justifySelf)) {
+      Kw.auto => parentStyle.keywordOf(Prop.justifyItems),
+      final own => own,
+    };
+    final align = switch (style.keywordOf(Prop.alignSelf)) {
+      Kw.auto => parentStyle.keywordOf(Prop.alignItems),
+      final own => own,
+    };
+    // How far along its axis the box goes, read from the start.
+    final across = switch (justify) {
+      Kw.center => 0.5,
+      Kw.end || Kw.flexEnd || Kw.selfEnd => 1.0,
+      _ => 0.0,
+    };
+    final shareX = switch ((justify, rightToLeft)) {
+      (Kw.left, _) => 0.0,
+      (Kw.right, _) => 1.0,
+      (_, true) => 1 - across,
+      _ => across,
+    };
+    final shareY = switch (align) {
+      Kw.center => 0.5,
+      Kw.end || Kw.flexEnd || Kw.selfEnd => 1.0,
+      _ => 0.0,
+    };
+    return (
+      rect.x + (rect.width - outerWidth) * shareX,
+      rect.y + (rect.height - outerHeight) * shareY,
     );
   }
 

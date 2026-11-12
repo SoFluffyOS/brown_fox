@@ -688,6 +688,119 @@ final class GridLayouter {
     return 0;
   }
 
+  /// The lines an out-of-flow box of [style] whose containing block is the
+  /// grid container [grid] stands between on one axis, as 0-based line
+  /// indices: `null` for an auto line, or one past the grid, which stands
+  /// at the padding edge; `null` altogether before the grid is laid out.
+  (int?, int?)? outOfFlowLines(
+    int grid,
+    ComputedStyle style, {
+    required bool isColumn,
+  }) {
+    final tracks = engine.store.gridTracks[grid];
+    if (tracks == null) return null;
+    final areas = _areasOf(
+      engine.style(grid).rawAtom(Prop.gridTemplateAreas),
+    );
+    final (names, explicit, count) = switch (isColumn) {
+      true => (
+        tracks.columnNames,
+        tracks.explicitColumns,
+        tracks.columnPositions.length,
+      ),
+      false => (
+        tracks.rowNames,
+        tracks.explicitRows,
+        tracks.rowPositions.length,
+      ),
+    };
+    final (startProp, endProp) = switch (isColumn) {
+      true => (Prop.gridColumnStart, Prop.gridColumnEnd),
+      false => (Prop.gridRowStart, Prop.gridRowEnd),
+    };
+    final start = _lineOf(style.rawAtom(startProp));
+    final end = _lineOf(style.rawAtom(endProp));
+    var from = _lineIndex(start, true, isColumn, areas, names, explicit);
+    var to = _lineIndex(end, false, isColumn, areas, names, explicit);
+    // A span counts from the line across from it.
+    if (from == null && to != null && start.kind == 2) from = to - start.number;
+    if (to == null && from != null && end.kind == 2) to = from + end.number;
+    if (from != null && to != null) {
+      if (to < from) (from, to) = (to, from);
+      if (to == from) to = from + 1;
+    }
+    bool outside(int? line) => line != null && (line < 0 || line > count);
+    if (outside(from)) from = null;
+    if (outside(to)) to = null;
+    return (from, to);
+  }
+
+  /// The 0-based index of the grid line [line] names, or `null` for an auto
+  /// line, a span or a name no line has.
+  int? _lineIndex(
+    _Line line,
+    bool isStart,
+    bool isColumn,
+    _Areas? areas,
+    List<List<String>> names,
+    int explicitCount,
+  ) {
+    switch (line.kind) {
+      case 1:
+        final number = line.number;
+        if (number > 0) return number - 1;
+        if (number < 0) return explicitCount + number + 1;
+        return null;
+      case 3:
+        final name = line.name;
+        if (areas != null) {
+          final rect = areas.rects[name];
+          if (rect != null) {
+            final (r0, c0, r1, c1) = rect;
+            return switch ((isColumn, isStart)) {
+              (true, true) => c0 - 1,
+              (true, false) => c1 - 1,
+              (false, true) => r0 - 1,
+              (false, false) => r1 - 1,
+            };
+          }
+          for (final suffix in const ['-start', '-end']) {
+            if (!name.endsWith(suffix)) continue;
+            final base = name.substring(0, name.length - suffix.length);
+            final rect = areas.rects[base];
+            if (rect == null) continue;
+            final (r0, c0, r1, c1) = rect;
+            final atStart = suffix == '-start';
+            return switch ((isColumn, atStart)) {
+              (true, true) => c0 - 1,
+              (true, false) => c1 - 1,
+              (false, true) => r0 - 1,
+              (false, false) => r1 - 1,
+            };
+          }
+        }
+        // A bare name first matches the edge of the area it names: the
+        // first line called `name-start`, or `name-end` for an end line.
+        if (line.number == 0) {
+          final edge = switch (isStart) {
+            true => '$name-start',
+            false => '$name-end',
+          };
+          for (var index = 0; index < names.length; index++) {
+            if (names[index].contains(edge)) return index;
+          }
+        }
+        var seen = 0;
+        for (var index = 0; index < names.length; index++) {
+          if (!names[index].contains(name)) continue;
+          seen++;
+          if (seen == math.max(1, line.number)) return index;
+        }
+        return null;
+    }
+    return null;
+  }
+
   // ───────────── placement ─────────────
 
   /// Resolves one axis of [item]: a definite 0-based start (or `null`) and a
@@ -700,62 +813,8 @@ final class GridLayouter {
     List<List<String>> names,
     int explicitCount,
   ) {
-    int? lineIndex(_Line line, bool isStart) {
-      switch (line.kind) {
-        case 1:
-          final number = line.number;
-          if (number > 0) return number - 1;
-          if (number < 0) return explicitCount + number + 1;
-          return null;
-        case 3:
-          final name = line.name;
-          if (areas != null) {
-            final rect = areas.rects[name];
-            if (rect != null) {
-              final (r0, c0, r1, c1) = rect;
-              return switch ((isColumn, isStart)) {
-                (true, true) => c0 - 1,
-                (true, false) => c1 - 1,
-                (false, true) => r0 - 1,
-                (false, false) => r1 - 1,
-              };
-            }
-            for (final suffix in const ['-start', '-end']) {
-              if (!name.endsWith(suffix)) continue;
-              final base = name.substring(0, name.length - suffix.length);
-              final rect = areas.rects[base];
-              if (rect == null) continue;
-              final (r0, c0, r1, c1) = rect;
-              final atStart = suffix == '-start';
-              return switch ((isColumn, atStart)) {
-                (true, true) => c0 - 1,
-                (true, false) => c1 - 1,
-                (false, true) => r0 - 1,
-                (false, false) => r1 - 1,
-              };
-            }
-          }
-          // A bare name first matches the edge of the area it names: the
-          // first line called `name-start`, or `name-end` for an end line.
-          if (line.number == 0) {
-            final edge = switch (isStart) {
-              true => '$name-start',
-              false => '$name-end',
-            };
-            for (var index = 0; index < names.length; index++) {
-              if (names[index].contains(edge)) return index;
-            }
-          }
-          var seen = 0;
-          for (var index = 0; index < names.length; index++) {
-            if (!names[index].contains(name)) continue;
-            seen++;
-            if (seen == math.max(1, line.number)) return index;
-          }
-          return null;
-      }
-      return null;
-    }
+    int? lineIndex(_Line line, bool isStart) =>
+        _lineIndex(line, isStart, isColumn, areas, names, explicitCount);
 
     final startIndex = lineIndex(start, true);
     final endIndex = lineIndex(end, false);
@@ -1926,6 +1985,10 @@ final class GridLayouter {
       ],
       columnNames: columns.names,
       rowNames: rows.names,
+      columnPositions: [for (final track in columnTracks) track.position],
+      rowPositions: [for (final track in rowTracks) track.position],
+      explicitColumns: explicitColumns,
+      explicitRows: explicitRows,
     );
     _recordBaseline(node, items, metrics);
     return definiteHeight ?? rowsUsed;
