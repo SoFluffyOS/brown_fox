@@ -832,9 +832,9 @@ final class HtmlPainter {
   }
 
   /// Draws under the table cell [cell], whose border box is [cellBox] and
-  /// whose row stands at [rowX], [rowY], the backgrounds of its row group
-  /// and then of its row, each placed in its own box and cut to the cell,
-  /// as Chrome paints them.
+  /// whose row stands at [rowX], [rowY], the backgrounds of its table's
+  /// column groups and columns, of its row group and then of its row, each
+  /// placed in its own box and cut to the cell, as Chrome paints them.
   void _paintRowParts(
     ui.Canvas canvas,
     int cell,
@@ -843,9 +843,43 @@ final class HtmlPainter {
     double rowY,
   ) {
     final engine = _engine;
-    final row = engine.arena.parentIdx[cell];
-    if (row < 0 || engine.style(row).display != Kw.tableRow) return;
     final store = engine.store;
+    final parent = engine.arena.parentIdx[cell];
+    if (parent < 0) return;
+    final inRow = engine.style(parent).display == Kw.tableRow;
+    if (store.tableColumns.isNotEmpty) {
+      // The table, past the row and its group, which hold their boxes
+      // from the table's corner.
+      var table = parent;
+      var tableX = rowX;
+      var tableY = rowY;
+      if (inRow) {
+        tableX = rowX - engine.x(parent) - store.offsetX[parent];
+        tableY = rowY - engine.y(parent) - store.offsetY[parent];
+        table = engine.arena.parentIdx[parent];
+        if (table >= 0 && _isRowGroup(table)) {
+          table = engine.arena.parentIdx[table];
+        }
+      }
+      final columns = switch (table < 0) {
+        true => null,
+        false => store.tableColumns[table],
+      };
+      if (columns != null) {
+        for (var at = 0; at + 5 < columns.length; at += 6) {
+          final box = ui.Rect.fromLTWH(
+            tableX + columns[at + 2],
+            tableY + columns[at + 3],
+            columns[at + 4],
+            columns[at + 5],
+          );
+          if (!box.overlaps(cellBox)) continue;
+          _paintPartBackground(canvas, columns[at].toInt(), box, cellBox);
+        }
+      }
+    }
+    if (!inRow) return;
+    final row = parent;
     final group = engine.arena.parentIdx[row];
     if (group >= 0 && _isRowGroup(group)) {
       final groupX = rowX - engine.x(row) - store.offsetX[row];

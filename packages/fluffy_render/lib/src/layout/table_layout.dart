@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
@@ -1068,6 +1069,17 @@ final class TableLayouter {
       definiteHeight,
       down: down,
     );
+    if (rows.isNotEmpty) {
+      _keepColumnBoxes(
+        node,
+        widths,
+        spacing,
+        contentWidth,
+        metrics.contentLeft,
+        contentTop + down,
+        cursor - 2 * down,
+      );
+    }
     for (final other in others) {
       engine.block.layout(other, contentWidth, bfcRoot: true);
       engine.setPosition(other, metrics.contentLeft, contentTop + cursor);
@@ -1075,6 +1087,82 @@ final class TableLayouter {
     }
     if (rows.isEmpty) cursor -= down;
     return math.max(0.0, cursor);
+  }
+
+  /// Keeps the boxes of the `colgroup` and `col` elements of [table], whose
+  /// columns are [widths] wide and [spacing] apart in a content box
+  /// [contentWidth] wide from [left], from the first row's [top] down
+  /// [height]: for their cells to paint their backgrounds in.
+  void _keepColumnBoxes(
+    int table,
+    List<double> widths,
+    double spacing,
+    double contentWidth,
+    double left,
+    double top,
+    double height,
+  ) {
+    final boxes = _columnBoxes(table);
+    if (boxes.isEmpty || widths.isEmpty) return;
+    final fromRight = engine.style(table).keywordOf(Prop.direction) == Kw.rtl;
+    final starts = <double>[];
+    var at = spacing;
+    for (final width in widths) {
+      starts.add(at);
+      at += width + spacing;
+    }
+    // The left and right of the columns from [first], [span] of them.
+    (double, double) across(int first, int span) {
+      final last = math.min(widths.length, first + span) - 1;
+      final from = starts[first];
+      final to = starts[last] + widths[last];
+      return switch (fromRight) {
+        true => (left + contentWidth - to, left + contentWidth - from),
+        false => (left + from, left + to),
+      };
+    }
+
+    // A col that spans columns, split into one for each, is one box again.
+    final merged = <CollapseColumn>[];
+    for (final box in boxes) {
+      final last = merged.lastOrNull;
+      final joins =
+          last != null &&
+          !box.group &&
+          !last.group &&
+          last.node == box.node &&
+          last.column + last.span == box.column;
+      if (!joins) {
+        merged.add(box);
+        continue;
+      }
+      merged[merged.length - 1] = CollapseColumn(
+        box.node,
+        last.column,
+        last.span + box.span,
+        group: false,
+      );
+    }
+    final out = <double>[];
+    for (final group in [true, false]) {
+      for (final box in merged) {
+        if (box.group != group || box.column >= widths.length) continue;
+        final (boxLeft, boxRight) = across(box.column, math.max(1, box.span));
+        out.addAll([
+          box.node.toDouble(),
+          switch (group) {
+            true => 1,
+            false => 0,
+          },
+          boxLeft,
+          top,
+          boxRight - boxLeft,
+          math.max(0.0, height),
+        ]);
+      }
+    }
+    if (out.isEmpty) return;
+    engine.store.tableColumns[table] = Float64List.fromList(out);
   }
 
   double _outerHeight(int node) =>

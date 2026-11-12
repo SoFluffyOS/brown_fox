@@ -203,6 +203,7 @@ final class BlockLayouter {
     engine.blocksLaidOut++;
     if (store.fragments.isNotEmpty) store.fragments.remove(node);
     if (store.columnRules.isNotEmpty) store.columnRules.remove(node);
+    if (store.tableColumns.isNotEmpty) store.tableColumns.remove(node);
     final percentBefore = engine.percentReads;
     final savedFloats = engine.floats;
     final savedFloatX = engine.floatX;

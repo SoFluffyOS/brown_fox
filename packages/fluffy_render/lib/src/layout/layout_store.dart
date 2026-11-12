@@ -445,6 +445,12 @@ final class LayoutStore {
   /// A box laid out again loses them.
   final Map<int, Float64List> columnRules = {};
 
+  /// The boxes of the `colgroup` and `col` elements of a table, by node:
+  /// the element, 1 for a `colgroup`, then the left, top, width and height
+  /// of its box from the table's border box, six numbers each, groups
+  /// first. A box laid out again loses them.
+  final Map<int, Float64List> tableColumns = {};
+
   /// How far the content of a box reaches, relative to its border box and
   /// whether it clips or not: the extent a scroll container can scroll over.
   late Float32List contentRight;
