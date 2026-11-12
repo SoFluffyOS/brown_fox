@@ -58,7 +58,13 @@ final class RunMetrics {
   static double justUnder(double width) {
     if (width <= 0 || !width.isFinite) return width;
     _bits.setFloat64(0, width);
-    _bits.setInt64(0, _bits.getInt64(0) - 1);
+    // The 64-bit pattern less one, in two 32-bit halves: dart2js has no
+    // 64-bit integer accessors.
+    final low = _bits.getUint32(4);
+    if (low == 0) {
+      _bits.setUint32(0, _bits.getUint32(0) - 1);
+    }
+    _bits.setUint32(4, (low - 1) & 0xFFFFFFFF);
     return _bits.getFloat64(0);
   }
 
