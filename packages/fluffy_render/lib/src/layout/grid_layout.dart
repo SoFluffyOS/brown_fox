@@ -263,6 +263,10 @@ final class _Track {
   bool growsFreely = false;
   double fr = 0;
   double position = 0;
+
+  /// The space `justify-content` or `align-content` puts between this
+  /// track and the next, which an item spanning both covers.
+  double after = 0;
   bool collapsed = false;
   bool fit = false;
   bool used = false;
@@ -1528,10 +1532,14 @@ final class GridLayouter {
     var cursor = offset;
     for (final track in tracks) {
       if (track.collapsed) {
-        track.position = cursor;
+        track
+          ..position = cursor
+          ..after = 0;
         continue;
       }
-      track.position = cursor;
+      track
+        ..position = cursor
+        ..after = spacing;
       cursor += track.base + gap + spacing;
     }
     return used;
@@ -1814,12 +1822,17 @@ final class GridLayouter {
     }
   }
 
+  /// The size of the area [span] tracks from [start] make, with the gaps
+  /// between them and the space content distribution put there.
   double _span(List<_Track> tracks, int start, int span, double gap) {
     var total = 0.0;
     var counted = 0;
+    var between = 0.0;
     for (var index = start; index < start + span; index++) {
-      if (tracks[index].collapsed) continue;
-      total += tracks[index].base;
+      final track = tracks[index];
+      if (track.collapsed) continue;
+      total += between + track.base;
+      between = track.after;
       counted++;
     }
     return total + gap * math.max(0, counted - 1);
@@ -2152,7 +2165,8 @@ final class GridLayouter {
       for (var index = 0; index < resolved.length; index++) {
         rowTracks[index]
           ..base = resolved[index].base
-          ..position = resolved[index].position;
+          ..position = resolved[index].position
+          ..after = resolved[index].after;
       }
     }
 
