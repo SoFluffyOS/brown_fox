@@ -113,6 +113,7 @@ final class DeclarationParser {
     if (PropertyGrammar.checkedOnly.contains(property)) return true;
     if (_logical.containsKey(property)) return true;
     if (property == 'white-space' || property == 'text-wrap') return true;
+    if (property == _whiteSpaceCollapse) return true;
     if (property == 'word-wrap') return true;
     if (property == '-webkit-column-break-inside') return true;
     if (_positionAxes.containsKey(property)) return true;
@@ -185,6 +186,7 @@ final class DeclarationParser {
       if (marked == null) return null;
       return [(prop: prop, value: _rawValue(marked))];
     }
+    if (property == _whiteSpaceCollapse) return _collapse(value);
     final checked = switch (PropertyGrammar.covers(written)) {
       true => written,
       false => property,
@@ -354,6 +356,24 @@ final class DeclarationParser {
     ];
   }
 
+  static const String _whiteSpaceCollapse = 'white-space-collapse';
+
+  /// `white-space-collapse`: how spaces and breaks collapse, written to
+  /// `white-space` as the keyword that collapses so and wraps; whether lines
+  /// wrap stays with `text-wrap-mode`, which `ComputedStyle.whiteSpace`
+  /// weighs against it.
+  List<LonghandValue>? _collapse(String value) {
+    final keyword = switch (value.toLowerCase()) {
+      'collapse' => Kw.normal,
+      'preserve' => Kw.preWrap,
+      'preserve-breaks' => Kw.preLine,
+      'break-spaces' => Kw.breakSpaces,
+      _ => null,
+    };
+    if (keyword == null) return null;
+    return [(prop: Prop.whiteSpace, value: CssValue.keyword(keyword))];
+  }
+
   List<LonghandValue>? _global(String property, String keyword) {
     final value = switch (keyword) {
       'inherit' => CssValue.inherit,
@@ -367,6 +387,9 @@ final class DeclarationParser {
         (prop: Prop.whiteSpace, value: value),
         (prop: Prop.textWrapMode, value: value),
       ];
+    }
+    if (property == _whiteSpaceCollapse) {
+      return [(prop: Prop.whiteSpace, value: value)];
     }
     if (property == 'text-indent') {
       return [
