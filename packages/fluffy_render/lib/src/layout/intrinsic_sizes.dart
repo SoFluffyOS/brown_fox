@@ -513,8 +513,25 @@ final class IntrinsicSizer {
       store.contentMin[node] = minimum;
       store.contentMinStamp[node] = engine.pass + 1;
       store.contentMinCleanEpoch[node] = store.epoch;
+      // A width of min-content or max-content is that width of the content
+      // whatever room there is, so it is all the box contributes either way.
+      if (style.kindOf(Prop.width) == ValueKind.keyword) {
+        (minimum, maximum) = switch (style.keywordOf(Prop.width)) {
+          Kw.minContent => (minimum, minimum),
+          Kw.maxContent => (maximum, maximum),
+          _ => (minimum, maximum),
+        };
+      }
     }
-    (minimum, maximum) = _clamp(style, minimum, maximum, extra, borderBox);
+    (minimum, maximum) = _clamp(
+      node,
+      style,
+      minimum,
+      maximum,
+      extra,
+      borderBox,
+      sizesByContent: replaced == null,
+    );
     store.minContent[node] = math.max(minimum, extra);
     store.maxContent[node] = math.max(maximum, extra);
   }
@@ -601,30 +618,47 @@ final class IntrinsicSizer {
     };
   }
 
+  /// [minimum] and [maximum] kept within the min-width and max-width of
+  /// [style]: lengths that need no containing block, and, for a box sized
+  /// by its content ([sizesByContent]), min-content and max-content, which
+  /// stand for those widths of the content and the padding and border
+  /// around it, whatever the box-sizing, as the box's own layout has them.
   (double, double) _clamp(
+    int node,
     ComputedStyle style,
     double minimum,
     double maximum,
     double extra,
-    bool borderBox,
-  ) {
+    bool borderBox, {
+    required bool sizesByContent,
+  }) {
     var low = minimum;
     var high = maximum;
-    if (style.kindOf(Prop.maxWidth) == ValueKind.length &&
-        style.percentOf(Prop.maxWidth) == 0) {
-      final limit = switch (borderBox) {
-        true => style.pxOf(Prop.maxWidth),
-        false => style.pxOf(Prop.maxWidth) + extra,
+    (double, double)? content;
+    double? limitOf(int prop) {
+      final kind = style.kindOf(prop);
+      if (kind == ValueKind.length) {
+        if (style.percentOf(prop) != 0) return null;
+        return switch (borderBox) {
+          true => style.pxOf(prop),
+          false => style.pxOf(prop) + extra,
+        };
+      }
+      if (!sizesByContent || kind != ValueKind.keyword) return null;
+      final keyword = style.keywordOf(prop);
+      if (keyword != Kw.minContent && keyword != Kw.maxContent) return null;
+      final (least, most) = content ??= _content(node, style);
+      return switch (keyword) {
+        Kw.minContent => least + extra,
+        _ => most + extra,
       };
+    }
+
+    if (limitOf(Prop.maxWidth) case final limit?) {
       low = math.min(low, limit);
       high = math.min(high, limit);
     }
-    if (style.kindOf(Prop.minWidth) == ValueKind.length &&
-        style.percentOf(Prop.minWidth) == 0) {
-      final limit = switch (borderBox) {
-        true => style.pxOf(Prop.minWidth),
-        false => style.pxOf(Prop.minWidth) + extra,
-      };
+    if (limitOf(Prop.minWidth) case final limit?) {
       low = math.max(low, limit);
       high = math.max(high, limit);
     }
