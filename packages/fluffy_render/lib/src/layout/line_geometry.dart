@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/edge_line_ends.dart';
+import 'package:fluffy_render/src/layout/last_line_align.dart';
 import 'package:fluffy_render/src/layout/line_plan.dart';
 import 'package:fluffy_render/src/layout/line_start_spacing.dart';
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
@@ -307,11 +308,17 @@ final class LineGeometry {
     final edgeEnds = script.edgeEnds;
     final spaced = LineStartSpacing.mayDiffer(script);
     final columns = script.columnPlan;
+    // Lines beside floats stand in the room the floats leave them.
+    final lastSide = switch (plan) {
+      null => LastLineAlign.sideOf(script.blockStyle),
+      _ => null,
+    };
     if (plan == null &&
         rtlBreaks.isEmpty &&
         edgeEnds.isEmpty &&
         !spaced &&
-        columns == null) {
+        columns == null &&
+        lastSide == null) {
       return geometry;
     }
     final perLine = switch (plan) {
@@ -339,6 +346,9 @@ final class LineGeometry {
       EdgeLineEnds.shift(script, paragraph, perLine);
     }
     if (spaced) LineStartSpacing.shift(script, paragraph, perLine);
+    if (lastSide != null) {
+      LastLineAlign.shift(script, paragraph, perLine, lastSide);
+    }
     if (columns != null) {
       final shared = math.min(columns.length, perLine.length);
       for (var index = 0; index < shared; index++) {

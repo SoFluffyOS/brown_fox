@@ -15,6 +15,7 @@ import 'package:fluffy_render/src/layout/glued_lines.dart';
 import 'package:fluffy_render/src/layout/inline_builder.dart';
 import 'package:fluffy_render/src/layout/intrinsic_sizes.dart';
 import 'package:fluffy_render/src/layout/laid_paragraph.dart';
+import 'package:fluffy_render/src/layout/last_line_align.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
 import 'package:fluffy_render/src/layout/line_geometry.dart';
@@ -530,7 +531,9 @@ final class InlineLayouter {
   /// nothing on them moves when only the width does.
   static bool _alignsAtStart(ComputedStyle style) {
     final align = style.textAlign;
-    return align == Kw.start || align == Kw.left;
+    final last = LastLineAlign.sideOf(style);
+    return (align == Kw.start || align == Kw.left) &&
+        (last == null || last == Kw.left);
   }
 
   /// Whether [node] and what it holds are as the run laid them out: no

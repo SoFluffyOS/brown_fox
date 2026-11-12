@@ -613,7 +613,12 @@ abstract final class Prop {
   static const int columnRuleStyle = 277;
   static const int columnRuleColor = 278;
 
-  static const int count = 279;
+  /// How the last line of a paragraph and each line a forced break ends
+  /// are aligned: `auto` (as `text-align`, `justify` taken as `start`),
+  /// `start`, `end`, `left`, `right`, `center` or `justify`.
+  static const int textAlignLast = 279;
+
+  static const int count = 280;
 }
 
 abstract final class PropertyTable {
@@ -3143,6 +3148,22 @@ abstract final class PropertyTable {
       affectsLayout: false,
       initial: CssValue.currentColor,
       keywords: null,
+    ),
+    PropertyInfo(
+      'text-align-last',
+      Grammar.keyword,
+      inherited: true,
+      affectsLayout: true,
+      initial: CssValue.keyword(Kw.auto),
+      keywords: {
+        Kw.auto,
+        Kw.start,
+        Kw.end,
+        Kw.left,
+        Kw.right,
+        Kw.center,
+        Kw.justify,
+      },
     ),
   ];
 

@@ -1737,6 +1737,11 @@ final class ParagraphScript {
     }
     // Where alignment puts the lines moves the boxes on them.
     final aligned = blockStyle.textAlign == other.blockStyle.textAlign;
+    // Last lines another text-align-last puts elsewhere move all they hold.
+    if (blockStyle.keywordOf(Prop.textAlignLast) !=
+        other.blockStyle.keywordOf(Prop.textAlignLast)) {
+      return false;
+    }
     if (hasBoxes && !aligned) return false;
     for (var index = 0; index < _ops.length; index++) {
       if (_shapeOp(_ops[index]) != _shapeOp(other._ops[index])) return false;
