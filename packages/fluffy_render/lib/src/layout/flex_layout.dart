@@ -1151,7 +1151,11 @@ final class FlexLayouter {
     final style = item.style;
     final alignment = item.align;
     if (isRow) {
+      // A row that wraps sizes its lines from their items first: an item is
+      // stretched to its own line once the lines are sized, not to the
+      // container ahead of them.
       final stretches =
+          containerStyle.keywordOf(Prop.flexWrap) == Kw.nowrap &&
           alignment == Kw.stretch &&
           style.isAuto(Prop.height) &&
           !item.autoCrossStart &&
