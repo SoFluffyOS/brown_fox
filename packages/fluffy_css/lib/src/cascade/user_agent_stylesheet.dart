@@ -69,7 +69,7 @@ sup { vertical-align: super; font-size: smaller; }
 mark { background-color: yellow; color: black; }
 abbr[title] { text-decoration-line: underline; }
 hr { margin: 0.5em auto; border: 1px inset; color: gray; overflow: hidden; }
-fieldset { margin: 0 2px; padding: 0.35em 0.75em 0.625em; border: 1px solid light-dark(#c0c0c0, #6b6b6b); }
+fieldset { margin: 0 2px; padding: 0.35em 0.75em 0.625em; border: 2px groove light-dark(#c0c0c0, #6b6b6b); min-inline-size: min-content; }
 legend { padding: 0 2px; }
 dialog { position: absolute; inset-inline: 0; width: fit-content; height: fit-content; margin: auto; border: solid; padding: 1em; background-color: canvas; color: canvastext; }
 dialog:not([open]):not(:popover-open) { display: none; }
