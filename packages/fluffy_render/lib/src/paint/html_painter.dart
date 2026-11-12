@@ -813,6 +813,112 @@ final class HtmlPainter {
     if (clipped) canvas.restore();
   }
 
+  /// Whether a box of [display] is a table row or row group, whose
+  /// background its cells draw.
+  static bool _isRowPart(int display) =>
+      display == Kw.tableRow ||
+      display == Kw.tableRowGroup ||
+      display == Kw.tableHeaderGroup ||
+      display == Kw.tableFooterGroup;
+
+  /// Whether [node] is a row group: a box of a row group's display, or a
+  /// `thead`, `tbody` or `tfoot`, which holds its rows as `contents` here.
+  bool _isRowGroup(int node) {
+    final display = _engine.style(node).display;
+    if (_isRowPart(display) && display != Kw.tableRow) return true;
+    final tag = _engine.arena.tagAtom[node];
+    return display == Kw.contents &&
+        (tag == Atoms.tbody || tag == Atoms.thead || tag == Atoms.tfoot);
+  }
+
+  /// Draws under the table cell [cell], whose border box is [cellBox] and
+  /// whose row stands at [rowX], [rowY], the backgrounds of its row group
+  /// and then of its row, each placed in its own box and cut to the cell,
+  /// as Chrome paints them.
+  void _paintRowParts(
+    ui.Canvas canvas,
+    int cell,
+    ui.Rect cellBox,
+    double rowX,
+    double rowY,
+  ) {
+    final engine = _engine;
+    final row = engine.arena.parentIdx[cell];
+    if (row < 0 || engine.style(row).display != Kw.tableRow) return;
+    final store = engine.store;
+    final group = engine.arena.parentIdx[row];
+    if (group >= 0 && _isRowGroup(group)) {
+      final groupX = rowX - engine.x(row) - store.offsetX[row];
+      final groupY = rowY - engine.y(row) - store.offsetY[row];
+      // The group's box holds its rows.
+      var left = double.infinity;
+      var top = double.infinity;
+      var right = double.negativeInfinity;
+      var bottom = double.negativeInfinity;
+      for (final member in engine.flowChildren(group)) {
+        if (engine.style(member).display != Kw.tableRow) continue;
+        final memberX = engine.x(member) + store.offsetX[member];
+        final memberY = engine.y(member) + store.offsetY[member];
+        left = math.min(left, memberX);
+        top = math.min(top, memberY);
+        right = math.max(right, memberX + engine.width(member));
+        bottom = math.max(bottom, memberY + engine.height(member));
+      }
+      if (left < right && top < bottom) {
+        _paintPartBackground(
+          canvas,
+          group,
+          ui.Rect.fromLTRB(
+            groupX + left,
+            groupY + top,
+            groupX + right,
+            groupY + bottom,
+          ),
+          cellBox,
+        );
+      }
+    }
+    _paintPartBackground(
+      canvas,
+      row,
+      ui.Rect.fromLTWH(rowX, rowY, engine.width(row), engine.height(row)),
+      cellBox,
+    );
+  }
+
+  /// Draws the background of the table part [part] placed in [box], cut to
+  /// [cellBox].
+  void _paintPartBackground(
+    ui.Canvas canvas,
+    int part,
+    ui.Rect box,
+    ui.Rect cellBox,
+  ) {
+    final style = _engine.style(part);
+    if (!style.isVisible) return;
+    final images = _backgrounds.hasImages(style);
+    final color = style.numberOf(Prop.backgroundColor).toInt();
+    if (!images && color >> 24 == 0) return;
+    final rounded = ui.RRect.fromRectAndCorners(box);
+    canvas
+      ..save()
+      ..clipRect(cellBox);
+    _decoration.paintBackground(canvas, style, rounded);
+    if (images) {
+      _backgrounds.paintImages(
+        canvas,
+        style,
+        rounded,
+        box,
+        _lookupImage,
+        _lookupSvg,
+        fixedScrolls: _fixedScrolls(part, style),
+        node: part,
+      );
+    }
+    canvas.restore();
+  }
+
   /// The numbers ahead of the rows in a container's column rules.
   static const int _rulesHead = 6;
 
@@ -1211,13 +1317,21 @@ final class HtmlPainter {
           ),
           _ => rounded,
         };
-        _decoration.paintBackground(
-          canvas,
-          style,
-          colorBox,
-          themed: themed,
-        );
-        if (_backgrounds.hasImages(style)) {
+        // A row's or row group's background shows under its cells only,
+        // which draw it, not in the spacing between them.
+        if (style.display == Kw.tableCell) {
+          _paintRowParts(canvas, node, rounded.outerRect, parentX, parentY);
+        }
+        final rowPart = _isRowPart(style.display);
+        if (!rowPart) {
+          _decoration.paintBackground(
+            canvas,
+            style,
+            colorBox,
+            themed: themed,
+          );
+        }
+        if (!rowPart && _backgrounds.hasImages(style)) {
           _backgrounds.paintImages(
             canvas,
             style,
