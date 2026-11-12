@@ -592,7 +592,13 @@ final class LayoutEngine {
     }
     // In the box that scrolls it, a sticky box may go as far down as that
     // box's content reaches, not only its view.
-    final parent = arena.flatParent(node);
+    final (parent, low, high) = _stickyBounds(
+      node,
+      style,
+      parentTop,
+      parentBottom,
+      vertical: true,
+    );
     final inScroller =
         viewHeight != null &&
         parent != DocumentArena.noNode &&
@@ -604,16 +610,14 @@ final class LayoutEngine {
       false => 0.0,
     };
     // The box keeps its margin box inside its parent's content box.
-    var inner = (top: parentTop, bottom: parentBottom);
+    var inner = (top: low, bottom: high);
     if (parent != DocumentArena.noNode && arena.isElement(parent)) {
       final around = BoxMetrics(this.style(parent), 0, units);
       final own = BoxMetrics(style, 0, units);
       inner = (
-        top: parentTop + around.contentTop + own.marginTop,
+        top: low + around.contentTop + own.marginTop,
         bottom:
-            parentBottom -
-            (around.extraHeight - around.contentTop) -
-            own.marginBottom,
+            high - (around.extraHeight - around.contentTop) - own.marginBottom,
       );
     }
     final below = math.max(0.0, inner.bottom + reach - (top + height));
@@ -656,7 +660,13 @@ final class LayoutEngine {
     if (shift == 0) return 0;
     // In the box that scrolls it, a sticky box may go as far across as that
     // box's content reaches, not only its view.
-    final parent = arena.flatParent(node);
+    final (parent, low, high) = _stickyBounds(
+      node,
+      style,
+      parentLeft,
+      parentRight,
+      vertical: false,
+    );
     final inScroller =
         viewWidth != null &&
         parent != DocumentArena.noNode &&
@@ -670,13 +680,46 @@ final class LayoutEngine {
     // Its margins stay inside the box it may not leave.
     final after = math.max(
       0.0,
-      parentRight + reach - store.marginRight[node] - (left + width),
+      high + reach - store.marginRight[node] - (left + width),
     );
-    final before = math.min(
-      0.0,
-      parentLeft + store.marginLeft[node] - left,
-    );
+    final before = math.min(0.0, low + store.marginLeft[node] - left);
     return shift.clamp(before, after);
+  }
+
+  /// The box a sticky box [node] of [style] is held in, and its edges
+  /// along one axis in the space of [low] and [high], the edges of its
+  /// parent there: a table cell or row is held in its table, past its rows
+  /// and row groups, as in Chrome; any other box in its parent.
+  (int, double, double) _stickyBounds(
+    int node,
+    ComputedStyle style,
+    double low,
+    double high, {
+    required bool vertical,
+  }) {
+    final parent = arena.flatParent(node);
+    final display = style.display;
+    if (display != Kw.tableCell && display != Kw.tableRow) {
+      return (parent, low, high);
+    }
+    var cursor = parent;
+    while (cursor != DocumentArena.noNode && arena.isElement(cursor)) {
+      final around = this.style(cursor).display;
+      if (around == Kw.table || around == Kw.inlineTable) break;
+      cursor = arena.flatParent(cursor);
+    }
+    final found = cursor != DocumentArena.noNode && arena.isElement(cursor);
+    if (!found || cursor == parent) return (parent, low, high);
+    final from = borderBoxInDocument(parent);
+    final to = borderBoxInDocument(cursor);
+    return switch (vertical) {
+      true => (cursor, low + to.top - from.top, high + to.bottom - from.bottom),
+      false => (
+        cursor,
+        low + to.left - from.left,
+        high + to.right - from.right,
+      ),
+    };
   }
 
   /// The view a `position: sticky` box [node] sticks in when that is not

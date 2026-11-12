@@ -6,6 +6,7 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/collapsed_borders.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
+import 'package:fluffy_render/src/layout/layout_store.dart';
 
 final class _Cell {
   _Cell(this.node, this.span, this.rowSpan) : run = const [];
@@ -1798,6 +1799,18 @@ final class TableLayouter {
     store.offsetX[row.node] = 0;
     store.offsetY[row.node] = 0;
     final isOwnCell = row.cells.length == 1 && row.cells.first.node == row.node;
+    // A sticky cell is held in its table, not its row, so it can show while
+    // its row is out of view: the painter may not pass the row by.
+    final holdsSticky = row.cells.any(
+      (cell) =>
+          cell.run.isEmpty &&
+          cell.node != row.node &&
+          engine.style(cell.node).position == Kw.sticky,
+    );
+    if (holdsSticky) {
+      store.escapes[row.node] |=
+          LayoutStore.escapesCull | LayoutStore.escapesSkip;
+    }
     if (!isOwnCell) {
       store.overflowRight[row.node] = rowWidth;
       store.overflowBottom[row.node] = reach;
