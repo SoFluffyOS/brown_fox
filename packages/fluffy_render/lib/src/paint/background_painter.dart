@@ -31,6 +31,9 @@ final class _Stop {
 
 enum _Kind { none, url, linear, radial, conic }
 
+/// How a background layer repeats along one axis.
+enum _Tiling { once, repeat, space, round }
+
 /// One `background-image` layer.
 final class _Layer {
   _Layer(this.kind);
@@ -961,6 +964,66 @@ final class BackgroundPainter {
     );
   }
 
+  /// How a `background-repeat` value [repeat] tiles a layer along x and
+  /// along y: one keyword stands for both axes, but `repeat-x` and
+  /// `repeat-y`, which repeat along one axis only.
+  (_Tiling, _Tiling) _tilingOf(String repeat) {
+    final words = _words(repeat.toLowerCase());
+    if (words.isEmpty) return (_Tiling.repeat, _Tiling.repeat);
+    if (words.length > 1) {
+      return (_tilingNamed(words[0]), _tilingNamed(words[1]));
+    }
+    return switch (words.first) {
+      'repeat-x' => (_Tiling.repeat, _Tiling.once),
+      'repeat-y' => (_Tiling.once, _Tiling.repeat),
+      final word => (_tilingNamed(word), _tilingNamed(word)),
+    };
+  }
+
+  static _Tiling _tilingNamed(String word) => switch (word) {
+    'no-repeat' => _Tiling.once,
+    'space' => _Tiling.space,
+    'round' => _Tiling.round,
+    _ => _Tiling.repeat,
+  };
+
+  /// The length of a tile [size] long on an axis tiled by [tiling] across
+  /// a positioning area [length] long: `round` stretches or squeezes it so
+  /// a whole number of tiles fills the area.
+  static double _roundedTile(_Tiling tiling, double size, double length) {
+    if (tiling != _Tiling.round || size <= 0 || length <= 0) return size;
+    return length / math.max(1, (length / size).round());
+  }
+
+  /// Where the tiles of one axis stand: the first at or before [clipStart]
+  /// and the distance from one to the next, or only the tile [placed] by
+  /// the layer's position when the axis does not repeat. `space` spreads
+  /// as many whole tiles as the positioning area from [areaStart],
+  /// [areaLength] long, holds from one end of it to the other, ignoring the
+  /// position, unless it holds fewer than two.
+  static ({double first, double step, bool repeats}) _run(
+    _Tiling tiling,
+    double size,
+    double placed,
+    double areaStart,
+    double areaLength,
+    double clipStart,
+  ) {
+    double before(double at, double step) =>
+        at - ((at - clipStart) / step).ceil() * step;
+    switch (tiling) {
+      case _Tiling.once:
+        return (first: placed, step: size, repeats: false);
+      case _Tiling.space:
+        final count = (areaLength / size + 1e-6).floor();
+        if (count < 2) return (first: placed, step: size, repeats: false);
+        final step = size + (areaLength - count * size) / (count - 1);
+        return (first: before(areaStart, step), step: step, repeats: true);
+      case _Tiling.repeat || _Tiling.round:
+        return (first: before(placed, size), step: size, repeats: true);
+    }
+  }
+
   void _paintVector(
     ui.Canvas canvas,
     SvgImage vector,
@@ -970,38 +1033,43 @@ final class BackgroundPainter {
     String position,
     String repeat,
   ) {
-    final (tileW, tileH) = _tileSize(size, origin, vector.width, vector.height);
+    final (tilingX, tilingY) = _tilingOf(repeat);
+    final (sizedW, sizedH) = _tileSize(
+      size,
+      origin,
+      vector.width,
+      vector.height,
+    );
+    final tileW = _roundedTile(tilingX, sizedW, origin.width);
+    final tileH = _roundedTile(tilingY, sizedH, origin.height);
     if (tileW <= 0 || tileH <= 0) return;
     final (offsetX, offsetY) = _offset(position, origin, tileW, tileH);
-    final left = origin.left + offsetX;
-    final top = origin.top + offsetY;
-    final words = _words(repeat.toLowerCase());
-    final repeatX = switch (words.first) {
-      'repeat' || 'repeat-x' || 'space' || 'round' => true,
-      _ => false,
-    };
-    final repeatY = switch (words.length > 1 ? words[1] : words.first) {
-      'repeat' || 'repeat-y' || 'space' || 'round' => true,
-      _ => false,
-    };
-    final startX = switch (repeatX) {
-      true => left - ((left - clip.left) / tileW).ceil() * tileW,
-      false => left,
-    };
-    final startY = switch (repeatY) {
-      true => top - ((top - clip.top) / tileH).ceil() * tileH,
-      false => top,
-    };
+    final across = _run(
+      tilingX,
+      tileW,
+      origin.left + offsetX,
+      origin.left,
+      origin.width,
+      clip.left,
+    );
+    final down = _run(
+      tilingY,
+      tileH,
+      origin.top + offsetY,
+      origin.top,
+      origin.height,
+      clip.top,
+    );
     var count = 0;
-    for (var y = startY; count < 400; y += tileH) {
+    for (var y = down.first; count < 400; y += down.step) {
       if (y >= clip.bottom) break;
-      for (var x = startX; count < 400; x += tileW) {
+      for (var x = across.first; count < 400; x += across.step) {
         if (x >= clip.right) break;
         count++;
         vector.paint(canvas, ui.Rect.fromLTWH(x, y, tileW, tileH));
-        if (!repeatX) break;
+        if (!across.repeats) break;
       }
-      if (!repeatY) break;
+      if (!down.repeats) break;
     }
   }
 
@@ -1016,24 +1084,63 @@ final class BackgroundPainter {
   ) {
     final naturalWidth = image.width.toDouble();
     final naturalHeight = image.height.toDouble();
-    final (tileW, tileH) = _tileSize(size, origin, naturalWidth, naturalHeight);
+    final (tilingX, tilingY) = _tilingOf(repeat);
+    final (sizedW, sizedH) = _tileSize(
+      size,
+      origin,
+      naturalWidth,
+      naturalHeight,
+    );
+    final tileW = _roundedTile(tilingX, sizedW, origin.width);
+    final tileH = _roundedTile(tilingY, sizedH, origin.height);
     if (tileW <= 0 || tileH <= 0) return;
     final (offsetX, offsetY) = _offset(position, origin, tileW, tileH);
     final left = origin.left + offsetX;
     final top = origin.top + offsetY;
-    final words = _words(repeat.toLowerCase());
-    final repeatX = switch (words.first) {
-      'repeat' || 'repeat-x' || 'space' || 'round' => true,
-      _ => false,
-    };
-    final repeatY = switch (words.length > 1 ? words[1] : words.first) {
-      'repeat' || 'repeat-y' || 'space' || 'round' => true,
-      _ => false,
-    };
+    final across = _run(
+      tilingX,
+      tileW,
+      left,
+      origin.left,
+      origin.width,
+      clip.left,
+    );
+    final down = _run(tilingY, tileH, top, origin.top, origin.height, clip.top);
+    final repeatX = across.repeats;
+    final repeatY = down.repeats;
     _paint
       ..color = const ui.Color(0xFFFFFFFF)
       ..filterQuality = ui.FilterQuality.medium
       ..maskFilter = null;
+    // Tiles spread apart leave gaps no shader repeats: each is drawn.
+    final spaced =
+        (repeatX && across.step != tileW) || (repeatY && down.step != tileH);
+    if (spaced) {
+      final source = ui.Rect.fromLTWH(0, 0, naturalWidth, naturalHeight);
+      var count = 0;
+      for (
+        var y = down.first;
+        y < clip.bottom && count < 4000;
+        y += down.step
+      ) {
+        for (
+          var x = across.first;
+          x < clip.right && count < 4000;
+          x += across.step
+        ) {
+          count++;
+          canvas.drawImageRect(
+            image,
+            source,
+            ui.Rect.fromLTWH(x, y, tileW, tileH),
+            _paint,
+          );
+          if (!repeatX) break;
+        }
+        if (!repeatY) break;
+      }
+      return;
+    }
     if (!repeatX && !repeatY) {
       canvas.drawImageRect(
         image,
@@ -1202,7 +1309,10 @@ final class BackgroundPainter {
     String position,
     String repeat,
   ) {
-    final (tileW, tileH) = _tileSize(size, origin, null, null);
+    final (tilingX, tilingY) = _tilingOf(repeat);
+    final (sizedW, sizedH) = _tileSize(size, origin, null, null);
+    final tileW = _roundedTile(tilingX, sizedW, origin.width);
+    final tileH = _roundedTile(tilingY, sizedH, origin.height);
     if (tileW <= 0 || tileH <= 0) return;
     final (offsetX, offsetY) = _offset(position, origin, tileW, tileH);
     final tile = ui.Rect.fromLTWH(
@@ -1218,7 +1328,23 @@ final class BackgroundPainter {
         tile.top <= clip.top + 0.5 &&
         tile.right >= clip.right - 0.5 &&
         tile.bottom >= clip.bottom - 0.5;
-    final repeats = !repeat.toLowerCase().contains('no-repeat') && !coversBox;
+    final across = _run(
+      tilingX,
+      tileW,
+      tile.left,
+      origin.left,
+      origin.width,
+      clip.left,
+    );
+    final down = _run(
+      tilingY,
+      tileH,
+      tile.top,
+      origin.top,
+      origin.height,
+      clip.top,
+    );
+    final repeats = (across.repeats || down.repeats) && !coversBox;
     // Built at the origin and moved by the canvas, so it survives scrolling
     // and serves every tile of a repeating background.
     final shader = shaders.lookup(
@@ -1250,19 +1376,23 @@ final class BackgroundPainter {
       return;
     }
     // Tiled gradients: draw each visible tile.
-    final startX = tile.left - ((tile.left - clip.left) / tileW).ceil() * tileW;
-    final startY = tile.top - ((tile.top - clip.top) / tileH).ceil() * tileH;
     final cell = ui.Rect.fromLTWH(0, 0, tileW, tileH);
     var count = 0;
-    for (var y = startY; y < clip.bottom && count < 4000; y += tileH) {
-      for (var x = startX; x < clip.right && count < 4000; x += tileW) {
+    for (var y = down.first; y < clip.bottom && count < 4000; y += down.step) {
+      for (
+        var x = across.first;
+        x < clip.right && count < 4000;
+        x += across.step
+      ) {
         count++;
         canvas
           ..save()
           ..translate(x, y)
           ..drawRect(cell, _paint)
           ..restore();
+        if (!across.repeats) break;
       }
+      if (!down.repeats) break;
     }
     _paint.shader = null;
   }
