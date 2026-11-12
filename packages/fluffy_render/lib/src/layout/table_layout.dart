@@ -576,6 +576,50 @@ final class TableLayouter {
     return boxes;
   }
 
+  /// The style that sets the width of each of the first [count] columns of
+  /// [table] that a `col` or `colgroup` gives one: the `col`'s, else the
+  /// `colgroup`'s around it, as Chrome takes them; a `colgroup` with no
+  /// `col` gives its width to each column it spans.
+  List<(int, ComputedStyle)> _columnStyles(int table, int count) {
+    bool sized(ComputedStyle style) =>
+        style.kindOf(Prop.width) == ValueKind.length;
+    final out = <(int, ComputedStyle)>[];
+    final boxes = _columnBoxes(table);
+    final groups = [
+      for (final box in boxes)
+        if (box.group) box,
+    ];
+    for (final box in boxes) {
+      if (box.column >= count) continue;
+      final style = engine.style(box.node);
+      if (!box.group) {
+        if (sized(style)) {
+          out.add((box.column, style));
+          continue;
+        }
+        for (final group in groups) {
+          final inside =
+              box.column >= group.column &&
+              box.column < group.column + group.span &&
+              engine.arena.parentIdx[box.node] == group.node;
+          final groupStyle = engine.style(group.node);
+          if (inside && sized(groupStyle)) out.add((box.column, groupStyle));
+        }
+        continue;
+      }
+      // A colgroup with cols of its own gives its width through them.
+      final hasCols = boxes.any(
+        (other) =>
+            !other.group && engine.arena.parentIdx[other.node] == box.node,
+      );
+      if (hasCols || !sized(style)) continue;
+      for (var column = box.column; column < box.column + box.span; column++) {
+        if (column < count) out.add((column, style));
+      }
+    }
+    return out;
+  }
+
   /// Min-content and max-content widths of the table [node].
   (double, double) intrinsic(int node) {
     if (!engine.collapsed.isCurrent(node)) prepareCollapse(node);
@@ -672,6 +716,15 @@ final class TableLayouter {
       _fixedColumns(table, rows, columns, spacing);
       return columns;
     }
+    for (final (column, style) in _columnStyles(table, count)) {
+      final percent = style.percentOf(Prop.width);
+      if (percent > 0) {
+        columns[column].percent = percent;
+        continue;
+      }
+      final width = style.pxOf(Prop.width);
+      columns[column].encompass(width, width, fixed: true, percent: 0);
+    }
     for (final row in rows) {
       for (final cell in row.cells) {
         final fixed = _measureCell(cell);
@@ -733,15 +786,16 @@ final class TableLayouter {
     }
 
     final fromColumns = <int>{};
-    for (final box in _columnBoxes(table)) {
-      if (box.group) continue;
-      final style = engine.style(box.node);
-      final isLength =
-          style.kindOf(Prop.width) == ValueKind.length &&
-          style.percentOf(Prop.width) == 0;
-      if (!isLength) continue;
-      setFixed(box.column, style.pxOf(Prop.width));
-      fromColumns.add(box.column);
+    for (final (column, style) in _columnStyles(table, columns.length)) {
+      final percent = style.percentOf(Prop.width);
+      fromColumns.add(column);
+      if (percent > 0) {
+        columns[column]
+          ..percent = percent
+          ..percentExtra = 0;
+        continue;
+      }
+      setFixed(column, style.pxOf(Prop.width));
     }
     final firstRow = rows.where((row) => row.cells.isNotEmpty).firstOrNull;
     if (firstRow == null) return;

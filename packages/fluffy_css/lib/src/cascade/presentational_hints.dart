@@ -295,6 +295,8 @@ final class PresentationalHints {
             out.write('border:1px inset gray;');
           }
         }
+      case Atoms.col || Atoms.colgroup:
+        _length(arena, node, Atoms.width, 'width', out);
       case Atoms.tr:
         _color(arena, node, _bgcolor, 'background-color', out);
         _textAlign(arena, node, out);
