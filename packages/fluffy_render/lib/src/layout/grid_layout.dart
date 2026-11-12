@@ -134,7 +134,8 @@ void _spanBases(List<_Track> tracks, List<_AxisItem> group, double gap) {
   for (final item in group) {
     final span = tracks.sublist(item.start, item.start + item.span);
     final sum = span.fold(0.0, (total, track) => total + track.base);
-    final space = item.minContribution - sum - gap * (item.span - 1);
+    final least = item.heldMinimum(item.minContribution, span, gap);
+    final space = least - sum - gap * (item.span - 1);
     if (space <= 0) continue;
     final targets = [
       for (final track in span)
@@ -149,9 +150,11 @@ void _spanBases(List<_Track> tracks, List<_AxisItem> group, double gap) {
       targets,
       space,
       size: (track) => track.base,
-      limit: (track) => switch (track.grown) {
-        true => math.max(track.growth, track.base),
-        false => double.infinity,
+      // A fixed maximum is the track's growth limit from the start.
+      limit: (track) => switch ((track.def.max.kind, track.grown)) {
+        (_Size.length, _) => track.limit,
+        (_, true) => math.max(track.growth, track.base),
+        (_, false) => double.infinity,
       },
       overflow: switch (overflow.isEmpty) {
         true => targets,
@@ -281,20 +284,24 @@ final class _AxisItem {
     double Function() minContribution,
     double Function() maxContribution, {
     double Function()? autoMinimum,
+    bool Function()? contentMinimum,
   }) : _min = minContribution,
        _max = maxContribution,
-       _autoMin = autoMinimum;
+       _autoMin = autoMinimum,
+       _contentMin = contentMinimum;
 
   _AxisItem.known(this.start, this.span, double min, double max)
     : _min = (() => min),
       _max = (() => max),
-      _autoMin = null;
+      _autoMin = null,
+      _contentMin = null;
 
   final int start;
   final int span;
   final double Function() _min;
   final double Function() _max;
   final double Function()? _autoMin;
+  final bool Function()? _contentMin;
 
   /// What the item asks of a track at its narrowest and at its widest. Read
   /// only when an intrinsic track needs them, so items in fixed tracks are
@@ -308,6 +315,31 @@ final class _AxisItem {
     final read? => read(),
     null => minContribution,
   };
+
+  /// Whether the item's least size comes from its content, no `min-width`
+  /// set: in tracks of a fixed maximum it is held to that maximum
+  /// (css-grid-1, 6.6).
+  late final bool contentMinimum = switch (_contentMin) {
+    final read? => read(),
+    null => false,
+  };
+
+  /// [minimum] held to the fixed maximum of the [tracks] the item spans,
+  /// with the [gap]s between them, when its least size comes from its
+  /// content, one of them has an `auto` minimum and every one a fixed
+  /// maximum.
+  double heldMinimum(double minimum, List<_Track> tracks, double gap) {
+    if (!contentMinimum) return minimum;
+    if (!tracks.any((track) => track.def.min.kind == _Size.auto)) {
+      return minimum;
+    }
+    var most = gap * (tracks.length - 1);
+    for (final track in tracks) {
+      if (track.def.max.kind != _Size.length) return minimum;
+      most += track.limit;
+    }
+    return math.min(minimum, most);
+  }
 }
 
 /// CSS grid layout: template tracks with `fr`, `minmax()`, `repeat()` and
@@ -1333,7 +1365,7 @@ final class GridLayouter {
       if (def.min.isIntrinsic) {
         final wanted = switch (def.min.kind) {
           _Size.maxContent => item.maxContribution,
-          _Size.auto => item.autoMinimum,
+          _Size.auto => item.heldMinimum(item.autoMinimum, span, gap),
           _ => item.minContribution,
         };
         track.base = math.max(track.base, wanted);
@@ -1951,6 +1983,7 @@ final class GridLayouter {
             () => _minContentOf(item) + item.metrics.marginWidth,
             () => _maxContentOf(item) + item.metrics.marginWidth,
             autoMinimum: () => _autoMinimumOf(item),
+            contentMinimum: () => _setMinimumOf(item) == null,
           ),
       ],
       fontSize,
@@ -2057,6 +2090,7 @@ final class GridLayouter {
               () => ask(item, _minContentOf(item)) + item.metrics.marginWidth,
               () => ask(item, _maxContentOf(item)) + item.metrics.marginWidth,
               autoMinimum: () => ask(item, _autoMinimumOf(item)),
+              contentMinimum: () => _setMinimumOf(item) == null,
             ),
         ],
         fontSize,
@@ -2692,6 +2726,7 @@ final class GridLayouter {
           () => _minContentOf(item) + item.metrics.marginWidth,
           () => _maxContentOf(item) + item.metrics.marginWidth,
           autoMinimum: () => _autoMinimumOf(item),
+          contentMinimum: () => _setMinimumOf(item) == null,
         ),
     ];
     final autoColumns = _autoTrackDefs(style.rawAtom(Prop.gridAutoColumns));
