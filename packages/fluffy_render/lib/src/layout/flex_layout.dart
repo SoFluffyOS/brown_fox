@@ -78,6 +78,13 @@ final class _Item {
   /// sizing its line.
   double contentCross = double.nan;
 
+  /// The baseline it is aligned by in a row: its own, or, when it has none,
+  /// the bottom of its border box, as css-align synthesizes it.
+  double get alignedBaseline => switch (baseline.isNaN) {
+    true => cross,
+    false => baseline,
+  };
+
   double get outerContentCross => switch (contentCross.isNaN) {
     true => outerCross,
     false => contentCross + crossMarginStart + crossMarginEnd,
@@ -1124,7 +1131,12 @@ final class FlexLayouter {
     ComputedStyle containerStyle, {
     double? percentBase,
   }) {
-    item.align = _align(item, containerStyle);
+    // Down a column, baselines do not run across the line: baseline
+    // alignment falls back to flex-start.
+    item.align = switch ((_align(item, containerStyle), isRow)) {
+      (Kw.baseline, false) => Kw.flexStart,
+      (final alignment, _) => alignment,
+    };
     item.safeAlign = _safeAlign(item, containerStyle);
     if (item.textItems.isNotEmpty) {
       // Down a column, the anonymous item is as wide as its text unless
@@ -1396,12 +1408,13 @@ final class FlexLayouter {
       for (final item in line.items) {
         cross = math.max(cross, item.outerCross);
         final alignment = item.align;
-        if (alignment == Kw.baseline && !item.baseline.isNaN) {
+        if (alignment == Kw.baseline) {
+          final baseline = item.alignedBaseline;
           hasBaseline = true;
-          ascent = math.max(ascent, item.crossMarginStart + item.baseline);
+          ascent = math.max(ascent, item.crossMarginStart + baseline);
           descent = math.max(
             descent,
-            item.cross - item.baseline + item.crossMarginEnd,
+            item.cross - baseline + item.crossMarginEnd,
           );
         }
       }
@@ -1672,9 +1685,7 @@ final class FlexLayouter {
           case Kw.center:
             crossOffset += slack / 2;
           case Kw.baseline:
-            if (!item.baseline.isNaN) {
-              crossOffset = line.maxBaseline - item.baseline;
-            }
+            crossOffset = line.maxBaseline - item.alignedBaseline;
         }
       }
       item.crossPosition = line.crossPosition + crossOffset;
