@@ -244,6 +244,7 @@ final class AbsoluteLayouter {
       right: edge(Prop.right, blockWidth),
       top: edge(Prop.top, blockHeight),
       bottom: edge(Prop.bottom, blockHeight),
+      blockReadsRight: containerStyle.keywordOf(Prop.direction) == Kw.rtl,
     );
     _finish(node, style, metrics);
   }
@@ -421,6 +422,7 @@ final class AbsoluteLayouter {
     AreaAlignment? alignX,
     AreaAlignment? alignY,
     bool inArea = false,
+    bool blockReadsRight = false,
   }) {
     final arena = engine.arena;
     final store = engine.store;
@@ -453,9 +455,13 @@ final class AbsoluteLayouter {
     final aligned = alignX != null;
     if (!widthIsSet && !aligned) {
       if (left != null && right != null) {
-        forcedWidth = math.max(
-          0.0,
-          blockWidth - left - right - metrics.marginWidth,
+        // Stretched between its insets, then held within its min-width and
+        // max-width.
+        forcedWidth = BoxMetrics.clampWidth(
+          style,
+          math.max(0.0, blockWidth - left - right - metrics.marginWidth),
+          blockWidth,
+          engine.units,
         );
       }
     }
@@ -524,6 +530,10 @@ final class AbsoluteLayouter {
         right: right,
         room: blockWidth - boxWidth,
       ),
+    };
+    final usedMarginRight = switch (inArea || aligned) {
+      true => metrics.marginRight,
+      false => store.marginRight[node],
     };
     final marginTop = _verticalMargin(
       metrics,
@@ -596,9 +606,11 @@ final class AbsoluteLayouter {
         boxWidth,
         align,
       ),
+      // Where the containing block reads from the right, its left inset
+      // gives way when both are set.
+      (null, _, final value?) when blockReadsRight || left == null =>
+        frame.x + blockWidth - value - usedMarginRight - boxWidth,
       (null, final value?, _) => frame.x + value + marginLeft,
-      (null, null, final value?) =>
-        frame.x + blockWidth - value - metrics.marginRight - boxWidth,
       _ => staticX + marginLeft,
     };
     final absoluteY = switch ((alignY, top, bottom)) {
