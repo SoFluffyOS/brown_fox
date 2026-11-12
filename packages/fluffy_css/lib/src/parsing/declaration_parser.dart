@@ -151,7 +151,8 @@ final class DeclarationParser {
             property == '-webkit-user-select' ||
             property == '-webkit-appearance' ||
             property == '-webkit-box-sizing' ||
-            property == '-webkit-box-decoration-break')) {
+            property == '-webkit-box-decoration-break' ||
+            property.startsWith('-webkit-column-rule'))) {
       property = property.substring(8);
     }
     // The legacy spellings' `avoid` is `break-inside: avoid`.
@@ -466,6 +467,11 @@ final class DeclarationParser {
         'background-clip',
       ]),
       'outline' => ids(['outline-width', 'outline-style', 'outline-color']),
+      'column-rule' => ids([
+        'column-rule-width',
+        'column-rule-style',
+        'column-rule-color',
+      ]),
       'mask' => ids([
         'mask-image',
         'mask-position',
@@ -1441,6 +1447,8 @@ final class DeclarationParser {
         return _borderBox(property, tokens);
       case 'border':
         return _border(['top', 'right', 'bottom', 'left'], tokens);
+      case 'column-rule':
+        return _border([''], tokens, prefix: 'column-rule');
       case 'border-top' || 'border-right' || 'border-bottom' || 'border-left':
         return _border([property.substring(7)], tokens);
       case 'border-radius':
@@ -1644,7 +1652,13 @@ final class DeclarationParser {
     return CssValue.keyword(keyword);
   }
 
-  List<LonghandValue>? _border(List<String> sides, List<String> tokens) {
+  /// The width, style and color of each of [sides] of a border, or of the
+  /// lines another [prefix] names, as `column-rule` with the one side ''.
+  List<LonghandValue>? _border(
+    List<String> sides,
+    List<String> tokens, {
+    String prefix = 'border-',
+  }) {
     if (tokens.isEmpty || tokens.length > 3) return null;
     CssValue? width;
     CssValue? style;
@@ -1670,15 +1684,15 @@ final class DeclarationParser {
     return [
       for (final side in sides) ...[
         (
-          prop: PropertyTable.idOf('border-$side-width'),
+          prop: PropertyTable.idOf('$prefix$side-width'),
           value: width ?? const CssValue.px(3),
         ),
         (
-          prop: PropertyTable.idOf('border-$side-style'),
+          prop: PropertyTable.idOf('$prefix$side-style'),
           value: style ?? const CssValue.keyword(Kw.none),
         ),
         (
-          prop: PropertyTable.idOf('border-$side-color'),
+          prop: PropertyTable.idOf('$prefix$side-color'),
           value: color ?? CssValue.currentColor,
         ),
       ],

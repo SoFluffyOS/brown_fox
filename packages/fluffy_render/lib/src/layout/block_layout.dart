@@ -202,6 +202,7 @@ final class BlockLayouter {
     final countAtEntry = deferral.enter(node);
     engine.blocksLaidOut++;
     if (store.fragments.isNotEmpty) store.fragments.remove(node);
+    if (store.columnRules.isNotEmpty) store.columnRules.remove(node);
     final percentBefore = engine.percentReads;
     final savedFloats = engine.floats;
     final savedFloatX = engine.floatX;
@@ -540,6 +541,7 @@ final class BlockLayouter {
         contentHeight = math.max(contentHeight, lineHeight);
       }
       if (columns != null) {
+        final rows = <double>[];
         contentHeight = MultiColumn.balance(
           engine,
           node,
@@ -550,7 +552,30 @@ final class BlockLayouter {
             Kw.auto => _columnFillHeight(style, definiteHeight, metrics),
             _ => null,
           },
+          rows: rows,
         );
+        if (rows.isNotEmpty) {
+          // The last row reaches down to the content box's bottom unless a
+          // spanner stands under it.
+          final lastBottom = rows[rows.length - 3] + rows[rows.length - 2];
+          final lastEnds =
+              lastBottom >= metrics.contentTop + contentHeight - 0.01;
+          store.columnRules[node] = Float64List.fromList([
+            metrics.contentLeft,
+            columns.width,
+            columns.gap,
+            columns.count.toDouble(),
+            switch (columns.rtl) {
+              true => 1,
+              false => 0,
+            },
+            switch (lastEnds) {
+              true => 1,
+              false => 0,
+            },
+            ...rows,
+          ]);
+        }
       }
     }
     if (isFlex || isGrid) baseline = store.baseline[node];

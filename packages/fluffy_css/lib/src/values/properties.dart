@@ -607,7 +607,13 @@ abstract final class Prop {
   /// between rows of them; `none`.
   static const int columnSpan = 275;
 
-  static const int count = 276;
+  /// The rule drawn between two columns of a multi-column container that
+  /// both hold content: its width, style and color, as a border side's.
+  static const int columnRuleWidth = 276;
+  static const int columnRuleStyle = 277;
+  static const int columnRuleColor = 278;
+
+  static const int count = 279;
 }
 
 abstract final class PropertyTable {
@@ -3102,6 +3108,41 @@ abstract final class PropertyTable {
       affectsLayout: true,
       initial: CssValue.keyword(Kw.none),
       keywords: {Kw.none, Kw.all},
+    ),
+    PropertyInfo(
+      'column-rule-width',
+      Grammar.borderWidth,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.px(3),
+      keywords: null,
+    ),
+    PropertyInfo(
+      'column-rule-style',
+      Grammar.keyword,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.keyword(Kw.none),
+      keywords: {
+        Kw.none,
+        Kw.hidden,
+        Kw.solid,
+        Kw.dashed,
+        Kw.dotted,
+        Kw.doubleLine,
+        Kw.groove,
+        Kw.ridge,
+        Kw.inset,
+        Kw.outset,
+      },
+    ),
+    PropertyInfo(
+      'column-rule-color',
+      Grammar.color,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.currentColor,
+      keywords: null,
     ),
   ];
 

@@ -59,7 +59,9 @@ abstract final class MultiColumn {
   /// `column-span: all` stands across the columns between rows of them,
   /// each balanced on its own: the row before it keeps no bottom margin,
   /// its own margins stand between it and the rows, and the next row's
-  /// first child keeps its top margin, as Chrome stacks them.
+  /// first child keeps its top margin, as Chrome stacks them. Each row
+  /// laid adds its top, height and the number of columns it put content in
+  /// to [rows].
   static double balance(
     LayoutEngine engine,
     int node,
@@ -67,6 +69,7 @@ abstract final class MultiColumn {
     ColumnBox columns, {
     double flowHeight = 0,
     double? fillHeight,
+    List<double>? rows,
   }) {
     // The pieces that may go to different columns: boxes, the lines of
     // paragraphs, and the boxes of a paragraph of nothing but boxes, each
@@ -95,6 +98,7 @@ abstract final class MultiColumn {
         columns,
         flowHeight: flowHeight,
         fillHeight: fillHeight,
+        rows: rows,
       );
     }
     final store = engine.store;
@@ -133,6 +137,7 @@ abstract final class MultiColumn {
             (true, final fill?) => math.max(0.0, fill - (place - top)),
             _ => null,
           },
+          rows: rows,
         );
       }
       if (last) break;
@@ -161,7 +166,8 @@ abstract final class MultiColumn {
 
   /// [pieces] of one row of columns, laid out in one column from [top],
   /// shared out between [columns] balanced columns placed from [placeTop];
-  /// returns their height.
+  /// returns their height, which [rows] takes with the top and the number
+  /// of columns that took content.
   static double _balanceRow(
     LayoutEngine engine,
     List<_Piece> rowPieces,
@@ -171,6 +177,7 @@ abstract final class MultiColumn {
     ColumnBox columns, {
     required double flowHeight,
     required double? fillHeight,
+    List<double>? rows,
   }) {
     var pieces = rowPieces;
     var wrappers = rowWrappers;
@@ -356,7 +363,9 @@ abstract final class MultiColumn {
     for (final wrapper in wrappers.reversed) {
       _span(engine, wrapper, tops, bottoms, placed, placeTop, low);
     }
-    return math.max(height, low);
+    final rowHeight = math.max(height, low);
+    rows?.addAll([placeTop, rowHeight, column + 1.0]);
+    return rowHeight;
   }
 
   /// Adds the pieces of the content of [node], whose top is [offset] below

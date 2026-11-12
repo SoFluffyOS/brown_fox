@@ -437,6 +437,14 @@ final class LayoutStore {
   /// out again starts whole.
   final Map<int, Float64List> fragments = {};
 
+  /// Where the rules of a multi-column container stand, by node: the left
+  /// of its content box, its columns' width and gap, their count, 1 when
+  /// they run from the right, 1 when the last row reaches the content box's
+  /// bottom (no spanner under it), then the top, height and number of columns
+  /// holding content of each row of columns, from the box's own border box.
+  /// A box laid out again loses them.
+  final Map<int, Float64List> columnRules = {};
+
   /// How far the content of a box reaches, relative to its border box and
   /// whether it clips or not: the extent a scroll container can scroll over.
   late Float32List contentRight;

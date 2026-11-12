@@ -4317,6 +4317,15 @@ final class StyleEngine implements StyleInvalidation {
       }
     }
     _first[Prop.borderDefaultShade] = defaultShade.toDouble();
+    // A column rule is as wide as a border of its width would be, though
+    // Chrome keeps the width of a rule of no style.
+    final ruleWidth = _second[Prop.columnRuleWidth];
+    if (_kinds[Prop.columnRuleWidth] == ValueKind.length && ruleWidth > 0) {
+      _second[Prop.columnRuleWidth] = switch (ruleWidth < 1) {
+        true => 1,
+        false => ruleWidth.floorToDouble(),
+      };
+    }
     // A select the platform draws has the line height of its font, whatever
     // the page asks for; one with `appearance: none` takes the page's.
     final drawnSelect =

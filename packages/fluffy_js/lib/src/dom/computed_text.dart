@@ -90,8 +90,7 @@ final class ComputedText {
   static bool knowsInitial(String name) =>
       _unmodeled.containsKey(name) ||
       _positionAxes.contains(name) ||
-      name == 'caret-color' ||
-      name == 'column-rule-color';
+      name == 'caret-color';
 
   static const _positionAxes = {
     'background-position-x',
@@ -111,7 +110,7 @@ final class ComputedText {
 
   /// What the property [name] the engine does not model reads as.
   String unmodeled(String name) => switch (name) {
-    'caret-color' || 'column-rule-color' => ComputedValue.color(_currentColor),
+    'caret-color' => ComputedValue.color(_currentColor),
     _ => _unmodeled[name] ?? '',
   };
 
@@ -512,6 +511,14 @@ final class ComputedText {
         ];
         if (all.any((side) => side != all.first)) return '';
         return all.first;
+      case 'column-rule':
+        // Chrome leaves out a style of none.
+        return [
+          _named('column-rule-width'),
+          if (style.keywordOf(Prop.columnRuleStyle) != Kw.none)
+            _named('column-rule-style'),
+          _named('column-rule-color'),
+        ].join(' ');
       case 'outline':
         return [
           _named('outline-color'),

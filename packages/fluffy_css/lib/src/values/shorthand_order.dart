@@ -18,6 +18,7 @@ abstract final class ShorthandOrder {
       'box-shadow' => _shadows(text, box: true),
       'text-shadow' => _shadows(text, box: false),
       'outline' => _outline(text),
+      'column-rule' => _border(text),
       'border' ||
       'border-top' ||
       'border-right' ||

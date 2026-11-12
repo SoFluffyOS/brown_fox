@@ -13,6 +13,7 @@ import 'package:fluffy_render/src/layout/transform_style.dart';
 import 'package:fluffy_render/src/paint/background_painter.dart';
 import 'package:fluffy_render/src/paint/blend_plan.dart';
 import 'package:fluffy_render/src/paint/border_image.dart';
+import 'package:fluffy_render/src/paint/border_ring.dart';
 import 'package:fluffy_render/src/paint/box_decoration.dart';
 import 'package:fluffy_render/src/paint/box_shadow_painter.dart';
 import 'package:fluffy_render/src/paint/broken_image_icon.dart';
@@ -719,6 +720,86 @@ final class HtmlPainter {
     }
   }
 
+  /// Draws the rules of a multi-column container of [style] whose border
+  /// box stands at [x], [y], from [rules] as the layout keeps them: one
+  /// between each two columns of a row that both hold content, centred in
+  /// their gap, as tall as the row (the last down to the content box's
+  /// bottom), on whole device pixels, drawn as Chrome draws the left side of
+  /// a border, the right side when the columns run from the right.
+  void _paintColumnRules(
+    ui.Canvas canvas,
+    ComputedStyle style,
+    double x,
+    double y,
+    double width,
+    double height,
+    Float64List rules,
+  ) {
+    final lineStyle = style.keywordOf(Prop.columnRuleStyle);
+    if (lineStyle == Kw.none || lineStyle == Kw.hidden) return;
+    final thick = style.pxOf(Prop.columnRuleWidth);
+    if (thick <= 0) return;
+    final color = switch (style.kindOf(Prop.columnRuleColor)) {
+      ValueKind.currentColor => style.color,
+      _ => style.numberOf(Prop.columnRuleColor).toInt(),
+    };
+    if (color >> 24 == 0) return;
+    final left = x + rules[0];
+    final step = rules[1] + rules[2];
+    final halfGap = rules[2] / 2;
+    final count = rules[3].toInt();
+    final fromRight = rules[4] != 0;
+    final lastEnds = rules[5] != 0;
+    final box = BoxMetrics(style, width, _engine.units);
+    final contentBottom = y + height - box.borderBottom - box.paddingBottom;
+    final scale = _engine.deviceScale;
+    double snap(double value) => (value * scale).roundToDouble() / scale;
+    final side = switch (fromRight) {
+      true => 1,
+      false => 3,
+    };
+    final widths = [0.0, 0.0, 0.0, 0.0];
+    final styles = [Kw.none, Kw.none, Kw.none, Kw.none];
+    styles[side] = lineStyle;
+    final colors = [color, color, color, color];
+    for (var at = _rulesHead; at + 2 < rules.length; at += 3) {
+      final used = rules[at + 2].toInt();
+      if (used < 2) continue;
+      final top = y + rules[at];
+      final last = at + 3 >= rules.length;
+      final bottom = switch (last && lastEnds) {
+        true => math.max(top, contentBottom),
+        false => top + rules[at + 1],
+      };
+      for (var column = 1; column < used; column++) {
+        final place = switch (fromRight) {
+          true => count - column,
+          false => column,
+        };
+        final centre = left + place * step - halfGap;
+        final rect = ui.Rect.fromLTRB(
+          snap(centre - thick / 2),
+          snap(top),
+          snap(centre + thick / 2),
+          snap(bottom),
+        );
+        if (rect.isEmpty) continue;
+        widths[side] = rect.width;
+        BorderRing.paint(
+          canvas,
+          ui.RRect.fromRectAndCorners(rect),
+          widths,
+          styles,
+          colors,
+          scale: scale,
+        );
+      }
+    }
+  }
+
+  /// The numbers ahead of the rows in a container's column rules.
+  static const int _rulesHead = 6;
+
   /// The colours Chrome's theme draws [node], a button it draws
   /// ([nativeButton]), in instead of its own while it is disabled or the
   /// mouse holds it down; `null` for any other box.
@@ -1170,6 +1251,13 @@ final class HtmlPainter {
       if (style.display == Kw.listItem && !markerClipped) {
         _controls.paintMarker(canvas, node, style, x, y, width);
       }
+    }
+    final rules = switch (store.columnRules.isEmpty) {
+      true => null,
+      false => store.columnRules[node],
+    };
+    if (rules != null && visibleBox && !masking) {
+      _paintColumnRules(canvas, style, x, y, width, height, rules);
     }
     if (clips) {
       canvas.save();
