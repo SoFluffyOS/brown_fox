@@ -204,6 +204,7 @@ final class BlockLayouter {
     if (store.fragments.isNotEmpty) store.fragments.remove(node);
     if (store.columnRules.isNotEmpty) store.columnRules.remove(node);
     if (store.tableColumns.isNotEmpty) store.tableColumns.remove(node);
+    if (store.collapsedLines.isNotEmpty) store.collapsedLines.remove(node);
     final percentBefore = engine.percentReads;
     final savedFloats = engine.floats;
     final savedFloatX = engine.floatX;

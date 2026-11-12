@@ -451,6 +451,12 @@ final class LayoutStore {
   /// first. A box laid out again loses them.
   final Map<int, Float64List> tableColumns = {};
 
+  /// The grid lines of tables whose borders collapse, by table: the count
+  /// of columns and of rows, the x of each line between columns from the
+  /// left, then the y of each line between rows, from the table's border
+  /// box, for the borders to be painted on. A box laid out again loses them.
+  final Map<int, Float64List> collapsedLines = {};
+
   /// How far the content of a box reaches, relative to its border box and
   /// whether it clips or not: the extent a scroll container can scroll over.
   late Float32List contentRight;

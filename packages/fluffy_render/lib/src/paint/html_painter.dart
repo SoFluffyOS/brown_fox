@@ -6,6 +6,7 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/document/document.dart';
 import 'package:fluffy_render/src/interaction/selection/selection.dart';
+import 'package:fluffy_render/src/layout/collapsed_borders.dart';
 import 'package:fluffy_render/src/layout/first_line_styles.dart';
 import 'package:fluffy_render/src/layout/layout.dart';
 import 'package:fluffy_render/src/layout/range_parts.dart';
@@ -813,6 +814,68 @@ final class HtmlPainter {
     if (clipped) canvas.restore();
   }
 
+  /// Whether [node] is a table whose borders collapse, or a cell of one,
+  /// whose borders the table paints ([_paintCollapsedBorders]).
+  bool _tablePaintsBorder(int node) {
+    final table = _engine.collapsed.tableOf(node);
+    if (table == null) return false;
+    final lines = _engine.store.collapsedLines[table];
+    if (lines == null) return false;
+    return _engine.collapsed.fits(table, lines);
+  }
+
+  List<CollapsedSegment>? _collapsedSegments(int table) {
+    final lines = _engine.store.collapsedLines[table];
+    if (lines == null) return null;
+    return _engine.collapsed.segmentsOf(table, lines);
+  }
+
+  /// Paints the borders of [table], whose border box is at [x], [y], if
+  /// they collapse: each border that wins a grid line whole, centred on it,
+  /// over the cells' backgrounds, as Chrome paints them; a line along the
+  /// rows as the top side of a border, one between columns as the left.
+  void _paintCollapsedBorders(ui.Canvas canvas, int table, double x, double y) {
+    if (_engine.collapsed.tableOf(table) != table) return;
+    final segments = _collapsedSegments(table);
+    if (segments == null) return;
+    final scale = _engine.deviceScale;
+    double snap(double value) => (value * scale).roundToDouble() / scale;
+    for (final segment in segments) {
+      final rect = ui.Rect.fromLTRB(
+        snap(x + segment.left),
+        snap(y + segment.top),
+        snap(x + segment.right),
+        snap(y + segment.bottom),
+      );
+      if (rect.isEmpty) continue;
+      final side = switch (segment.horizontal) {
+        true => 0,
+        false => 3,
+      };
+      final widths = [0.0, 0.0, 0.0, 0.0];
+      widths[side] = switch (segment.horizontal) {
+        true => rect.height,
+        false => rect.width,
+      };
+      final styles = [Kw.none, Kw.none, Kw.none, Kw.none];
+      styles[side] = segment.style;
+      final colors = [
+        segment.color,
+        segment.color,
+        segment.color,
+        segment.color,
+      ];
+      BorderRing.paint(
+        canvas,
+        ui.RRect.fromRectAndCorners(rect),
+        widths,
+        styles,
+        colors,
+        scale: scale,
+      );
+    }
+  }
+
   /// Whether a box of [display] is a table row or row group, whose
   /// background its cells draw.
   static bool _isRowPart(int display) =>
@@ -1393,7 +1456,7 @@ final class HtmlPainter {
           );
         }
       }
-      if (!textClip) {
+      if (!textClip && !_tablePaintsBorder(node)) {
         _paintBorders(
           canvas,
           style,
@@ -1493,6 +1556,7 @@ final class HtmlPainter {
         ..translate(x, y);
       engine.writing.turnCanvas(target, node, width, height);
       _paintChildren(target, node, 0, 0, _everywhere, active);
+      if (visibleBox && !masking) _paintCollapsedBorders(target, node, 0, 0);
       _deferOutOfFlow(node, 0, 0, active);
       if (inner != null && recorder == null) {
         _flush(target, inner, _everywhere);
@@ -1500,6 +1564,7 @@ final class HtmlPainter {
       target.restore();
     } else {
       _paintMirrored(target, node, x, y, contentArea, active);
+      if (visibleBox && !masking) _paintCollapsedBorders(target, node, x, y);
     }
     if (textClip) {
       _maskDepth--;

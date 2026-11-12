@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
@@ -32,9 +35,39 @@ final class CollapseColumn {
   final bool group;
 }
 
+/// One border of a collapsed table as it is painted: a box from the table's
+/// border box, drawn as the top side of a border when [horizontal], else as
+/// the left side, in [style] and [color].
+final class CollapsedSegment {
+  const CollapsedSegment(
+    this.left,
+    this.top,
+    this.right,
+    this.bottom,
+    this.style,
+    this.color, {
+    required this.horizontal,
+  });
+
+  final double left;
+  final double top;
+  final double right;
+  final double bottom;
+  final int style;
+  final int color;
+  final bool horizontal;
+}
+
 /// A border that competes for a grid line.
 final class _Edge {
-  const _Edge(this.width, this.style, this.source, this.side, this.rank);
+  const _Edge(
+    this.width,
+    this.style,
+    this.source,
+    this.side,
+    this.rank,
+    this.order,
+  );
 
   final double width;
   final int style;
@@ -44,6 +77,11 @@ final class _Edge {
   /// What the border belongs to, in the order a tie goes: a cell, a row, a
   /// row group, a column, a column group, the table.
   final int rank;
+
+  /// Where what it belongs to stands among those of its [rank]: the cells
+  /// in reading order, the rows and columns by index; the first wins a
+  /// corner the others tie on.
+  final int order;
 
   bool get hidden => style == Kw.hidden;
 }
@@ -74,6 +112,39 @@ final class CollapsedBorders {
   /// The boxes each table gave a style to.
   final Map<int, List<int>> _members = {};
 
+  /// The table of each such box, the table itself included.
+  final Map<int, int> _tables = {};
+
+  /// The grid lines of each table and what wins them, for painting.
+  final Map<int, _Grid> _grids = {};
+
+  /// The collapsed table [node] is, or whose cell it is, or `null`.
+  int? tableOf(int node) => switch (_tables.isEmpty) {
+    true => null,
+    false => _tables[node],
+  };
+
+  /// The borders [table] paints, each a [CollapsedSegment], placed on the
+  /// grid [lines] hold ([LayoutStore.collapsedLines]); `null` when the grid
+  /// is not the one the borders were worked out on.
+  List<CollapsedSegment>? segmentsOf(int table, Float64List lines) {
+    final grid = _grids[table];
+    if (grid == null) return null;
+    if (identical(grid._placedOn, lines)) return grid._placed;
+    grid
+      .._placedOn = lines
+      .._placed = grid.segments(lines);
+    return grid._placed;
+  }
+
+  /// Whether [lines] fit the grid the borders of [table] were worked out
+  /// on, so that it paints them.
+  bool fits(int table, Float64List lines) {
+    final grid = _grids[table];
+    if (grid == null) return false;
+    return grid.fits(lines);
+  }
+
   /// When a table was last worked out, as [ViewportDeferral.scanEpoch]
   /// counts: its borders hold while nothing in the tree, its attributes or
   /// its styles changed. Worked out again in every pass, the tables of
@@ -86,8 +157,10 @@ final class CollapsedBorders {
     for (var node = first; node < end; node++) {
       _styles.remove(node);
       _ids.remove(node);
+      _tables.remove(node);
     }
     _members.removeWhere((table, _) => table >= first);
+    _grids.removeWhere((table, _) => table >= first);
     _passes.removeWhere((table, _) => table >= first);
     // The tables before the cut are as they were, so their borders hold
     // past the epoch the cut moves on, unless the table restyles: a long
@@ -162,10 +235,12 @@ final class CollapsedBorders {
   }) {
     _passes[table] = engine.deferral.scanEpoch;
     final before = _members.remove(table);
+    _grids.remove(table);
     if (before != null) {
       for (final node in before) {
         _styles.remove(node);
         _ids.remove(node);
+        _tables.remove(node);
       }
     }
     if (!collapses || rows.isEmpty || columns == 0) return;
@@ -190,14 +265,17 @@ final class CollapsedBorders {
     }
 
     give(table, grid.tableSides());
+    _tables[table] = table;
     for (final row in rows) {
       if (row == DocumentArena.noNode) continue;
       give(row, const [null, null, null, null]);
     }
     for (final cell in cells) {
       give(cell.node, grid.cellSides(cell));
+      _tables[cell.node] = table;
     }
     _members[table] = members;
+    _grids[table] = grid;
   }
 }
 
@@ -246,11 +324,11 @@ final class _Grid {
 
   ComputedStyle _written(int node) => engine.styles.styleOf(node);
 
-  _Edge? _edgeOf(ComputedStyle style, int side, int rank) {
+  _Edge? _edgeOf(ComputedStyle style, int side, int rank, int order) {
     final kind = style.keywordOf(Prop.borderTopStyle + side);
     if (kind == Kw.none) return null;
     final width = style.pxOf(Prop.borderTopWidth + side);
-    return _Edge(width, kind, style, side, rank);
+    return _Edge(width, kind, style, side, rank, order);
   }
 
   /// The column a cell starts at counted from the left.
@@ -267,24 +345,24 @@ final class _Grid {
         true => null,
         false => _written(node),
       };
-      _offerV(row, 0, tableStyle, 3, _tableRank);
-      _offerV(row, columns, tableStyle, 1, _tableRank);
+      _offerV(row, 0, tableStyle, 3, _tableRank, 0);
+      _offerV(row, columns, tableStyle, 1, _tableRank, 0);
       if (rowStyle != null) {
-        _offerV(row, 0, rowStyle, 3, _rowRank);
-        _offerV(row, columns, rowStyle, 1, _rowRank);
+        _offerV(row, 0, rowStyle, 3, _rowRank, row);
+        _offerV(row, columns, rowStyle, 1, _rowRank, row);
       }
     }
     for (var column = 0; column < columns; column++) {
-      _offerH(0, column, tableStyle, 0, _tableRank);
-      _offerH(_rowCount, column, tableStyle, 2, _tableRank);
+      _offerH(0, column, tableStyle, 0, _tableRank, 0);
+      _offerH(_rowCount, column, tableStyle, 2, _tableRank, 0);
     }
     for (var row = 0; row < _rowCount; row++) {
       final node = rows[row];
       if (node == DocumentArena.noNode) continue;
       final rowStyle = _written(node);
       for (var column = 0; column < columns; column++) {
-        _offerH(row, column, rowStyle, 0, _rowRank);
-        _offerH(row + 1, column, rowStyle, 2, _rowRank);
+        _offerH(row, column, rowStyle, 0, _rowRank, row);
+        _offerH(row + 1, column, rowStyle, 2, _rowRank, row);
       }
     }
     _offerGroups();
@@ -299,7 +377,7 @@ final class _Grid {
           },
         },
       );
-    for (final cell in ordered) {
+    for (final (order, cell) in ordered.indexed) {
       final style = _written(cell.node);
       final left = _left(cell);
       final right = left + cell.span;
@@ -307,12 +385,12 @@ final class _Grid {
       for (var row = cell.row; row <= last; row++) {
         // The cell a tie goes to offers first: the left one, or in a table
         // that reads from the right, the right one.
-        _offerV(row, left, style, 3, 0);
-        _offerV(row, right, style, 1, 0);
+        _offerV(row, left, style, 3, 0, order);
+        _offerV(row, right, style, 1, 0, order);
       }
       for (var column = left; column < right; column++) {
-        _offerH(cell.row, column, style, 0, 0);
-        _offerH(last + 1, column, style, 2, 0);
+        _offerH(cell.row, column, style, 0, 0, order);
+        _offerH(last + 1, column, style, 2, 0, order);
       }
     }
   }
@@ -330,12 +408,12 @@ final class _Grid {
       if (node != DocumentArena.noNode && node != table) {
         final style = _written(node);
         for (var row = first; row <= last; row++) {
-          _offerV(row, 0, style, 3, _groupRank);
-          _offerV(row, columns, style, 1, _groupRank);
+          _offerV(row, 0, style, 3, _groupRank, first);
+          _offerV(row, columns, style, 1, _groupRank, first);
         }
         for (var column = 0; column < columns; column++) {
-          _offerH(first, column, style, 0, _groupRank);
-          _offerH(last + 1, column, style, 2, _groupRank);
+          _offerH(first, column, style, 0, _groupRank, first);
+          _offerH(last + 1, column, style, 2, _groupRank, first);
         }
       }
       first = last + 1;
@@ -357,12 +435,12 @@ final class _Grid {
       };
       final right = left + box.span;
       for (var row = 0; row < _rowCount; row++) {
-        _offerV(row, left, style, 3, rank);
-        _offerV(row, right, style, 1, rank);
+        _offerV(row, left, style, 3, rank, left);
+        _offerV(row, right, style, 1, rank, left);
       }
       for (var column = left; column < right; column++) {
-        _offerH(0, column, style, 0, rank);
-        _offerH(_rowCount, column, style, 2, rank);
+        _offerH(0, column, style, 0, rank, left);
+        _offerH(_rowCount, column, style, 2, rank, left);
       }
     }
   }
@@ -373,15 +451,29 @@ final class _Grid {
     return last;
   }
 
-  void _offerV(int row, int line, ComputedStyle style, int side, int rank) {
-    final edge = _edgeOf(style, side, rank);
+  void _offerV(
+    int row,
+    int line,
+    ComputedStyle style,
+    int side,
+    int rank,
+    int order,
+  ) {
+    final edge = _edgeOf(style, side, rank, order);
     if (edge == null) return;
     if (line < 0 || line > columns) return;
     _vertical[row][line] = _winner(_vertical[row][line], edge);
   }
 
-  void _offerH(int line, int column, ComputedStyle style, int side, int rank) {
-    final edge = _edgeOf(style, side, rank);
+  void _offerH(
+    int line,
+    int column,
+    ComputedStyle style,
+    int side,
+    int rank,
+    int order,
+  ) {
+    final edge = _edgeOf(style, side, rank, order);
     if (edge == null) return;
     if (line < 0 || line > _rowCount || column < 0 || column >= columns) {
       return;
@@ -472,5 +564,179 @@ final class _Grid {
         _widest([for (var r = cell.row; r <= last; r++) _vertical[r][left]]),
       ),
     ];
+  }
+
+  /// The lines inside a cell that spans columns or rows, which no border
+  /// crosses: vertical ones by row, horizontal ones by line.
+  late final Set<int> _insideV = {
+    for (final cell in cells)
+      for (var row = cell.row; row <= _lastRow(cell); row++)
+        for (var line = _left(cell) + 1; line < _left(cell) + cell.span; line++)
+          row * (columns + 1) + line,
+  };
+
+  late final Set<int> _insideH = {
+    for (final cell in cells)
+      for (var line = cell.row + 1; line <= _lastRow(cell); line++)
+        for (
+          var column = _left(cell);
+          column < _left(cell) + cell.span;
+          column++
+        )
+          line * columns + column,
+  };
+
+  /// The edge drawn between columns [line] - 1 and [line] along [row].
+  _Edge? _drawnV(int row, int line) {
+    if (row < 0 || row >= _rowCount || line < 0 || line > columns) return null;
+    if (_insideV.contains(row * (columns + 1) + line)) return null;
+    final edge = _vertical[row][line];
+    if (edge == null || edge.hidden || edge.width <= 0) return null;
+    return edge;
+  }
+
+  /// The edge drawn between rows [line] - 1 and [line] over [column].
+  _Edge? _drawnH(int line, int column) {
+    if (line < 0 || line > _rowCount || column < 0 || column >= columns) {
+      return null;
+    }
+    if (_insideH.contains(line * columns + column)) return null;
+    final edge = _horizontal[line][column];
+    if (edge == null || edge.hidden || edge.width <= 0) return null;
+    return edge;
+  }
+
+  /// Whether [other] wins a corner over [edge]: wider, then of a style
+  /// that shows more, then of a cell over a row and on to the table, then
+  /// the first in reading order.
+  static bool _beats(_Edge other, _Edge edge) {
+    if (other.width != edge.width) return other.width > edge.width;
+    final shows = _shows(other.style) - _shows(edge.style);
+    if (shows != 0) return shows > 0;
+    if (other.rank != edge.rank) return other.rank < edge.rank;
+    return other.order < edge.order;
+  }
+
+  /// How far [edge] reaches past a corner whose crossing edges are
+  /// [crossing]: through the corner, half the widest of them, when none
+  /// wins over it, else short of it by as much.
+  static double _reach(_Edge edge, List<_Edge?> crossing) {
+    var widest = 0.0;
+    var beaten = false;
+    for (final other in crossing) {
+      if (other == null) continue;
+      widest = math.max(widest, other.width);
+      if (_beats(other, edge)) beaten = true;
+    }
+    return switch (beaten) {
+      true => -widest / 2,
+      false => widest / 2,
+    };
+  }
+
+  /// What a 3D style is drawn as on a collapsed line, as in Chrome: an
+  /// inset line as a ridge, an outset one as a groove.
+  static int _drawnStyle(int style) => switch (style) {
+    Kw.inset => Kw.ridge,
+    Kw.outset => Kw.groove,
+    _ => style,
+  };
+
+  /// The color of [edge]: its own, even for a 3D style in `currentcolor`,
+  /// which Chrome shades from light gray on a box but not on a collapsed
+  /// line.
+  static int _colorOf(_Edge edge) =>
+      edge.source.numberOf(Prop.borderTopColor + edge.side).toInt();
+
+  /// The grid lines [_placed] was last worked out on, and what it was.
+  Float64List? _placedOn;
+  List<CollapsedSegment>? _placed;
+
+  /// Whether [lines] count as many columns and rows as this grid.
+  bool fits(Float64List lines) =>
+      lines.length == columns + _rowCount + 4 &&
+      lines[0] == columns &&
+      lines[1] == _rowCount;
+
+  /// Every edge drawn, placed on the grid [lines]: the count of columns and
+  /// of rows, the x of each line between columns from the left, then the y
+  /// of each line between rows, from the table's border box; `null` when
+  /// they do not fit this grid.
+  List<CollapsedSegment>? segments(Float64List lines) {
+    if (!fits(lines)) return null;
+    double x(int line) => lines[2 + line];
+    double y(int line) => lines[3 + columns + line];
+    final out = <(_Edge, CollapsedSegment)>[];
+    for (var row = 0; row < _rowCount; row++) {
+      for (var line = 0; line <= columns; line++) {
+        final edge = _drawnV(row, line);
+        if (edge == null) continue;
+        final start = _reach(edge, [
+          _drawnH(row, line - 1),
+          _drawnH(row, line),
+        ]);
+        final end = _reach(edge, [
+          _drawnH(row + 1, line - 1),
+          _drawnH(row + 1, line),
+        ]);
+        final left = x(line) - edge.width / 2;
+        out.add((
+          edge,
+          CollapsedSegment(
+            left,
+            y(row) - start,
+            left + edge.width,
+            y(row + 1) + end,
+            _drawnStyle(edge.style),
+            _colorOf(edge),
+            horizontal: false,
+          ),
+        ));
+      }
+    }
+    for (var line = 0; line <= _rowCount; line++) {
+      for (var column = 0; column < columns; column++) {
+        final edge = _drawnH(line, column);
+        if (edge == null) continue;
+        final start = _reach(edge, [
+          _drawnV(line - 1, column),
+          _drawnV(line, column),
+        ]);
+        final end = _reach(edge, [
+          _drawnV(line - 1, column + 1),
+          _drawnV(line, column + 1),
+        ]);
+        final top = y(line) - edge.width / 2;
+        out.add((
+          edge,
+          CollapsedSegment(
+            x(column) - start,
+            top,
+            x(column + 1) + end,
+            top + edge.width,
+            _drawnStyle(edge.style),
+            _colorOf(edge),
+            horizontal: true,
+          ),
+        ));
+      }
+    }
+    // Where two edges run through a corner, the one painted last shows: of
+    // one box, its sides in the order start, top, end, bottom, as Chrome
+    // paints a cell's.
+    int sideOrder(_Edge edge) => switch ((edge.side, rightToLeft)) {
+      (0, _) => 1,
+      (2, _) => 3,
+      (3, false) || (1, true) => 0,
+      _ => 2,
+    };
+    out.sort((first, second) {
+      final (a, _) = first;
+      final (b, _) = second;
+      if (a.rank != b.rank) return a.rank.compareTo(b.rank);
+      if (a.order != b.order) return a.order.compareTo(b.order);
+      return sideOrder(a).compareTo(sideOrder(b));
+    });
+    return [for (final (_, segment) in out) segment];
   }
 }

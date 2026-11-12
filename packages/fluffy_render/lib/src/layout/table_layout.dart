@@ -1103,6 +1103,16 @@ final class TableLayouter {
       definiteHeight,
       down: down,
     );
+    if (rows.isNotEmpty && engine.collapsed.tableOf(node) == node) {
+      _keepCollapsedLines(
+        node,
+        rows,
+        widths,
+        contentWidth,
+        metrics.contentLeft,
+        contentTop + down,
+      );
+    }
     if (rows.isNotEmpty) {
       _keepColumnBoxes(
         node,
@@ -1121,6 +1131,53 @@ final class TableLayouter {
     }
     if (rows.isEmpty) cursor -= down;
     return math.max(0.0, cursor);
+  }
+
+  /// Keeps the grid lines of [table], whose borders collapse, for its
+  /// borders to be painted on ([LayoutStore.collapsedLines]): its columns
+  /// are [widths] wide in a content box [contentWidth] wide from [left], its
+  /// [rows] stacked from [top].
+  void _keepCollapsedLines(
+    int table,
+    List<_Row> rows,
+    List<double> widths,
+    double contentWidth,
+    double left,
+    double top,
+  ) {
+    // The columns the borders were worked out on, as [prepareCollapse]
+    // counts them.
+    var columns = 0;
+    for (final row in rows) {
+      for (final cell in row.cells) {
+        if (cell.run.isNotEmpty) continue;
+        columns = math.max(columns, cell.column + cell.span);
+      }
+    }
+    final fromRight = engine.style(table).keywordOf(Prop.direction) == Kw.rtl;
+    final fits = switch (fromRight) {
+      true => columns == widths.length,
+      false => columns <= widths.length,
+    };
+    if (columns == 0 || !fits) return;
+    final starts = <double>[0];
+    for (final width in widths) {
+      starts.add(starts.last + width);
+    }
+    final out = <double>[columns.toDouble(), rows.length.toDouble()];
+    for (var line = 0; line <= columns; line++) {
+      out.add(switch (fromRight) {
+        true => left + contentWidth - starts[columns - line],
+        false => left + starts[line],
+      });
+    }
+    var y = top;
+    out.add(y);
+    for (final row in rows) {
+      y += row.height;
+      out.add(y);
+    }
+    engine.store.collapsedLines[table] = Float64List.fromList(out);
   }
 
   /// Keeps the boxes of the `colgroup` and `col` elements of [table], whose
