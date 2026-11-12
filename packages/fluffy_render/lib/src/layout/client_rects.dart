@@ -2163,8 +2163,11 @@ final class ClientRects {
     final right = metrics.paddingRight + metrics.borderRight;
     // The first fragment keeps the start of the box and the last its end:
     // the left side and the right for a box that reads from the left, the
-    // right side and the left for one that reads from the right.
-    final reads = engine.style(node).keywordOf(Prop.direction) == Kw.rtl;
+    // right side and the left for one that reads from the right. Every
+    // fragment of a cloned box has its end, which took no room in its line.
+    final style = engine.style(node);
+    final reads = style.keywordOf(Prop.direction) == Kw.rtl;
+    final clones = style.keywordOf(Prop.boxDecorationBreak) == Kw.clone;
     final last = fragments.length - 1;
     final leftFragment = switch (reads) {
       true => last,
@@ -2175,13 +2178,13 @@ final class ClientRects {
       for (var index = 0; index <= last; index++)
         ui.Rect.fromLTRB(
           fragments[index].left -
-              switch (index == leftFragment) {
+              switch (index == leftFragment || (clones && reads)) {
                 true => left,
                 false => 0.0,
               },
           fragments[index].top - top,
           fragments[index].right +
-              switch (index == rightFragment) {
+              switch (index == rightFragment || (clones && !reads)) {
                 true => right,
                 false => 0.0,
               },

@@ -4,14 +4,14 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
 
 /// The edges of inline boxes under `box-decoration-break: clone`, which
-/// Chrome draws whole on every line a box is broken over: each line holding
-/// a piece of the box has room for its start and its end, and breaks
-/// earlier where the end would not fit.
+/// Chrome draws whole on every line a box is broken over. Each line that a
+/// piece of the box starts has room for its start; the end of a piece that
+/// a line break ends does not count when the line is fitted, as in Chrome,
+/// and stands past the line where the words fill it, so it is not written.
 ///
-/// The text engine knows nothing of them, so the paragraph is written
-/// again with the edges as room on both sides of each place a line starts
-/// inside such a box, the end glued to the text before it and the start to
-/// the text after it, until the lines start where the edges were written.
+/// The text engine knows nothing of the starts, so the paragraph is written
+/// again with them as room glued to the text after each place a line starts
+/// inside such a box, until the lines start where they were written.
 final class ClonedEdges {
   ClonedEdges([this.breaks = const {}]);
 
@@ -19,7 +19,7 @@ final class ClonedEdges {
   /// written without these edges.
   final Set<int> breaks;
 
-  final List<({ComputedStyle style, double start, double end})> _open = [];
+  final List<({ComputedStyle style, double start})> _open = [];
 
   /// The paragraph offsets of the characters written for the edges, in
   /// order.
@@ -43,22 +43,14 @@ final class ClonedEdges {
     ];
   }
 
-  /// Opens the cloned box [node] in [style], with edges [start] and [end]
+  /// Opens the cloned box [node] in [style], whose start edge is [start]
   /// across.
-  void open(int node, ComputedStyle style, double start, double end) {
+  void open(int node, ComputedStyle style, double start) {
     nodes.add(node);
-    _open.add((style: style, start: start, end: end));
+    _open.add((style: style, start: start));
   }
 
   void close() => _open.removeLast();
-
-  /// The ends of the open boxes, innermost first.
-  Iterable<(ComputedStyle, double)> get ends sync* {
-    for (var index = _open.length - 1; index >= 0; index--) {
-      final box = _open[index];
-      if (box.end > 0) yield (box.style, box.end);
-    }
-  }
 
   /// The starts of the open boxes, outermost first.
   Iterable<(ComputedStyle, double)> get starts sync* {

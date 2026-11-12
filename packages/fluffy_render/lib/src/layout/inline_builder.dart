@@ -885,12 +885,10 @@ final class InlineBuilder {
         style.keywordOf(Prop.boxDecorationBreak) == Kw.clone;
     if (clones) {
       script.holdsClonedBoxes = true;
-      switch (reads) {
-        case true:
-          cloned.open(node, style, right, left);
-        case false:
-          cloned.open(node, style, left, right);
-      }
+      cloned.open(node, style, switch (reads) {
+        true => right,
+        false => left,
+      });
     }
     _addChildren(node);
     if (clones) cloned.close();
@@ -2100,21 +2098,18 @@ final class InlineBuilder {
     for (var index = 0; index <= text.length; index++) {
       if (!cloned.breaks.contains(origin + index)) continue;
       // The line starts after a space or a line break, which ends the line
-      // before it: the end goes before that, glued to the text it ends.
+      // before it: the start goes after that, glued to the text it starts.
       final before = index - 1;
       final endsAtSpace =
           before >= from &&
           (text.codeUnitAt(before) == 0x20 || text.codeUnitAt(before) == 0x0A);
       if (endsAtSpace) {
-        write(before);
-        cloned.ends.forEach(room);
         write(index);
         cloned.starts.forEach(room);
         continue;
       }
       if (index == 0 || index == text.length) continue;
       write(index);
-      cloned.ends.forEach(room);
       script.addText('\u200B');
       cloned.written.add(_length);
       _length++;

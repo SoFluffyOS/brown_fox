@@ -45,10 +45,11 @@ void main() {
   );
 
   test(
-    'a line breaks earlier where the end of a cloned box would not fit',
+    'the end of a cloned box a line break ends does not count in its line',
     () async {
       // `xxx xx` and the start fill the first line; the end of the box
-      // does not fit after them, so the line breaks after `xxx`.
+      // stands past it, as in Chrome, rather than breaking the line after
+      // `xxx`.
       const narrow =
           '<p style="margin:0;width:64px;font:10px/20px Ahem;color:red">';
       final doc = layoutHtml(
@@ -56,10 +57,12 @@ void main() {
         '</span></p>',
       );
       final pixels = await renderPixels(doc, width: 80, height: 50);
-      expect(pixels.at(36, 10), _lime);
-      expect(pixels.at(45, 10), _white);
+      expect(pixels.at(56, 10), _red);
+      expect(pixels.at(66, 10), _lime);
+      expect(pixels.at(70, 10), _white);
       expect(pixels.at(2, 30), _blue);
-      expect(pixels.at(56, 30), _lime);
+      expect(pixels.at(26, 30), _lime);
+      expect(pixels.at(30, 30), _white);
     },
   );
 }

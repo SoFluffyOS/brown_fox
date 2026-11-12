@@ -3343,14 +3343,14 @@ final class HtmlPainter {
       false => 0,
     };
     // Each piece of a cloned box is a whole box; the pieces of a sliced one
-    // are cut from one box set end to end. The edges of the pieces of a
+    // are cut from one box set end to end. The starts of the pieces of a
     // cloned box are written in its lines, where they took room, all but
-    // the box's own start and end.
+    // the box's own; their ends took none and are drawn past the text.
     final grows = clones && !edgesWritten;
     for (var index = 0; index < boxes.length; index++) {
       final textBox = boxes[index];
-      final isFirst = grows || index == leftmost;
-      final isLast = grows || index == last - leftmost;
+      final isFirst = grows || index == leftmost || (clones && reads);
+      final isLast = grows || index == last - leftmost || (clones && !reads);
       final rect = ui.Rect.fromLTRB(
         left +
             textBox.left -
