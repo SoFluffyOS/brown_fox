@@ -1940,9 +1940,28 @@ final class GridLayouter {
     _ => alignment,
   };
 
+  /// Whether [alignment] stretches an item: `normal` does unless it is a
+  /// picture, which only an explicit `stretch` stretches.
   bool _isStretch(int alignment, bool isReplaced) {
-    if (isReplaced) return false;
+    if (isReplaced) return alignment == Kw.stretch;
     return alignment == Kw.stretch || alignment == Kw.normal;
+  }
+
+  /// Whether [node] is a form control, which a grid aligns as a box: of
+  /// the elements measured as replaced, only pictures, frames and the like
+  /// keep their own size under `normal` alignment, as in Chrome.
+  bool _isFormControl(int node) {
+    final arena = engine.arena;
+    return switch (arena.tagAtom[node]) {
+      Atoms.select || Atoms.textarea => true,
+      Atoms.input =>
+        (arena.attribute(node, Atoms.typeAttr) ?? '').trim().toLowerCase() !=
+            'image',
+      _ => switch (arena.atoms.resolve(arena.tagAtom[node])) {
+        'meter' || 'progress' => true,
+        _ => false,
+      },
+    };
   }
 
   /// Resolves the percentage margins and padding of each block item against
@@ -2072,7 +2091,8 @@ final class GridLayouter {
       final replaced =
           item.textItems.isEmpty &&
           engine.measureReplaced(item.node, item.style) != null &&
-          !engine.isBrokenBlockPicture(item.node, item.style);
+          !engine.isBrokenBlockPicture(item.node, item.style) &&
+          !_isFormControl(item.node);
       item
         ..stretchesWidth =
             _isStretch(justify, replaced) &&
