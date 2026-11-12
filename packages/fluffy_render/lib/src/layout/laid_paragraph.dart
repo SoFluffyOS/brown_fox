@@ -285,24 +285,46 @@ final class LaidParagraph implements ui.Paragraph {
   /// line of a `text-overflow: ellipsis` block is cut.
   ui.Paragraph? _ellipsis;
 
+  /// The width of the line box the lines stand in as the run was last laid
+  /// out, which may differ from the width the script was built for, as for
+  /// a box measured unbounded before it was sized.
+  double get boxWidth => _boxWidth;
+  late double _boxWidth = script.lineWidth;
+  set boxWidth(double width) {
+    if (width == _boxWidth) return;
+    _boxWidth = width;
+    _overflowCuts = null;
+  }
+
+  List<(int, double?)>? _overflowCuts;
+
   /// The lines of a block whose `text-overflow: ellipsis` cuts the text that
-  /// overflows its line box, each with where it is cut: every line too wide
-  /// for its text and the ellipsis after it, cut by the rule of a clamped
-  /// last line, as Chrome cuts each such line of a `nowrap` block. Read
-  /// once; none for text read from the right.
-  late final List<(int, double?)> overflowCuts = _readOverflowCuts();
+  /// overflows its line box ([boxWidth]), each with where it is cut, by the
+  /// rule of a clamped last line, as Chrome cuts each such line of a
+  /// `nowrap` block; a line that fits is not cut. None for text read from
+  /// the right.
+  List<(int, double?)> get overflowCuts =>
+      _overflowCuts ??= _readOverflowCuts();
 
   List<(int, double?)> _readOverflowCuts() {
     if (!script.cutsOverflow) return const [];
     if (script.blockStyle.keywordOf(Prop.direction) == Kw.rtl) return const [];
     final width = (_ellipsis ??= script.buildEllipsis()).maxIntrinsicWidth;
-    return [
-      for (var line = 0; line < native.numberOfLines; line++)
-        if (EllipsisCut.of(native, line, script.lineWidth, width)
-            case final cut?)
-          (line, cut),
-    ];
+    final cuts = <(int, double?)>[];
+    for (var line = 0; line < native.numberOfLines; line++) {
+      final metrics = native.getLineMetricsAt(line);
+      if (metrics == null) continue;
+      if (metrics.left + metrics.width <= _boxWidth + _overflowSlack) continue;
+      if (EllipsisCut.of(native, line, _boxWidth, width) case final cut?) {
+        cuts.add((line, cut));
+      }
+    }
+    return cuts;
   }
+
+  /// How far past its line box a line may end and still fit, for widths
+  /// the layout rounded.
+  static const double _overflowSlack = 0.01;
 
   int get _clampedLine => math.min(script.clampLines, native.numberOfLines) - 1;
 

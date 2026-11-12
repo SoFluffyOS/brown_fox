@@ -430,6 +430,7 @@ final class InlineLayouter {
       }
       if (paragraph case final LaidParagraph laid) {
         _decorateFromAround(laid, block);
+        laid.boxWidth = run.width;
       }
       engine.paragraphs.put(run.id, paragraph);
     }
@@ -1239,6 +1240,9 @@ final class InlineLayouter {
   /// The live paragraph of [run], rebuilt if the pool evicted it.
   ui.Paragraph paragraphFor(InlineRun run) {
     final live = engine.paragraphs[run.id];
+    // A paragraph kept from a pass at another width cuts its lines for
+    // `text-overflow` at the width the run has now.
+    if (live is LaidParagraph) live.boxWidth = run.width;
     if (live != null) return live;
     final (script, paragraph) = _built(run);
     engine.paragraphs.put(run.id, paragraph);

@@ -55,4 +55,28 @@ void main() {
       isEmpty,
     );
   });
+
+  test('a box as wide as its text is not cut', () {
+    const fits =
+        'font:10px/10px x;white-space:nowrap;overflow:hidden;'
+        'text-overflow:ellipsis';
+    for (final outer in ['', 'display:flex', 'display:inline-flex']) {
+      for (final own in [
+        'display:inline-block',
+        'float:left',
+        'width:max-content',
+        '',
+      ]) {
+        final page = layoutHtml(
+          '<div style="$outer"><span id=c style="$fits;$own">'
+          'Code Issues master</span></div>',
+        );
+        final runs = page.layout.store.runs[page.byId('c')] ?? const [];
+        if (runs.isEmpty) continue;
+        final paragraph = page.layout.inline.paragraphFor(runs.single);
+        if (paragraph is! LaidParagraph) continue;
+        expect(paragraph.overflowCuts, isEmpty, reason: '$outer $own');
+      }
+    }
+  });
 }
