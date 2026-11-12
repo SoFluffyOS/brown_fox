@@ -61,7 +61,9 @@ abstract final class MultiColumn {
   /// its own margins stand between it and the rows, and the next row's
   /// first child keeps its top margin, as Chrome stacks them. Each row
   /// laid adds its top, height and the number of columns it put content in
-  /// to [rows].
+  /// to [rows]. The last row's columns are no taller than what is left of
+  /// [limitHeight], the height the box has; what they cannot hold goes on in
+  /// more columns past the box, as it does when they are filled in turn.
   static double balance(
     LayoutEngine engine,
     int node,
@@ -69,6 +71,7 @@ abstract final class MultiColumn {
     ColumnBox columns, {
     double flowHeight = 0,
     double? fillHeight,
+    double? limitHeight,
     List<double>? rows,
   }) {
     // The pieces that may go to different columns: boxes, the lines of
@@ -98,6 +101,7 @@ abstract final class MultiColumn {
         columns,
         flowHeight: flowHeight,
         fillHeight: fillHeight,
+        limitHeight: limitHeight,
         rows: rows,
       );
     }
@@ -135,6 +139,10 @@ abstract final class MultiColumn {
           },
           fillHeight: switch ((last, fillHeight)) {
             (true, final fill?) => math.max(0.0, fill - (place - top)),
+            _ => null,
+          },
+          limitHeight: switch ((last, limitHeight)) {
+            (true, final limit?) => math.max(0.0, limit - (place - top)),
             _ => null,
           },
           rows: rows,
@@ -177,6 +185,7 @@ abstract final class MultiColumn {
     ColumnBox columns, {
     required double flowHeight,
     required double? fillHeight,
+    double? limitHeight,
     List<double>? rows,
   }) {
     var pieces = rowPieces;
@@ -273,6 +282,13 @@ abstract final class MultiColumn {
         _cutStarts(pieces, tops, bottoms, top, high),
       );
     }
+    // Columns filled in turn, or balanced taller than the box, go on past
+    // it in more columns, as tall as the box.
+    var overflows = fillHeight != null;
+    if (fillHeight == null && limitHeight != null && low > limitHeight + 0.01) {
+      low = math.max(limitHeight, tallest);
+      overflows = true;
+    }
     // The stretches of sliced blocks the columns start inside of are cut
     // into pieces of their own there, which the columns then take whole.
     final cut = _materialize(
@@ -298,7 +314,7 @@ abstract final class MultiColumn {
     for (var index = 0; index < pieces.length; index++) {
       final opensColumn =
           index > 0 &&
-          column < columns.count - 1 &&
+          (overflows || column < columns.count - 1) &&
           column + 1 < starts.length &&
           starts[column + 1] == index;
       if (opensColumn) {

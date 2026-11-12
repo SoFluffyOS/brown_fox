@@ -552,6 +552,14 @@ final class BlockLayouter {
             Kw.auto => _columnFillHeight(style, definiteHeight, metrics),
             _ => null,
           },
+          limitHeight: switch (_columnFillHeight(
+            style,
+            definiteHeight,
+            metrics,
+          )) {
+            final limit when limit.isFinite => limit,
+            _ => null,
+          },
           rows: rows,
         );
         if (rows.isNotEmpty) {

@@ -725,7 +725,9 @@ final class HtmlPainter {
   /// between each two columns of a row that both hold content, centred in
   /// their gap, as tall as the row (the last down to the content box's
   /// bottom), on whole device pixels, drawn as Chrome draws the left side of
-  /// a border, the right side when the columns run from the right.
+  /// a border, the right side when the columns run from the right. A
+  /// scroll container cuts them off at its padding box, as it does the
+  /// columns past its edge; `overflow: clip` does not.
   void _paintColumnRules(
     ui.Canvas canvas,
     ComputedStyle style,
@@ -753,6 +755,19 @@ final class HtmlPainter {
     final box = BoxMetrics(style, width, _engine.units);
     final contentBottom = y + height - box.borderBottom - box.paddingBottom;
     final scale = _engine.deviceScale;
+    final clipped = style.isScrollContainer;
+    if (clipped) {
+      canvas
+        ..save()
+        ..clipRect(
+          ui.Rect.fromLTRB(
+            x + box.borderLeft,
+            y + box.borderTop,
+            x + width - box.borderRight,
+            y + height - box.borderBottom,
+          ),
+        );
+    }
     double snap(double value) => (value * scale).roundToDouble() / scale;
     final side = switch (fromRight) {
       true => 1,
@@ -795,6 +810,7 @@ final class HtmlPainter {
         );
       }
     }
+    if (clipped) canvas.restore();
   }
 
   /// The numbers ahead of the rows in a container's column rules.
