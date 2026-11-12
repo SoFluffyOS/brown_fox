@@ -1068,6 +1068,39 @@ final class HtmlPainter {
 
   bool _backgroundPropagated(int node) => node == _backgroundSource;
 
+  /// How much of the inline box [node], laid out [height] tall as a box of
+  /// its own to be raised or aligned on its line, stands above and below
+  /// what its background and border fill: the content area of its font
+  /// around its baseline, with its padding and border, as for any inline
+  /// box (a negative room reaches past a line height smaller than the
+  /// text). Nothing for any other box.
+  (double, double) _roomAroundText(
+    int node,
+    ComputedStyle style,
+    double width,
+    double height,
+  ) {
+    if (style.display != Kw.inline) return (0.0, 0.0);
+    final engine = _engine;
+    final store = engine.store;
+    final baseline = store.baseline[node];
+    if (store.runs[node] == null || baseline.isNaN) return (0.0, 0.0);
+    if (engine.writing.inUse && engine.writing.laysOutTurned(node)) {
+      return (0.0, 0.0);
+    }
+    final area = engine.text.freshBoxes.contentArea(style);
+    final metrics = BoxMetrics(style, width, engine.units);
+    final above =
+        baseline - area.ascent - metrics.paddingTop - metrics.borderTop;
+    final below =
+        height -
+        baseline -
+        area.descent -
+        metrics.paddingBottom -
+        metrics.borderBottom;
+    return (above, below);
+  }
+
   void _paintBox(
     ui.Canvas canvas,
     int node,
@@ -1328,10 +1361,12 @@ final class HtmlPainter {
 
     final visibleBox = style.isVisible;
     // A table's captions stand in its box, outside the border box its
-    // background and border fill.
-    final (captionAbove, captionBelow) = store.captionRoom[node] ?? (0.0, 0.0);
-    final boxY = y + captionAbove;
-    final boxHeight = height - captionAbove - captionBelow;
+    // background and border fill; an inline box set apart on its line holds
+    // its line height, of which its background and border fill its text.
+    final (roomAbove, roomBelow) =
+        store.captionRoom[node] ?? _roomAroundText(node, style, width, height);
+    final boxY = y + roomAbove;
+    final boxHeight = height - roomAbove - roomBelow;
     final (rounded, nativeButton, decorated) = _controlBox(
       node,
       style,
