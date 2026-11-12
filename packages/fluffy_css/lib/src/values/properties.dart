@@ -603,7 +603,11 @@ abstract final class Prop {
   static const int orphans = 273;
   static const int widows = 274;
 
-  static const int count = 275;
+  /// `all` for a box that stands across a multi-column container's columns
+  /// between rows of them; `none`.
+  static const int columnSpan = 275;
+
+  static const int count = 276;
 }
 
 abstract final class PropertyTable {
@@ -3090,6 +3094,14 @@ abstract final class PropertyTable {
       affectsLayout: true,
       initial: CssValue.number(2),
       keywords: null,
+    ),
+    PropertyInfo(
+      'column-span',
+      Grammar.keyword,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.keyword(Kw.none),
+      keywords: {Kw.none, Kw.all},
     ),
   ];
 

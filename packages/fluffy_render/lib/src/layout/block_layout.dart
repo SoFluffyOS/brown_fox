@@ -504,6 +504,10 @@ final class BlockLayouter {
         collapseTop,
         collapseBottom,
         definiteHeight ?? ratioHeight,
+        spanWidth: switch (columns) {
+          null => null,
+          _ => contentWidth,
+        },
       );
       _forgetReplaced(node);
       contentHeight = flow.height;
@@ -2601,14 +2605,17 @@ final class BlockLayouter {
   /// How many float edges a box looks past for room.
   static const int _floatSteps = 64;
 
+  /// [spanWidth], for a multi-column container, is the width a child that
+  /// spans its columns is laid out at.
   _FlowResult _flow(
     int node,
     double contentWidth,
     BoxMetrics metrics,
     bool collapseTop,
     bool collapseBottom,
-    double? definiteHeight,
-  ) {
+    double? definiteHeight, {
+    double? spanWidth,
+  }) {
     final store = engine.store;
     final floats = engine.floats;
     final originX = engine.floatX;
@@ -3224,7 +3231,10 @@ final class BlockLayouter {
           style.kindOf(Prop.height) == ValueKind.length ||
           _offsetByHeight(style) ||
           (engine.writing.inUse && engine.writing.isRoot(child));
-      var childContaining = contentWidth;
+      var childContaining = switch (spanWidth) {
+        final across? when MultiColumn.spans(style) => across,
+        _ => contentWidth,
+      };
       double? fillWidth;
       var shiftX = 0.0;
       var clearTo = double.negativeInfinity;

@@ -49,7 +49,11 @@ abstract final class MultiColumn {
   /// height: the shortest that holds the content, starting from an even
   /// share of that height, the last child's margin in it, as Chrome
   /// balances them. With [fillHeight], as `column-fill: auto` asks, each
-  /// column is filled in turn to that height instead.
+  /// column is filled in turn to that height instead. A child with
+  /// `column-span: all` stands across the columns between rows of them,
+  /// each balanced on its own: the row before it keeps no bottom margin,
+  /// its own margins stand between it and the rows, and the next row's
+  /// first child keeps its top margin, as Chrome stacks them.
   static double balance(
     LayoutEngine engine,
     int node,
@@ -61,10 +65,109 @@ abstract final class MultiColumn {
     // The pieces that may go to different columns: boxes, the lines of
     // paragraphs, and the boxes of a paragraph of nothing but boxes, each
     // on its own; a plain block's own pieces stand in for it.
-    var pieces = <_Piece>[];
-    var wrappers = <_Wrapper>[];
-    _collect(engine, node, 0, pieces, wrappers);
+    final pieces = <_Piece>[];
+    final wrappers = <_Wrapper>[];
+    final spanners = <int>[];
+    final childAt = <int, int>{};
+    _collect(
+      engine,
+      node,
+      0,
+      pieces,
+      wrappers,
+      spanners: spanners,
+      childAt: childAt,
+    );
     if (pieces.isEmpty) return 0;
+    if (spanners.isEmpty) {
+      return _balanceRow(
+        engine,
+        pieces,
+        wrappers,
+        top,
+        top,
+        columns,
+        flowHeight: flowHeight,
+        fillHeight: fillHeight,
+      );
+    }
+    final store = engine.store;
+    var place = top;
+    var flowTop = top;
+    var start = 0;
+    for (var at = 0; at <= spanners.length; at++) {
+      final last = at == spanners.length;
+      final end = switch (last) {
+        true => pieces.length,
+        false => spanners[at],
+      };
+      if (end > start) {
+        final rowWrappers = [
+          for (final wrapper in wrappers)
+            if (wrapper.first >= start && wrapper.end <= end)
+              _Wrapper(
+                wrapper.box,
+                wrapper.first - start,
+                wrapper.end - start,
+                wrapper.offset,
+              ),
+        ];
+        place += _balanceRow(
+          engine,
+          pieces.sublist(start, end),
+          rowWrappers,
+          flowTop,
+          place,
+          columns,
+          flowHeight: switch (last) {
+            true => math.max(0.0, flowHeight - (flowTop - top)),
+            false => 0.0,
+          },
+          fillHeight: switch ((last, fillHeight)) {
+            (true, final fill?) => math.max(0.0, fill - (place - top)),
+            _ => null,
+          },
+        );
+      }
+      if (last) break;
+      final spanner = pieces[end].box;
+      final y = place + store.marginTop[spanner];
+      engine.setPosition(spanner, engine.x(spanner), y);
+      place = y + engine.height(spanner) + store.marginBottom[spanner];
+      start = end + 1;
+      if (start < pieces.length) {
+        flowTop = switch (childAt[start]) {
+          final child? => engine.y(child) - store.marginTop[child],
+          null => pieces[start].top,
+        };
+      }
+    }
+    return place - top;
+  }
+
+  /// Whether [style] asks its box to stand across the columns of the
+  /// multi-column container it is a child of: `column-span: all` on a box
+  /// in the flow.
+  static bool spans(ComputedStyle style) =>
+      style.keywordOf(Prop.columnSpan) == Kw.all &&
+      !style.isFloat &&
+      !style.isOutOfFlow;
+
+  /// [pieces] of one row of columns, laid out in one column from [top],
+  /// shared out between [columns] balanced columns placed from [placeTop];
+  /// returns their height.
+  static double _balanceRow(
+    LayoutEngine engine,
+    List<_Piece> rowPieces,
+    List<_Wrapper> rowWrappers,
+    double top,
+    double placeTop,
+    ColumnBox columns, {
+    required double flowHeight,
+    required double? fillHeight,
+  }) {
+    var pieces = rowPieces;
+    var wrappers = rowWrappers;
     var tops = [for (final piece in pieces) piece.top];
     var bottoms = [
       for (final piece in pieces) math.max(piece.top, piece.bottom),
@@ -96,7 +199,12 @@ abstract final class MultiColumn {
       if (piece.line != 0) continue;
       final count = piece.lineCount;
       final head = math.min(piece.orphans, count);
-      uncut = math.max(uncut, bottoms[index + head - 1] - tops[index]);
+      // The first column holds what stands above its first piece too.
+      final from = switch (index) {
+        0 => math.min(top, tops[index]),
+        _ => tops[index],
+      };
+      uncut = math.max(uncut, bottoms[index + head - 1] - from);
       final foot = math.min(piece.widows, count - 1);
       if (foot <= 0) continue;
       final last = index + count - 1;
@@ -185,7 +293,7 @@ abstract final class MultiColumn {
         columnTop = tops[index];
       }
       final dx = column * (columns.width + columns.gap);
-      final dy = top - columnTop;
+      final dy = placeTop - columnTop;
       placed[index * 2] = dx;
       placed[index * 2 + 1] = dy;
       height = math.max(height, bottoms[index] - columnTop);
@@ -235,21 +343,25 @@ abstract final class MultiColumn {
     // A plain block split between columns spans the pieces of it, as the
     // fragments of a box are told as one.
     for (final wrapper in wrappers.reversed) {
-      _span(engine, wrapper, tops, bottoms, placed, top, low);
+      _span(engine, wrapper, tops, bottoms, placed, placeTop, low);
     }
     return math.max(height, low);
   }
 
   /// Adds the pieces of the content of [node], whose top is [offset] below
-  /// the container's, to [pieces], and each plain block whose pieces were
-  /// added in its place to [wrappers].
+  /// the container's, to [pieces], each plain block whose pieces were added
+  /// in its place to [wrappers], and, at the container's own level, the
+  /// index of the piece of each child that spans the columns to [spanners]
+  /// and the child each index starts to [childAt].
   static void _collect(
     LayoutEngine engine,
     int node,
     double offset,
     List<_Piece> pieces,
-    List<_Wrapper> wrappers,
-  ) {
+    List<_Wrapper> wrappers, {
+    List<int>? spanners,
+    Map<int, int>? childAt,
+  }) {
     final store = engine.store;
     final items = store.paintItems[node];
     if (items == null || items.isEmpty) return;
@@ -257,6 +369,14 @@ abstract final class MultiColumn {
     for (final item in items) {
       if (item >= 0) {
         final y = offset + engine.y(item);
+        childAt?[pieces.length] = item;
+        if (spanners != null &&
+            engine.arena.isElement(item) &&
+            spans(engine.style(item))) {
+          spanners.add(pieces.length);
+          pieces.add(_Piece.box(item, y, y + engine.height(item)));
+          continue;
+        }
         if (_splits(engine, item)) {
           final first = pieces.length;
           _collect(engine, item, y, pieces, wrappers);
