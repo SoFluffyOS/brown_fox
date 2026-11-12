@@ -1052,16 +1052,13 @@ final class HtmlPainter {
         style.pxOf(Prop.borderLeftWidth),
       ];
       // The border image area: the border box grown by the outsets.
-      final outsets = _borderImages.outsetsOf(
-        style,
-        widths,
-        (length) => length.resolvePx(
-          fontSize: style.fontSize,
-          rootFontSize: _engine.rootFontSize,
-          viewportWidth: _engine.viewportWidth,
-          viewportHeight: _engine.viewportHeight,
-        ),
+      double px(CssValue length) => length.resolvePx(
+        fontSize: style.fontSize,
+        rootFontSize: _engine.rootFontSize,
+        viewportWidth: _engine.viewportWidth,
+        viewportHeight: _engine.viewportHeight,
       );
+      final outsets = _borderImages.outsetsOf(style, widths, px);
       final outer = box.outerRect;
       final area = ui.Rect.fromLTRB(
         outer.left - outsets[3],
@@ -1090,6 +1087,7 @@ final class HtmlPainter {
           widths,
           image,
           scale: scale,
+          px: px,
         );
         if (drawn) return;
       }

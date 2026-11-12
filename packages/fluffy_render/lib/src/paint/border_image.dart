@@ -18,9 +18,10 @@ final class _BorderImage {
   List<String> slice = const ['100%'];
   bool fill = false;
 
-  /// `border-image-width` per side as `(value, isMultiple)`, or `null` to use
-  /// the border widths.
-  List<(double, bool)>? widths;
+  /// `border-image-width` per side as a multiple of the border width or a
+  /// length (a percentage of the border image area, a `calc()` too), or
+  /// `null` to use the border widths.
+  List<(double?, CssValue?)>? widths;
   _Repeat horizontal = _Repeat.stretch;
   _Repeat vertical = _Repeat.stretch;
 }
@@ -48,6 +49,8 @@ final class BorderImagePainter {
     _ => null,
   };
 
+  static double _plainPx(CssValue length) => length.px;
+
   /// Draws the image into the border area of [border], whose sides are
   /// [widths] as top, right, bottom and left. The image has [scale] of its
   /// pixels to each CSS pixel of the picture it is, which the slice numbers
@@ -59,13 +62,14 @@ final class BorderImagePainter {
     List<double> widths,
     ui.Image? image, {
     double scale = 1,
+    double Function(CssValue length) px = _plainPx,
   }) {
     final spec = _parsed(style);
     if (spec == null || image == null) return false;
     final iw = image.width.toDouble();
     final ih = image.height.toDouble();
     final slices = _slices(spec.slice, iw, ih, scale);
-    final sides = _sides(spec, widths);
+    final sides = _sides(spec, widths, border, px);
     final left = sides[3];
     final right = sides[1];
     final top = sides[0];
@@ -325,7 +329,17 @@ final class BorderImagePainter {
     ];
   }
 
-  List<double> _sides(_BorderImage spec, List<double> widths) {
+  /// The widths of the border image's sides in [area]: a number counts the
+  /// border's [widths], a percentage is of the area's width (left, right) or
+  /// height (top, bottom), and [px] works out the rest of a length. Sides
+  /// that together pass the area are scaled down to meet, as css-backgrounds
+  /// says.
+  List<double> _sides(
+    _BorderImage spec,
+    List<double> widths,
+    ui.Rect area,
+    double Function(CssValue length) px,
+  ) {
     final custom = spec.widths;
     if (custom == null) return widths;
     final list = switch (custom.length) {
@@ -334,14 +348,38 @@ final class BorderImagePainter {
       3 => [custom[0], custom[1], custom[2], custom[1]],
       _ => custom.take(4).toList(),
     };
-    return [
+    final sides = [
       for (var side = 0; side < 4; side++)
-        switch (list[side].$2) {
-          true => list[side].$1 * widths[side],
-          false => list[side].$1,
-        },
+        math.max(0.0, switch (list[side]) {
+          (final number?, _) => number * widths[side],
+          (_, final length?) => _lengthIn(
+            length,
+            switch (side.isEven) {
+              true => area.height,
+              false => area.width,
+            },
+            px,
+          ),
+          _ => 0.0,
+        }),
     ];
+    var fit = 1.0;
+    final across = sides[1] + sides[3];
+    final down = sides[0] + sides[2];
+    if (across > area.width) fit = math.min(fit, area.width / across);
+    if (down > area.height) fit = math.min(fit, area.height / down);
+    if (fit == 1) return sides;
+    return [for (final side in sides) side * fit];
   }
+
+  static double _lengthIn(
+    CssValue length,
+    double basis,
+    double Function(CssValue length) px,
+  ) => switch (length.math) {
+    final expression? => expression.evaluate(basis),
+    null => length.percent * basis / 100 + px(length),
+  };
 
   _BorderImage? _parsed(ComputedStyle style) {
     final atom = style.rawAtom(Prop.borderImage);
@@ -369,13 +407,9 @@ final class BorderImagePainter {
     } else {
       return null;
     }
-    final rest = text
-        .substring(close + 1)
-        .replaceAll('/', ' / ')
-        .trim()
-        .split(RegExp(r'\s+'))
-        .where((word) => word.isNotEmpty)
-        .toList();
+    // Split at the top level only: a `calc()` keeps its spaces and its
+    // division slashes.
+    final rest = ValueParser.tokens(text.substring(close + 1));
     final groups = <List<String>>[[]];
     final repeats = <_Repeat>[];
     for (final word in rest) {
@@ -401,14 +435,16 @@ final class BorderImagePainter {
     }
     if (groups[0].isNotEmpty) spec.slice = groups[0];
     if (groups.length > 1 && groups[1].isNotEmpty) {
-      final parsed = <(double, bool)>[];
+      final parsed = <(double?, CssValue?)>[];
       for (final word in groups[1]) {
-        if (ValueParser.length(word) case final length?) {
-          parsed.add((length.px, false));
+        final number = double.tryParse(word);
+        if (number != null) {
+          parsed.add((number, null));
           continue;
         }
-        final number = double.tryParse(word);
-        if (number != null) parsed.add((number, true));
+        if (ValueParser.length(word) case final length?) {
+          parsed.add((null, length));
+        }
       }
       if (parsed.isNotEmpty) spec.widths = parsed;
     }
