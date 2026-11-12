@@ -1327,8 +1327,10 @@ final class InlineBuilder {
   /// own: `vertical-align: middle` centres it by its line height and `top`,
   /// `bottom`, `text-top` and `text-bottom` put its line height against the
   /// line or the parent's text, none of which a paragraph can shift a run
-  /// by. Only a box that draws nothing of its own and fits on one line, so
-  /// keeping it whole breaks no line differently.
+  /// by. Only a box that fits on one line, so keeping it whole breaks no
+  /// line differently; its background and border are still drawn around
+  /// its text and padding, and only its line height box counts in the
+  /// line.
   bool _alignsAsBox(int node, ComputedStyle style) {
     if (alignedApart case final known?) return known.contains(node);
     final aligned = switch (style.keywordOf(Prop.verticalAlign)) {
@@ -1337,15 +1339,6 @@ final class InlineBuilder {
     };
     if (!aligned) return false;
     if (style.display != Kw.inline) return false;
-    // Its background and border would be drawn around the whole line
-    // height rather than its text.
-    final metrics = BoxMetrics(style, width, engine.units);
-    final paintsBox =
-        style.backgroundColor >> 24 != 0 ||
-        style.rawAtom(Prop.backgroundImage) >= 0 ||
-        metrics.borderTop + metrics.borderBottom > 0 ||
-        metrics.paddingTop + metrics.paddingBottom > 0;
-    if (paintsBox) return false;
     if (_arena.flatFirstChild(node) == DocumentArena.noNode) return false;
     // Measured for its intrinsic widths, the box may yet break: kept whole,
     // its text would add no break opportunity to the min-content width.
