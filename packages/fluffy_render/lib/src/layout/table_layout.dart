@@ -682,6 +682,9 @@ final class TableLayouter {
       minimum += column.minimum;
       maximum += column.maximum;
     }
+    if (!fixedLength && !fixedPercent) {
+      maximum = _percentMaximum(columns, maximum);
+    }
     final gaps = spacing * (columns.length + 1);
     var captionMin = 0.0;
     // A caption stands outside the table's border and padding, and only
@@ -707,6 +710,33 @@ final class TableLayouter {
     final least = math.max(minimum + gaps, captionMin);
     if (fixedPercent) return (least, math.max(least, _fixedPercentMax));
     return (least, math.max(maximum + gaps, captionMax));
+  }
+
+  /// The max-content width of [columns], [maximum] side by side, wide
+  /// enough for each column that asks for a percentage to get that share
+  /// of it and the others what is left, as Chrome sizes a table by its
+  /// content: percentages that take it all beside other columns ask for
+  /// all the room there is.
+  static double _percentMaximum(List<_Column> columns, double maximum) {
+    var percent = 0.0;
+    var others = 0.0;
+    var widest = maximum;
+    for (final column in columns) {
+      if (column.percent <= 0) {
+        others += column.maximum;
+        continue;
+      }
+      percent += column.percent;
+      widest = math.max(widest, column.maximum * 100 / column.percent);
+    }
+    if (percent <= 0) return maximum;
+    if (percent >= 100) {
+      return switch (others > 0) {
+        true => _fixedPercentMax,
+        false => widest,
+      };
+    }
+    return math.max(widest, others * 100 / (100 - percent));
   }
 
   /// The least border-box width of the table [node] laid out with
