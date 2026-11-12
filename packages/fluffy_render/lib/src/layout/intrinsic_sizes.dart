@@ -13,6 +13,7 @@ import 'package:fluffy_render/src/layout/line_indents.dart';
 import 'package:fluffy_render/src/layout/list_marker.dart';
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
 import 'package:fluffy_render/src/layout/replaced.dart';
+import 'package:fluffy_render/src/layout/soft_hyphens.dart';
 import 'package:fluffy_render/src/text/inline_metrics.dart';
 
 /// Content-based widths: the narrowest a box can be without overflowing
@@ -103,7 +104,8 @@ final class IntrinsicSizer {
   /// zero-width space, or a hyphen between a letter or digit and a letter.
   static bool _breaksAtMark(String text, int at) {
     final unit = text.codeUnitAt(at);
-    if (unit == 0x200B) return true;
+    // A soft hyphen, which the text engine breaks at too.
+    if (unit == 0x200B || unit == SoftHyphens.softHyphen) return true;
     if (unit != 0x2D || at == 0 || at + 1 >= text.length) return false;
     return _isAsciiWord(text.codeUnitAt(at - 1)) &&
         _isAsciiLetter(text.codeUnitAt(at + 1));
@@ -878,7 +880,10 @@ final class IntrinsicSizer {
         text: script.plainText,
         spaced: _spacedText(builder, script),
       ),
-      _gluedBoxes(paragraph, script),
+      math.max(
+        _gluedBoxes(paragraph, script),
+        SoftHyphens.widestPiece(script, paragraph),
+      ),
     );
     paragraph.dispose();
     return (math.min(narrowest, least), most);
@@ -979,7 +984,10 @@ final class IntrinsicSizer {
             text: script.plainText,
             spaced: _spacedText(builder, script),
           ),
-          _gluedBoxes(paragraph, script),
+          math.max(
+            _gluedBoxes(paragraph, script),
+            SoftHyphens.widestPiece(script, paragraph),
+          ),
         ),
       },
       longest,

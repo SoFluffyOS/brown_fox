@@ -287,6 +287,24 @@ final class ParagraphScript {
       ..layout(ui.ParagraphConstraints(width: ellipsis.maxIntrinsicWidth));
   }
 
+  /// How wide the hyphen a line ending at a soft hyphen draws is, in the
+  /// block's style.
+  late final double hyphenWidth = _measureHyphen();
+
+  double _measureHyphen() {
+    final builder =
+        ui.ParagraphBuilder(_styles.paragraphStyle(blockStyle, strut: false))
+          ..pushStyle(
+            _styles.cachedTextStyle(blockStyle, decorated: false),
+          )
+          ..addText('-');
+    final hyphen = builder.build()
+      ..layout(const ui.ParagraphConstraints(width: double.infinity));
+    final width = hyphen.maxIntrinsicWidth;
+    hyphen.dispose();
+    return width;
+  }
+
   static const int _space = 0x20;
   static const int _lineSeparator = 0x2028;
 

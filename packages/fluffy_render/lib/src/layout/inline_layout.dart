@@ -25,6 +25,7 @@ import 'package:fluffy_render/src/layout/paragraph_script.dart';
 import 'package:fluffy_render/src/layout/pretty_lines.dart';
 import 'package:fluffy_render/src/layout/punctuation_trim.dart';
 import 'package:fluffy_render/src/layout/script_cache.dart';
+import 'package:fluffy_render/src/layout/soft_hyphens.dart';
 import 'package:fluffy_render/src/layout/static_points.dart';
 import 'package:fluffy_render/src/text/inline_metrics.dart';
 import 'package:fluffy_render/src/text/text_shadows.dart';
@@ -844,23 +845,27 @@ final class InlineLayouter {
       noWrap,
       script,
     );
-    final native = PunctuationTrim.trimmed(
+    final native = SoftHyphens.drawn(
       script,
-      EdgeLineEnds.hung(
+      PunctuationTrim.trimmed(
         script,
-        MixedLineEnds.hung(
+        EdgeLineEnds.hung(
           script,
-          GluedLines.kept(
+          MixedLineEnds.hung(
             script,
-            switch (layoutWidth == width) {
-              true => PrettyLines.broken(
-                script,
-                broken,
-                width,
-                balance: _scoresBalance,
-              ),
-              false => broken,
-            },
+            GluedLines.kept(
+              script,
+              switch (layoutWidth == width) {
+                true => PrettyLines.broken(
+                  script,
+                  broken,
+                  width,
+                  balance: _scoresBalance,
+                ),
+                false => broken,
+              },
+              layoutWidth,
+            ),
             layoutWidth,
           ),
           layoutWidth,
@@ -1299,23 +1304,27 @@ final class InlineLayouter {
         ..floatPlan = plan
         ..forcedBreaks = plan.breaks;
     }
-    final native = PunctuationTrim.trimmed(
+    final native = SoftHyphens.drawn(
       script,
-      EdgeLineEnds.hung(
+      PunctuationTrim.trimmed(
         script,
-        MixedLineEnds.hung(
+        EdgeLineEnds.hung(
           script,
-          GluedLines.kept(
+          MixedLineEnds.hung(
             script,
-            switch (run.layoutWidth == run.width) {
-              true => PrettyLines.broken(
-                script,
-                _rebuilt(run, script, builder.blockNoWrap),
-                run.width,
-                balance: !run.balanced,
-              ),
-              false => _rebuilt(run, script, builder.blockNoWrap),
-            },
+            GluedLines.kept(
+              script,
+              switch (run.layoutWidth == run.width) {
+                true => PrettyLines.broken(
+                  script,
+                  _rebuilt(run, script, builder.blockNoWrap),
+                  run.width,
+                  balance: !run.balanced,
+                ),
+                false => _rebuilt(run, script, builder.blockNoWrap),
+              },
+              run.layoutWidth,
+            ),
             run.layoutWidth,
           ),
           run.layoutWidth,
