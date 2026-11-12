@@ -2337,7 +2337,11 @@ final class GridLayouter {
           item.textItems.isEmpty &&
           item.style.kindOf(Prop.height) == ValueKind.length &&
           item.style.percentOf(Prop.height) != 0;
-      if (restretch && !_resize(item, areaWidth, areaHeight, areaHeight)) {
+      final throughRatio = _layoutThroughRatio(item, areaWidth, areaHeight);
+      if (throughRatio) {
+        // Sized from its area's height, across through its ratio.
+      } else if (restretch &&
+          !_resize(item, areaWidth, areaHeight, areaHeight)) {
         _layoutItem(item, areaWidth, areaHeight, areaHeight);
       } else if (percentHeight && !item.estimated) {
         _layoutItem(item, areaWidth, null, areaHeight);
@@ -2613,6 +2617,59 @@ final class GridLayouter {
     );
     if (!resized) return false;
     item.height = engine.height(node);
+    return true;
+  }
+
+  /// Lays out [item] when it has an aspect ratio and is stretched down its
+  /// area but not across it: as tall as the area of [areaHeight] less its
+  /// margins, as wide as that height makes it through the ratio within its
+  /// min-width and max-width, and as tall again as that width makes it, as
+  /// Chrome sizes it. Returns whether it did.
+  bool _layoutThroughRatio(
+    _GridItem item,
+    double areaWidth,
+    double areaHeight,
+  ) {
+    if (!item.stretchesHeight || item.stretchesWidth) return false;
+    if (item.textItems.isNotEmpty || item.estimated) return false;
+    final style = item.style;
+    if (!style.isAuto(Prop.width)) return false;
+    final ratio = engine.block.aspectRatio(style);
+    if (ratio == null || ratio <= 0) return false;
+    final metrics = item.metrics;
+    final height = math.max(
+      0.0,
+      areaHeight - metrics.marginTop - metrics.marginBottom,
+    );
+    final extraWidth = metrics.extraWidth;
+    final extraHeight = metrics.extraHeight;
+    final width = BoxMetrics.clampWidth(
+      style,
+      switch (style.sizesBorderBox) {
+        true => height * ratio,
+        false => math.max(0.0, height - extraHeight) * ratio + extraWidth,
+      },
+      areaWidth,
+      engine.units,
+    );
+    final fitted = switch (style.sizesBorderBox) {
+      true => width / ratio,
+      false => math.max(0.0, width - extraWidth) / ratio + extraHeight,
+    };
+    engine.block.layout(
+      item.node,
+      areaWidth,
+      forcedWidth: width,
+      forcedHeight: fitted,
+      shrinkToFit: false,
+      bfcRoot: true,
+    );
+    final store = engine.store;
+    item
+      ..width = engine.width(item.node)
+      ..height = engine.height(item.node)
+      ..marginLeft = store.marginLeft[item.node]
+      ..marginTop = store.marginTop[item.node];
     return true;
   }
 
