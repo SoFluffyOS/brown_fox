@@ -1649,9 +1649,9 @@ final class FlexLayouter {
     }
     var cursor = offset;
     for (final item in items) {
-      // A mirrored row starts at its right edge, so its items meet their
-      // right margins first.
-      final (autoBefore, autoAfter, before) = switch (reverse && isRow) {
+      // A mirrored line starts at its end edge, the right of a row or the
+      // bottom of a column, so its items meet their end margins first.
+      final (autoBefore, autoAfter, before) = switch (reverse) {
         true => (item.autoMainEnd, item.autoMainStart, item.mainMarginEnd),
         false => (item.autoMainStart, item.autoMainEnd, item.mainMarginStart),
       };
