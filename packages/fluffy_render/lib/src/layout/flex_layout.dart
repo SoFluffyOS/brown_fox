@@ -249,20 +249,14 @@ final class FlexLayouter {
         reverse != (isRow && style.keywordOf(Prop.direction) == Kw.rtl);
     final wraps = style.keywordOf(Prop.flexWrap) != Kw.nowrap;
     final wrapReverse = style.keywordOf(Prop.flexWrap) == Kw.wrapReverse;
-    final mainGap = style.lengthOf(
-      switch (isRow) {
-        true => Prop.columnGap,
-        false => Prop.rowGap,
-      },
-      contentWidth,
-    );
-    final crossGap = style.lengthOf(
-      switch (isRow) {
-        true => Prop.rowGap,
-        false => Prop.columnGap,
-      },
-      contentWidth,
-    );
+    // A percentage row-gap is of the height, nothing while it is unknown; a
+    // column-gap is of the width.
+    final rowGap = style.lengthOf(Prop.rowGap, percentHeight ?? 0);
+    final columnGap = style.lengthOf(Prop.columnGap, contentWidth);
+    final (mainGap, crossGap) = switch (isRow) {
+      true => (columnGap, rowGap),
+      false => (rowGap, columnGap),
+    };
     final containerMain = switch (isRow) {
       true => contentWidth,
       false => definiteHeight ?? double.infinity,
