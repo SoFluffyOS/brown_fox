@@ -837,7 +837,8 @@ final class TableLayouter {
   /// The columns of a table laid out with `table-layout: fixed`: the widths
   /// its `col` elements and the cells of its first row ask for, whatever
   /// any cell holds, the content of the others ignored; a column with no
-  /// width asks for nothing and shares what the table leaves.
+  /// width asks for nothing and shares what the table leaves, and
+  /// percentages past 100% in all share the width by their sizes.
   void _fixedColumns(
     int table,
     List<_Row> rows,
@@ -881,10 +882,12 @@ final class TableLayouter {
           true => BoxMetrics(style, 0, engine.units).extraWidth,
           false => 0.0,
         };
+        // The padding and border stay whatever the percentages give up.
         for (final index in spanned) {
           columns[index]
             ..percent = percent / cell.span
-            ..percentExtra = extra;
+            ..percentExtra = extra
+            ..minimum = math.max(columns[index].minimum, extra);
         }
         continue;
       }
@@ -901,7 +904,8 @@ final class TableLayouter {
         setFixed(index, each);
       }
     }
-    _limitPercents(columns);
+    // Percentages past 100% are not cut: they share what there is by their
+    // sizes when the columns are given their widths, as in Chrome.
   }
 
   /// Grows the [spanned] columns to hold [cell], which spans them all, as
