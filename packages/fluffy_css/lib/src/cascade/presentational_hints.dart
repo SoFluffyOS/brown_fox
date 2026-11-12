@@ -13,6 +13,7 @@ final class PresentationalHints {
     : _bgcolor = atoms.intern('bgcolor'),
       _hspace = atoms.intern('hspace'),
       _vspace = atoms.intern('vspace'),
+      _frameborder = atoms.intern('frameborder'),
       _object = atoms.intern('object'),
       _align = atoms.intern('align'),
       _valign = atoms.intern('valign'),
@@ -145,6 +146,7 @@ final class PresentationalHints {
   final int _bgcolor;
   final int _hspace;
   final int _vspace;
+  final int _frameborder;
   final int _object;
   final int _align;
   final int _valign;
@@ -304,7 +306,10 @@ final class PresentationalHints {
         _color(arena, node, _bgcolor, 'background-color', out);
         _textAlign(arena, node, out);
         _verticalAlign(arena, node, out);
-      case Atoms.img || Atoms.iframe || Atoms.embed:
+      case Atoms.iframe:
+        _embedded(arena, node, out);
+        _frameBorder(arena, node, out);
+      case Atoms.img || Atoms.embed:
         _embedded(arena, node, out);
       case Atoms.input
           when arena.attribute(node, Atoms.typeAttr)?.trim().toLowerCase() ==
@@ -571,6 +576,14 @@ final class PresentationalHints {
     if (_number(arena, node, _vspace) case final space?) {
       out.write('margin-top:${space}px;margin-bottom:${space}px;');
     }
+  }
+
+  /// An iframe's `frameborder` that is no whole number other than 0 takes
+  /// its border away, "yes" as well as "no", as in Chrome.
+  void _frameBorder(DocumentArena arena, int node, StringBuffer out) {
+    final raw = arena.attribute(node, _frameborder);
+    if (raw == null) return;
+    if ((int.tryParse(raw.trim()) ?? 0) == 0) out.write('border-width:0px;');
   }
 
   void _textAlign(DocumentArena arena, int node, StringBuffer out) {

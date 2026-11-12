@@ -83,6 +83,7 @@ input::placeholder, textarea::placeholder { color: #757575; pointer-events: none
 img { display: inline; }
 img, video, canvas { overflow: clip; }
 svg, canvas, video, audio, iframe { display: inline-block; }
+iframe { border: 2px inset; }
 svg:not(:root) { overflow: hidden; }
 button, input, select, textarea {
   display: inline-block;
