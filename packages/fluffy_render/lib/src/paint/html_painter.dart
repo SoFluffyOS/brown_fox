@@ -3386,6 +3386,20 @@ final class HtmlPainter {
           ..save()
           ..clipRect(stretch);
       }
+      // The background is placed in the padding box of the box the piece
+      // is cut from: the pieces set end to end for a sliced box broken over
+      // lines, so each line shows its stretch of one background; the piece
+      // itself for a cloned box.
+      final border = switch (sliced) {
+        (final whole, _) => whole.outerRect,
+        null => rect,
+      };
+      final placedIn = ui.Rect.fromLTRB(
+        border.left + metrics.borderLeft,
+        border.top + metrics.borderTop,
+        border.right - metrics.borderRight,
+        border.bottom - metrics.borderBottom,
+      );
       // A box broken over lines casts the shadow of the whole box, its
       // pieces set end to end, each line showing its own stretch of it.
       final shadowed = switch (hasShadow) {
@@ -3398,7 +3412,7 @@ final class HtmlPainter {
       if (textClip) {
         canvas.saveLayer(rect, ui.Paint());
         _decoration.paintBackground(canvas, style, rounded);
-        _paintInlineImages(canvas, box.node, style, rounded, rect);
+        _paintInlineImages(canvas, box.node, style, rounded, placedIn);
         canvas.saveLayer(rect, ui.Paint()..blendMode = ui.BlendMode.dstIn);
         canvas.clipRect(rect);
         paintParagraph(canvas, maskOf?.call() ?? paragraph, left, textTop);
@@ -3408,7 +3422,7 @@ final class HtmlPainter {
         taken.add(rect);
       } else {
         _decoration.paintBackground(canvas, style, rounded);
-        _paintInlineImages(canvas, box.node, style, rounded, rect);
+        _paintInlineImages(canvas, box.node, style, rounded, placedIn);
       }
       if (shadowed case (final whole, final stretch)) {
         _shadows.paintInset(
@@ -3575,19 +3589,21 @@ final class HtmlPainter {
     return fade;
   }
 
+  /// Paints the background images of the inline box [node] inside
+  /// [rounded], placed in [paddingBox].
   void _paintInlineImages(
     ui.Canvas canvas,
     int node,
     ComputedStyle style,
     ui.RRect rounded,
-    ui.Rect rect,
+    ui.Rect paddingBox,
   ) {
     if (!_backgrounds.hasImages(style)) return;
     _backgrounds.paintImages(
       canvas,
       style,
       rounded,
-      rect,
+      paddingBox,
       _lookupImage,
       _lookupSvg,
       fixedScrolls: _fixedScrolls(node, style),
