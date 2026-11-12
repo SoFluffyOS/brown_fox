@@ -531,7 +531,10 @@ final class BackgroundPainter {
   /// [contentBox] as well, and one whose `background-origin` is
   /// `border-box` or `content-box` is placed against [clip] or
   /// [contentBox] instead, where they are given. Gradient stops in a
-  /// container's units take it from [node]'s.
+  /// container's units take it from [node]'s. A layer with
+  /// `background-attachment: local` in a scroller is placed against
+  /// [scrollArea], the padding box of all the scroller scrolls moved by its
+  /// scroll offset, as its content is, and kept inside the padding box.
   void paintImages(
     ui.Canvas canvas,
     ComputedStyle style,
@@ -542,6 +545,7 @@ final class BackgroundPainter {
     bool fixedScrolls = false,
     ui.RRect? paddingBox,
     ui.RRect? contentBox,
+    ui.Rect? scrollArea,
     int node = -1,
   }) {
     _node = node;
@@ -560,8 +564,16 @@ final class BackgroundPainter {
       fixedScrolls: fixedScrolls,
       paddingBox: paddingBox,
       contentBox: contentBox,
+      scrollArea: scrollArea,
     );
     _node = -1;
+  }
+
+  /// Whether a layer of [style] has `background-attachment: local`.
+  bool hasLocalLayer(ComputedStyle style) {
+    final atom = style.rawAtom(Prop.backgroundAttachment);
+    if (atom < 0) return false;
+    return _perLayer(atom).contains('local');
   }
 
   /// Whether a layer of [style] has `background-attachment: fixed`.
@@ -655,6 +667,7 @@ final class BackgroundPainter {
     bool fixedScrolls = false,
     ui.RRect? paddingBox,
     ui.RRect? contentBox,
+    ui.Rect? scrollArea,
     int clipProp = Prop.backgroundClip,
     int originProp = Prop.backgroundOrigin,
     String firstOrigin = 'padding-box',
@@ -711,8 +724,21 @@ final class BackgroundPainter {
         },
         _ => boxArea,
       };
-      final origin = switch ((fixed, viewport)) {
-        (true, final area?) => area(),
+      final attachment = _at(attachments, index, 'scroll');
+      final local = switch (scrollArea) {
+        final area? when attachment == 'local' => area,
+        _ => null,
+      };
+      final origin = switch ((fixed, viewport, local)) {
+        (true, final area?, _) => area(),
+        // Placed in all the box scrolls with the insets its origin box has
+        // from the padding box, the border box reaching out of it.
+        (_, _, final area?) => ui.Rect.fromLTRB(
+          area.left + placed.left - boxArea.left,
+          area.top + placed.top - boxArea.top,
+          area.right - (boxArea.right - placed.right),
+          area.bottom - (boxArea.bottom - placed.bottom),
+        ),
         _ => placed,
       };
       final size = _at(sizes, index, 'auto');
@@ -731,8 +757,12 @@ final class BackgroundPainter {
       if (blend != null) {
         canvas.saveLayer(clip.outerRect, ui.Paint()..blendMode = blend);
       }
+      // A local layer scrolls with the content, inside the padding box.
       final layerClip = _clipBox(
-        _at(clips, index, 'border-box'),
+        switch ((local, _at(clips, index, 'border-box'))) {
+          (_?, 'border-box') => 'padding-box',
+          (_, final keyword) => keyword,
+        },
         paddingBox,
         contentBox,
       );

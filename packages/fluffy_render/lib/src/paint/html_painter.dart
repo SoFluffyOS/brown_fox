@@ -1465,7 +1465,9 @@ final class HtmlPainter {
         // A background clipped to the padding or the content box keeps off
         // the border, or the border and the padding; one may be placed
         // against the border or the content box.
+        final scrollArea = _localScrollArea(node, style, x, boxY, width);
         final clipsBoxes =
+            scrollArea != null ||
             style.rawAtom(Prop.backgroundClip) >= 0 ||
             style.rawAtom(Prop.backgroundOrigin) >= 0;
         late final box = BoxMetrics(style, width, engine.units);
@@ -1522,6 +1524,7 @@ final class HtmlPainter {
             fixedScrolls: _fixedScrolls(node, style),
             paddingBox: paddingBox,
             contentBox: contentBox,
+            scrollArea: scrollArea,
             node: node,
           );
         }
@@ -3608,6 +3611,35 @@ final class HtmlPainter {
       _lookupSvg,
       fixedScrolls: _fixedScrolls(node, style),
       node: node,
+    );
+  }
+
+  /// The padding box of all that the scroller [node], its border box at
+  /// [x], [y] and [width] wide, scrolls, moved by its scroll offset as its
+  /// content is: where its `background-attachment: local` layers are
+  /// placed. `null` for a box that is no scroller of its own or has no such
+  /// layer.
+  ui.Rect? _localScrollArea(
+    int node,
+    ComputedStyle style,
+    double x,
+    double y,
+    double width,
+  ) {
+    if (!style.isScrollContainer || _propagatesOverflow(node)) return null;
+    if (!_backgrounds.hasLocalLayer(style)) return null;
+    final engine = _engine;
+    final store = engine.store;
+    final metrics = BoxMetrics(style, width, engine.units);
+    final clientWidth = width - metrics.borderLeft - metrics.borderRight;
+    final clientHeight =
+        engine.height(node) - metrics.borderTop - metrics.borderBottom;
+    final scroll = engine.scrollOf(node);
+    return ui.Rect.fromLTWH(
+      x + metrics.borderLeft - scroll.dx,
+      y + metrics.borderTop - scroll.dy,
+      math.max(clientWidth, store.contentRight[node] - metrics.borderLeft),
+      math.max(clientHeight, store.contentBottom[node] - metrics.borderTop),
     );
   }
 
