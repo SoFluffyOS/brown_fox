@@ -195,7 +195,14 @@ final class ClientRects {
       final isRow =
           _arena.isElement(child) && engine.style(child).display == Kw.tableRow;
       if (isRow) {
-        final row = engine.borderBoxInDocument(child);
+        // The rows where layout put them, before they moved by a relative
+        // position of their own or of the group.
+        final row = engine
+            .borderBoxInDocument(child)
+            .translate(
+              -engine.store.offsetX[child],
+              -engine.store.offsetY[child],
+            );
         box = switch (box) {
           null => row,
           final union => union.expandToInclude(row),
@@ -203,7 +210,9 @@ final class ClientRects {
       }
       child = _arena.flatNextSibling(child);
     }
-    return box;
+    if (box == null) return null;
+    final (x, y) = engine.table.groupShift(node);
+    return box.translate(x, y);
   }
 
   /// The box of the `<br>` [node]: no wider than a caret, where its line

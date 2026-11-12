@@ -1796,8 +1796,9 @@ final class TableLayouter {
     store.marginBottom[row.node] = 0;
     store.marginLeft[row.node] = 0;
     store.marginRight[row.node] = 0;
-    store.offsetX[row.node] = 0;
-    store.offsetY[row.node] = 0;
+    final (shiftX, shiftY) = _relativeShift(row.node, contentWidth);
+    store.offsetX[row.node] = shiftX;
+    store.offsetY[row.node] = shiftY;
     final isOwnCell = row.cells.length == 1 && row.cells.first.node == row.node;
     // A sticky cell is held in its table, not its row, so it can show while
     // its row is out of view: the painter may not pass the row by.
@@ -1820,6 +1821,59 @@ final class TableLayouter {
       ];
     }
     engine.arena.dirtyFlags[row.node] &= ~DirtyFlags.layout;
+  }
+
+  /// How far the row [row] moves by its own `position: relative` and that
+  /// of the row group it stands in, which has no box of its own here, as
+  /// Chrome moves them, in a table whose content box is [width] wide.
+  (double, double) _relativeShift(int row, double width) {
+    final (x, y) = _shiftOf(row, width);
+    final parent = engine.arena.parentIdx[row];
+    if (!_isRowGroup(parent)) return (x, y);
+    final (groupX, groupY) = _shiftOf(parent, width);
+    return (x + groupX, y + groupY);
+  }
+
+  /// How far the row group [group] moves its rows by its own
+  /// `position: relative`: what its box, the rows it holds, moves by.
+  (double, double) groupShift(int group) {
+    final table = engine.arena.parentIdx[group];
+    if (table < 0) return (0, 0);
+    final width = engine.width(table);
+    final box = BoxMetrics(engine.style(table), width, engine.units);
+    return _shiftOf(group, width - box.extraWidth);
+  }
+
+  bool _isRowGroup(int node) =>
+      node >= 0 &&
+      engine.arena.isElement(node) &&
+      switch (engine.arena.tagAtom[node]) {
+        Atoms.thead || Atoms.tbody || Atoms.tfoot => true,
+        _ => false,
+      };
+
+  /// The offset `position: relative` gives the table part [part]: its
+  /// insets, left over right and top over bottom, percentages across of
+  /// the table's content [width]; a percentage down counts as none, the
+  /// table's height following its rows.
+  (double, double) _shiftOf(int part, double width) {
+    final style = engine.style(part);
+    if (style.position != Kw.relative) return (0, 0);
+    double? across(int prop) => switch (style.kindOf(prop)) {
+      ValueKind.length => style.lengthOf(prop, width),
+      _ => null,
+    };
+    double? down(int prop) => switch (style.kindOf(prop)) {
+      ValueKind.length when style.percentOf(prop) == 0 => style.lengthOf(
+        prop,
+        0,
+      ),
+      _ => null,
+    };
+    return (
+      across(Prop.left) ?? -(across(Prop.right) ?? 0),
+      down(Prop.top) ?? -(down(Prop.bottom) ?? 0),
+    );
   }
 
   /// Places the boxes of the anonymous cell [cell] of [row] on the row's
