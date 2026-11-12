@@ -39,6 +39,11 @@ final class _Item {
   /// a column item's automatic minimum is the smaller of the two.
   double contentSuggestion = double.nan;
 
+  /// The border-box height a column item's own `height` gives it where
+  /// that resolves, a percentage of a column of definite height included:
+  /// its automatic minimum is no more. Infinity without one.
+  double specifiedMain = double.infinity;
+
   double mainMarginStart = 0;
   double mainMarginEnd = 0;
   double crossMarginStart = 0;
@@ -771,6 +776,15 @@ final class FlexLayouter {
     }
     item.minMain = minimum;
     item.autoMinimum = !hasMin && !isRow && !isText && !style.isScrollContainer;
+    // Its own height, which layout for its content leaves aside when it is
+    // a percentage, bounds a column item's automatic minimum.
+    final ownSize =
+        item.autoMinimum &&
+        style.kindOf(sizeProp) == ValueKind.length &&
+        (style.percentOf(sizeProp) == 0 || percentHeight != null);
+    if (ownSize) {
+      item.specifiedMain = toBorderBox(style.lengthOf(sizeProp, basisBasis));
+    }
     if (!isText && style.kindOf(maxProp) == ValueKind.length) {
       item.maxMain = toBorderBox(style.lengthOf(maxProp, basisBasis));
     }
@@ -1484,10 +1498,13 @@ final class FlexLayouter {
   void _applyContent(_Item item) {
     if (item.basis.isNaN) item.basis = item.content;
     if (item.autoMinimum) {
-      final suggestion = switch (item.contentSuggestion.isNaN) {
-        true => item.content,
-        false => math.min(item.content, item.contentSuggestion),
-      };
+      final suggestion = math.min(
+        switch (item.contentSuggestion.isNaN) {
+          true => item.content,
+          false => math.min(item.content, item.contentSuggestion),
+        },
+        item.specifiedMain,
+      );
       item.minMain = math.max(
         item.minMain,
         math.min(suggestion, item.maxMain),
