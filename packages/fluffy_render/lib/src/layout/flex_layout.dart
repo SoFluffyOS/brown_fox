@@ -1748,10 +1748,13 @@ final class FlexLayouter {
       final autoCentered =
           item.autoCrossStart && item.autoCrossEnd && slack > 0;
       final autoStart = !autoCentered && item.autoCrossStart && slack > 0;
+      // An auto end margin alone takes the room below: the item stays at
+      // the start whatever align-self says.
+      final autoEnd = !autoCentered && item.autoCrossEnd && slack > 0;
       if (autoCentered) crossOffset += slack / 2;
       if (autoStart) crossOffset += slack;
       final safeStart = item.safeAlign && slack < 0;
-      if (!autoCentered && !autoStart && !safeStart) {
+      if (!autoCentered && !autoStart && !autoEnd && !safeStart) {
         switch (alignment) {
           case Kw.flexEnd || Kw.end || Kw.selfEnd:
             crossOffset += slack;
