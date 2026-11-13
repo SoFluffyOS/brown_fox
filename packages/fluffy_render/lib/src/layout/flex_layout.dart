@@ -751,9 +751,11 @@ final class FlexLayouter {
 
     var minimum = 0.0;
     final hasMin = !isText && style.kindOf(minProp) == ValueKind.length;
-    // A scroll container's automatic minimum is nothing; a box that only
-    // clips, as an <img> does, keeps its content's.
-    final contentMin = !hasMin && isRow && !isText && !style.isScrollContainer;
+    // A scroll container's automatic minimum is nothing, a textarea's too;
+    // a box that only clips, as an <img> does, keeps its content's.
+    final scrolls =
+        style.isScrollContainer || engine.scrollsAsControl(item.node);
+    final contentMin = !hasMin && isRow && !isText && !scrolls;
     if (hasMin) minimum = toBorderBox(style.lengthOf(minProp, basisBasis));
     if (contentMin) {
       // A picture's content size comes through its ratio from a height it
@@ -775,8 +777,9 @@ final class FlexLayouter {
       };
       minimum = math.min(content, specified);
     }
-    item.minMain = minimum;
-    item.autoMinimum = !hasMin && !isRow && !isText && !style.isScrollContainer;
+    // However far it shrinks, its border box holds its padding and border.
+    item.minMain = math.max(minimum, extra);
+    item.autoMinimum = !hasMin && !isRow && !isText && !scrolls;
     // Its own height, which layout for its content leaves aside when it is
     // a percentage, bounds a column item's automatic minimum.
     final ownSize =

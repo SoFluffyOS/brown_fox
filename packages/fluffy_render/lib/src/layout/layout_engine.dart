@@ -422,6 +422,11 @@ final class LayoutEngine {
     return !BrokenAlt.isSized(this, node, style);
   }
 
+  /// Whether [node] is a control Chrome lays out as a scroll container
+  /// whatever its overflow computes to: a textarea, whose editor scrolls its
+  /// text. A flex or grid container gives it no content-based minimum.
+  bool scrollsAsControl(int node) => arena.tagAtom[node] == Atoms.textarea;
+
   /// Whether [node] is a picture in a line that did not load, has an empty
   /// `alt` and is not given both its sizes: it stands for nothing, and
   /// Chrome lays it out as an empty inline box, whatever width it is given.
