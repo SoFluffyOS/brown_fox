@@ -1880,9 +1880,11 @@ final class LayoutEngine {
   List<List<int>> anonymousItems(int node) {
     final groups = <List<int>>[];
     List<int>? open;
+    final legend = borderLegend(node);
     for (final child in flowChildren(node)) {
       final kind = classify(child);
-      if (kind == FlowKind.skip || kind == FlowKind.outOfFlow) continue;
+      final skipped = kind == FlowKind.skip || kind == FlowKind.outOfFlow;
+      if (skipped || child == legend) continue;
       if (!joinsAnonymousItem(child)) {
         open = null;
         groups.add([child]);
@@ -1898,6 +1900,35 @@ final class LayoutEngine {
       groups.add(group);
     }
     return groups;
+  }
+
+  /// The legend the fieldset [node] shows in its border: its first legend
+  /// child that is neither floated nor positioned out of flow, or none.
+  int renderedLegend(int node) {
+    var child = arena.flatFirstChild(node);
+    while (child != DocumentArena.noNode) {
+      if (arena.isElement(child) && arena.tagAtom[child] == Atoms.legend) {
+        final style = this.style(child);
+        final shown =
+            !style.isDisplayNone && !style.isFloat && !style.isOutOfFlow;
+        if (shown) return child;
+      }
+      child = arena.flatNextSibling(child);
+    }
+    return DocumentArena.noNode;
+  }
+
+  /// The legend a fieldset laid out as a flex or grid container shows in
+  /// its border rather than among its items, as Chrome lays it out, or
+  /// none for any other box.
+  int borderLegend(int node) {
+    if (arena.tagAtom[node] != Atoms.fieldset) return DocumentArena.noNode;
+    return switch (style(node).display) {
+      Kw.flex || Kw.inlineFlex || Kw.grid || Kw.inlineGrid => renderedLegend(
+        node,
+      ),
+      _ => DocumentArena.noNode,
+    };
   }
 
   /// Whether [style] contains the size of its box, as `contain: size` or

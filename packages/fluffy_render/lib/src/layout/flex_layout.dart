@@ -556,9 +556,11 @@ final class FlexLayouter {
     final items = <_Item>[];
     final floating = <int>[];
     _Item? open;
+    // A fieldset's legend stands in its border, no item.
+    final legend = engine.borderLegend(node);
     for (final child in engine.flowChildren(node)) {
       final kind = engine.classify(child);
-      if (kind == FlowKind.skip) continue;
+      if (kind == FlowKind.skip || child == legend) continue;
       if (kind == FlowKind.outOfFlow) {
         engine.store.staticX[child] = 0;
         engine.store.staticLine[child] = 0;

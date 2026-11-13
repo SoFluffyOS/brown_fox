@@ -472,6 +472,39 @@ final class BlockLayouter {
         contentHeight = math.max(contentHeight, BrokenAlt.iconBox);
       }
     }
+    final columns = switch (replaced == null &&
+        !isFlex &&
+        !isTable &&
+        !isGrid) {
+      true => MultiColumn.of(style, contentWidth),
+      false => null,
+    };
+    // The legend a fieldset shows in its top border, and the room it takes
+    // there beyond the border, which comes out of the content box. One laid
+    // out as flex or grid shows it there too, its items in the box below.
+    var legend = DocumentArena.noNode;
+    ({double room, double shift, double left, double right})? legendBand;
+    final flowsLegend =
+        arena.tagAtom[node] == Atoms.fieldset &&
+        replaced == null &&
+        !isFlex &&
+        !isTable &&
+        !isGrid &&
+        columns == null &&
+        turnedStyle == null;
+    if (flowsLegend) legend = engine.renderedLegend(node);
+    if (replaced == null && (isFlex || isGrid)) {
+      legend = engine.borderLegend(node);
+    }
+    if (legend != DocumentArena.noNode) {
+      legendBand = _placeLegend(legend, style, contentWidth, metrics);
+    }
+    final legendRoom = legendBand?.room ?? 0.0;
+    // The height what a fieldset holds has below its legend.
+    final itemsHeight = switch (definiteHeight ?? ratioHeight) {
+      final height? when legendRoom > 0 => math.max(0.0, height - legendRoom),
+      final height => height,
+    };
     var flexReadsHeight = true;
     double? flexNatural;
     if (replaced == null && isFlex) {
@@ -484,10 +517,16 @@ final class BlockLayouter {
       contentHeight = engine.flex.layout(
         node,
         contentWidth,
-        definiteHeight ?? ratioHeight,
+        itemsHeight,
         metrics,
-        minHeight: minimumHeight,
-        maxHeight: maximumHeight,
+        minHeight: switch (minimumHeight) {
+          final least? => math.max(0.0, least - legendRoom),
+          null => null,
+        },
+        maxHeight: switch (maximumHeight) {
+          final most? => math.max(0.0, most - legendRoom),
+          null => null,
+        },
         heightIsClamped: heightWithoutPercents.contains(node),
       );
       flexReadsHeight = engine.flex.readsOwnHeight;
@@ -497,7 +536,7 @@ final class BlockLayouter {
       contentHeight = engine.grid.layout(
         node,
         contentWidth,
-        definiteHeight ?? ratioHeight,
+        itemsHeight,
         metrics,
       );
     }
@@ -509,35 +548,8 @@ final class BlockLayouter {
         metrics,
       );
     }
-    final columns = switch (replaced == null &&
-        !isFlex &&
-        !isTable &&
-        !isGrid) {
-      true => MultiColumn.of(style, contentWidth),
-      false => null,
-    };
-    // The legend a fieldset shows in its top border, and the room it takes
-    // there beyond the border, which comes out of the content box.
-    var legend = DocumentArena.noNode;
-    ({double room, double shift, double left, double right})? legendBand;
-    final flowsLegend =
-        arena.tagAtom[node] == Atoms.fieldset &&
-        replaced == null &&
-        !isFlex &&
-        !isTable &&
-        !isGrid &&
-        columns == null &&
-        turnedStyle == null;
-    if (flowsLegend) legend = _renderedLegend(node);
-    if (legend != DocumentArena.noNode) {
-      legendBand = _placeLegend(legend, style, contentWidth, metrics);
-    }
-    final legendRoom = legendBand?.room ?? 0.0;
     if (replaced == null && !isFlex && !isTable && !isGrid) {
-      final flowHeight = switch (definiteHeight ?? ratioHeight) {
-        final height? when legendRoom > 0 => math.max(0.0, height - legendRoom),
-        final height => height,
-      };
+      final flowHeight = itemsHeight;
       if (legendRoom > 0 && flowHeight != null) {
         store.contentHeight[node] = flowHeight;
       }
@@ -1000,23 +1012,6 @@ final class BlockLayouter {
 
   static const int _percentBits =
       LayoutStore.heightPercent | LayoutStore.heightPercentBelow;
-
-  /// The legend the fieldset [node] shows in its border: its first legend
-  /// child that is neither floated nor positioned out of flow, or none.
-  int _renderedLegend(int node) {
-    final arena = engine.arena;
-    var child = arena.flatFirstChild(node);
-    while (child != DocumentArena.noNode) {
-      if (arena.isElement(child) && arena.tagAtom[child] == Atoms.legend) {
-        final style = engine.style(child);
-        final shown =
-            !style.isDisplayNone && !style.isFloat && !style.isOutOfFlow;
-        if (shown) return child;
-      }
-      child = arena.flatNextSibling(child);
-    }
-    return DocumentArena.noNode;
-  }
 
   /// Lays out the legend [legend] of a fieldset of [style], whose content
   /// box is [contentWidth] wide, as wide as its content, and places it in

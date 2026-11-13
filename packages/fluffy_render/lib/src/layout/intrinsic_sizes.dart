@@ -733,16 +733,28 @@ final class IntrinsicSizer {
     }
     final display = style.display;
     if (display == Kw.flex || display == Kw.inlineFlex) {
-      return engine.flex.intrinsic(node);
+      return _withLegend(node, engine.flex.intrinsic(node));
     }
     if (display == Kw.grid || display == Kw.inlineGrid) {
-      return engine.grid.intrinsic(node);
+      return _withLegend(node, engine.grid.intrinsic(node));
     }
     final isTable = display == Kw.table || display == Kw.inlineTable;
     if (isTable && engine.table.holdsParts(node)) {
       return engine.table.intrinsic(node);
     }
     return _flowContent(node);
+  }
+
+  /// [items], the widths of the items of the flex or grid container [node],
+  /// widened to the legend it shows in its border when it is a fieldset.
+  (double, double) _withLegend(int node, (double, double) items) {
+    final legend = engine.borderLegend(node);
+    if (legend == DocumentArena.noNode) return items;
+    final margins = BoxMetrics(engine.style(legend), 0, engine.units);
+    return (
+      math.max(items.$1, minContent(legend) + margins.marginWidth),
+      math.max(items.$2, maxContent(legend) + margins.marginWidth),
+    );
   }
 
   (double, double) _flowContent(int node) {
