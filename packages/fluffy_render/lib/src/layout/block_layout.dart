@@ -2040,6 +2040,19 @@ final class BlockLayouter {
     };
   }
 
+  /// How far left of the content box the lines of [run] start in a block
+  /// of [style] that reads from the right: a paragraph laid out wider than
+  /// its lines for a piece that does not fit overflows past their end, the
+  /// left, as Chrome starts every line at the right edge.
+  static double _rtlOverflow(InlineRun run, ComputedStyle style) {
+    final past = run.layoutWidth - run.width;
+    if (past <= 0) return 0;
+    return switch (style.keywordOf(Prop.direction)) {
+      Kw.rtl => past,
+      _ => 0,
+    };
+  }
+
   InlineRun? _keptRun(
     int node,
     List<int> items,
@@ -3470,7 +3483,8 @@ final class BlockLayouter {
             metrics.contentLeft +
             runOffset +
             indents.leftOf(blockStyle) -
-            run.glyphShift;
+            run.glyphShift -
+            _rtlOverflow(run, blockStyle);
         run.y = metrics.contentTop + cursor;
         engine.inline.placeRun(run);
         if (baseline.isNaN) baseline = cursor + run.baseline;
