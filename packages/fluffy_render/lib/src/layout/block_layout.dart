@@ -1574,14 +1574,26 @@ final class BlockLayouter {
 
   /// The baseline of the table [table] from its border box: that of the
   /// first cell of its first row that has one, as a table stands in a line
-  /// or a row of flex items; `NaN` when no cell has a line.
+  /// or a row of flex items; `NaN` when no cell has a line. Cells straight
+  /// in the table before any row element make its first row, as the
+  /// anonymous row CSS wraps them in.
   double _firstRowBaseline(int table) {
     final arena = engine.arena;
-    for (final row in engine.flowChildren(table)) {
-      if (!arena.isElement(row)) continue;
-      if (engine.style(row).display != Kw.tableRow) continue;
+    var cellsFirst = false;
+    for (final child in engine.flowChildren(table)) {
+      if (!arena.isElement(child)) continue;
+      final display = engine.style(child).display;
+      if (display == Kw.tableCell) {
+        cellsFirst = true;
+        final own = engine.store.baseline[child];
+        if (own.isNaN) continue;
+        final top = engine.borderBoxInDocument(table).top;
+        return engine.borderBoxInDocument(child).top - top + own;
+      }
+      if (display != Kw.tableRow) continue;
+      if (cellsFirst) return double.nan;
       final top = engine.borderBoxInDocument(table).top;
-      for (final cell in engine.flowChildren(row)) {
+      for (final cell in engine.flowChildren(child)) {
         if (!arena.isElement(cell)) continue;
         if (engine.style(cell).display != Kw.tableCell) continue;
         final own = engine.store.baseline[cell];
