@@ -128,13 +128,19 @@ abstract final class ListMarker {
   }
 
   /// [insideRoom] for the list item [node] of [style] laid out by [engine],
-  /// in the style its `::marker` rule gives the marker.
+  /// in the style its `::marker` rule gives the marker; none when that
+  /// rule's content is empty, `none` or white space.
   static double insideRoomOf(
     LayoutEngine engine,
     int node,
     ComputedStyle style,
   ) {
-    final marker = engine.styles.markerOf(node)?.style ?? style;
+    final rule = engine.styles.markerOf(node);
+    // A content of nothing shows nothing, and takes no room.
+    if (rule?.content case final content? when content.trim().isEmpty) {
+      return 0;
+    }
+    final marker = rule?.style ?? style;
     if (insideTextOf(engine, node, style) case final text?) {
       return engine.text.textWidth(marker, text);
     }
@@ -406,7 +412,8 @@ abstract final class ListMarker {
     if (style.keywordOf(Prop.listStylePosition) != Kw.inside) return null;
     final content = engine.styles.markerOf(node)?.content;
     if (content != null) {
-      if (content.isEmpty) return null;
+      // White space alone collapses at the start of the line.
+      if (content.trim().isEmpty) return null;
       return keepTrailingSpaces(collapseSpaces(content));
     }
     if (imageSize(engine.replaced, style, engine.arena.atoms) != null) {
