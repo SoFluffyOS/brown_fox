@@ -43,9 +43,10 @@ void main() {
     expect(arena.pseudoOf(p, before: true), isNot(DocumentArena.noNode));
   });
 
-  test('an inline box, a ::before or no rule leaves the text whole', () {
+  test('an inline block, a ::before or no rule leaves the text whole', () {
     for (final html in [
-      '<style>p::first-letter { color: red }</style><p><b>Hi</b></p>',
+      '<style>p::first-letter { color: red }</style>'
+          '<p><b style="display:inline-block">Hi</b></p>',
       '<style>p::first-letter { color: red } p::before { content: "x" }'
           '</style><p>Hi</p>',
       '<style>span::first-letter { color: red }</style><p>Hi</p>',

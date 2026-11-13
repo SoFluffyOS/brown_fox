@@ -38,6 +38,30 @@ void main() {
     expect(rest[1], closeTo(0, 0.01));
   });
 
+  test('the first letter of a first inline child is laid out there', () {
+    final doc = layoutHtml(
+      '<div style="width:200px;font:10px/10px Ahem">'
+      '<em id="e">Abc</em> def</div>',
+      css: 'div::first-letter { font-size: 20px }',
+    );
+    final rest = firstRect(doc, 'e');
+    expect(rest[0], closeTo(20, 0.01));
+    expect(rest[2], closeTo(20, 0.01));
+  });
+
+  test('a drop cap reaches into the first paragraph of an article', () {
+    final doc = layoutHtml(
+      '<article style="width:200px;font:10px/10px Ahem">'
+      '<p id="p" style="margin:0">Abc def ghi</p></article>',
+      css:
+          'article::first-letter { float: left; font-size: 30px; '
+          'line-height: 30px }',
+    );
+    final rest = firstRect(doc, 'p');
+    expect(rest[0], closeTo(30, 0.01));
+    expect(rest[1], closeTo(0, 0.01));
+  });
+
   test('a paragraph without the rule keeps its first letter', () {
     final doc = layoutHtml(
       '<p id="p" style="margin:0;width:200px;font:10px/10px Ahem">Abc</p>',

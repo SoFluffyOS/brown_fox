@@ -71,10 +71,7 @@ final class _Quotes {
   _Quotes(this.pairs, this.depth);
 
   /// `quotes: auto` in English: curly double quotes, then single ones.
-  static const List<(String, String)> auto = [
-    ('“', '”'),
-    ('‘', '’'),
-  ];
+  static const List<(String, String)> auto = [('“', '”'), ('‘', '’')];
 
   final List<(String, String)> pairs;
   int depth;
@@ -1118,25 +1115,26 @@ final class StyleEngine implements StyleInvalidation {
     if (_hasFirstLines || _firstLines.isNotEmpty) {
       _syncFirstLine(node, styleId, 0, chain);
     }
-    if (_hasFirstLetters || _firstLetters.isNotEmpty) {
-      _syncFirstLetter(node, styleId, 0, chain);
-    }
     if (_usesCounters && !_countsOnDemand) {
       _countsOnDemand = _counts(pool[styleId]) || _countedPseudo(node);
     }
     if (!_contexts.isEmpty) _contexts.update(node, _bloomWords, 0);
-    if (!_hasElementChild(node)) return;
-    final childBloom = _extendBloom(0, node);
-    _keepFrontier(
-      node,
-      _Frontier(
-        Int32List(words * 2)..setRange(0, words, _bloomWords, childBloom),
-        _trie.descent(chain),
-        _epoch,
-        _pass,
-        _restyles,
-      ),
-    );
+    if (_hasElementChild(node)) {
+      final childBloom = _extendBloom(0, node);
+      _keepFrontier(
+        node,
+        _Frontier(
+          Int32List(words * 2)..setRange(0, words, _bloomWords, childBloom),
+          _trie.descent(chain),
+          _epoch,
+          _pass,
+          _restyles,
+        ),
+      );
+    }
+    // Last, so the children the first letter is looked for in can be
+    // styled below the frontier kept for them.
+    if (_syncsFirstLetters) _syncFirstLetter(node, styleId, 0, chain);
   }
 
   bool _hasElementChild(int node) {
@@ -1956,10 +1954,7 @@ final class StyleEngine implements StyleInvalidation {
         environment.height != _environment.height;
     _environment = environment;
     final switched = <IndexedRule>[];
-    var rulesChanged = _index.applyEnvironment(
-      environment,
-      switched: switched,
-    );
+    var rulesChanged = _index.applyEnvironment(environment, switched: switched);
     for (final set in [_beforeIndex, _afterIndex]) {
       if (set.applyEnvironment(environment, switched: switched)) {
         rulesChanged = true;
@@ -2025,9 +2020,21 @@ final class StyleEngine implements StyleInvalidation {
       _firstLines.remove(node);
       _firstLetters.remove(node);
       _firstLetterTexts.remove(node);
+      _letterBlocks.remove(node);
+      _letterOwners.remove(node);
       _frontiers.remove(node);
       animationOverrides.remove(node);
       baseStyleId.remove(node);
+    }
+    if (_letterBlocks.isNotEmpty) {
+      // A block before them whose letter stood in a dropped node holds
+      // none until it is synced again.
+      _letterBlocks.updateAll(
+        (_, holder) => switch (holder >= first) {
+          true => DocumentArena.noNode,
+          false => holder,
+        },
+      );
     }
     _heldBoxes.removeWhere((node) => node >= first);
     if (_scopes.length > first) _scopes.length = first;
@@ -2303,10 +2310,8 @@ final class StyleEngine implements StyleInvalidation {
   static const keptIndexRules = 60000;
 
   /// Rules filed into the kept indexes, for tests.
-  static int get keptRules => _sharedIndexes.values.fold(
-    0,
-    (sum, shared) => sum + shared.rules,
-  );
+  static int get keptRules =>
+      _sharedIndexes.values.fold(0, (sum, shared) => sum + shared.rules);
 
   /// Indexes taken from those kept, for tests and profiling.
   static int sharedIndexHits = 0;
@@ -2408,10 +2413,8 @@ final class StyleEngine implements StyleInvalidation {
   ChainFootprint? _builtFootprint;
   var _footprintAtoms = 0;
 
-  static int _rulesOf(_IndexBuild build) => build.sets.fold(
-    0,
-    (sum, set) => sum + set.length,
-  );
+  static int _rulesOf(_IndexBuild build) =>
+      build.sets.fold(0, (sum, set) => sum + set.length);
 
   /// Lets go of what the engine holds for others: its rule index, unless a
   /// rule was filed into it since it was built, is kept for the next
@@ -2435,12 +2438,7 @@ final class StyleEngine implements StyleInvalidation {
     }
     _sharedIndexes.remove(key);
     _sharedIndexes[key] =
-        _SharedIndex(
-            build,
-            _builtRules,
-            _builtFootprint,
-            _footprintAtoms,
-          )
+        _SharedIndex(build, _builtRules, _builtFootprint, _footprintAtoms)
           ..reaches = _lentReaches()
           ..invalidation = _lentInvalidation();
     while (_sharedIndexes.length > keptIndexes || keptRules > keptIndexRules) {
@@ -2816,9 +2814,6 @@ final class StyleEngine implements StyleInvalidation {
       if (_hasFirstLines || _firstLines.isNotEmpty) {
         _syncFirstLine(node, styleId, bloom, chain);
       }
-      if (_hasFirstLetters || _firstLetters.isNotEmpty) {
-        _syncFirstLetter(node, styleId, bloom, chain);
-      }
       final contextChanged =
           !_contexts.isEmpty && _contexts.update(node, _bloomWords, bloom);
       final reachesDown =
@@ -2840,6 +2835,7 @@ final class StyleEngine implements StyleInvalidation {
       };
       if (explicit && _hasSiblingCombinators) _flagFollowingSiblings(node);
     }
+    final syncsLetter = _syncsFirstLetters;
     if (_leavesBelow(node, styleId)) {
       // What is below places and sizes nothing the read waits for: it
       // stays flagged, with what this element passes on, for the next
@@ -2847,12 +2843,21 @@ final class StyleEngine implements StyleInvalidation {
       arena.dirtyFlags[node] =
           (arena.dirtyFlags[node] & ~_styleBits) | DirtyFlags.subtreeStyle;
       if (childMode != _Mode.none) _flagRest(arena.flatFirstChild(node));
+      // Its first letter is looked for when that pass goes below it.
+      if (syncsLetter && needsStyle) {
+        _letterBlocks.putIfAbsent(node, () => DocumentArena.noNode);
+      }
       return;
     }
     arena.dirtyFlags[node] = arena.dirtyFlags[node] & ~_styleBits;
 
     final childBloom = _extendBloom(bloom, node);
     _descend(node, childMode, childBloom, styleId, _trie.descent(chain));
+    // The first letter may stand in any of the children, styled now; a
+    // change below a block holding one looks for it again.
+    if (syncsLetter && (needsStyle || _letterBlocks.containsKey(node))) {
+      _syncFirstLetter(node, styleId, bloom, chain);
+    }
   }
 
   /// Whether a [restyleThrough] pass leaves the subtree of [node], styled
@@ -3383,9 +3388,7 @@ final class StyleEngine implements StyleInvalidation {
   /// The `::marker` style of the list item [element] and the text its
   /// `content` gives the marker (`''` for `none`, `null` for `normal`), or
   /// `null` when no `::marker` rule reaches it.
-  ({ComputedStyle style, int styleId, String? content})? markerOf(
-    int element,
-  ) {
+  ({ComputedStyle style, int styleId, String? content})? markerOf(int element) {
     if (_unstyledCount != 0 && _isUnstyled(element)) _styleOnDemand(element);
     final box = _markers[element];
     if (box == null) return null;
@@ -3625,44 +3628,96 @@ final class StyleEngine implements StyleInvalidation {
     return _firstLetters[arena.parentIdx[box]] == box;
   }
 
-  /// Keeps the `::first-letter` box of [element] in step with the rules
-  /// that match it and the text it starts with. Only a block container
-  /// whose first content is text of its own, with no `::before` box, has
-  /// one: its letter, the punctuation around it and the white space before
-  /// them are taken from that text into the box.
+  /// The blocks whose `::first-letter` rules matched when they were last
+  /// synced, with the element holding their letter
+  /// ([DocumentArena.noNode] while they hold none), so a change below one
+  /// looks for its letter again.
+  final Map<int, int> _letterBlocks = {};
+
+  /// The block whose letter the `::first-letter` box of each holder shows,
+  /// by holder.
+  final Map<int, int> _letterOwners = {};
+
+  bool get _syncsFirstLetters => _hasFirstLetters || _letterBlocks.isNotEmpty;
+
+  /// Keeps the `::first-letter` box of the block [element] in step with the
+  /// rules that match it and the text it starts with, after its children
+  /// are styled. Only a block container has one, and only when its first
+  /// content is a letter (see [_letterIn]): that letter, the punctuation
+  /// around it and the white space before them are taken from their text
+  /// into a box in the `::before` slot of the element holding the text,
+  /// which the box inherits from.
   void _syncFirstLetter(int element, int styleId, int bloom, int chain) {
-    final known = _firstLetters[element];
-    final before = arena.pseudoOf(element, before: true);
-    final occupied = before != DocumentArena.noNode && before != known;
-    final found = switch (occupied || !_holdsFirstLetter(pool[styleId])) {
-      true => null,
-      false => _firstLetterText(element),
-    };
-    if (found != null) {
-      _gather(element, bloom, chain, pseudoKind: PseudoElement.firstLetter);
-    }
-    if (found == null || _matchBlocks.isEmpty) {
-      if (known == null) return;
-      _firstLetters.remove(element);
-      if (_firstLetterTexts.remove(element) case final text?) {
-        arena.textCuts.remove(text);
-      }
-      if (before == known) _dropPseudo(element, true);
-      arena.markDirty(element, DirtyFlags.layout | DirtyFlags.paint);
+    if (!_holdsFirstLetter(pool[styleId])) {
+      _dropLetterBlock(element);
       return;
     }
-    final (:text, :letters, :cut) = found;
+    _gather(element, bloom, chain, pseudoKind: PseudoElement.firstLetter);
+    if (_matchBlocks.isEmpty) {
+      _dropLetterBlock(element);
+      return;
+    }
+    const words = AncestorBloom.words;
+    final ownWords = Int32List(words)..setRange(0, words, _bloomWords, bloom);
+    final epoch = _epoch;
+    _letterWalkStyled = false;
+    _letterFound = null;
+    final own = arena.pseudoOf(element, before: true);
+    final open = own == DocumentArena.noNode || own == _firstLetters[element];
+    final found = switch (open && _letterIn(element) == 1) {
+      true => _letterFound,
+      false => null,
+    };
+    if (_letterWalkStyled) {
+      // Styling below ran a cascade of its own: the block's rules are
+      // gathered again, from its filter words put back.
+      if (_epoch != epoch) {
+        // The chains were forgotten meanwhile: the block's is stale.
+        arena.markDirty(element, DirtyFlags.style);
+        return;
+      }
+      _bloomWords.setRange(bloom, bloom + words, ownWords);
+      _gather(element, bloom, chain, pseudoKind: PseudoElement.firstLetter);
+    }
+    final holder = switch (found) {
+      null => DocumentArena.noNode,
+      _ => found.holder,
+    };
+    final owner = _letterOwners[holder];
+    if (owner != null && owner != element) {
+      switch (_isAncestor(element, owner)) {
+        // A block nearer the text has it.
+        case true:
+          _releaseLetter(element);
+          _letterBlocks[element] = DocumentArena.noNode;
+          return;
+        case false:
+          _releaseLetter(owner);
+      }
+    }
+    if (found == null) {
+      _releaseLetter(element);
+      _letterBlocks[element] = DocumentArena.noNode;
+      return;
+    }
+    final (holder: _, :text, :letters, :cut) = found;
+    if (_letterBlocks[element] case final previous? when previous != holder) {
+      _releaseLetter(element);
+    }
+    _letterBlocks[element] = holder;
+    _letterOwners[holder] = element;
+    final known = _firstLetters[holder];
     final fresh = known == null;
     final box =
-        known ?? arena.createPseudo(element, before: true, text: letters);
-    _firstLetters[element] = box;
+        known ?? arena.createPseudo(holder, before: true, text: letters);
+    _firstLetters[holder] = box;
     final oldId = switch (fresh) {
       true => pool.initialId,
       false => arena.styleId[box],
     };
     final newId = _compute(
       box,
-      styleId,
+      arena.styleId[holder],
       bloom,
       chain,
       pseudoKind: PseudoElement.firstLetter,
@@ -3672,7 +3727,7 @@ final class StyleEngine implements StyleInvalidation {
     arena.styleId[box] = newId;
     final content = arena.firstChildIdx[box];
     arena.styleId[content] = newId;
-    final previousText = _firstLetterTexts[element];
+    final previousText = _firstLetterTexts[holder];
     final changed =
         arena.textOverrides[content] != letters ||
         previousText != text ||
@@ -3681,13 +3736,132 @@ final class StyleEngine implements StyleInvalidation {
       if (previousText != null) arena.textCuts.remove(previousText);
       arena.textOverrides[content] = letters;
       arena.textCuts[text] = cut;
-      _firstLetterTexts[element] = text;
-      arena.markDirty(element, DirtyFlags.layout | DirtyFlags.paint);
+      _firstLetterTexts[holder] = text;
+      arena.markDirty(holder, DirtyFlags.layout | DirtyFlags.paint);
     }
     arena.dirtyFlags[box] &= ~_styleBits;
     _flagChange(box, oldId, newId);
-    if (fresh) arena.markDirty(element, DirtyFlags.layout | DirtyFlags.paint);
+    if (fresh) arena.markDirty(holder, DirtyFlags.layout | DirtyFlags.paint);
   }
+
+  /// Forgets that [block] has `::first-letter` rules, giving back its
+  /// letter.
+  void _dropLetterBlock(int block) {
+    if (_letterBlocks.isEmpty) return;
+    _releaseLetter(block);
+    _letterBlocks.remove(block);
+  }
+
+  /// Gives the letter of [block] back to its text: the cut goes, and the
+  /// box with it when it still stands in its holder's slot (a `::before`
+  /// with content may have taken the slot over).
+  void _releaseLetter(int block) {
+    final holder = _letterBlocks[block];
+    if (holder == null || holder == DocumentArena.noNode) return;
+    _letterBlocks[block] = DocumentArena.noNode;
+    if (_letterOwners[holder] != block) return;
+    _letterOwners.remove(holder);
+    final box = _firstLetters.remove(holder);
+    if (_firstLetterTexts.remove(holder) case final text?) {
+      arena.textCuts.remove(text);
+    }
+    if (box != null && arena.pseudoOf(holder, before: true) == box) {
+      _dropPseudo(holder, true);
+    }
+    arena.markDirty(holder, DirtyFlags.layout | DirtyFlags.paint);
+  }
+
+  /// Whether [ancestor] stands above [node].
+  bool _isAncestor(int ancestor, int node) {
+    var cursor = arena.parentIdx[node];
+    while (cursor != DocumentArena.noNode) {
+      if (cursor == ancestor) return true;
+      cursor = arena.parentIdx[cursor];
+    }
+    return false;
+  }
+
+  /// What [_letterIn] found: the element holding the text, the text node,
+  /// its first letter with the punctuation around it, and how many code
+  /// units of the node that takes, white space before it included.
+  ({int holder, int text, String letters, int cut})? _letterFound;
+
+  /// Whether the search for a first letter styled an element that waited.
+  var _letterWalkStyled = false;
+
+  /// Looks for the first letter among the children of [parent] as Chrome
+  /// does: `1` found (in [_letterFound]), `0` nothing shows there (the
+  /// search goes on after [parent]), `-1` the first content is no letter.
+  /// Comments, collapsible white space and children that show nothing in
+  /// the line (not displayed, floated, positioned out of the flow, empty
+  /// inline elements) are passed over; inline elements and the first
+  /// in-flow block are looked into; anything else ends the search.
+  int _letterIn(int parent) {
+    var child = arena.firstChildIdx[parent];
+    while (child != DocumentArena.noNode) {
+      final tag = arena.tagAtom[child];
+      if (tag == Atoms.text) {
+        final raw = arena.textOf(child);
+        if (FirstLetter.of(raw) case final found?) {
+          _letterFound = (
+            holder: parent,
+            text: child,
+            letters: found.letters,
+            cut: found.end,
+          );
+          return 1;
+        }
+        if (raw.trim().isNotEmpty) return -1;
+      } else if (arena.isElement(child)) {
+        final step = _letterInElement(child);
+        if (step != 0) return step;
+      }
+      child = arena.nextSiblingIdx[child];
+    }
+    return 0;
+  }
+
+  /// [_letterIn] for the child element [element].
+  int _letterInElement(int element) {
+    if (_unstyledCount != 0 && _isUnstyled(element)) {
+      _styleOnDemand(element);
+      _letterWalkStyled = true;
+    }
+    final style = pool[arena.styleId[element]];
+    if (style.isDisplayNone || style.isOutOfFlow || style.isFloat) return 0;
+    if (_isAtomicTag(arena.tagAtom[element])) return -1;
+    final inline = switch (style.display) {
+      Kw.inline || Kw.contents => true,
+      Kw.block || Kw.listItem => false,
+      _ => null,
+    };
+    if (inline == null) return -1;
+    // Chrome takes the letter from the generated text: not done.
+    final before = arena.pseudoOf(element, before: true);
+    if (before != DocumentArena.noNode && before != _firstLetters[element]) {
+      return -1;
+    }
+    final step = _letterIn(element);
+    // A block holding no letter ends the search.
+    if (step == 0 && !inline) return -1;
+    return step;
+  }
+
+  /// Whether elements named [tag] are a line break or replaced, which end
+  /// the search for a first letter.
+  static bool _isAtomicTag(int tag) =>
+      tag == Atoms.br ||
+      tag == Atoms.img ||
+      tag == Atoms.hr ||
+      tag == Atoms.input ||
+      tag == Atoms.textarea ||
+      tag == Atoms.select ||
+      tag == Atoms.iframe ||
+      tag == Atoms.video ||
+      tag == Atoms.audio ||
+      tag == Atoms.canvas ||
+      tag == Atoms.svg ||
+      tag == Atoms.embed;
 
   /// Whether a box of [style] is a block container, which alone has a first
   /// letter.
@@ -3699,30 +3873,6 @@ final class StyleEngine implements StyleInvalidation {
     Kw.tableCell => true,
     _ => false,
   };
-
-  /// The text node [element] starts with, the text of its first letter
-  /// with the punctuation around it, and how many code units of the node
-  /// that takes, white space before it included; `null` when it starts with
-  /// an element or holds no letter.
-  ({int text, String letters, int cut})? _firstLetterText(int element) {
-    var child = arena.firstChildIdx[element];
-    while (child != DocumentArena.noNode) {
-      final tag = arena.tagAtom[child];
-      if (tag == Atoms.comment) {
-        child = arena.nextSiblingIdx[child];
-        continue;
-      }
-      if (tag != Atoms.text) return null;
-      final raw = arena.textOf(child);
-      final found = FirstLetter.of(raw);
-      if (found != null) {
-        return (text: child, letters: found.letters, cut: found.end);
-      }
-      if (raw.trim().isNotEmpty) return null;
-      child = arena.nextSiblingIdx[child];
-    }
-    return null;
-  }
 
   /// The box [element]'s placeholder style lives on, or `-1` when it has
   /// none.
@@ -3911,10 +4061,7 @@ final class StyleEngine implements StyleInvalidation {
         lower.contains('counter') ||
         lower.contains('quote');
     final quotes = switch (lower.contains('quote')) {
-      true => _Quotes(
-        _quotesOf(style),
-        _quoteDepth(element, before: before),
-      ),
+      true => _Quotes(_quotesOf(style), _quoteDepth(element, before: before)),
       false => null,
     };
     final text = _contentText(element, raw, null, quotes: quotes);
@@ -5670,12 +5817,7 @@ final class StyleEngine implements StyleInvalidation {
     }
     final classEnd = arena.classStart[node] + arena.classCount[node];
     for (var at = arena.classStart[node]; at < classEnd; at++) {
-      _scan(
-        index.byClass[arena.classPool[at]],
-        node,
-        bloom,
-        scope,
-      );
+      _scan(index.byClass[arena.classPool[at]], node, bloom, scope);
     }
     _scan(index.byTag[arena.tagAtom[node]], node, bloom, scope);
     final attributeMask = index.attributeMask;
@@ -5758,12 +5900,7 @@ final class StyleEngine implements StyleInvalidation {
     _ownNode = node;
   }
 
-  void _scan(
-    List<IndexedRule>? rules,
-    int node,
-    int bloom,
-    int scope,
-  ) {
+  void _scan(List<IndexedRule>? rules, int node, int bloom, int scope) {
     if (rules == null) return;
     if (_ownNode != node) _readOwnBloom(node);
     for (final entry in rules) {
