@@ -443,8 +443,10 @@ final class LayoutStore {
   /// For a fieldset with a legend in its top border: how far down its
   /// border and background start, the border drawn through the legend's
   /// middle, and the left and right of the gap the legend leaves in it,
-  /// relative to the fieldset's border box.
-  final Map<int, (double, double, double)> legendBands = {};
+  /// relative to the fieldset's border box; then how far below the border
+  /// the legend reaches, the room its content and its absolutely positioned
+  /// children start below.
+  final Map<int, (double, double, double, double)> legendBands = {};
 
   /// How far a box's own content reaches past its border box, relative to
   /// its top-left, for culling. Equal to the size when nothing overflows.

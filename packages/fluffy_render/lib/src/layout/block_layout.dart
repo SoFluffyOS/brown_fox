@@ -649,7 +649,7 @@ final class BlockLayouter {
         lastBaseline += legendRoom;
       }
       store.paintItems[node] = [legend, ...?store.paintItems[node]];
-      store.legendBands[node] = (shift, left, right);
+      store.legendBands[node] = (shift, left, right, legendRoom);
     }
 
     // A box that contains its size is as tall as if it held nothing, or

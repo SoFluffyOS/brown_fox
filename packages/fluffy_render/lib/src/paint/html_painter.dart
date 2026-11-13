@@ -1485,7 +1485,7 @@ final class HtmlPainter {
       false => store.legendBands[node],
     };
     final (roomAbove, roomBelow) = switch (legendBand) {
-      (final shift, _, _)? => (shift, 0.0),
+      (final shift, _, _, _)? => (shift, 0.0),
       null =>
         store.captionRoom[node] ?? _roomAroundText(node, style, width, height),
     };
@@ -1620,7 +1620,7 @@ final class HtmlPainter {
       }
       if (!textClip && !_tablePaintsBorder(node)) {
         // The legend leaves a gap in the top border as wide as it is.
-        if (legendBand case (_, final left, final right)) {
+        if (legendBand case (_, final left, final right, _)) {
           canvas
             ..save()
             ..clipRect(

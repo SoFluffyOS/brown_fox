@@ -195,9 +195,19 @@ final class AbsoluteLayouter {
       true => 0.0,
       false => containerMetrics.borderLeft,
     };
+    // A fieldset's content box, which holds its padding, starts below the
+    // room its legend takes past the border, as Chrome's anonymous content
+    // box of a fieldset does, and that box is the containing block.
+    final store = engine.store;
+    final legendRoom = switch (isViewport ||
+        turnedRoot ||
+        store.legendBands.isEmpty) {
+      true => 0.0,
+      false => store.legendBands[container]?.$4 ?? 0.0,
+    };
     final paddingTop = switch (isViewport) {
       true => 0.0,
-      false => containerMetrics.borderTop,
+      false => containerMetrics.borderTop + legendRoom,
     };
     final blockWidth = switch (isViewport) {
       true => engine.viewWidth,
@@ -208,10 +218,13 @@ final class AbsoluteLayouter {
     };
     final blockHeight = switch (isViewport) {
       true => engine.viewportHeight,
-      false =>
+      false => math.max(
+        0.0,
         containerHeight -
             containerMetrics.borderTop -
-            containerMetrics.borderBottom,
+            containerMetrics.borderBottom -
+            legendRoom,
+      ),
     };
     final paddingFrame = (
       x: containerX + paddingLeft,
