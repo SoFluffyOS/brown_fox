@@ -1048,6 +1048,19 @@ final class ControlPainter {
     final type = ListMarker.typeOf(style);
     // A list that reads from the right has its markers at the right.
     final fromRight = style.keywordOf(Prop.direction) == Kw.rtl;
+    final box = BoxMetrics(style, width, engine.units);
+    final (insideLeft, insideRight) = switch (_insideMarkerSpan(
+      node,
+      style,
+      x,
+      fromRight: fromRight,
+    )) {
+      final span? => span,
+      null => (
+        x + box.borderLeft + box.paddingLeft,
+        x + width - box.borderRight - box.paddingRight,
+      ),
+    };
     final drewImage =
         content == null &&
         _paintMarkerImage(
@@ -1056,15 +1069,16 @@ final class ControlPainter {
           x,
           y + baseline,
           width,
+          insideLeft: insideLeft,
+          insideRight: insideRight,
           fromRight: fromRight,
         );
     if (drewImage) return;
     if (content == null && ListMarker.isSymbol(type)) {
       final inside = ListMarker.isInside(style);
-      final box = BoxMetrics(style, width, engine.units);
       final origin = switch ((inside, fromRight)) {
-        (true, false) => x + box.borderLeft + box.paddingLeft,
-        (true, true) => x + width - box.borderRight - box.paddingRight,
+        (true, false) => insideLeft,
+        (true, true) => insideRight,
         (false, false) => x,
         (false, true) => x + width,
       };
@@ -1121,16 +1135,45 @@ final class ControlPainter {
       true => 0.0,
       false => markerStyle.fontSize * 0.5,
     };
-    final box = BoxMetrics(style, width, engine.units);
     final left = switch ((insideText != null, fromRight)) {
-      (true, false) => x + box.borderLeft + box.paddingLeft,
-      (true, true) =>
-        x + width - box.borderRight - box.paddingRight - paragraph.longestLine,
+      (true, false) => insideLeft,
+      (true, true) => insideRight - paragraph.longestLine,
       (false, true) => x + width + gap * 0.5,
       (false, false) => x - paragraph.longestLine - gap,
     };
     final top = y + baseline - paragraph.alphabeticBaseline;
     canvas.drawParagraph(paragraph, ui.Offset(left, top));
+  }
+
+  /// Where across an inside marker of the list item [node], whose border
+  /// box starts at [x], stands: the room its first line leaves it, after
+  /// the line's `text-indent` at the side the line starts from, wherever
+  /// the line's alignment and the floats beside it put the line, as Chrome
+  /// sets the marker in the line. Layout leaves that room as the indent
+  /// placeholder that opens the first run. `null` where the item has no
+  /// such run, which leaves the marker at the content edge.
+  (double, double)? _insideMarkerSpan(
+    int node,
+    ComputedStyle style,
+    double x, {
+    required bool fromRight,
+  }) {
+    if (style.keywordOf(Prop.listStylePosition) != Kw.inside) return null;
+    if (style.keywordOf(Prop.writingMode) != Kw.horizontalTb) return null;
+    final runs = engine.store.runs[node];
+    if (runs == null || runs.isEmpty) return null;
+    final run = runs.first;
+    if (run.indent == 0 || run.columnPlan != null) return null;
+    final room = ListMarker.insideRoomOf(engine, node, style);
+    if (room <= 0) return null;
+    final boxes = engine.inline.paragraphFor(run).getBoxesForRange(0, 1);
+    if (boxes.isEmpty) return null;
+    final indent = boxes.first;
+    final start = switch (fromRight) {
+      true => x + run.x + indent.left,
+      false => x + run.x + indent.right - room,
+    };
+    return (start, start + room);
   }
 
   /// Draws the picture of `list-style-image` as the marker of the item
@@ -1144,6 +1187,8 @@ final class ControlPainter {
     double x,
     double baseline,
     double width, {
+    required double insideLeft,
+    required double insideRight,
     required bool fromRight,
   }) {
     final url = ListMarker.imageOf(style, engine.arena.atoms);
@@ -1167,11 +1212,9 @@ final class ControlPainter {
     if (imageWidth <= 0 || imageHeight <= 0) return false;
     const gap = ListMarker.imageGap;
     final inside = style.keywordOf(Prop.listStylePosition) == Kw.inside;
-    final box = BoxMetrics(style, width, engine.units);
     final left = switch ((inside, fromRight)) {
-      (true, false) => x + box.borderLeft + box.paddingLeft,
-      (true, true) =>
-        x + width - box.borderRight - box.paddingRight - imageWidth,
+      (true, false) => insideLeft,
+      (true, true) => insideRight - imageWidth,
       (false, true) => x + width + gap,
       (false, false) => x - gap - imageWidth,
     };
