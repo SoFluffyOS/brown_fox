@@ -2281,15 +2281,22 @@ final class BlockLayouter {
       }
     }
     if (replaced != null) {
-      if (!shrinkToFit && engine.isBrokenBlockPicture(node, style)) {
-        // Without a width of its own it takes the room there is.
-        if (!BrokenAlt.givesSize(
+      if (engine.isBrokenBlockPicture(node, style)) {
+        // Without a width of its own it takes the room there is, or fits
+        // what its fallback holds within that room where it shrinks to fit.
+        final widthGiven = BrokenAlt.givesSize(
           engine.arena,
           engine.sizedBy(node),
           Atoms.width,
           style: style,
-        )) {
+        );
+        if (!widthGiven && !shrinkToFit) {
           return math.max(0.0, containingWidth - metrics.marginWidth);
+        }
+        if (!widthGiven) {
+          final minimum = engine.intrinsic.minContent(node);
+          final maximum = engine.intrinsic.maxContent(node);
+          return math.min(math.max(minimum, room), maximum);
         }
       }
       // A width attribute is a width of its own, as a presentational

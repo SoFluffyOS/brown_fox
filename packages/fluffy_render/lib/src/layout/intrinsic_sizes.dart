@@ -582,7 +582,18 @@ final class IntrinsicSizer {
       return null;
     }
     final alt = BrokenAlt.textOf(engine, node);
-    if (alt.isEmpty) return null;
+    if (alt.isEmpty) {
+      // Without an alt attribute it holds the icon, which a height
+      // attribute alone does not widen; an empty alt holds nothing.
+      final arena = engine.arena;
+      final iconOnly =
+          !arena.hasAttribute(node, arena.atoms.intern('alt')) &&
+          style.isAuto(Prop.width);
+      return switch (iconOnly) {
+        true => (BrokenAlt.iconSize, BrokenAlt.iconSize),
+        false => null,
+      };
+    }
     return BrokenAlt.widthsOf(engine, alt, style, engine.arena.styleId[node]);
   }
 
