@@ -48,6 +48,10 @@ final class _Row {
   /// Where the cells aligned on the baseline line up, from the row's top.
   double baseline = 0;
   bool estimated = false;
+
+  /// Whether the row stands in its table's header or footer group, which a
+  /// set table height does not stretch while the table has a body row.
+  bool inEdgeGroup = false;
 }
 
 enum _ColumnKind { percent, fixed, auto }
@@ -101,8 +105,8 @@ final class TableLayouter {
 
   final LayoutEngine engine;
 
-  List<_Row> _rows(int table, List<int> captions, List<int> others) => _rowsOf(
-    _inGroupOrder(table, [
+  List<_Row> _rows(int table, List<int> captions, List<int> others) {
+    final children = [
       for (final child in engine.flowChildren(table))
         if (engine.arena.isElement(child) &&
             switch (engine.classify(child)) {
@@ -110,17 +114,31 @@ final class TableLayouter {
               _ => true,
             })
           child,
-    ]),
-    captions,
-    others,
-  );
+    ];
+    final (header, footer) = _edgeGroups(table, children);
+    final rows = _rowsOf(
+      _inGroupOrder(children, header, footer),
+      captions,
+      others,
+    );
+    if (header == DocumentArena.noNode && footer == DocumentArena.noNode) {
+      return rows;
+    }
+    final parents = engine.arena.parentIdx;
+    for (final row in rows) {
+      if (row.node == DocumentArena.noNode) continue;
+      final group = parents[row.node];
+      row.inEdgeGroup = group == header || group == footer;
+    }
+    return rows;
+  }
 
-  /// [children], the boxes of [table], with those of its first header
-  /// group first and those of its first footer group last, as Chrome
-  /// orders the rows: a later header or footer group stays in place as a
-  /// body. Row groups lay out as `contents`, so their rows stand among
-  /// [children] and their group is their parent.
-  List<int> _inGroupOrder(int table, List<int> children) {
+  /// The first header group and the first footer group of [table], whose
+  /// boxes are [children], each [DocumentArena.noNode] when it has none: a
+  /// later header or footer group is a body, as in Chrome. Row groups lay
+  /// out as `contents`, so their rows stand among [children] and their
+  /// group is their parent.
+  (int, int) _edgeGroups(int table, List<int> children) {
     final arena = engine.arena;
     var header = DocumentArena.noNode;
     var footer = DocumentArena.noNode;
@@ -136,6 +154,13 @@ final class TableLayouter {
           break;
       }
     }
+    return (header, footer);
+  }
+
+  /// [children], the boxes of a table, with those of its [header] group
+  /// first and those of its [footer] group last, as Chrome orders the rows.
+  List<int> _inGroupOrder(List<int> children, int header, int footer) {
+    final arena = engine.arena;
     if (header == DocumentArena.noNode && footer == DocumentArena.noNode) {
       return children;
     }
@@ -1595,9 +1620,19 @@ final class TableLayouter {
   /// them, as Chrome does: rows of a percentage height first, up to that
   /// share of the table, then the rows of no set height in proportion to
   /// their heights (evenly when they have none), or failing those every row.
-  void _fillHeight(List<_Row> rows, double tableHeight, double room) {
-    var extra = room - rows.fold(0.0, (sum, row) => sum + row.height);
+  /// Only the body grows while there is one: the rows of the header and
+  /// footer groups keep their heights.
+  void _fillHeight(List<_Row> all, double tableHeight, double room) {
+    var extra = room - all.fold(0.0, (sum, row) => sum + row.height);
     if (extra <= 0.01) return;
+    final body = [
+      for (final row in all)
+        if (!row.inEdgeGroup) row,
+    ];
+    final rows = switch (body.isEmpty) {
+      true => all,
+      false => body,
+    };
     for (final row in rows) {
       if (extra <= 0) return;
       final percent = _percentHeight(row);
