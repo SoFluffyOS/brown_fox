@@ -3287,7 +3287,8 @@ final class BlockLayouter {
                   startTop,
                   startTop + math.max(narrow.height, height),
                 ) &&
-                narrow.layoutWidth <= room + _overflowSlack;
+                narrow.layoutWidth + narrow.boxOverflow <=
+                    room + _overflowSlack;
             if (same) {
               run = narrow;
               uniformOffset = left - minX;
@@ -3371,7 +3372,8 @@ final class BlockLayouter {
             final narrow = run;
             if (narrow == null) break;
             final overflows =
-                narrow.layoutWidth > available - indents.shift + 0.5;
+                narrow.layoutWidth + narrow.boxOverflow >
+                available - indents.shift + 0.5;
             final next = switch (overflows) {
               true => context.nextBottomBelow(top),
               false => null,

@@ -364,6 +364,7 @@ final class InlineLayouter {
       _ => shaped.paragraph?.numberOfLines ?? 0,
     };
     run.layoutWidth = shaped.layoutWidth;
+    run.boxOverflow = shaped.boxOverflow;
     run.height = shaped.height;
     run.baseline = shaped.baseline;
     run.lastBaseline = shaped.lastBaseline;
@@ -424,6 +425,7 @@ final class InlineLayouter {
             run.height,
             run.baseline,
             lastBaseline: run.lastBaseline,
+            boxOverflow: run.boxOverflow,
             boxes: landed,
             lineTops: run.lineTops,
           ),
@@ -744,6 +746,7 @@ final class InlineLayouter {
   ({
     LaidParagraph? paragraph,
     double layoutWidth,
+    double boxOverflow,
     double height,
     double baseline,
     double lastBaseline,
@@ -796,6 +799,7 @@ final class InlineLayouter {
           lineTops: known.lineTops,
           paragraph: null,
           layoutWidth: known.layoutWidth,
+          boxOverflow: known.boxOverflow,
           height: known.height,
           baseline: known.baseline,
           lastBaseline: known.lastBaseline,
@@ -829,6 +833,7 @@ final class InlineLayouter {
           lineTops: null,
           paragraph: null,
           layoutWidth: width,
+          boxOverflow: 0.0,
           height: plain.height,
           baseline: plain.baseline,
           lastBaseline: plain.lastBaseline,
@@ -839,7 +844,7 @@ final class InlineLayouter {
       }
     }
     if (measured == null) engine.shapedParagraphs++;
-    final (paragraph: broken, :layoutWidth) = _layOut(
+    final (paragraph: broken, :layoutWidth, :boxOverflow) = _layOut(
       measured ?? script.build(),
       width,
       noWrap,
@@ -912,6 +917,7 @@ final class InlineLayouter {
       lineTops: null,
       paragraph: paragraph,
       layoutWidth: layoutWidth,
+      boxOverflow: boxOverflow,
       height: height,
       baseline: baseline,
       lastBaseline: lastBaseline,
@@ -998,7 +1004,7 @@ final class InlineLayouter {
   /// did not settle in a few passes.
   ui.Paragraph? _settleTabs(ParagraphScript script, double width) {
     for (var pass = 0; pass < _tabPasses; pass++) {
-      final (:paragraph, layoutWidth: _) = _layOut(
+      final (:paragraph, layoutWidth: _, boxOverflow: _) = _layOut(
         script.build(),
         width,
         false,
@@ -1025,7 +1031,7 @@ final class InlineLayouter {
   /// paragraph laid out narrower reports the pieces of a word it cut. A word
   /// that breaks moves to a line of its own first when it follows other words,
   /// as the text engine would fill the line with its first letters.
-  ({ui.Paragraph paragraph, double layoutWidth}) _layOut(
+  ({ui.Paragraph paragraph, double layoutWidth, double boxOverflow}) _layOut(
     ui.Paragraph paragraph,
     double width,
     bool noWrap,
@@ -1036,11 +1042,12 @@ final class InlineLayouter {
     if (!noWrap && ParagraphScript.breaksLongWords(style)) {
       paragraph.layout(ui.ParagraphConstraints(width: width));
       if (!forces || paragraph.numberOfLines < 2) {
-        return (paragraph: paragraph, layoutWidth: width);
+        return (paragraph: paragraph, layoutWidth: width, boxOverflow: 0.0);
       }
       return (
         paragraph: LongWordLines.moved(script, paragraph, width),
         layoutWidth: width,
+        boxOverflow: 0.0,
       );
     }
     paragraph.layout(
@@ -1079,19 +1086,24 @@ final class InlineLayouter {
       paragraph.layout(ui.ParagraphConstraints(width: width));
       final startAligned =
           TextStyleBuilder.textAlign(style.textAlign) == ui.TextAlign.left;
-      if (startAligned || paragraph.longestLine <= width) {
-        return (paragraph: paragraph, layoutWidth: width);
+      final longest = paragraph.longestLine;
+      if (startAligned || longest <= width) {
+        return (
+          paragraph: paragraph,
+          layoutWidth: width,
+          boxOverflow: math.max(longest - width, 0.0),
+        );
       }
     }
     if (forces && target > width) {
       final forced = LongWordLines.overflowing(script, width, target);
       if (forced != null) {
         paragraph.dispose();
-        return (paragraph: forced, layoutWidth: target);
+        return (paragraph: forced, layoutWidth: target, boxOverflow: 0.0);
       }
     }
     paragraph.layout(ui.ParagraphConstraints(width: target));
-    return (paragraph: paragraph, layoutWidth: target);
+    return (paragraph: paragraph, layoutWidth: target, boxOverflow: 0.0);
   }
 
   /// Whether every word of [script] fits [width], so what is wider than the

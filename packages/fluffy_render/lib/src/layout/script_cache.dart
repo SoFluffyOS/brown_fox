@@ -11,6 +11,7 @@ final class RunMetrics {
     this.height,
     this.baseline, {
     required this.lastBaseline,
+    this.boxOverflow = 0,
     this.keepsAbove = double.infinity,
     this.keepsBelow = double.negativeInfinity,
     this.plainLines = 0,
@@ -22,6 +23,10 @@ final class RunMetrics {
   final double height;
   final double baseline;
   final double lastBaseline;
+
+  /// How far the widest line reaches past [layoutWidth], where a box too
+  /// wide for its line overflows it while the paragraph keeps its width.
+  final double boxOverflow;
 
   /// The widths, exclusive, between which the paragraph breaks into the
   /// same lines, when known.

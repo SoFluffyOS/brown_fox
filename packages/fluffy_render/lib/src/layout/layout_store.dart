@@ -51,6 +51,10 @@ final class InlineRun {
   /// unbreakable word when that is wider, as CSS overflows rather than breaks
   /// inside a word.
   double layoutWidth = 0;
+
+  /// How far the widest line reaches past [layoutWidth]: a box too wide for
+  /// its line overflows it while the paragraph keeps the line's width.
+  double boxOverflow = 0;
   double height = 0;
 
   /// The lines a `-webkit-line-clamp` let the run take, the last cut off
