@@ -12,6 +12,7 @@ import 'package:fluffy_render/src/layout/edge_sides.dart';
 import 'package:fluffy_render/src/layout/first_line_styles.dart';
 import 'package:fluffy_render/src/layout/float_lines.dart';
 import 'package:fluffy_render/src/layout/glued_lines.dart';
+import 'package:fluffy_render/src/layout/indented_lines.dart';
 import 'package:fluffy_render/src/layout/inline_builder.dart';
 import 'package:fluffy_render/src/layout/intrinsic_sizes.dart';
 import 'package:fluffy_render/src/layout/laid_paragraph.dart';
@@ -1044,11 +1045,8 @@ final class InlineLayouter {
       if (!forces || paragraph.numberOfLines < 2) {
         return (paragraph: paragraph, layoutWidth: width, boxOverflow: 0.0);
       }
-      return (
-        paragraph: LongWordLines.moved(script, paragraph, width),
-        layoutWidth: width,
-        boxOverflow: 0.0,
-      );
+      final moved = LongWordLines.moved(script, paragraph, width);
+      return _indentKept(script, moved, width, 0);
     }
     paragraph.layout(
       const ui.ParagraphConstraints(width: IntrinsicSizer.unbounded),
@@ -1088,10 +1086,11 @@ final class InlineLayouter {
           TextStyleBuilder.textAlign(style.textAlign) == ui.TextAlign.left;
       final longest = paragraph.longestLine;
       if (startAligned || longest <= width) {
-        return (
-          paragraph: paragraph,
-          layoutWidth: width,
-          boxOverflow: math.max(longest - width, 0.0),
+        return _indentKept(
+          script,
+          paragraph,
+          width,
+          math.max(longest - width, 0.0),
         );
       }
     }
@@ -1103,7 +1102,33 @@ final class InlineLayouter {
       }
     }
     paragraph.layout(ui.ParagraphConstraints(width: target));
+    if (target == width) return _indentKept(script, paragraph, width, 0);
     return (paragraph: paragraph, layoutWidth: target, boxOverflow: 0.0);
+  }
+
+  /// [paragraph], laid out [width] wide with boxes reaching [boxOverflow]
+  /// past it, or the paragraph that keeps its first piece beside the
+  /// `text-indent` it starts with when its first line holds only the indent
+  /// (see [IndentedLines]).
+  ({ui.Paragraph paragraph, double layoutWidth, double boxOverflow})
+  _indentKept(
+    ParagraphScript script,
+    ui.Paragraph paragraph,
+    double width,
+    double boxOverflow,
+  ) {
+    if (script.leadingIndent > 0) {
+      final kept = IndentedLines.kept(script, paragraph, width);
+      if (kept != null) {
+        paragraph.dispose();
+        return (
+          paragraph: kept.paragraph,
+          layoutWidth: kept.layoutWidth,
+          boxOverflow: 0.0,
+        );
+      }
+    }
+    return (paragraph: paragraph, layoutWidth: width, boxOverflow: boxOverflow);
   }
 
   /// Whether every word of [script] fits [width], so what is wider than the
@@ -1405,6 +1430,9 @@ final class InlineLayouter {
     final forces = !noWrap && !run.balanced && LongWordLines.handles(style);
     final breaks = ParagraphScript.breaksLongWords(style);
     final overflows = run.layoutWidth > run.width + 0.5;
+    if (forces && overflows && script.leadingIndent > 0) {
+      if (_indentRebuilt(run, script, breaks) case final kept?) return kept;
+    }
     if (forces && breaks) {
       final native = script.build()
         ..layout(ui.ParagraphConstraints(width: run.layoutWidth));
@@ -1421,6 +1449,32 @@ final class InlineLayouter {
     }
     return script.build()
       ..layout(ui.ParagraphConstraints(width: run.layoutWidth));
+  }
+
+  /// The paragraph of [script] for [run] with its first piece kept beside
+  /// its `text-indent`, as [_layOut] laid it out, or `null` when that is not
+  /// how the run was laid out.
+  static ui.Paragraph? _indentRebuilt(
+    InlineRun run,
+    ParagraphScript script,
+    bool breaksLongWords,
+  ) {
+    final before = script.forcedBreaks;
+    var native = script.build()
+      ..layout(ui.ParagraphConstraints(width: run.width));
+    if (breaksLongWords && native.numberOfLines > 1) {
+      native = LongWordLines.moved(script, native, run.width);
+    }
+    final kept = IndentedLines.kept(script, native, run.width);
+    native.dispose();
+    if (kept != null) {
+      if ((kept.layoutWidth - run.layoutWidth).abs() < 0.01) {
+        return kept.paragraph;
+      }
+      kept.paragraph.dispose();
+    }
+    script.forcedBreaks = before;
+    return null;
   }
 
   /// Whether [paragraph] holds the lines, height and first baseline worked

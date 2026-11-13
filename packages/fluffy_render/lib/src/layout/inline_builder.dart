@@ -94,6 +94,8 @@ final class InlineBuilder {
       firstLine: firstLine,
     );
     if (indent != 0 || marker != null) _indentBy(indent, marker);
+    // The room of an inside list marker holds content a line may end after.
+    if (blockStyle.display == Kw.listItem) script.leadingIndent = 0;
   }
 
   /// `Kw.ltr` or `Kw.rtl` as the first letter of a strong direction in the

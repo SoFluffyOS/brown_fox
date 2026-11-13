@@ -90,7 +90,7 @@ final class LongWordLines {
       final word = _brokenWord(trial, units);
       if (word == null) {
         // The text is laid out wider, so every line ends where it does here.
-        _forceLineEnds(trial, units, breaks);
+        forceLineEnds(trial, units, breaks);
         trial.dispose();
         settled = pass > 0;
         break;
@@ -133,7 +133,7 @@ final class LongWordLines {
         ..sort();
 
   /// Adds to [breaks] a new line for each space [paragraph] ends a line at.
-  static void _forceLineEnds(
+  static void forceLineEnds(
     ui.Paragraph paragraph,
     Uint16List units,
     Map<int, int> breaks,

@@ -1405,6 +1405,11 @@ final class ParagraphScript {
   /// text engine's line metrics say.
   final Map<int, double> pullbacks = {};
 
+  /// The room of a positive `text-indent` with no list marker that the text
+  /// starts with, a spacer at offset 0 that the first piece of content stays
+  /// on the line with (see `IndentedLines`), or 0 when there is none.
+  double leadingIndent = 0;
+
   /// Room of [width] before the text of a line for `text-indent`; negative,
   /// the line starts that far before the content's start edge with as much
   /// more room, as a spacer of negative width gives it.
@@ -1413,6 +1418,7 @@ final class ParagraphScript {
   /// baseline and makes the line as tall: a list marker's.
   void addIndent(double width, {BoxExtent? extent}) {
     if (width < 0) pullbacks[_end] = width;
+    if (_end == 0 && width > 0 && extent == null) leadingIndent = width;
     addSpacer(width, indent: true, extent: extent);
   }
 
