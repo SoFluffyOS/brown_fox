@@ -84,7 +84,8 @@ abstract final class ListMarker {
   static const double imageGap = 7;
 
   /// The natural size of the `list-style-image` picture of [style], once
-  /// [replaced] has it: an SVG file or a bitmap.
+  /// [replaced] has it: an SVG file, or a bitmap by its original's size,
+  /// whose arrival [replaced] is told lays the page out again.
   static ui.Size? imageSize(
     ReplacedSizes replaced,
     ComputedStyle style,
@@ -95,10 +96,8 @@ abstract final class ListMarker {
     if (replaced.svgForUrl(url) case final vector?) {
       return ui.Size(vector.width, vector.height);
     }
-    if (replaced.imageForUrl(url) case final image?) {
-      return ui.Size(image.width.toDouble(), image.height.toDouble());
-    }
-    return null;
+    replaced.layoutUsesUrl(url);
+    return replaced.naturalSizeForUrl(url);
   }
 
   /// Whether [style] asks for a picture marker inside the first line.

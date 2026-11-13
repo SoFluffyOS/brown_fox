@@ -1154,9 +1154,14 @@ final class ControlPainter {
       null => replaced.imageForUrl(url),
       _ => null,
     };
+    // A bitmap stands at its original's size; a host may keep a smaller
+    // copy.
     final (imageWidth, imageHeight) = switch ((vector, image)) {
       (final svg?, _) => (svg.width, svg.height),
-      (_, final bitmap?) => (bitmap.width.toDouble(), bitmap.height.toDouble()),
+      (_, final bitmap?) => switch (replaced.naturalSizeForUrl(url)) {
+        final size? => (size.width, size.height),
+        null => (bitmap.width.toDouble(), bitmap.height.toDouble()),
+      },
       _ => (0.0, 0.0),
     };
     if (imageWidth <= 0 || imageHeight <= 0) return false;
@@ -1183,7 +1188,12 @@ final class ControlPainter {
     if (image != null) {
       canvas.drawImageRect(
         image,
-        ui.Rect.fromLTWH(0, 0, imageWidth, imageHeight),
+        ui.Rect.fromLTWH(
+          0,
+          0,
+          image.width.toDouble(),
+          image.height.toDouble(),
+        ),
         target,
         ui.Paint()..filterQuality = ui.FilterQuality.medium,
       );
