@@ -1220,6 +1220,28 @@ final class ClientRects {
     );
   }
 
+  /// The rects of the part from [start] to [end] of the first [cut] code
+  /// units of the text node [node], which the `::first-letter` box of its
+  /// parent shows: the white space before the letters is none of the box's.
+  List<ui.Rect> _letterRects(
+    int node,
+    int cut,
+    int start,
+    int end,
+    bool transform,
+  ) {
+    final box = _arena.pseudoOf(_arena.parentIdx[node], before: true);
+    if (!engine.styles.isFirstLetterBox(box)) return const [];
+    final content = _arena.firstChildIdx[box];
+    if (content == DocumentArena.noNode) return const [];
+    final letters = _arena.textOf(content).length;
+    final lead = cut - letters;
+    final from = math.max(0, start - lead);
+    final to = math.min(end, cut) - lead;
+    if (to <= from) return const [];
+    return _textRects(content, from, to, transform: transform);
+  }
+
   /// One box per line of the text of the text node [node] from [start] to
   /// [end] in its data, transforms applied.
   List<ui.Rect> textRects(int node, int start, int end) =>
@@ -1238,6 +1260,17 @@ final class ClientRects {
   }) {
     final arena = _arena;
     if (arena.tagAtom[node] != Atoms.text) return const [];
+    // The letters a `::first-letter` box shows come first, from its text.
+    if (arena.textCuts.isNotEmpty) {
+      if (arena.textCuts[node] case final cut? when start < cut) {
+        final letter = _letterRects(node, cut, start, end, transform);
+        if (end <= cut) return letter;
+        return [
+          ...letter,
+          ..._textRects(node, cut, end, transform: transform),
+        ];
+      }
+    }
     final parent = arena.flatParent(node);
     if (parent == DocumentArena.noNode || !_rendered(parent)) return const [];
     final located = _spanOf(node);

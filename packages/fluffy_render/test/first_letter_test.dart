@@ -7,12 +7,55 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  /// The first rect of the text of [id] past the letters its first-letter
+  /// box shows.
   List<double> firstRect(FluffyDocument doc, String id) {
-    final text = doc.layout.arena.firstChildIdx[doc.byId(id)];
-    final length = doc.layout.arena.textOf(text).length;
-    final rect = ClientRects(doc.layout).textRects(text, 0, length).first;
+    final arena = doc.layout.arena;
+    final text = arena.firstChildIdx[doc.byId(id)];
+    final length = arena.textOf(text).length;
+    final cut = arena.textCuts[text] ?? 0;
+    final rect = ClientRects(doc.layout).textRects(text, cut, length).first;
     return [rect.left, rect.top, rect.width];
   }
+
+  test('the rects of a text list its first letter first', () {
+    final doc = layoutHtml(
+      '<p id="p" style="margin:0;width:200px;font:10px/10px Ahem">'
+      ' Abc def</p>',
+      css: 'p::first-letter { font-size: 20px }',
+    );
+    final arena = doc.layout.arena;
+    final text = arena.firstChildIdx[doc.byId('p')];
+    final rects = ClientRects(doc.layout);
+    final all = rects.textRects(text, 0, arena.textOf(text).length);
+    expect(all, hasLength(2));
+    expect(all[0].left, closeTo(0, 0.01));
+    expect(all[0].width, closeTo(20, 0.01));
+    expect(all[1].left, closeTo(20, 0.01));
+    expect(all[1].width, closeTo(60, 0.01));
+    // The letter alone, from the white space before it on.
+    final letter = rects.textRects(text, 0, 2);
+    expect(letter, hasLength(1));
+    expect(letter[0].width, closeTo(20, 0.01));
+  });
+
+  test('a drop cap lists its letter on its own lines', () {
+    final doc = layoutHtml(
+      '<p id="p" style="margin:0;width:200px;font:10px/10px Ahem">'
+      'Abc def ghi</p>',
+      css:
+          'p::first-letter { float: left; font-size: 30px; '
+          'line-height: 30px }',
+    );
+    final arena = doc.layout.arena;
+    final text = arena.firstChildIdx[doc.byId('p')];
+    final all = ClientRects(
+      doc.layout,
+    ).textRects(text, 0, arena.textOf(text).length);
+    expect(all.first.left, closeTo(0, 0.01));
+    expect(all.first.width, closeTo(30, 0.01));
+    expect(all[1].left, closeTo(30, 0.01));
+  });
 
   test('a first letter in its own font size starts the line', () {
     final doc = layoutHtml(
