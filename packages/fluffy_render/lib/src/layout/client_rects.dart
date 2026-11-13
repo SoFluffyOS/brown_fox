@@ -145,6 +145,11 @@ final class ClientRects {
     return [engine.borderBoxInDocument(node)];
   }
 
+  /// The border boxes of the inline element [node] where its lines put it,
+  /// in the document, before a `position: relative` moves them, or `null`
+  /// when it is not measured from lines.
+  List<ui.Rect>? inlineBoxes(int node) => _inLines(node, engine.style(node));
+
   /// The boxes of [node] where its lines put it, or `null` when it is not
   /// measured from them.
   List<ui.Rect>? _inLines(int node, ComputedStyle style) {

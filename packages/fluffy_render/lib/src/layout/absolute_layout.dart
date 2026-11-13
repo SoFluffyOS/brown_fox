@@ -7,6 +7,7 @@ import 'package:fluffy_render/src/layout/anchor_positioning.dart';
 import 'package:fluffy_render/src/layout/anchor_scroll.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/broken_alt.dart';
+import 'package:fluffy_render/src/layout/client_rects.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
 import 'package:fluffy_render/src/layout/transform_style.dart';
@@ -232,10 +233,13 @@ final class AbsoluteLayouter {
       width: blockWidth,
       height: blockHeight,
     );
-    // A grid container holds the box in the grid area its lines give.
+    // An inline box holds it in the padding box its fragments make; a grid
+    // container in the grid area its lines give.
     final frame = switch (isViewport || turnedRoot) {
       true => paddingFrame,
-      false => _gridArea(container, containerStyle, style, paddingFrame),
+      false =>
+        _inlineFrame(container, containerStyle) ??
+            _gridArea(container, containerStyle, style, paddingFrame),
     };
     if (AnchorPositioning.isAnchored(style)) {
       _layoutAnchored(node, container, root, style, frame);
@@ -266,6 +270,64 @@ final class AbsoluteLayouter {
       container: container,
     );
     _finish(node, style, metrics);
+  }
+
+  /// The padding box of the inline box [container] of [style], as Chrome
+  /// places a box against one: from the start of its first fragment to the
+  /// end of its last, no less than empty; `null` when [container] is no
+  /// inline box laid out in lines.
+  PlacementFrame? _inlineFrame(int container, ComputedStyle style) {
+    if (style.display != Kw.inline || engine.writing.inUse) return null;
+    final arena = engine.arena;
+    var block = arena.flatParent(container);
+    while (block != DocumentArena.noNode && engine.store.runs[block] == null) {
+      block = arena.flatParent(block);
+    }
+    if (block == DocumentArena.noNode) return null;
+    final boxes = ClientRects(engine).inlineBoxes(container);
+    if (boxes == null || boxes.isEmpty) return null;
+    // The boxes are in the document, where the lines' block has moved by
+    // the offsets and scrolls around it and by its own scroll: they are
+    // carried back to where layout placed that block.
+    final corner = engine
+        .rectInDocument(block, ui.Rect.zero, inContent: true)
+        .topLeft;
+    final scroll = switch (engine.scrollOffsets.containsKey(block)) {
+      true => engine.scrollOf(block),
+      false => ui.Offset.zero,
+    };
+    final (blockX, blockY) = _origin(block);
+    final dx = blockX - corner.dx + scroll.dx;
+    final dy = blockY - corner.dy + scroll.dy;
+    final metrics = BoxMetrics(style, 0, engine.units);
+    final first = boxes.first;
+    final last = boxes.last;
+    final top = first.top + metrics.borderTop;
+    final bottom = math.max(top, last.bottom - metrics.borderBottom);
+    // The first fragment holds the start of the box: its left side where it
+    // reads from the left, its right side where it reads from the right.
+    final (left, right) = switch (style.keywordOf(Prop.direction) == Kw.rtl) {
+      true => (
+        math.min(
+          first.right - metrics.borderRight,
+          last.left + metrics.borderLeft,
+        ),
+        first.right - metrics.borderRight,
+      ),
+      false => (
+        first.left + metrics.borderLeft,
+        math.max(
+          first.left + metrics.borderLeft,
+          last.right - metrics.borderRight,
+        ),
+      ),
+    };
+    return (
+      x: left + dx,
+      y: top + dy,
+      width: right - left,
+      height: bottom - top,
+    );
   }
 
   /// The part of [frame], the padding box of the grid container
