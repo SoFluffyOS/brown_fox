@@ -124,8 +124,8 @@ final class ClipShapes {
 sealed class ClipShape {
   const ClipShape();
 
-  /// The `clip-path` [text]: `inset()`, `circle()`, `ellipse()` or
-  /// `polygon()`; `null` for `none` and for what is not drawn here, such as a
+  /// The `clip-path` [text]: `inset()`, `xywh()`, `rect()`, `circle()`,
+  /// `ellipse()` or `polygon()`; `null` for `none` and for what is not drawn here, such as a
   /// `url()` reference.
   static ClipShape? parsePath(String text) {
     final value = text.trim().toLowerCase();
@@ -135,6 +135,8 @@ sealed class ClipShape {
     final body = value.substring(open + 1, value.length - 1).trim();
     return switch (name) {
       'inset' => _InsetShape.parse(body),
+      'xywh' => _EdgesShape.parse(body, xywh: true),
+      'rect' => _EdgesShape.parse(body, xywh: false),
       'circle' => _EllipseShape.parse(body, circle: true),
       'ellipse' => _EllipseShape.parse(body, circle: false),
       'polygon' => _PolygonShape.parse(body),
@@ -294,16 +296,92 @@ final class _InsetShape extends ClipShape {
       box.right - right,
       box.bottom - bottom,
     );
-    if (rect.width <= 0 || rect.height <= 0) {
-      return ui.Path()..addRect(ui.Rect.fromLTWH(box.left, box.top, 0, 0));
+    return _roundedRect(rect, box, radius, fonts);
+  }
+}
+
+/// [rect] cut from [box] with corners of [radius], or nothing at the box's
+/// corner when it is empty.
+ui.Path _roundedRect(
+  ui.Rect rect,
+  ui.Rect box,
+  CssValue? radius,
+  ClipFonts fonts,
+) {
+  if (rect.width <= 0 || rect.height <= 0) {
+    return ui.Path()..addRect(ui.Rect.fromLTWH(box.left, box.top, 0, 0));
+  }
+  final corner = switch (radius) {
+    final value? => _resolve(value, box.width, fonts),
+    null => 0.0,
+  };
+  if (corner <= 0) return ui.Path()..addRect(rect);
+  return ui.Path()
+    ..addRRect(ui.RRect.fromRectAndRadius(rect, ui.Radius.circular(corner)));
+}
+
+/// `xywh()`, a rectangle at x and y of a width and a height, and `rect()`,
+/// one by its top, right, bottom and left edges from the box's top left
+/// corner, `auto` at the box's own edge; either with rounded corners.
+final class _EdgesShape extends ClipShape {
+  const _EdgesShape(this.values, this.radius, {required this.xywh});
+
+  /// x, y, width and height, or top, right, bottom and left (`null` for
+  /// `auto`).
+  final List<CssValue?> values;
+  final CssValue? radius;
+  final bool xywh;
+
+  static ClipShape? parse(String body, {required bool xywh}) {
+    final parts = body.split(' round ');
+    final words = _words(parts.first);
+    if (words.length != 4) return null;
+    final values = <CssValue?>[];
+    for (final word in words) {
+      if (word == 'auto' && !xywh) {
+        values.add(null);
+        continue;
+      }
+      final length = ValueParser.length(word);
+      if (length == null) return null;
+      values.add(length);
     }
-    final corner = switch (radius) {
-      final value? => _resolve(value, box.width, fonts),
-      null => 0.0,
+    if (xywh && (_negative(values[2]) || _negative(values[3]))) return null;
+    final radius = switch (parts.length > 1) {
+      true => switch (_words(parts[1])) {
+        [final first, ...] => ValueParser.length(first),
+        _ => null,
+      },
+      false => null,
     };
-    if (corner <= 0) return ui.Path()..addRect(rect);
-    return ui.Path()
-      ..addRRect(ui.RRect.fromRectAndRadius(rect, ui.Radius.circular(corner)));
+    return _EdgesShape(values, radius, xywh: xywh);
+  }
+
+  static bool _negative(CssValue? value) =>
+      value != null && (value.px < 0 || value.percent < 0);
+
+  @override
+  ui.Path pathOn(ui.Rect box, ClipFonts fonts) {
+    double at(int index, double basis, double fallback) =>
+        switch (values[index]) {
+          final value? => _resolve(value, basis, fonts),
+          null => fallback,
+        };
+    final rect = switch (xywh) {
+      true => ui.Rect.fromLTWH(
+        box.left + at(0, box.width, 0),
+        box.top + at(1, box.height, 0),
+        at(2, box.width, 0),
+        at(3, box.height, 0),
+      ),
+      false => ui.Rect.fromLTRB(
+        box.left + at(3, box.width, 0),
+        box.top + at(0, box.height, 0),
+        box.left + at(1, box.width, box.width),
+        box.top + at(2, box.height, box.height),
+      ),
+    };
+    return _roundedRect(rect, box, radius, fonts);
   }
 }
 
