@@ -47,7 +47,9 @@ final class ThreeDSpace {
     final parent = _parentElement(node);
     if (parent == DocumentArena.noNode) return null;
     final style = engine.style(parent);
-    if (!style.hasPerspective) return null;
+    if (!style.hasPerspective || !engine.transformsBox(parent, style)) {
+      return null;
+    }
     final (originX, originY) = style.perspectiveOrigin(
       engine.arena.atoms,
       engine.width(parent),
@@ -74,19 +76,15 @@ final class ThreeDSpace {
     required double parentTop,
     TransformList? animated,
   }) {
-    final transformed = style.hasTransform || animated != null;
-    final own = switch (transformed) {
-      true => style.boxTransform(
-        engine.arena.atoms,
-        left: left,
-        top: top,
-        width: width,
-        height: height,
-        rootFontSize: engine.rootFontSize,
-        animated: animated,
-      ),
-      false => null,
-    };
+    final own = engine.boxTransform(
+      node,
+      style,
+      left: left,
+      top: top,
+      width: width,
+      height: height,
+      animated: animated,
+    );
     final perspective = perspectiveOver(node, parentLeft, parentTop);
     if (perspective == null) return own;
     return switch (own) {

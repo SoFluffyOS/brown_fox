@@ -1906,13 +1906,13 @@ final class BlockLayouter {
     final height = math.max(engine.height(child), store.overflowBottom[child]);
     final left = engine.x(child) + store.offsetX[child];
     final top = engine.y(child) + store.offsetY[child];
-    final matrix = style.boxTransform(
-      engine.arena.atoms,
+    final matrix = engine.boxTransform(
+      child,
+      style,
       left: left,
       top: top,
       width: engine.width(child),
       height: engine.height(child),
-      rootFontSize: engine.rootFontSize,
     );
     if (matrix == null) return null;
     final corners = [

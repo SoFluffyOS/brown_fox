@@ -2764,14 +2764,15 @@ final class ClientRects {
     ComputedStyle style,
     TransformList? animated,
   ) {
+    if (!engine.transformsBox(node, style)) return null;
     final box = engine.borderBoxInDocument(node);
-    return style.boxTransform(
-      _arena.atoms,
+    return engine.boxTransform(
+      node,
+      style,
       left: box.left,
       top: box.top,
       width: box.width,
       height: box.height,
-      rootFontSize: engine.rootFontSize,
       animated: animated,
     );
   }

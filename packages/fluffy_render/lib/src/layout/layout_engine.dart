@@ -33,6 +33,9 @@ import 'package:fluffy_render/src/layout/scroll_anchoring.dart';
 import 'package:fluffy_render/src/layout/scrollbar_gutter.dart';
 import 'package:fluffy_render/src/layout/table_layout.dart';
 import 'package:fluffy_render/src/layout/text_transform.dart';
+import 'package:fluffy_render/src/layout/transform_list.dart';
+import 'package:fluffy_render/src/layout/transform_matrix.dart';
+import 'package:fluffy_render/src/layout/transform_style.dart';
 import 'package:fluffy_render/src/layout/viewport_deferral.dart';
 import 'package:fluffy_render/src/layout/writing_mode.dart';
 import 'package:fluffy_render/src/text/text.dart';
@@ -922,6 +925,41 @@ final class LayoutEngine {
     }
     if (!styles.usesVerticalWriting) return written;
     return writing.styleOf(node, written);
+  }
+
+  /// Whether the transform properties of [node] act on it: transforms, and
+  /// the containment and `will-change` that stand for them, apply to
+  /// block-level and atomic inline-level boxes, and Chrome ignores them on
+  /// an inline box that wraps text. A box made a block by floating, being
+  /// positioned or being an item already has a block display.
+  bool transformsBox(int node, ComputedStyle style) {
+    if (style.display != Kw.inline || !arena.isElement(node)) return true;
+    return measureReplaced(node, style) != null;
+  }
+
+  /// The transform of the border box of [node] at ([left], [top]), [width]
+  /// by [height], about its `transform-origin` ([TransformStyle.boxTransform]);
+  /// `null` when it has none or it does not apply ([transformsBox]).
+  TransformMatrix? boxTransform(
+    int node,
+    ComputedStyle style, {
+    required double left,
+    required double top,
+    required double width,
+    required double height,
+    TransformList? animated,
+  }) {
+    if (!style.hasTransform && animated == null) return null;
+    if (!transformsBox(node, style)) return null;
+    return style.boxTransform(
+      arena.atoms,
+      left: left,
+      top: top,
+      width: width,
+      height: height,
+      rootFontSize: rootFontSize,
+      animated: animated,
+    );
   }
 
   /// The style [node] has before anchor positioning resolves its anchor

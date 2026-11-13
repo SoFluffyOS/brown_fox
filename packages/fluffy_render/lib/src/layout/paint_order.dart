@@ -119,8 +119,8 @@ final class PaintOrder {
   }
 
   /// Per style, whether it makes a stacking context by itself: 0 not yet
-  /// known, 1 no, 2 yes. Painting asks for every box of every frame, and
-  /// boxes share a handful of styles.
+  /// known, else [_no], [_yes] or [_ifBox]. Painting asks for every box of
+  /// every frame, and boxes share a handful of styles.
   Uint8List _known = Uint8List(0);
 
   bool _styleStacks(int node, ComputedStyle style) {
@@ -129,46 +129,58 @@ final class PaintOrder {
         id >= 0 &&
         id < engine.styles.pool.length &&
         identical(engine.styles.pool[id], style);
-    if (!pooled) return _stacksAlone(style);
+    if (!pooled) return _applies(node, style, _stacksAlone(style));
     if (id >= _known.length) {
       _known = Uint8List(id + (id >> 1) + 64)
         ..setRange(0, _known.length, _known);
     }
-    switch (_known[id]) {
-      case 1:
-        return false;
-      case 2:
-        return true;
-    }
-    final stacks = _stacksAlone(style);
-    _known[id] = switch (stacks) {
-      true => 2,
-      false => 1,
-    };
-    return stacks;
+    var known = _known[id];
+    if (known == 0) known = _known[id] = _stacksAlone(style);
+    return _applies(node, style, known);
   }
 
-  bool _stacksAlone(ComputedStyle style) {
+  /// What a per-style answer means for [node]: [_no], [_yes], or [_ifBox]
+  /// for a box the transform properties act on
+  /// ([LayoutEngine.transformsBox]), not an inline box that wraps text.
+  bool _applies(int node, ComputedStyle style, int known) => switch (known) {
+    _yes => true,
+    _ifBox => engine.transformsBox(node, style),
+    _ => false,
+  };
+
+  static const int _no = 1;
+  static const int _yes = 2;
+  static const int _ifBox = 3;
+
+  /// Whether [style] makes a stacking context: [_yes] for any box, [_ifBox]
+  /// only through a transform, a perspective, a shared 3D space,
+  /// containment or the `will-change` of those, which an inline box that
+  /// wraps text ignores.
+  int _stacksAlone(ComputedStyle style) {
     final position = style.position;
-    if (position == Kw.fixed || position == Kw.sticky) return true;
-    if (style.opacity < 1) return true;
-    if (_set(style, Prop.transform)) return true;
-    if (_set(style, Prop.translate) ||
-        _set(style, Prop.rotate) ||
-        _set(style, Prop.scale)) {
-      return true;
-    }
-    if (style.kindOf(Prop.perspective) == ValueKind.length) return true;
-    if (style.keywordOf(Prop.transformStyle) == Kw.preserve3d) return true;
+    if (position == Kw.fixed || position == Kw.sticky) return _yes;
+    if (style.opacity < 1) return _yes;
     if (_set(style, Prop.filter) || _set(style, Prop.backdropFilter)) {
-      return true;
+      return _yes;
     }
-    if (_set(style, Prop.clipPath) || _set(style, Prop.maskImage)) return true;
-    if (_stacksBy(style, Prop.isolation)) return true;
-    if (_stacksBy(style, Prop.mixBlendMode)) return true;
-    if (_stacksBy(style, Prop.willChange)) return true;
+    if (_set(style, Prop.clipPath) || _set(style, Prop.maskImage)) return _yes;
+    if (_stacksBy(style, Prop.isolation) == _yes) return _yes;
+    if (_stacksBy(style, Prop.mixBlendMode) == _yes) return _yes;
+    final willChange = _stacksBy(style, Prop.willChange);
+    if (willChange == _yes) return _yes;
+    if (_transformed(style) || willChange == _ifBox) return _ifBox;
     return _stacksBy(style, Prop.contain);
   }
+
+  /// Whether [style] sets a transform, a perspective for its children or a
+  /// 3D space it shares with them.
+  bool _transformed(ComputedStyle style) =>
+      _set(style, Prop.transform) ||
+      _set(style, Prop.translate) ||
+      _set(style, Prop.rotate) ||
+      _set(style, Prop.scale) ||
+      style.kindOf(Prop.perspective) == ValueKind.length ||
+      style.keywordOf(Prop.transformStyle) == Kw.preserve3d;
 
   /// The `z-index` [node] is stacked by: its own where it applies, to a
   /// positioned box or a flex or grid item, and 0 otherwise.
@@ -189,37 +201,49 @@ final class PaintOrder {
     };
   }
 
-  final Map<int, bool> _stacking = {};
+  final Map<int, int> _stacking = {};
 
   /// Whether the value of [prop] in [style], kept as written, makes a
-  /// stacking context: `isolation: isolate`, a `mix-blend-mode` other than
-  /// `normal`, a `will-change` naming a property that makes one, and
-  /// `contain` with paint or layout containment. Decided once per value.
-  bool _stacksBy(ComputedStyle style, int prop) {
+  /// stacking context ([_no], [_yes] or [_ifBox]): `isolation: isolate`, a
+  /// `mix-blend-mode` other than `normal`, a `will-change` naming a
+  /// property that makes one, and `contain` with paint or layout
+  /// containment, which only boxes have. Decided once per value.
+  int _stacksBy(ComputedStyle style, int prop) {
     final atom = style.rawAtom(prop);
-    if (atom < 0) return false;
+    if (atom < 0) return _no;
     final key = atom * 4 + (prop - Prop.isolation);
     if (_stacking[key] case final known?) return known;
-    final words = _arena.atoms
-        .resolve(atom)
-        .toLowerCase()
-        .split(RegExp(r'[\s,]+'))
-        .where((word) => word.isNotEmpty)
-        .toSet();
+    final words = _words(atom);
     final stacks = switch (prop) {
-      Prop.isolation => words.contains('isolate'),
-      Prop.mixBlendMode => !words.contains('normal'),
-      Prop.willChange => words.any(_willChangeStacking.contains),
-      _ => words.any(_containStacking.contains),
+      Prop.isolation => _yesIf(words.contains('isolate')),
+      Prop.mixBlendMode => _yesIf(!words.contains('normal')),
+      Prop.willChange => _by(words, _willChangeStacking, _willChangeOnBoxes),
+      _ => _by(words, const {}, _containStacking),
     };
     return _stacking[key] = stacks;
   }
 
+  static int _yesIf(bool yes) => switch (yes) {
+    true => _yes,
+    false => _no,
+  };
+
+  /// [_yes] when [words] name one of [any], else [_ifBox] when they name one
+  /// of [boxes], else [_no].
+  static int _by(Set<String> words, Set<String> any, Set<String> boxes) {
+    if (words.any(any.contains)) return _yes;
+    if (words.any(boxes.contains)) return _ifBox;
+    return _no;
+  }
+
+  Set<String> _words(int atom) => _arena.atoms
+      .resolve(atom)
+      .toLowerCase()
+      .split(RegExp(r'[\s,]+'))
+      .where((word) => word.isNotEmpty)
+      .toSet();
+
   static const Set<String> _willChangeStacking = {
-    'transform',
-    'translate',
-    'rotate',
-    'scale',
     'opacity',
     'filter',
     'backdrop-filter',
@@ -228,9 +252,16 @@ final class PaintOrder {
     'mask-image',
     'isolation',
     'mix-blend-mode',
+    'z-index',
+  };
+
+  static const Set<String> _willChangeOnBoxes = {
+    'transform',
+    'translate',
+    'rotate',
+    'scale',
     'perspective',
     'contain',
-    'z-index',
   };
 
   static const Set<String> _containStacking = {
@@ -242,66 +273,50 @@ final class PaintOrder {
 
   /// Whether [node] is the containing block of the absolute and fixed boxes
   /// inside it though it need not be positioned, as in Chrome: it has a
-  /// transform, a perspective or a 3D space it shares, a filter, or
-  /// `will-change` of one of those, or paint or layout containment.
+  /// filter, or a transform, a perspective or a 3D space it shares, or
+  /// `will-change` of one of those, or paint or layout containment; all but
+  /// the filter only when it is not an inline box that wraps text.
   bool containsOutOfFlow(int node, ComputedStyle style) {
     final id = _arena.styleId[node];
     final pooled =
         id >= 0 &&
         id < engine.styles.pool.length &&
         identical(engine.styles.pool[id], style);
-    if (!pooled) return _containsAlone(style);
+    if (!pooled) return _applies(node, style, _containsAlone(style));
     if (id >= _contains.length) {
       _contains = Uint8List(id + (id >> 1) + 64)
         ..setRange(0, _contains.length, _contains);
     }
-    switch (_contains[id]) {
-      case 1:
-        return false;
-      case 2:
-        return true;
-    }
-    final contains = _containsAlone(style);
-    _contains[id] = switch (contains) {
-      true => 2,
-      false => 1,
-    };
-    return contains;
+    var known = _contains[id];
+    if (known == 0) known = _contains[id] = _containsAlone(style);
+    return _applies(node, style, known);
   }
 
   /// Per style, whether it holds out-of-flow boxes by [containsOutOfFlow]:
-  /// 0 not yet known, 1 no, 2 yes.
+  /// 0 not yet known, else [_no], [_yes] or [_ifBox].
   Uint8List _contains = Uint8List(0);
 
-  bool _containsAlone(ComputedStyle style) {
-    if (_set(style, Prop.transform)) return true;
-    if (_set(style, Prop.translate) ||
-        _set(style, Prop.rotate) ||
-        _set(style, Prop.scale)) {
-      return true;
-    }
-    if (style.kindOf(Prop.perspective) == ValueKind.length) return true;
-    if (style.keywordOf(Prop.transformStyle) == Kw.preserve3d) return true;
+  int _containsAlone(ComputedStyle style) {
     if (_set(style, Prop.filter) || _set(style, Prop.backdropFilter)) {
-      return true;
+      return _yes;
     }
-    return _holdsBy(style, Prop.willChange) || _holdsBy(style, Prop.contain);
+    final willChange = _holdsBy(style, Prop.willChange);
+    if (willChange == _yes) return _yes;
+    if (_transformed(style) || willChange == _ifBox) return _ifBox;
+    return _holdsBy(style, Prop.contain);
   }
 
-  bool _holdsBy(ComputedStyle style, int prop) {
+  int _holdsBy(ComputedStyle style, int prop) {
     final atom = style.rawAtom(prop);
-    if (atom < 0) return false;
-    final words = _arena.atoms
-        .resolve(atom)
-        .toLowerCase()
-        .split(RegExp(r'[\s,]+'))
-        .where((word) => word.isNotEmpty);
-    final holding = switch (prop) {
-      Prop.willChange => _willChangeHolding,
-      _ => _containStacking,
+    if (atom < 0) return _no;
+    final words = _words(atom);
+    return switch (prop) {
+      Prop.willChange => _by(words, _willChangeFilters, _willChangeHolding),
+      _ => _by(words, const {}, _containStacking),
     };
-    return words.any(holding.contains);
   }
+
+  static const Set<String> _willChangeFilters = {'filter', 'backdrop-filter'};
 
   static const Set<String> _willChangeHolding = {
     'transform',
@@ -309,8 +324,6 @@ final class PaintOrder {
     'rotate',
     'scale',
     'perspective',
-    'filter',
-    'backdrop-filter',
   };
 
   /// Whether a property kept as written, such as `transform`, holds

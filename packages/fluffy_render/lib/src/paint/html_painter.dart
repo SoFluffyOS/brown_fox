@@ -374,6 +374,7 @@ final class HtmlPainter {
       op(canvas);
     }
     final transform = _transformOf(
+      box.node,
       style,
       animated,
       box.x,
@@ -1295,7 +1296,15 @@ final class HtmlPainter {
     }
     var transform = switch ((flat, threeD)) {
       (true, _) => null,
-      (false, false) => _transformOf(style, animated, x, y, width, height),
+      (false, false) => _transformOf(
+        node,
+        style,
+        animated,
+        x,
+        y,
+        width,
+        height,
+      ),
       (false, true) => _space.boxMatrix(
         node,
         style,
@@ -2077,9 +2086,11 @@ final class HtmlPainter {
   }
 
   /// The transform of a box about its `transform-origin`, in document space,
-  /// or `null` when it has none. A 3D one is flattened: where nothing shares
-  /// its 3D space, a box is drawn into its parent's plane.
+  /// or `null` when it has none or it does not apply to the box
+  /// ([LayoutEngine.transformsBox]). A 3D one is flattened: where nothing
+  /// shares its 3D space, a box is drawn into its parent's plane.
   TransformMatrix? _transformOf(
+    int node,
     ComputedStyle style,
     AnimatedValues? animated,
     double x,
@@ -2087,13 +2098,13 @@ final class HtmlPainter {
     double width,
     double height,
   ) {
-    final matrix = style.boxTransform(
-      _engine.arena.atoms,
+    final matrix = _engine.boxTransform(
+      node,
+      style,
       left: x,
       top: y,
       width: width,
       height: height,
-      rootFontSize: _engine.rootFontSize,
       animated: animated?.transform,
     );
     if (matrix == null || matrix.is2D) return matrix;
@@ -3718,12 +3729,12 @@ final class HtmlPainter {
       box = arena.flatParent(box)
     ) {
       final own = _engine.style(box);
-      if (own.hasTransform) return true;
       final willChange = own.rawAtom(Prop.willChange);
-      if (willChange >= 0 &&
-          arena.atoms.resolve(willChange).contains('transform')) {
-        return true;
-      }
+      final transformed =
+          own.hasTransform ||
+          (willChange >= 0 &&
+              arena.atoms.resolve(willChange).contains('transform'));
+      if (transformed && _engine.transformsBox(box, own)) return true;
     }
     return false;
   }

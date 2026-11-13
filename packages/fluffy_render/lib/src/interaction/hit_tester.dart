@@ -314,6 +314,7 @@ final class HitTester {
     final inverse = switch (threeD) {
       true => null,
       false => _inverseTransform(
+        node,
         style,
         animated?.transform,
         x,
@@ -648,20 +649,21 @@ final class HitTester {
   }
 
   TransformMatrix? _inverseTransform(
+    int node,
     ComputedStyle style,
     TransformList? animated,
     double x,
     double y,
     double width,
     double height,
-  ) => style
+  ) => engine
       .boxTransform(
-        engine.arena.atoms,
+        node,
+        style,
         left: x,
         top: y,
         width: width,
         height: height,
-        rootFontSize: engine.rootFontSize,
         animated: animated,
       )
       ?.inverse();
