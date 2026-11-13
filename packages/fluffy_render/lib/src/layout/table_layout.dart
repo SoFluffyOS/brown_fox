@@ -1483,6 +1483,19 @@ final class TableLayouter {
           );
         }
         cell.natural = engine.height(cell.node);
+        if (!cell.estimated) {
+          // A set height is the least the cell takes: content taller than
+          // it makes the cell as tall, as in Chrome.
+          final metrics = BoxMetrics(
+            engine.style(cell.node),
+            cell.width,
+            engine.units,
+          );
+          cell.natural = math.max(
+            cell.natural,
+            metrics.extraHeight + engine.store.flowHeight[cell.node],
+          );
+        }
         if (cell.rowSpan == 1) height = math.max(height, cell.natural);
       }
       // Cells aligned on their baseline line their first lines up, as low
@@ -1725,7 +1738,7 @@ final class TableLayouter {
       }
       // A row of no cell is its own anonymous cell.
       final isRow = cell.node == row.node;
-      final resizes = (cell.natural - height).abs() > 0.001;
+      final resizes = (engine.height(cell.node) - height).abs() > 0.001;
       if (resizes && cell.estimated) {
         engine.deferral.resizeEstimate(cell.node, height);
       }

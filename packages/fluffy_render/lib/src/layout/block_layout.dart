@@ -694,17 +694,19 @@ final class BlockLayouter {
       _ => contentHeight,
     };
     var finalContentHeight = definiteHeight ?? contentHeight;
-    // A table's height is the least it takes: its rows grow it, here the
+    // A table's height is the least it takes: its rows grow it, or the
     // anonymous one around content that is no table part.
     final tableGrows =
         definiteHeight != null &&
         replaced == null &&
-        (display == Kw.table || display == Kw.inlineTable) &&
-        !isTable;
+        (display == Kw.table || display == Kw.inlineTable);
     if (tableGrows) {
       finalContentHeight = math.max(finalContentHeight, contentHeight);
     }
-    if (!rowCell) {
+    // A cell stands as tall as its row makes it, whatever its min-height
+    // and max-height say, as in Chrome.
+    final rowSized = display == Kw.tableCell && forcedHeight != null;
+    if (!rowCell && !rowSized) {
       finalContentHeight = _clampHeight(
         style,
         finalContentHeight,
