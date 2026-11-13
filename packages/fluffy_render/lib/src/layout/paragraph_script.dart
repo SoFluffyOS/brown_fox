@@ -1524,6 +1524,32 @@ final class ParagraphScript {
     return out;
   }
 
+  /// The offsets in [plainText] of the rooms of the edges of inline boxes
+  /// glued to the text beside them, which the paragraph writes as no-break
+  /// spaces: no place for a line to break, unlike a box.
+  Set<int> get gluedRoomOffsets {
+    final out = <int>{};
+    var offset = 0;
+    for (var index = 0; index < _ops.length; index++) {
+      final arg = _args[index];
+      switch (_ops[index]) {
+        case _text when arg is String:
+          final glued = switch (index > 0 && _ops[index - 1] == _pushRoom) {
+            true => switch (_args[index - 1]) {
+              _Room(glued: true, edge: true) => true,
+              _ => false,
+            },
+            false => false,
+          };
+          if (glued) out.add(offset);
+          offset += arg.length;
+        case _placeholder:
+          offset++;
+      }
+    }
+    return out;
+  }
+
   /// The paragraph's text as the text engine reads its directions: a
   /// replacement character for each box or spacer and the space a tab or
   /// an edge's room is written as.

@@ -78,6 +78,8 @@ final class LongWordLines {
   ) {
     script.justifiedSpaces = const {};
     final units = _unitsOf(script);
+    // The edges of inline boxes glued to a word are of it.
+    final rooms = script.gluedRoomOffsets;
     final changes = <int, int>{};
     final emptied = <int>{};
     final breaks = <int, int>{};
@@ -89,7 +91,7 @@ final class LongWordLines {
         emptied: emptied,
         clamped: false,
       )..layout(ui.ParagraphConstraints(width: width));
-      final word = _brokenWord(trial, units);
+      final word = _brokenWord(trial, units, rooms);
       if (word == null) {
         // The text is laid out wider, so every line ends where it does here.
         forceLineEnds(trial, units, breaks);
@@ -101,7 +103,11 @@ final class LongWordLines {
       final (start, end) = word;
       final spaceBefore = start > 0 && units[start - 1] == _space;
       final spaceAfter = end < units.length && units[end] == _space;
-      final startsLine = start == 0 || units[start - 1] == _newLine;
+      // A word after the indent the paragraph starts with starts its line.
+      final startsLine =
+          start == 0 ||
+          units[start - 1] == _newLine ||
+          (start == 1 && script.leadingIndent > 0);
       final endsLine = end == units.length || units[end] == _newLine;
       if (!(startsLine || spaceBefore) || !(endsLine || spaceAfter)) {
         return null;
@@ -255,20 +261,24 @@ final class LongWordLines {
 
   /// The first word the text engine cut across two lines, as its start and
   /// end, or `null` when no line ends inside a word.
-  static (int, int)? _brokenWord(ui.Paragraph paragraph, Uint16List units) {
+  static (int, int)? _brokenWord(
+    ui.Paragraph paragraph,
+    Uint16List units,
+    Set<int> rooms,
+  ) {
     var lineStart = 0;
     while (lineStart < units.length) {
       final lineEnd = _lineEnd(paragraph, lineStart);
       if (lineEnd <= lineStart) return null;
-      if (_cutsWord(units, lineEnd) || _cutsGlued(units, lineEnd)) {
+      if (_cutsWord(units, lineEnd) || _cutsGlued(units, lineEnd, rooms)) {
         // Punctuation that closes a word or opens one is no place to break
         // either: `WordPress:`, `(word` and `rock'n'roll` are words whole.
         var end = lineEnd;
-        while (end < units.length && _inPunctuatedWord(units, end)) {
+        while (end < units.length && _inPunctuatedWord(units, end, rooms)) {
           end++;
         }
         var start = lineEnd;
-        while (start > 0 && _inPunctuatedWord(units, start - 1)) {
+        while (start > 0 && _inPunctuatedWord(units, start - 1, rooms)) {
           start--;
         }
         return (start, end);
@@ -302,23 +312,36 @@ final class LongWordLines {
 
   /// Whether a line ending at [lineEnd] parts a box set apart from the
   /// text it is glued to by a word joiner (see `GluedLines`), which Chrome
-  /// lays out with that text as one word.
-  static bool _cutsGlued(Uint16List units, int lineEnd) =>
+  /// lays out with that text as one word, or the room of an inline box's
+  /// edge, at [rooms], from the word it touches.
+  static bool _cutsGlued(
+    Uint16List units,
+    int lineEnd, [
+    Set<int> rooms = const {},
+  ]) =>
       lineEnd > 0 &&
       lineEnd < units.length &&
-      _inWord(units, lineEnd - 1) &&
-      _inWord(units, lineEnd) &&
-      (_isGlue(units, lineEnd - 1) || _isGlue(units, lineEnd));
+      _inWord(units, lineEnd - 1, rooms) &&
+      _inWord(units, lineEnd, rooms) &&
+      (_isGlue(units, lineEnd - 1, rooms) || _isGlue(units, lineEnd, rooms));
 
   /// Whether the unit at [at] belongs to a word: a letter or digit, a word
-  /// joiner or a box one stands beside.
-  static bool _inWord(Uint16List units, int at) =>
-      _isWordUnit(units[at]) || _isGlue(units, at);
+  /// joiner or a box one stands beside, or an edge's room at [rooms].
+  static bool _inWord(
+    Uint16List units,
+    int at, [
+    Set<int> rooms = const {},
+  ]) => _isWordUnit(units[at]) || _isGlue(units, at, rooms);
 
-  static bool _isGlue(Uint16List units, int at) => switch (units[at]) {
+  static bool _isGlue(
+    Uint16List units,
+    int at, [
+    Set<int> rooms = const {},
+  ]) => switch (units[at]) {
     _joiner => true,
     _box =>
-      (at > 0 && units[at - 1] == _joiner) ||
+      rooms.contains(at) ||
+          (at > 0 && units[at - 1] == _joiner) ||
           (at + 1 < units.length && units[at + 1] == _joiner),
     _ => false,
   };
@@ -360,8 +383,11 @@ final class LongWordLines {
     return widest;
   }
 
-  static bool _inPunctuatedWord(Uint16List units, int at) =>
-      _inWord(units, at) || _closes(units[at]) || _opens(units[at]);
+  static bool _inPunctuatedWord(
+    Uint16List units,
+    int at, [
+    Set<int> rooms = const {},
+  ]) => _inWord(units, at, rooms) || _closes(units[at]) || _opens(units[at]);
 
   /// Whether a line may not break before [unit], which closes what comes
   /// before it.

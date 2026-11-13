@@ -1098,7 +1098,8 @@ final class InlineLayouter {
       final forced = LongWordLines.overflowing(script, width, target);
       if (forced != null) {
         paragraph.dispose();
-        return (paragraph: forced, layoutWidth: target, boxOverflow: 0.0);
+        // The indent stays beside a first word wider than the line too.
+        return _indentKept(script, forced, target, 0);
       }
     }
     paragraph.layout(ui.ParagraphConstraints(width: target));
@@ -1133,7 +1134,8 @@ final class InlineLayouter {
 
   /// Whether every word of [script] fits [width], so what is wider than the
   /// line is boxes alone, as [paragraph], laid out on one line, sets it. A
-  /// word glued to a box (see `GluedLines`) is measured with it.
+  /// word glued to a box (see `GluedLines`) is measured with it, a word with
+  /// the edges of inline boxes glued to it too.
   static bool _onlyBoxesOverflow(
     ui.Paragraph paragraph,
     ParagraphScript script,
@@ -1141,12 +1143,14 @@ final class InlineLayouter {
   ) {
     if (LongWordLines.widestGlued(script, paragraph) > width) return false;
     final text = script.plainText;
+    final rooms = script.gluedRoomOffsets;
     var start = 0;
     for (var at = 0; at <= text.length; at++) {
       final ends =
           at == text.length ||
           switch (text.codeUnitAt(at)) {
-            0x20 || 0x0A || 0x200B || 0xFFFC => true,
+            0x20 || 0x0A || 0x200B => true,
+            0xFFFC => !rooms.contains(at),
             _ => false,
           };
       if (!ends) continue;
