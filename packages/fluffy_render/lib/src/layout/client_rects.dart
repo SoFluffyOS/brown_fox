@@ -107,7 +107,15 @@ final class ClientRects {
   /// The border boxes of [node] as laid out, before any transform, sticky
   /// boxes where the scroll puts them.
   List<ui.Rect> untransformed(int node) {
-    if (!_arena.isElement(node) || !_rendered(node)) return const [];
+    if (!_arena.isElement(node)) return const [];
+    final tag = _arena.tagAtom[node];
+    if (tag == Atoms.col || tag == Atoms.colgroup) {
+      return switch (_columnBox(node)) {
+        final rect? => [rect],
+        null => const [],
+      };
+    }
+    if (!_rendered(node)) return const [];
     final style = engine.style(node);
     if (style.display == Kw.contents) {
       return switch (_rowGroupBox(node, style)) {
@@ -185,6 +193,34 @@ final class ClientRects {
       cursor = _arena.flatParent(cursor);
     }
     return (across, down);
+  }
+
+  /// The box of the `col` or `colgroup` [node], which lays out no box of
+  /// its own: across the columns it covers, from the top of its table's
+  /// first row to the bottom of its last, as table layout keeps it
+  /// ([LayoutStore.tableColumns]) and Chrome gives it; `null` when its
+  /// table keeps none.
+  ui.Rect? _columnBox(int node) {
+    var table = _arena.parentIdx[node];
+    if (table >= 0 && _arena.tagAtom[table] == Atoms.colgroup) {
+      table = _arena.parentIdx[table];
+    }
+    if (table < 0) return null;
+    final boxes = engine.store.tableColumns[table];
+    if (boxes == null || !_rendered(table)) return null;
+    // Each box: the element, whether it is a colgroup, then its left, top,
+    // width and height in the table's border box.
+    for (var at = 0; at + 5 < boxes.length; at += 6) {
+      if (boxes[at].toInt() != node) continue;
+      final origin = engine.borderBoxInDocument(table).topLeft;
+      return ui.Rect.fromLTWH(
+        origin.dx + boxes[at + 2],
+        origin.dy + boxes[at + 3],
+        boxes[at + 4],
+        boxes[at + 5],
+      );
+    }
+    return null;
   }
 
   /// The box of a row group, which table layout lays out as `contents`:
