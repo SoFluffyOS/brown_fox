@@ -8,6 +8,7 @@ import 'package:fluffy_render/src/layout/last_line_align.dart';
 import 'package:fluffy_render/src/layout/line_plan.dart';
 import 'package:fluffy_render/src/layout/line_start_spacing.dart';
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
+import 'package:fluffy_render/src/layout/wide_lines.dart';
 import 'package:fluffy_render/src/text/inline_metrics.dart';
 import 'package:fluffy_render/src/text/system_fonts/emoji_presentation.dart';
 
@@ -313,12 +314,19 @@ final class LineGeometry {
       null => LastLineAlign.sideOf(script.blockStyle),
       _ => null,
     };
+    // The lines of a paragraph laid out wider than its line box stand in
+    // the line box.
+    final wideSide = switch ((plan, columns, lastSide)) {
+      (null, null, null) => WideLines.sideOf(script, paragraph),
+      _ => null,
+    };
     if (plan == null &&
         rtlBreaks.isEmpty &&
         edgeEnds.isEmpty &&
         !spaced &&
         columns == null &&
-        lastSide == null) {
+        lastSide == null &&
+        wideSide == null) {
       return geometry;
     }
     final perLine = switch (plan) {
@@ -346,6 +354,9 @@ final class LineGeometry {
       EdgeLineEnds.shift(script, paragraph, perLine);
     }
     if (spaced) LineStartSpacing.shift(script, paragraph, perLine);
+    if (wideSide != null) {
+      WideLines.shift(script, paragraph, perLine, wideSide);
+    }
     if (lastSide != null) {
       LastLineAlign.shift(script, paragraph, perLine, lastSide);
     }
