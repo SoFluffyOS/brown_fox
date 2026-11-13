@@ -1248,10 +1248,47 @@ final class DeclarationParser {
     return _rawValue(written.join(', '));
   }
 
-  CssValue _rawValue(String text) => CssValue(
-    ValueKind.atom,
-    number: atoms.intern(text.replaceAll(RegExp(r'\s+'), ' ').trim()) * 1.0,
-  );
+  CssValue _rawValue(String text) =>
+      CssValue(ValueKind.atom, number: atoms.intern(_squashSpaces(text)) * 1.0);
+
+  static final RegExp _spaceRun = RegExp(r'\s+');
+  static final RegExp _space = RegExp(r'\s');
+
+  /// [text] trimmed, each run of white space outside its quoted strings made
+  /// one space; a string keeps its own, as `content: "\2022  "` needs the
+  /// space after the one that ends the escape.
+  static String _squashSpaces(String text) {
+    if (!text.contains('"') && !text.contains("'")) {
+      return text.replaceAll(_spaceRun, ' ').trim();
+    }
+    final out = StringBuffer();
+    String? quote;
+    var spaced = false;
+    var index = 0;
+    while (index < text.length) {
+      final char = text[index];
+      index++;
+      if (quote != null) {
+        out.write(char);
+        if (char == r'\' && index < text.length) {
+          out.write(text[index]);
+          index++;
+        } else if (char == quote) {
+          quote = null;
+        }
+        continue;
+      }
+      if (_space.hasMatch(char)) {
+        spaced = true;
+        continue;
+      }
+      if (spaced && out.isNotEmpty) out.write(' ');
+      spaced = false;
+      out.write(char);
+      if (char == '"' || char == "'") quote = char;
+    }
+    return out.toString();
+  }
 
   CssValue? _firstOnly(String text, CssValue? Function(String) parse) {
     final tokens = ValueParser.tokens(text);

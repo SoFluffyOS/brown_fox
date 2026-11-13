@@ -189,6 +189,15 @@ abstract final class ListMarker {
     (match) => '\u00A0' * (match.group(0) ?? '').length,
   );
 
+  /// [text] with each run of spaces made one: Chrome sets the text of an
+  /// inside marker as the line's text, an outside one as written.
+  static String collapseSpaces(String text) => switch (text.contains('  ')) {
+    true => text.replaceAll(_spaces, ' '),
+    false => text,
+  };
+
+  static final RegExp _spaces = RegExp(' +');
+
   /// The text of the marker of the list item [node] of [style], laid out
   /// by [engine]: its string, its symbol or its number and a full stop.
   static String textOf(LayoutEngine engine, int node, ComputedStyle style) {
@@ -398,18 +407,20 @@ abstract final class ListMarker {
     final content = engine.styles.markerOf(node)?.content;
     if (content != null) {
       if (content.isEmpty) return null;
-      return keepTrailingSpaces(content);
+      return keepTrailingSpaces(collapseSpaces(content));
     }
     if (imageSize(engine.replaced, style, engine.arena.atoms) != null) {
       return null;
     }
     final type = typeOf(style);
     if (type == Kw.none || isSymbol(type)) return null;
+    if (type < 0) {
+      final string = stringOf(style, engine.arena.atoms) ?? '';
+      if (string.isEmpty) return null;
+      return keepTrailingSpaces(collapseSpaces(string));
+    }
     final text = textOf(engine, node, style);
     if (text.isEmpty) return null;
-    return switch (type < 0) {
-      true => text,
-      false => '$text\u00A0',
-    };
+    return '$text\u00A0';
   }
 }
