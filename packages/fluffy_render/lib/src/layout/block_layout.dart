@@ -1652,6 +1652,15 @@ final class BlockLayouter {
     var bottom = engine.height(node) - edges.borderBottom;
     var flowRight = right;
     var flowBottom = bottom;
+    // A box that scrolls on its own scrolls over its in-flow content's
+    // margin boxes and lines and its padding past them, as Chrome counts
+    // its scrollable overflow; the root and the body scroll the view.
+    final padsEnd =
+        style.isScrollContainer &&
+        !_scrollsView(node) &&
+        !_isMultiColumn(style);
+    var inflowRight = double.negativeInfinity;
+    var inflowBottom = double.negativeInfinity;
     var escapes = 0;
     // The painter stops at the first item below the view, which holds only
     // while items come in vertical order; grid areas, `order` and reversed
@@ -1684,6 +1693,10 @@ final class BlockLayouter {
                 false => reachBottom,
               },
             );
+            if (padsEnd && !itemStyle.isOutOfFlow) {
+              inflowRight = math.max(inflowRight, _marginRight(item));
+              inflowBottom = math.max(inflowBottom, _marginBottom(item));
+            }
           }
           escapes |= _escapes(item, itemStyle, inFlow: true);
           if (!itemStyle.isFloat) {
@@ -1701,8 +1714,16 @@ final class BlockLayouter {
         bottom = math.max(bottom, run.y + run.height);
         flowRight = math.max(flowRight, run.x + run.layoutWidth);
         flowBottom = math.max(flowBottom, run.y + run.height);
+        if (padsEnd) {
+          inflowRight = math.max(inflowRight, run.x + run.layoutWidth);
+          inflowBottom = math.max(inflowBottom, run.y + run.height);
+        }
         for (final atomic in run.atomics) {
           final atomicStyle = engine.style(atomic);
+          if (padsEnd && !atomicStyle.isOutOfFlow) {
+            inflowRight = math.max(inflowRight, _marginRight(atomic));
+            inflowBottom = math.max(inflowBottom, _marginBottom(atomic));
+          }
           final reachRight = _extentRight(atomic, atomicStyle);
           final reachBottom = _extentBottom(atomic, atomicStyle);
           right = math.max(right, reachRight);
@@ -1737,6 +1758,10 @@ final class BlockLayouter {
         right = math.max(right, _extentRight(child, childStyle));
         bottom = math.max(bottom, _extentBottom(child, childStyle));
       }
+    }
+    if (padsEnd) {
+      right = math.max(right, inflowRight + edges.paddingRight);
+      bottom = math.max(bottom, inflowBottom + edges.paddingBottom);
     }
     // Columns put children side by side, out of the vertical order the
     // painter's early exit relies on; only this box's own list is affected.
@@ -1776,6 +1801,21 @@ final class BlockLayouter {
       true => LayoutStore.escapesCull | LayoutStore.escapesSkip,
       false => LayoutStore.escapesCull,
     };
+  }
+
+  /// The right edge of [child]'s margin box where the flow put it, before a
+  /// relative offset or a transform moves it.
+  double _marginRight(int child) =>
+      engine.x(child) + engine.width(child) + engine.store.marginRight[child];
+
+  double _marginBottom(int child) =>
+      engine.y(child) + engine.height(child) + engine.store.marginBottom[child];
+
+  /// Whether [node] is the root or the body, whose `overflow` the view
+  /// takes.
+  bool _scrollsView(int node) {
+    final tag = engine.arena.tagAtom[node];
+    return tag == Atoms.html || tag == Atoms.body;
   }
 
   /// Whether [child] is a box with no area and nothing overflowing it, such
