@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/layout/date_fields.dart';
 import 'package:fluffy_render/src/layout/replaced.dart';
 import 'package:fluffy_render/src/text/font_char_widths.dart';
 import 'package:fluffy_render/src/text/inline_metrics.dart';
@@ -197,6 +198,43 @@ final class ControlMetrics {
     height: _normal(_metrics().font(style)) + _fileButtonExtra,
     ratio: false,
   );
+
+  /// The content box of a date or time input showing [fields], their
+  /// texts [measure]d in its font, as Chrome sizes its editor: each field
+  /// as wide as its widest text with a pixel either side, the literal text
+  /// between them, and the picker icon after them; as tall as its line
+  /// with a pixel above and below, or as the icon where that is taller.
+  ReplacedBox dateSize(
+    ComputedStyle style,
+    DateFields fields,
+    double Function(String text) measure,
+  ) {
+    var width = 0.0;
+    for (final part in fields.parts) {
+      var widest = 0.0;
+      for (final text in part.texts) {
+        // A space at the end of a text is measured, not hung.
+        widest = math.max(widest, measure(text.replaceAll(' ', '\u00A0')));
+      }
+      width += widest;
+      if (part.field) width += _dateFieldPadding;
+    }
+    final size = style.fontSize;
+    final (iconWidth, iconHeight) = switch (fields.picker) {
+      DatePicker.calendar => (2.18 * size + 5, size + 4),
+      DatePicker.clock => (1.034 * size + 15, 1.05 * size + 6),
+    };
+    final line = _metrics().lineHeight(style) + _dateFieldPadding;
+    return (
+      width: width + iconWidth,
+      height: math.max(line, iconHeight),
+      ratio: false,
+    );
+  }
+
+  /// A pixel either side of each field of a date or time input, across,
+  /// and above and below its line.
+  static const double _dateFieldPadding = 2;
 
   /// How many zeros a file input is wide.
   static const int fileChars = 34;

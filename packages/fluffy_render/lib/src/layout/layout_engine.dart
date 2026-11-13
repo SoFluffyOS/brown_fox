@@ -13,6 +13,7 @@ import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/broken_alt.dart';
 import 'package:fluffy_render/src/layout/collapsed_borders.dart';
 import 'package:fluffy_render/src/layout/control_metrics.dart';
+import 'package:fluffy_render/src/layout/date_fields.dart';
 import 'package:fluffy_render/src/layout/flex_layout.dart';
 import 'package:fluffy_render/src/layout/flipped_lines.dart';
 import 'package:fluffy_render/src/layout/float_context.dart';
@@ -302,6 +303,13 @@ final class LayoutEngine {
     }
     if (_isFileInput(node)) {
       return controls.fileSize(style, _labelWidth('0', node, style));
+    }
+    if (DateFields.of(arena, node) case final fields?) {
+      return controls.dateSize(
+        style,
+        fields,
+        (text) => _labelWidth(text, node, style),
+      );
     }
     if (replaced.controlKind(arena, node) == ControlKind.field) {
       // A `width` attribute only sizes a picture, not a field.
