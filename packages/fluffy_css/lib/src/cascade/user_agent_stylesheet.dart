@@ -112,7 +112,7 @@ input[type="range" i] { margin: 2px; padding: 0; background-color: transparent; 
 input[type="range" i]::-webkit-slider-runnable-track, input[type="range" i]::-webkit-slider-thumb { box-sizing: border-box; display: block; }
 input[type="range" i]::-webkit-slider-thumb { appearance: auto; }
 input[type="color"] { border: 1px solid light-dark(#767676, #858585); inline-size: 50px; block-size: 27px; }
-input[type="image"] { padding: 0; }
+input[type="file"], input[type="image"] { padding: 0; }
 input[type="submit"], input[type="button"], input[type="reset"] { background-color: buttonface; border: 2px outset light-dark(#767676, #6b6b6b); padding-block: 1px; padding-inline: 6px; text-align: center; cursor: default; }
 img[align="left" i] { margin-right: 3px; }
 img[align="right" i] { margin-left: 3px; }

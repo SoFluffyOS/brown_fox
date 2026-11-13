@@ -187,6 +187,24 @@ final class ControlMetrics {
     };
   }
 
+  /// The content box of a file input whose font draws a zero [zeroWidth]
+  /// across: 34 zeros wide, rounded up to a whole pixel (the label beside
+  /// its button is narrower), and as tall as that button, the font's own
+  /// line height in a 1px padding and a 2px border above and below, as
+  /// Chrome sizes it.
+  ReplacedBox fileSize(ComputedStyle style, double zeroWidth) => (
+    width: (fileChars * zeroWidth - _noise).ceilToDouble(),
+    height: _normal(_metrics().font(style)) + _fileButtonExtra,
+    ratio: false,
+  );
+
+  /// How many zeros a file input is wide.
+  static const int fileChars = 34;
+
+  /// What a file input's button adds to its line: 1px of padding and a 2px
+  /// border above and below.
+  static const double _fileButtonExtra = 6;
+
   /// Whether an input button keeps its native look: the border the
   /// user-agent sheet gives it, which a page restyling it replaces.
   static bool isNativeButton(ComputedStyle style) =>

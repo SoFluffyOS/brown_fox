@@ -300,6 +300,9 @@ final class LayoutEngine {
       );
       return (width: area.width, height: area.height, ratio: false);
     }
+    if (_isFileInput(node)) {
+      return controls.fileSize(style, _labelWidth('0', node, style));
+    }
     if (replaced.controlKind(arena, node) == ControlKind.field) {
       // A `width` attribute only sizes a picture, not a field.
       final width = controls.fieldWidth(style, _fieldSize(node));
@@ -340,6 +343,12 @@ final class LayoutEngine {
       listed: ReplacedSizes.hasDatalist(arena, node),
     );
   }
+
+  /// Whether [node] is an `<input type=file>`.
+  bool _isFileInput(int node) =>
+      arena.tagAtom[node] == Atoms.input &&
+      (arena.attribute(node, Atoms.typeAttr) ?? '').trim().toLowerCase() ==
+          'file';
 
   /// The number the attribute [name] of [node] gives, or [fallback].
   int _countOf(int node, String name, int fallback) =>
