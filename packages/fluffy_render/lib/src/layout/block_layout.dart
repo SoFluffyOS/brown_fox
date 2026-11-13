@@ -2919,11 +2919,16 @@ final class BlockLayouter {
       negative = math.min(negative, negativePart);
     }
 
+    // Whether the margins waiting hold the top margin of an empty box with
+    // clearance, which never collapses with the block's bottom margin.
+    var clearedThrough = false;
+
     double takeMargin() {
       final gap = positive + negative;
       takenNegative = negative;
       positive = 0;
       negative = 0;
+      clearedThrough = false;
       return gap;
     }
 
@@ -3680,6 +3685,14 @@ final class BlockLayouter {
       }
       paintList.add(child);
       addMargin(marginBottom, negativeBottom);
+      // The margins after an empty box with clearance collapse with its own
+      // and count from where its top margin starts (CSS 2.1 8.3.1, as
+      // Chrome lays it out).
+      if (hasClearance && store.collapsesThrough[child] != 0) {
+        addMargin(marginTop, negativeTop);
+        cursor -= marginTop;
+        clearedThrough = true;
+      }
       linedSinceBlock = false;
       if (split.isNotEmpty && !textFollows(index)) {
         final edges = SplitEdgeLines.edgesAt(engine, child, node, start: false);
@@ -3708,11 +3721,12 @@ final class BlockLayouter {
       topEscape = takeMargin();
       topEscapeNegative = takenNegative;
     }
-    if (!collapsesThrough && collapseBottom) {
+    final keepsMargin = !collapseBottom || clearedThrough;
+    if (!collapsesThrough && !keepsMargin) {
       bottomEscape = takeMargin();
       bottomEscapeNegative = takenNegative;
     }
-    if (!collapsesThrough && !collapseBottom) cursor += takeMargin();
+    if (!collapsesThrough && keepsMargin) cursor += takeMargin();
     if (clampedAt case final at?) {
       return (
         height: at,
