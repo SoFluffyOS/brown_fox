@@ -860,10 +860,13 @@ final class ClientRects {
     }
     final box = engine.borderBoxInDocument(block);
     final metrics = BoxMetrics(engine.style(block), box.width, engine.units);
+    // Where the content stands once the block's own scroll moved it, as the
+    // boxes it holds stand.
+    final scroll = _ownScroll(block);
     return (
-      box.left + metrics.contentLeft,
+      box.left + metrics.contentLeft - scroll.dx,
       math.max(0.0, box.width - metrics.extraWidth),
-      box.top + metrics.contentTop,
+      box.top + metrics.contentTop - scroll.dy,
     );
   }
 
@@ -2608,15 +2611,27 @@ final class ClientRects {
     final inBlock = rect.translate(run.x, run.y);
     final writing = engine.writing;
     final flips = writing.inUse && writing.flipsLines(block);
-    return engine.rectInDocument(
-      block,
-      switch (flips) {
-        true => engine.flippedLines.flipRect(run, inBlock),
-        false => inBlock,
-      },
-      inContent: true,
-    );
+    final scroll = _ownScroll(block);
+    return engine
+        .rectInDocument(
+          block,
+          switch (flips) {
+            true => engine.flippedLines.flipRect(run, inBlock),
+            false => inBlock,
+          },
+          inContent: true,
+        )
+        .translate(-scroll.dx, -scroll.dy);
   }
+
+  /// How far [block] has scrolled what it holds: its lines move with it, as
+  /// the boxes in it do (the root and the body scroll the view instead).
+  ui.Offset _ownScroll(int block) => switch (engine.scrollOffsets.containsKey(
+    block,
+  )) {
+    true => engine.scrollOf(block),
+    false => ui.Offset.zero,
+  };
 
   /// The content area of [element]'s font on the first line of [run], in
   /// the `::first-line` styles it takes there, or `null` when none reach
