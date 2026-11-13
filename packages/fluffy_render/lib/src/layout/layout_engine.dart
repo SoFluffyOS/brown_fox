@@ -1686,6 +1686,28 @@ final class LayoutEngine {
 
   final Map<int, Set<String>> _containWords = {};
 
+  /// Whether [style] contains the layout or the paint of its box, as
+  /// `contain: layout`, `paint`, `content` or `strict` and a
+  /// `content-visibility` of `auto` or `hidden` do, which gives it a
+  /// formatting context of its own.
+  bool containsLayout(ComputedStyle style) {
+    switch (style.keywordOf(Prop.contentVisibility)) {
+      case Kw.auto || Kw.hidden:
+        return true;
+    }
+    final atom = style.rawAtom(Prop.contain);
+    if (atom < 0) return false;
+    final words = _containWords[atom] ??= arena.atoms
+        .resolve(atom)
+        .toLowerCase()
+        .split(RegExp(r'\s+'))
+        .toSet();
+    return words.contains('layout') ||
+        words.contains('paint') ||
+        words.contains('content') ||
+        words.contains('strict');
+  }
+
   /// Whether [style] skips the contents of its box, as
   /// `content-visibility: hidden` does: they are neither drawn nor sized.
   static bool skipsContents(ComputedStyle style) =>

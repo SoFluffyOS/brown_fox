@@ -118,13 +118,11 @@ final class BlockLayouter {
     // is laid out again every pass, since floats before it change its lines.
     final floatsOn = engine.styles.usesFloats;
     final display0 = style.display;
-    // A fieldset holds its own block formatting context, as in Chrome.
-    final isFieldset = arena.tagAtom[node] == Atoms.fieldset;
+    final ownsContext = _ownsContext(node, style);
     final isBfc =
         floatsOn &&
         (isRoot ||
-            isFieldset ||
-            _isMultiColumn(style) ||
+            ownsContext ||
             bfcRoot ||
             shrinkToFit ||
             forcedWidth != null ||
@@ -354,14 +352,13 @@ final class BlockLayouter {
     final canCollapse =
         !isRoot &&
         !bfcRoot &&
-        !isFieldset &&
+        !ownsContext &&
         !shrinkToFit &&
         replaced == null &&
         !isFlex &&
         !isTable &&
         !style.isScrollContainer &&
         !style.isOutOfFlow &&
-        !_isMultiColumn(style) &&
         !BlockContentAlignment.aligns(style) &&
         (display == Kw.block || display == Kw.listItem || display == Kw.inline);
     final heightIsAuto = definiteHeight == null;
@@ -519,7 +516,7 @@ final class BlockLayouter {
     var legend = DocumentArena.noNode;
     ({double room, double shift, double left, double right})? legendBand;
     final flowsLegend =
-        isFieldset &&
+        arena.tagAtom[node] == Atoms.fieldset &&
         replaced == null &&
         !isFlex &&
         !isTable &&
@@ -1077,6 +1074,17 @@ final class BlockLayouter {
 
   static bool _isMultiColumn(ComputedStyle style) =>
       !style.isAuto(Prop.columnCount) || !style.isAuto(Prop.columnWidth);
+
+  /// Whether [node] holds a formatting context of its own whatever its
+  /// display, as in Chrome: a fieldset, a button, a multi-column box and a
+  /// box that contains its layout or paint.
+  bool _ownsContext(int node, ComputedStyle style) {
+    final tag = engine.arena.tagAtom[node];
+    return tag == Atoms.fieldset ||
+        tag == Atoms.button ||
+        _isMultiColumn(style) ||
+        engine.containsLayout(style);
+  }
 
   bool _sizesByHeight(ComputedStyle style, int prop) {
     if (style.kindOf(prop) != ValueKind.length) return false;
@@ -2807,13 +2815,14 @@ final class BlockLayouter {
   /// How many float edges a box looks past for room.
   static const int _floatSteps = 64;
 
-  /// The room a box with a formatting context of its own, [box] its
+  /// The room a box [node] with a formatting context of its own, [box] its
   /// metrics, gets beside the [floats] that reach the band at [top], as
   /// Chrome gives it: the width it is laid out against, the border-box width
   /// it is given when it fills the room, and how far it moves right of where
   /// its margin puts it.
   (double, double?, double) _roomBeside(
     FloatContext floats,
+    int node,
     ComputedStyle style,
     BoxMetrics box,
     double top,
@@ -2836,6 +2845,7 @@ final class BlockLayouter {
             display == Kw.flowRoot ||
             display == Kw.listItem) &&
         style.isAuto(Prop.width) &&
+        !_fitsContent(node) &&
         noAutoMargin &&
         style.isAuto(Prop.minWidth) &&
         style.isNone(Prop.maxWidth);
@@ -3515,6 +3525,7 @@ final class BlockLayouter {
         // overflow.
         final formsContext =
             style.isScrollContainer ||
+            _ownsContext(child, style) ||
             BlockContentAlignment.aligns(style) ||
             (style.clipsContent &&
                 engine.measureReplaced(child, style) != null) ||
@@ -3526,6 +3537,7 @@ final class BlockLayouter {
           besideBox = childBox;
           (childContaining, fillWidth, shiftX) = _roomBeside(
             floats,
+            child,
             style,
             childBox,
             top,
@@ -3570,6 +3582,7 @@ final class BlockLayouter {
           at = below;
           (childContaining, fillWidth, shiftX) = _roomBeside(
             context,
+            child,
             style,
             box,
             at,
