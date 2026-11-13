@@ -1734,9 +1734,8 @@ final class InlineBuilder {
     final store = engine.store;
     if (_writesOtherMode(node)) return double.nan;
     // A picture that did not load and whose height follows its proportions
-    // is the empty box of its fallback text, as Chrome lays it out (one
-    // that shows nothing at all is not): it
-    // stands on the baseline of the first line inside it, not on its
+    // is the box of its fallback, as Chrome lays it out (one that shows
+    // nothing at all is not): it stands on what that holds, not on its
     // bottom edge, so the line keeps no descent below it.
     if (_arena.tagAtom[node] == Atoms.img &&
         style.isAuto(Prop.height) &&
@@ -1744,9 +1743,11 @@ final class InlineBuilder {
         engine.height(node) > 0 &&
         engine.replaced.isBroken(node)) {
       final metrics = BoxMetrics(style, width, engine.units);
-      return metrics.borderTop +
-          metrics.paddingTop +
-          engine.text.freshBoxes.box(style).ascent;
+      final above = metrics.borderTop + metrics.paddingTop;
+      if (BrokenAlt.textOf(engine, node).isNotEmpty) {
+        return above + engine.text.freshBoxes.box(style).ascent;
+      }
+      return above + _iconBoxBaseline(node, style, metrics);
     }
     if (style.display != Kw.inlineBlock) return store.baseline[node];
     final control = switch (_arena.tagAtom[node]) {
@@ -1758,6 +1759,30 @@ final class InlineBuilder {
     if (style.isScrollContainer && !control) return double.nan;
     return store.lastBaseline[node];
   }
+
+  /// Where the fallback of the picture [node], which did not load and has
+  /// no `alt` text, puts the baseline below the top of its content: Chrome
+  /// holds the broken-image icon in a box of a 1px border and 1px padding
+  /// that clips, so it stands on that box's bottom, cut to the content's
+  /// height. A picture narrower than the icon and its offset (its specified
+  /// width, the border box under `border-box`) shows no icon, so nothing
+  /// stands below the top of its content.
+  double _iconBoxBaseline(int node, ComputedStyle style, BoxMetrics metrics) {
+    final specifiedWidth = switch (style.sizesBorderBox) {
+      true => engine.width(node),
+      false => engine.width(node) - metrics.extraWidth,
+    };
+    if (specifiedWidth < _iconWithOffset) return 0;
+    final content = engine.height(node) - metrics.extraHeight;
+    return math.min(_iconBox, math.max(0.0, content));
+  }
+
+  /// The width under which Chrome hides the icon of a broken picture: the
+  /// icon and the border and padding before it.
+  static const double _iconWithOffset = BrokenAlt.iconSize + 2;
+
+  /// How tall the box of the icon is: the icon in its border and padding.
+  static const double _iconBox = BrokenAlt.iconSize + 4;
 
   /// Whether the box [node] writes in another vertical mode than the block it
   /// stands in. Its lines are not those of the line it stands on, so it has
