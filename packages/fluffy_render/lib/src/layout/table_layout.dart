@@ -33,6 +33,14 @@ final class _Cell {
   double natural = 0;
   double width = 0;
 
+  /// The width the cell is laid out at: [width], or wider when it spans a
+  /// collapsed column, as wide as it would be with nothing collapsed.
+  double layoutWidth = 0;
+
+  /// Whether every column the cell spans is collapsed: Chrome does not
+  /// paint it.
+  bool hidden = false;
+
   /// Estimated rather than laid out: its row starts below what layout
   /// reaches.
   bool estimated = false;
@@ -52,6 +60,10 @@ final class _Row {
   /// Whether the row stands in its table's header or footer group, which a
   /// set table height does not stretch while the table has a body row.
   bool inEdgeGroup = false;
+
+  /// Whether the row is set to `visibility: collapse`: 0 tall, with no
+  /// spacing of its own, as Chrome lays it out.
+  bool collapsed = false;
 }
 
 enum _ColumnKind { percent, fixed, auto }
@@ -69,6 +81,14 @@ final class _Column {
   /// Whether a cell of the column has a fixed `width`: the column's maximum
   /// is then that width, whatever the content of its other cells.
   bool fixed = false;
+
+  /// Whether a `col` or `colgroup` sets the column to `visibility:
+  /// collapse`: it asks for nothing and stands 0 wide with no spacing.
+  bool collapsed = false;
+
+  /// The max-content width a collapsed column asked for before it was
+  /// dropped, which its cells are laid out at.
+  double hidden = 0;
 
   _ColumnKind get kind => switch ((percent > 0, fixed)) {
     (true, _) => _ColumnKind.percent,
@@ -308,7 +328,9 @@ final class TableLayouter {
   }
 
   _Row _buildRow(int node) {
-    final row = _Row(node);
+    final row = _Row(
+      node,
+    )..collapsed = engine.style(node).keywordOf(Prop.visibility) == Kw.collapse;
     final children = [
       for (final child in engine.flowChildren(node))
         if (engine.arena.isElement(child) &&
@@ -453,7 +475,7 @@ final class TableLayouter {
   }
 
   static (double, double) _columnSums(List<_Column> columns, double spacing) {
-    final gaps = spacing * (columns.length + 1);
+    final gaps = spacing * _gapsAcross(columns);
     var minimum = gaps;
     var maximum = gaps;
     for (final column in columns) {
@@ -493,13 +515,14 @@ final class TableLayouter {
     final width = math.max(minimum, math.min(maximum, available));
     final widths = _distribute(
       columns,
-      width - spacing * (columns.length + 1),
+      width - spacing * _gapsAcross(columns),
     );
     if (rows.isEmpty) return 0;
     final down = _verticalSpacingOf(engine.style(parent), rows);
     return _layoutRows(
       parent,
       rows,
+      columns,
       widths,
       spacing,
       width,
@@ -711,7 +734,7 @@ final class TableLayouter {
     if (!fixedLength && !fixedPercent) {
       maximum = _percentMaximum(columns, maximum);
     }
-    final gaps = spacing * (columns.length + 1);
+    final gaps = spacing * _gapsAcross(columns);
     var captionMin = 0.0;
     // A caption stands outside the table's border and padding, and only
     // its min-content width widens the table, as in Chrome: a long caption
@@ -781,7 +804,7 @@ final class TableLayouter {
       fixedLayout: true,
       table: node,
     );
-    var least = spacing * (columns.length + 1);
+    var least = spacing * _gapsAcross(columns);
     for (final column in columns) {
       least += column.minimum;
     }
@@ -807,6 +830,7 @@ final class TableLayouter {
     final columns = [for (var index = 0; index < count; index++) _Column()];
     if (fixedLayout) {
       _fixedColumns(table, rows, columns, spacing);
+      _dropCollapsed(table, columns);
       return columns;
     }
     for (final (column, style) in _columnStyles(table, count)) {
@@ -841,7 +865,74 @@ final class TableLayouter {
         );
       }
     }
+    _dropCollapsed(table, columns);
     return columns;
+  }
+
+  /// Marks the [columns] of [table] that a `col`, or a `colgroup` with no
+  /// `col` of its own, sets to `visibility: collapse`, measured like the
+  /// others, cells spanning them shared over them too: they then ask for
+  /// nothing, as Chrome drops them.
+  void _dropCollapsed(int table, List<_Column> columns) {
+    final boxes = _columnBoxes(table);
+    if (boxes.isEmpty) return;
+    for (final box in boxes) {
+      if (box.column >= columns.length) continue;
+      final style = engine.style(box.node);
+      if (style.keywordOf(Prop.visibility) != Kw.collapse) continue;
+      // The cols of a colgroup inherit its visibility and set their own.
+      final hasCols =
+          box.group &&
+          boxes.any(
+            (other) =>
+                !other.group && engine.arena.parentIdx[other.node] == box.node,
+          );
+      if (hasCols) continue;
+      final end = math.min(columns.length, box.column + box.span);
+      for (var index = box.column; index < end; index++) {
+        if (columns[index].collapsed) continue;
+        columns[index]
+          ..collapsed = true
+          ..hidden = columns[index].maximum
+          ..minimum = 0
+          ..maximum = 0
+          ..percent = 0
+          ..percentExtra = 0
+          ..fixed = false;
+      }
+    }
+  }
+
+  /// How many spacings a table with [columns] takes across: one before
+  /// each column that is not collapsed and one after the last.
+  static int _gapsAcross(List<_Column> columns) {
+    var open = 0;
+    for (final column in columns) {
+      if (!column.collapsed) open++;
+    }
+    return math.max(open, math.min(columns.length, 1)) + 1;
+  }
+
+  /// Where each of [columns], [widths] wide, starts in the table's content
+  /// box: past the spacing at its edge, then [spacing] before each column
+  /// that is not collapsed and follows one that is not, as Chrome places
+  /// collapsed columns.
+  static List<double> _columnLefts(
+    List<_Column> columns,
+    List<double> widths,
+    double spacing,
+  ) {
+    final lefts = <double>[];
+    var at = 0.0;
+    var open = false;
+    for (var index = 0; index < widths.length; index++) {
+      final collapsed = columns[index].collapsed;
+      if (index == 0 || (open && !collapsed)) at += spacing;
+      lefts.add(at);
+      at += widths[index];
+      if (!collapsed) open = true;
+    }
+    return lefts;
   }
 
   /// The border spacing of a table with [rows]: none when no row has a
@@ -1077,7 +1168,8 @@ final class TableLayouter {
         if (row.node != DocumentArena.noNode)
           row.node
         else
-          for (final cell in row.cells) cell.node,
+          for (final cell in row.cells)
+            if (!_overCollapsedOnly(cell, columns)) cell.node,
       ...others,
     ];
     switch (paint.isEmpty) {
@@ -1086,7 +1178,7 @@ final class TableLayouter {
       case false:
         engine.store.paintItems[node] = paint;
     }
-    final available = contentWidth - spacing * (columns.length + 1);
+    final available = contentWidth - spacing * _gapsAcross(columns);
     final widths = _distribute(columns, available);
 
     // Captions stand outside the table's border and padding, as wide as its
@@ -1120,6 +1212,7 @@ final class TableLayouter {
     var cursor = _layoutRows(
       node,
       rows,
+      columns,
       widths,
       spacing,
       contentWidth,
@@ -1142,6 +1235,7 @@ final class TableLayouter {
     if (rows.isNotEmpty) {
       _keepColumnBoxes(
         node,
+        columns,
         widths,
         spacing,
         contentWidth,
@@ -1212,6 +1306,7 @@ final class TableLayouter {
   /// [height]: for their cells to paint their backgrounds in.
   void _keepColumnBoxes(
     int table,
+    List<_Column> columns,
     List<double> widths,
     double spacing,
     double contentWidth,
@@ -1222,12 +1317,7 @@ final class TableLayouter {
     final boxes = _columnBoxes(table);
     if (boxes.isEmpty || widths.isEmpty) return;
     final fromRight = engine.style(table).keywordOf(Prop.direction) == Kw.rtl;
-    final starts = <double>[];
-    var at = spacing;
-    for (final width in widths) {
-      starts.add(at);
-      at += width + spacing;
-    }
+    final starts = _columnLefts(columns, widths, spacing);
     // The left and right of the columns from [first], [span] of them.
     (double, double) across(int first, int span) {
       final last = math.min(widths.length, first + span) - 1;
@@ -1264,7 +1354,14 @@ final class TableLayouter {
     for (final group in [true, false]) {
       for (final box in merged) {
         if (box.group != group || box.column >= widths.length) continue;
-        final (boxLeft, boxRight) = across(box.column, math.max(1, box.span));
+        final span = math.max(1, box.span);
+        final (boxLeft, boxRight) = across(box.column, span);
+        // A box over collapsed columns only is 0 tall too, as in Chrome.
+        var open = false;
+        final end = math.min(widths.length, box.column + span);
+        for (var index = box.column; index < end; index++) {
+          open = open || !columns[index].collapsed;
+        }
         out.addAll([
           box.node.toDouble(),
           switch (group) {
@@ -1274,7 +1371,10 @@ final class TableLayouter {
           boxLeft,
           top,
           boxRight - boxLeft,
-          math.max(0.0, height),
+          switch (open) {
+            true => math.max(0.0, height),
+            false => 0.0,
+          },
         ]);
       }
     }
@@ -1422,7 +1522,7 @@ final class TableLayouter {
     for (final kind in [_ColumnKind.auto, _ColumnKind.fixed]) {
       final taking = [
         for (var index = 0; index < columns.length; index++)
-          if (columns[index].kind == kind) index,
+          if (columns[index].kind == kind && !columns[index].collapsed) index,
       ];
       if (taking.isEmpty) continue;
       final total = taking.fold(
@@ -1444,12 +1544,87 @@ final class TableLayouter {
     }
   }
 
-  double _cellWidth(_Cell cell, List<double> widths, double spacing) {
-    var width = spacing * (cell.span - 1);
+  /// The width of [cell] across the columns it spans, which start at
+  /// [lefts] and are [widths] wide: the spacing between them included.
+  static double _cellWidth(
+    _Cell cell,
+    List<double> lefts,
+    List<double> widths,
+  ) {
+    final last = cell.column + cell.span - 1;
+    return lefts[last] + widths[last] - lefts[cell.column];
+  }
+
+  /// Sets the width [cell] is laid out at: as wide as it would be with no
+  /// column collapsed when it spans a collapsed one, as Chrome lays such a
+  /// cell out before narrowing its box.
+  static void _widenOverCollapsed(
+    _Cell cell,
+    List<_Column> columns,
+    List<double> widths,
+    double spacing,
+  ) {
+    cell.layoutWidth = cell.width;
+    var any = false;
+    var full = spacing * (cell.span - 1);
     for (var index = cell.column; index < cell.column + cell.span; index++) {
-      width += widths[index];
+      final column = columns[index];
+      switch (column.collapsed) {
+        case true:
+          any = true;
+          full += column.hidden;
+        case false:
+          full += widths[index];
+      }
     }
-    return width;
+    cell.hidden = any && _overCollapsedOnly(cell, columns);
+    if (any) cell.layoutWidth = full;
+  }
+
+  /// Whether every column [cell] spans is collapsed.
+  static bool _overCollapsedOnly(_Cell cell, List<_Column> columns) {
+    for (var index = cell.column; index < cell.column + cell.span; index++) {
+      if (!columns[index].collapsed) return false;
+    }
+    return true;
+  }
+
+  /// The spacing before each of [rows] in [table], the first [top] past
+  /// the table's edge, as Chrome spaces them: [down] between row groups,
+  /// and within a group before a row that is not collapsed and follows one
+  /// that is not; a collapsed row takes none.
+  List<double> _rowGaps(int table, List<_Row> rows, double top, double down) {
+    final collapsing = rows.any((row) => row.collapsed);
+    if (!collapsing) {
+      return [
+        for (var index = 0; index < rows.length; index++)
+          switch (index) {
+            0 => top,
+            _ => down,
+          },
+      ];
+    }
+    final parents = engine.arena.parentIdx;
+    final gaps = <double>[];
+    var group = DocumentArena.noNode;
+    var open = false;
+    for (var index = 0; index < rows.length; index++) {
+      final row = rows[index];
+      final rowGroup = switch (row.node == DocumentArena.noNode) {
+        true => table,
+        false => parents[row.node],
+      };
+      final starts = index == 0 || rowGroup != group;
+      if (starts) open = false;
+      gaps.add(switch ((index == 0, starts, open && !row.collapsed)) {
+        (true, _, _) => top,
+        (false, true, _) || (false, false, true) => down,
+        _ => 0.0,
+      });
+      group = rowGroup;
+      if (!row.collapsed) open = true;
+    }
+    return gaps;
   }
 
   /// Sizes every row, then places the cells. Rows first take the height of
@@ -1459,6 +1634,7 @@ final class TableLayouter {
   double _layoutRows(
     int table,
     List<_Row> rows,
+    List<_Column> columns,
     List<double> widths,
     double spacing,
     double contentWidth,
@@ -1475,13 +1651,18 @@ final class TableLayouter {
     final deferral = engine.deferral;
     if (!anonymous) deferral.setFlowLike(table, value: true);
     final flowY = deferral.flowY;
-    var rowTop = flowY + contentTop + top;
-    for (final row in rows) {
+    final lefts = _columnLefts(columns, widths, spacing);
+    final gaps = _rowGaps(table, rows, top, down);
+    var rowTop = flowY + contentTop;
+    for (var rowIndex = 0; rowIndex < rows.length; rowIndex++) {
+      final row = rows[rowIndex];
+      rowTop += gaps[rowIndex];
       var height = 0.0;
       final estimates = deferral.mayEstimateAt(rowTop);
       var estimatedAll = row.cells.isNotEmpty;
       for (final cell in row.cells) {
-        cell.width = _cellWidth(cell, widths, spacing);
+        cell.width = _cellWidth(cell, lefts, widths);
+        _widenOverCollapsed(cell, columns, widths, spacing);
         if (cell.run.isNotEmpty) {
           estimatedAll = false;
           deferral.flowY = rowTop;
@@ -1494,16 +1675,16 @@ final class TableLayouter {
             deferral.estimate(
               cell.node,
               engine.style(cell.node),
-              cell.width,
-              cell.width,
+              cell.layoutWidth,
+              cell.layoutWidth,
             );
         if (!cell.estimated) {
           estimatedAll = false;
           deferral.flowY = rowTop;
           engine.block.layout(
             cell.node,
-            cell.width,
-            forcedWidth: cell.width,
+            cell.layoutWidth,
+            forcedWidth: cell.layoutWidth,
             bfcRoot: true,
           );
         }
@@ -1513,7 +1694,7 @@ final class TableLayouter {
           // it makes the cell as tall, as in Chrome.
           final metrics = BoxMetrics(
             engine.style(cell.node),
-            cell.width,
+            cell.layoutWidth,
             engine.units,
           );
           cell.natural = math.max(
@@ -1535,7 +1716,7 @@ final class TableLayouter {
         // cell is set to.
         final metrics = BoxMetrics(
           engine.style(cell.node),
-          cell.width,
+          cell.layoutWidth,
           engine.units,
         );
         final reach = switch (cell.run.isEmpty) {
@@ -1553,45 +1734,52 @@ final class TableLayouter {
           height = math.max(height, style.pxOf(Prop.height));
         }
       }
-      row.height = height;
-      rowTop += height + down;
+      // A collapsed row takes no height, its cells measured all the same.
+      row.height = switch (row.collapsed) {
+        true => 0,
+        false => height,
+      };
+      rowTop += row.height;
     }
     deferral.flowY = flowY;
     for (var index = 0; index < rows.length; index++) {
       for (final cell in rows[index].cells) {
         if (cell.rowSpan == 1) continue;
         final last = math.min(rows.length - 1, index + cell.rowSpan - 1);
-        var total = down * (last - index);
-        for (var row = index; row <= last; row++) {
-          total += rows[row].height;
+        var total = rows[index].height;
+        for (var row = index + 1; row <= last; row++) {
+          total += gaps[row] + rows[row].height;
         }
         if (cell.natural <= total) continue;
         _shareSpan(rows, index, last, cell.natural - total);
       }
     }
     if (tableHeight != null && rows.isNotEmpty) {
-      _fillHeight(rows, tableHeight, tableHeight - top - down * rows.length);
+      final spaced = gaps.fold(down, (sum, gap) => sum + gap);
+      _fillHeight(rows, tableHeight, tableHeight - spaced);
     }
     // A table that reads from the right puts its first column at the right.
     final fromRight = engine.style(table).keywordOf(Prop.direction) == Kw.rtl;
-    var cursor = top;
+    if (rows.isEmpty) return top;
+    var cursor = 0.0;
     for (var index = 0; index < rows.length; index++) {
       final row = rows[index];
+      cursor += gaps[index];
       _placeRow(
         rows,
         index,
-        widths,
+        lefts,
         spacing,
         contentWidth,
         contentLeft,
         contentTop,
         cursor,
-        down: down,
+        gaps: gaps,
         fromRight: fromRight,
       );
-      cursor += row.height + down;
+      cursor += row.height;
     }
-    return cursor;
+    return cursor + down;
   }
 
   /// Whether the content of [cell] resolves percentage heights against the
@@ -1625,12 +1813,17 @@ final class TableLayouter {
   void _fillHeight(List<_Row> all, double tableHeight, double room) {
     var extra = room - all.fold(0.0, (sum, row) => sum + row.height);
     if (extra <= 0.01) return;
-    final body = [
+    // A collapsed row stays 0 tall.
+    final open = [
       for (final row in all)
+        if (!row.collapsed) row,
+    ];
+    final body = [
+      for (final row in open)
         if (!row.inEdgeGroup) row,
     ];
     final rows = switch (body.isEmpty) {
-      true => all,
+      true => open,
       false => body,
     };
     for (final row in rows) {
@@ -1685,7 +1878,7 @@ final class TableLayouter {
     if (!_holdsFlow(cell.node)) return null;
     final metrics = BoxMetrics(
       engine.style(cell.node),
-      cell.width,
+      cell.layoutWidth,
       engine.units,
     );
     return metrics.contentTop + engine.store.flowHeight[cell.node];
@@ -1714,16 +1907,21 @@ final class TableLayouter {
   void _shareSpan(List<_Row> rows, int first, int last, double extra) {
     var weight = 0.0;
     for (var index = first; index <= last; index++) {
-      if (_hasSetHeight(rows[index])) continue;
+      if (_hasSetHeight(rows[index]) || rows[index].collapsed) continue;
       weight += rows[index].height;
     }
     if (weight <= 0) {
-      rows[last].height += extra;
+      // A collapsed row stays 0 tall: the last open row grows.
+      for (var index = last; index >= first; index--) {
+        if (rows[index].collapsed) continue;
+        rows[index].height += extra;
+        return;
+      }
       return;
     }
     for (var index = first; index <= last; index++) {
       final row = rows[index];
-      if (_hasSetHeight(row)) continue;
+      if (_hasSetHeight(row) || row.collapsed) continue;
       row.height += extra * row.height / weight;
     }
   }
@@ -1738,13 +1936,13 @@ final class TableLayouter {
   void _placeRow(
     List<_Row> rows,
     int index,
-    List<double> widths,
+    List<double> lefts,
     double spacing,
     double contentWidth,
     double contentLeft,
     double contentTop,
     double top, {
-    required double down,
+    required List<double> gaps,
     required bool fromRight,
   }) {
     final row = rows[index];
@@ -1754,8 +1952,7 @@ final class TableLayouter {
         _placeRun(
           cell,
           row,
-          widths,
-          spacing,
+          lefts,
           contentWidth,
           fromRight,
           // Without a row element the boxes sit straight in the table box.
@@ -1769,11 +1966,15 @@ final class TableLayouter {
       final last = math.min(rows.length - 1, index + cell.rowSpan - 1);
       var height = row.height;
       for (var below = index + 1; below <= last; below++) {
-        height += down + rows[below].height;
+        height += gaps[below] + rows[below].height;
       }
       // A row of no cell is its own anonymous cell.
       final isRow = cell.node == row.node;
-      final resizes = (engine.height(cell.node) - height).abs() > 0.001;
+      // A cell measured wider, over a collapsed column, is laid out again
+      // at its own width in the row's height, its content overflowing.
+      final resizes =
+          (engine.height(cell.node) - height).abs() > 0.001 ||
+          cell.layoutWidth != cell.width;
       if (resizes && cell.estimated) {
         engine.deferral.resizeEstimate(cell.node, height);
       }
@@ -1807,10 +2008,17 @@ final class TableLayouter {
         engine.shiftContent(cell.node, drop);
         engine.store.baseline[cell.node] += drop;
       }
-      var left = spacing;
-      for (var column = 0; column < cell.column; column++) {
-        left += widths[column] + spacing;
+      // A cell over a collapsed column narrows to the columns left, and one
+      // in a collapsed row is 0 tall, even below its padding and border, as
+      // in Chrome.
+      if (cell.layoutWidth != cell.width || row.collapsed) {
+        engine.setSize(
+          cell.node,
+          cell.width,
+          math.min(engine.height(cell.node), height),
+        );
       }
+      var left = lefts[cell.column];
       if (fromRight) left = contentWidth - left - cell.width;
       switch (row.node == DocumentArena.noNode) {
         case false when isRow:
@@ -1863,9 +2071,10 @@ final class TableLayouter {
     if (!isOwnCell) {
       store.overflowRight[row.node] = rowWidth;
       store.overflowBottom[row.node] = reach;
+      // A cell in collapsed columns only is not painted, as in Chrome.
       store.paintItems[row.node] = [
         for (final cell in row.cells)
-          if (cell.run.isEmpty) cell.node else ...cell.run,
+          if (cell.run.isNotEmpty) ...cell.run else if (!cell.hidden) cell.node,
       ];
     }
     engine.arena.dirtyFlags[row.node] &= ~DirtyFlags.layout;
@@ -1929,16 +2138,12 @@ final class TableLayouter {
   void _placeRun(
     _Cell cell,
     _Row row,
-    List<double> widths,
-    double spacing,
+    List<double> lefts,
     double contentWidth,
     bool fromRight,
     (double, double) origin,
   ) {
-    var left = spacing;
-    for (var column = 0; column < cell.column; column++) {
-      left += widths[column] + spacing;
-    }
+    var left = lefts[cell.column];
     if (fromRight) left = contentWidth - left - cell.width;
     final drop = _baselineDrop(row, cell);
     for (var index = 0; index < cell.run.length; index++) {
