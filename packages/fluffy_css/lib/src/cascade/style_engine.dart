@@ -65,6 +65,41 @@ final class _ContentText {
   final String? text;
 }
 
+/// The pairs of quote marks a generated box writes and how many quotes are
+/// open, as `open-quote` and `close-quote` move through its `content`.
+final class _Quotes {
+  _Quotes(this.pairs, this.depth);
+
+  /// `quotes: auto` in English: curly double quotes, then single ones.
+  static const List<(String, String)> auto = [
+    ('“', '”'),
+    ('‘', '’'),
+  ];
+
+  final List<(String, String)> pairs;
+  int depth;
+
+  /// The open mark of the current depth, which then deepens.
+  String open() {
+    final mark = _pairAt(depth)?.$1 ?? '';
+    depth++;
+    return mark;
+  }
+
+  /// The close mark of the quote last opened, or nothing when none is open.
+  String close() {
+    if (depth == 0) return '';
+    depth--;
+    return _pairAt(depth)?.$2 ?? '';
+  }
+
+  /// The pair of [level], the last one past them, or `null` for none.
+  (String, String)? _pairAt(int level) {
+    if (pairs.isEmpty) return null;
+    return pairs[math.min(level, pairs.length - 1)];
+  }
+}
+
 /// What the children of a styled element need to be styled on their own:
 /// the ancestor filter at them, in the first [AncestorBloom.words] words of
 /// [words] (the rest is room for one more level), and their chain.
@@ -293,6 +328,9 @@ final class StyleEngine implements StyleInvalidation {
   final Map<String, DeclarationBlock> _hintCache = {};
   var _quirksMode = false;
   final Map<int, _ContentText> _contentTexts = {};
+
+  /// How the quotes of a `content` value move the depth, by its atom.
+  final Map<int, List<int>> _quoteSteps = {};
 
   /// Whether rules that read only an element's names, its ancestors' names
   /// and a few of their answers are matched once per distinct chain of such
@@ -3312,7 +3350,7 @@ final class StyleEngine implements StyleInvalidation {
         pseudoKind: kind,
         gathered: true,
       );
-      final text = _generatedText(element, pool[newId]);
+      final text = _generatedText(element, pool[newId], before: before);
       if (text == null) {
         switch (fresh) {
           case true:
@@ -3849,9 +3887,14 @@ final class StyleEngine implements StyleInvalidation {
     arena.markDirty(element, DirtyFlags.layout | DirtyFlags.paint);
   }
 
-  /// The text of `content` for the generated box, or `null` when there is no
-  /// box (`none` and `normal`).
-  String? _generatedText(int element, ComputedStyle style) {
+  /// The text of `content` for the generated box of [element] (its
+  /// `::before` or `::marker` when [before], else its `::after`), or `null`
+  /// when there is no box (`none` and `normal`).
+  String? _generatedText(
+    int element,
+    ComputedStyle style, {
+    bool before = true,
+  }) {
     final atom = style.rawAtom(Prop.content);
     if (atom < 0) return null;
     // Text without `attr()` is the same for every element, so it is kept.
@@ -3867,35 +3910,94 @@ final class StyleEngine implements StyleInvalidation {
         lower.contains('attr(') ||
         lower.contains('counter') ||
         lower.contains('quote');
-    final text = _contentText(element, raw, null, quotes: _quotesOf(style));
+    final quotes = switch (lower.contains('quote')) {
+      true => _Quotes(
+        _quotesOf(style),
+        _quoteDepth(element, before: before),
+      ),
+      false => null,
+    };
+    final text = _contentText(element, raw, null, quotes: quotes);
     if (!readsAttributes) _contentTexts[atom] = _ContentText(text);
     return text;
   }
 
-  /// The open and close marks of the first level of `quotes` in [style]:
-  /// curly double quotes for `auto`, none for `none`.
-  (String, String) _quotesOf(ComputedStyle style) {
-    const curly = ('\u201C', '\u201D');
+  /// The open and close marks of each level of `quotes` in [style]: curly
+  /// double then single quotes for `auto`, none for `none`.
+  List<(String, String)> _quotesOf(ComputedStyle style) {
     final atom = style.rawAtom(Prop.quotes);
-    if (atom < 0) return curly;
-    final marks = [
-      for (final token in ValueParser.tokens(arena.atoms.resolve(atom)))
-        if (token.startsWith('"') || token.startsWith("'"))
-          _unescape(token.substring(1, token.length - 1))
-        else if (token.toLowerCase() == 'none')
-          '',
+    if (atom < 0) return _Quotes.auto;
+    final marks = <String>[];
+    for (final token in ValueParser.tokens(arena.atoms.resolve(atom))) {
+      if (token.startsWith('"') || token.startsWith("'")) {
+        marks.add(_unescape(token.substring(1, token.length - 1)));
+      } else if (token.toLowerCase() == 'none') {
+        return const [];
+      }
+    }
+    if (marks.length < 2) return _Quotes.auto;
+    return [
+      for (var index = 0; index + 1 < marks.length; index += 2)
+        (marks[index], marks[index + 1]),
     ];
-    if (marks.length == 1) return ('', '');
-    if (marks.length < 2) return curly;
-    return (marks[0], marks[1]);
+  }
+
+  /// How many quotes are open before the generated box of [element] (its
+  /// `::before` when [before], else its `::after`): those the `::before`
+  /// boxes of its ancestors open and close, outermost first, and for an
+  /// `::after` its own `::before`'s.
+  int _quoteDepth(int element, {required bool before}) {
+    final ancestors = <int>[];
+    var cursor = arena.flatParent(element);
+    while (cursor != DocumentArena.noNode) {
+      ancestors.add(cursor);
+      cursor = arena.flatParent(cursor);
+    }
+    var depth = 0;
+    for (final ancestor in ancestors.reversed) {
+      depth = _afterQuotes(ancestor, depth);
+    }
+    if (!before) depth = _afterQuotes(element, depth);
+    return depth;
+  }
+
+  /// [depth] after the quotes the `::before` content of [element] opens and
+  /// closes.
+  int _afterQuotes(int element, int depth) {
+    final box = arena.pseudoOf(element, before: true);
+    if (box == DocumentArena.noNode) return depth;
+    final atom = pool[arena.styleId[box]].rawAtom(Prop.content);
+    if (atom < 0) return depth;
+    final steps = _quoteSteps[atom] ??= _quoteStepsOf(
+      arena.atoms.resolve(atom),
+    );
+    var after = depth;
+    for (final step in steps) {
+      after = math.max(0, after + step);
+    }
+    return after;
+  }
+
+  /// How each quote of the `content` value [raw] moves the depth.
+  static List<int> _quoteStepsOf(String raw) {
+    if (!raw.contains('quote')) return const [];
+    return [
+      for (final token in ValueParser.tokens(raw))
+        ...switch (token.toLowerCase()) {
+          'open-quote' || 'no-open-quote' => const [1],
+          'close-quote' || 'no-close-quote' => const [-1],
+          _ => const <int>[],
+        },
+    ];
   }
 
   String _contentText(
     int element,
     String raw,
     CounterScopes? scopes, {
-    (String, String) quotes = ('\u201C', '\u201D'),
+    _Quotes? quotes,
   }) {
+    final marks = quotes ?? _Quotes(_Quotes.auto, 0);
     final buffer = StringBuffer();
     for (final token in ValueParser.tokens(raw)) {
       // What follows a slash is the alternative text, which is not drawn.
@@ -3920,9 +4022,13 @@ final class StyleEngine implements StyleInvalidation {
       }
       switch (word) {
         case 'open-quote':
-          buffer.write(quotes.$1);
+          buffer.write(marks.open());
         case 'close-quote':
-          buffer.write(quotes.$2);
+          buffer.write(marks.close());
+        case 'no-open-quote':
+          marks.open();
+        case 'no-close-quote':
+          marks.close();
       }
     }
     return buffer.toString();
