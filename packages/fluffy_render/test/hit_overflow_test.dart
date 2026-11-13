@@ -48,6 +48,28 @@ void main() {
     expect(at(doc, 10, 120), isNot(doc.byId('c')));
   });
 
+  test('a clipping box clips at its padding box, its border is its own', () {
+    // Chrome hits the box in its border, not what overflows under it
+    // (probe t964 i / k / l).
+    final doc = layoutHtml(
+      '<div id="h" style="overflow:hidden;border:15px solid;width:70px;'
+      'height:70px"><div id="hc" style="width:200px;height:200px"></div>'
+      '</div><div id="k" style="overflow:hidden;border:15px solid;'
+      'width:70px;height:70px;position:relative"><div id="kc" '
+      'style="position:absolute;left:-30px;top:-30px;width:200px;'
+      'height:200px"></div></div><div id="l" style="overflow-x:hidden;'
+      'border:15px solid;width:70px;height:70px"><div id="lc" '
+      'style="width:200px;height:200px"></div></div>',
+      css: 'body { margin: 0 }',
+    );
+    expect(at(doc, 90, 50), doc.byId('h'));
+    expect(at(doc, 20, 20), doc.byId('hc'));
+    expect(at(doc, 5, 105), doc.byId('k'));
+    expect(at(doc, 20, 120), doc.byId('kc'));
+    expect(at(doc, 90, 250), doc.byId('l'));
+    expect(at(doc, 50, 290), doc.byId('l'));
+  });
+
   test('a fixed child outside its parent is hit at its viewport spot', () {
     final doc = layoutHtml(
       '<div style="height:3000px"><div id="p" style="height:10px">'

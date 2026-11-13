@@ -505,14 +505,14 @@ final class HitTester {
     final store = engine.store;
     final order = engine.paintOrder;
     final clips = style.clipsContent;
-    // A clipping box with rounded corners clips at its padding box's.
-    final insideBox =
-        px >= x &&
-        py >= y &&
-        px <= x + width &&
-        py <= y + height &&
-        (!clips ||
-            _withinCorners(style, x, y, width, height, px, py, padding: true));
+    // A clipping box clips what it holds at its padding box, rounded at
+    // that box's corners: its border is its own.
+    final insideBox = switch (clips) {
+      true =>
+        _withinPaddingBox(style, x, y, width, height, px, py) &&
+            _withinCorners(style, x, y, width, height, px, py, padding: true),
+      false => px >= x && py >= y && px <= x + width && py <= y + height,
+    };
     if (clips && !insideBox) {
       // What the box clips cannot be hit outside it, but a box positioned
       // against one further out is not clipped by it.
@@ -895,6 +895,24 @@ final class HitTester {
     );
     if (!rounded) return DocumentArena.noNode;
     return node;
+  }
+
+  /// Whether ([px], [py]) is inside the padding box of the border box at
+  /// ([x], [y]) of [style].
+  bool _withinPaddingBox(
+    ComputedStyle style,
+    double x,
+    double y,
+    double width,
+    double height,
+    double px,
+    double py,
+  ) {
+    final metrics = BoxMetrics(style, width, engine.units);
+    return px >= x + metrics.borderLeft &&
+        py >= y + metrics.borderTop &&
+        px <= x + width - metrics.borderRight &&
+        py <= y + height - metrics.borderBottom;
   }
 
   /// Whether ([px], [py]), inside the border box at ([x], [y]) of [style],
