@@ -187,10 +187,12 @@ final class FloatContext {
       final (left, right) = span(y, height, minX, maxX);
       final untouched = left == minX && right == maxX;
       if (right - left >= width - 0.01 || untouched) {
+        // One wider than the box stands against the edge it floats to and
+        // overflows the other.
         return (
           switch (isLeft) {
             true => left,
-            false => math.max(left, right - width),
+            false => right - width,
           },
           y,
         );
