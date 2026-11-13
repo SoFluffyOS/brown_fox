@@ -308,7 +308,14 @@ final class InlineBuilder {
   var _afterSpace = false;
   var _pendingBreaks = 0;
   var _atLineStart = true;
-  var _capitalizeNext = true;
+
+  /// The character the text written last ends in, which `capitalize` reads
+  /// the start of the next text against, as Chrome takes the last
+  /// character of the text before: a space for the white space a text ends
+  /// in, at the start and after an empty atomic box such as an image, a
+  /// line break after a forced one, and a letter after an atomic box that
+  /// holds something, whose own text Chrome runs on from.
+  var _previousChar = 0x20;
 
   /// Whether anything that takes space was added.
   bool hasContent = false;
@@ -1596,7 +1603,7 @@ final class InlineBuilder {
         script.pop();
         placeholders.add(node);
         _length++;
-        _markContent();
+        _markAtomic(node);
         _keepAfterAtomic(style);
         return;
     }
@@ -1652,7 +1659,7 @@ final class InlineBuilder {
     placeholders.add(node);
     (_atomicAt ??= {})[node] = _length;
     _length++;
-    _markContent();
+    _markAtomic(node);
     _keepAfterAtomic(style);
   }
 
@@ -1962,7 +1969,18 @@ final class InlineBuilder {
     hasContent = true;
     _atLineStart = false;
     _afterSpace = false;
-    _capitalizeNext = false;
+    _previousChar = _letter;
+  }
+
+  /// Marks the atomic box [node] written: the text after an empty one, such
+  /// as an image, starts a word, as Chrome reads a space before it where no
+  /// text stands before; the text after one that holds something runs on
+  /// from that box's own text, which Chrome reads.
+  void _markAtomic(int node) {
+    _markContent();
+    if (_arena.firstChildIdx[node] == DocumentArena.noNode) {
+      _previousChar = 0x20;
+    }
   }
 
   /// Whether spaces must be non-breaking: a no-wrap span inside a block that
@@ -2056,7 +2074,7 @@ final class InlineBuilder {
       _pendingBreaks = 0;
       _atLineStart = true;
       _afterSpace = false;
-      _capitalizeNext = true;
+      _previousChar = 0x0A;
       _pendingSpace = false;
       if (breakIndent != 0) _indentBy(breakIndent);
       return;
@@ -2296,9 +2314,11 @@ final class InlineBuilder {
       // empty slice there lets its rects take the space after it.
       final ownsSpace = _pendingSpace && _pendingOwner == node && !_atLineStart;
       if (ownsSpace) spans.add(InlineSpan(node, _length, _length));
+      _noteLastChar(raw, text);
       return;
     }
     text = _transform(text, style.textTransform, node);
+    _noteLastChar(raw, text);
     text = _detachedSelector(text);
     // A space the text before ends in, before a mark a line wraps before
     // in Chrome, lets the line wrap as one within the text does
@@ -2525,16 +2545,20 @@ final class InlineBuilder {
           },
           preserveSpaces: true,
         );
-        final text = _withBreaks(
-          _transform(out.toString(), style.textTransform, node),
-          style,
+        final transformed = _transform(
+          out.toString(),
+          style.textTransform,
+          node,
         );
+        _noteLastChar('', transformed);
+        final text = _withBreaks(transformed, style);
         script.addText(text);
         _length += text.length;
         shown.write(text);
       }
       if (tab < 0) break;
       _addTab(style, spaceChar);
+      _previousChar = 0x09;
       shown.write('\t');
       from = tab + 1;
     }
@@ -2949,7 +2973,7 @@ final class InlineBuilder {
       _pendingBreaks = 0;
       _atLineStart = true;
       _afterSpace = false;
-      _capitalizeNext = true;
+      _previousChar = 0x0A;
       _pendingSpace = false;
       return;
     }
@@ -2995,19 +3019,41 @@ final class InlineBuilder {
       case Kw.lowercase:
         return TextTransform.lower(text, turkic: _isTurkic(node, text));
       case Kw.capitalize:
-        final out = StringBuffer();
-        for (var index = 0; index < text.length; index++) {
-          final char = text[index];
-          final isWordChar = char.trim().isNotEmpty && char != ' ';
-          out.write(switch (_capitalizeNext && isWordChar) {
-            true => char.toUpperCase(),
-            false => char,
-          });
-          _capitalizeNext = !isWordChar;
-        }
-        return out.toString();
+        return TextTransform.capitalize(
+          text,
+          previous: _previousChar,
+          turkic: _isTurkic(node, text),
+        );
     }
     return text;
+  }
+
+  /// A letter, which a word runs on after.
+  static const int _letter = 0x61;
+
+  /// Keeps the character [text], written for [raw], ends in for the
+  /// `capitalize` of the text after: a space when [raw] ends in white space
+  /// that collapses into the space waiting to be written.
+  void _noteLastChar(String raw, String text) {
+    final collapses =
+        raw.isNotEmpty && _isCollapsibleSpace(raw.codeUnitAt(raw.length - 1));
+    if (collapses) {
+      _previousChar = 0x20;
+      return;
+    }
+    final length = text.length;
+    if (length == 0) return;
+    final last = text.codeUnitAt(length - 1);
+    final high = switch (length > 1) {
+      true => text.codeUnitAt(length - 2),
+      false => 0,
+    };
+    final paired =
+        last >= 0xDC00 && last <= 0xDFFF && high >= 0xD800 && high <= 0xDBFF;
+    _previousChar = switch (paired) {
+      true => 0x10000 + ((high - 0xD800) << 10) + (last - 0xDC00),
+      false => last,
+    };
   }
 
   /// Whether [text] of [node] holds an i its language, Turkish or

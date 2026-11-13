@@ -18,7 +18,7 @@ void main() {
     );
     expect(
       TextTransform.apply('two  words-here', Kw.capitalize),
-      'Two  Words-here',
+      'Two  Words-Here',
     );
     expect(TextTransform.apply('Keep', Kw.none), 'Keep');
   });
