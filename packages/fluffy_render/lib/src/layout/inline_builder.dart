@@ -1763,26 +1763,32 @@ final class InlineBuilder {
   /// Where the fallback of the picture [node], which did not load and has
   /// no `alt` text, puts the baseline below the top of its content: Chrome
   /// holds the broken-image icon in a box of a 1px border and 1px padding
-  /// that clips, so it stands on that box's bottom, cut to the content's
-  /// height. A picture narrower than the icon and its offset (its specified
-  /// width, the border box under `border-box`) shows no icon, so nothing
-  /// stands below the top of its content.
+  /// that clips, so it stands on that box's bottom, cut to the content
+  /// height a max-height allows. A min-height that lets the picture be
+  /// shorter than that box does not cut it: the box overflows the picture
+  /// and the baseline stays below it, as in Chrome. A picture narrower than
+  /// the icon and its offset (its specified width, the border box under
+  /// `border-box`) shows no icon, so nothing stands below the top of its
+  /// content.
   double _iconBoxBaseline(int node, ComputedStyle style, BoxMetrics metrics) {
     final specifiedWidth = switch (style.sizesBorderBox) {
       true => engine.width(node),
       false => engine.width(node) - metrics.extraWidth,
     };
-    if (specifiedWidth < _iconWithOffset) return 0;
+    if (specifiedWidth < BrokenAlt.iconWithOffset) return 0;
     final content = engine.height(node) - metrics.extraHeight;
-    return math.min(_iconBox, math.max(0.0, content));
+    final limit = switch (style.kindOf(Prop.maxHeight)) {
+      ValueKind.length when style.percentOf(Prop.maxHeight) == 0 =>
+        switch (style.sizesBorderBox) {
+          true => style.pxOf(Prop.maxHeight) - metrics.extraHeight,
+          false => style.pxOf(Prop.maxHeight),
+        },
+      // A percentage the line cannot resolve leaves the box as laid out.
+      ValueKind.length => content,
+      _ => double.infinity,
+    };
+    return math.min(BrokenAlt.iconBox, math.max(0.0, limit));
   }
-
-  /// The width under which Chrome hides the icon of a broken picture: the
-  /// icon and the border and padding before it.
-  static const double _iconWithOffset = BrokenAlt.iconSize + 2;
-
-  /// How tall the box of the icon is: the icon in its border and padding.
-  static const double _iconBox = BrokenAlt.iconSize + 4;
 
   /// Whether the box [node] writes in another vertical mode than the block it
   /// stands in. Its lines are not those of the line it stands on, so it has

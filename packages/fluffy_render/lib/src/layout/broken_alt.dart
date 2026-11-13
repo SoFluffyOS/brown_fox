@@ -29,6 +29,14 @@ abstract final class BrokenAlt {
   /// Side of the icon before the text.
   static const double iconSize = 16;
 
+  /// How tall the box of the icon is: the icon in the 1px border and 1px
+  /// padding Chrome holds it in.
+  static const double iconBox = iconSize + 4;
+
+  /// The width under which Chrome hides the icon: the icon and the border
+  /// and padding before it.
+  static const double iconWithOffset = iconSize + 2;
+
   static final RegExp _asciiSpaces = RegExp('[ \t\n\r\f]+');
   static final RegExp _edgeSpaces = RegExp(r'^ | $');
   // Keyed by the fonts' version too: a web font that arrives after the

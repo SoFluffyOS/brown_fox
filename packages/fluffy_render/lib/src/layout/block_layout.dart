@@ -459,6 +459,16 @@ final class BlockLayouter {
           null => BrokenAlt.heightAt(engine, node, style, contentWidth),
         };
       }
+      final followsRatio =
+          (replaced.ratio && replaced.width > 0 && !heightGiven) ||
+          styleRatio != null;
+      final specifiedWidth = switch (borderBox) {
+        true => borderBoxWidth,
+        false => contentWidth,
+      };
+      if (followsRatio && _holdsIconBox(node, style, specifiedWidth)) {
+        contentHeight = math.max(contentHeight, BrokenAlt.iconBox);
+      }
     }
     var flexReadsHeight = true;
     double? flexNatural;
@@ -2188,6 +2198,23 @@ final class BlockLayouter {
       engine.arena.tagAtom[node] == Atoms.img &&
       engine.replaced.isBroken(node) &&
       BrokenAlt.isSized(engine, node, style);
+
+  /// Whether [node], a picture whose height follows its ratio, is a picture
+  /// that did not load and holds the box of its icon, 20px tall, which its
+  /// automatic minimum height keeps, as Chrome lays out its fallback: no
+  /// `alt` text, height and min-height auto, a max-height that is no
+  /// percentage, and [specifiedWidth] wide enough to show the icon.
+  bool _holdsIconBox(int node, ComputedStyle style, double specifiedWidth) {
+    if (engine.arena.tagAtom[node] != Atoms.img) return false;
+    if (specifiedWidth < BrokenAlt.iconWithOffset) return false;
+    if (!style.isAuto(Prop.height) || !style.isAuto(Prop.minHeight)) {
+      return false;
+    }
+    if (_isPercentage(style, Prop.maxHeight)) return false;
+    if (_hintsSize(node, Atoms.height, style)) return false;
+    if (!engine.replaced.isBroken(node)) return false;
+    return BrokenAlt.textOf(engine, node).isEmpty;
+  }
 
   /// Whether [node] is the body of a page in quirks mode with no height of
   /// its own, which stands at least as tall as the view leaves it.
