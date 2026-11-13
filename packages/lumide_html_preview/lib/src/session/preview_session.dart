@@ -2647,6 +2647,31 @@ final class _SessionEnvironment implements DomEnvironment {
     return _box(rect);
   }
 
+  @override
+  ({List<DomScrollStep> steps, DomBox? box}) scrollIntoViewSteps(
+    int node, {
+    required String block,
+    required String inline,
+  }) {
+    final box = boundingBox(node);
+    if (box == null) return (steps: const [], box: null);
+    final engine = _document.layout;
+    if (!UsedStyle(engine).makesBox(node)) return (steps: const [], box: box);
+    final plan = ScrollIntoView(engine).plan(
+      node,
+      ui.Rect.fromLTWH(box.x, box.y, box.width, box.height),
+      block: ScrollAlign.parse(block, ScrollAlign.start),
+      inline: ScrollAlign.parse(inline, ScrollAlign.nearest),
+    );
+    return (
+      steps: [
+        for (final step in plan.steps)
+          (node: step.node, left: step.scroll.dx, top: step.scroll.dy),
+      ],
+      box: _box(plan.box),
+    );
+  }
+
   /// Brings layout up to date down to [node] and returns its geometry, or
   /// `null` when [node] is not an element of the document.
   ClientRects? _geometryFor(int node) {

@@ -1140,16 +1140,38 @@ final class NodeApi {
     });
     vm.method(proto, 'scrollIntoView', (thisValue, args) {
       final first = argAt(args, 0);
-      final (block, behavior) = switch (first) {
+      final (block, inline, behavior) = switch (first) {
         final JsObject options => (
           vm.getProp(options, 'block'),
+          vm.getProp(options, 'inline'),
           vm.getProp(options, 'behavior'),
         ),
-        false => ('end', undefined),
-        _ => ('start', undefined),
+        false => ('end', undefined, undefined),
+        _ => ('start', undefined, undefined),
       };
-      ctx.environment.ensureLayoutFor(_self(thisValue));
-      final box = ctx.environment.boundingBox(_self(thisValue));
+      final node = _self(thisValue);
+      ctx.environment.ensureLayoutFor(node);
+      // The boxes that scroll the element come first, the page last, to
+      // where the element then stands.
+      final (:steps, :box) = ctx.environment.scrollIntoViewSteps(
+        node,
+        block: switch (block) {
+          final String value => value,
+          _ => 'start',
+        },
+        inline: switch (inline) {
+          final String value => value,
+          _ => 'nearest',
+        },
+      );
+      for (final step in steps) {
+        ctx.environment.scrollElementTo(
+          step.node,
+          left: step.left,
+          top: step.top,
+          smooth: ctx.scrollsSmoothly(behavior, step.node),
+        );
+      }
       if (box == null) return ctx.scrollDone();
       final scrollY = ctx.environment.scrollY;
       final viewport = ctx.environment.viewportHeight;

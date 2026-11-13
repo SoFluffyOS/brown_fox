@@ -17,6 +17,7 @@ export 'package:fluffy_render/src/layout/placed_mirror.dart';
 export 'package:fluffy_render/src/layout/preserved_space.dart';
 export 'package:fluffy_render/src/layout/replaced.dart';
 export 'package:fluffy_render/src/layout/script_cache.dart';
+export 'package:fluffy_render/src/layout/scroll_into_view.dart';
 export 'package:fluffy_render/src/layout/scroll_reach.dart';
 export 'package:fluffy_render/src/layout/text_decorations.dart';
 export 'package:fluffy_render/src/layout/text_transform.dart';

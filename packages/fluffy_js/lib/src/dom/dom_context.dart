@@ -26,6 +26,10 @@ base class JsDomNode extends JsObject {
 /// A box in document coordinates.
 typedef DomBox = ({double x, double y, double width, double height});
 
+/// A scroll `scrollIntoView` makes: the scroll container [node] goes to
+/// [left] and [top], as `scrollLeft` and `scrollTop` read them.
+typedef DomScrollStep = ({int node, double left, double top});
+
 /// The sizes of the tracks of a grid container along one axis, and the names
 /// of the lines between them: one list of names per line, which may be
 /// shorter than the tracks are many when the lines past the template have
@@ -139,6 +143,19 @@ abstract interface class DomEnvironment {
 
   /// The border box of [node] in document coordinates, if laid out.
   ({double x, double y, double width, double height})? boundingBox(int node);
+
+  /// The scrolls `scrollIntoView` makes in the scroll containers around
+  /// [node] to bring its box into their views, the innermost first, each
+  /// aligned as [block] and [inline] (`start`, `center`, `end` or
+  /// `nearest`) say along that container's own block and inline axes, and
+  /// where the box stands in the document once they are made, as
+  /// [boundingBox] answers; nothing is scrolled yet. The page's own scroll
+  /// is not among them.
+  ({List<DomScrollStep> steps, DomBox? box}) scrollIntoViewSteps(
+    int node, {
+    required String block,
+    required String inline,
+  });
 
   /// An estimate of [node]'s box when the host can tell, without laying the
   /// page out, that the box starts below the document y [y]; `null` when
@@ -383,6 +400,14 @@ final class HeadlessEnvironment implements DomEnvironment {
   @override
   ({double x, double y, double width, double height})? boundingBox(int node) =>
       boxes[node];
+
+  /// No box scrolls without layout: the element's box is as it stands.
+  @override
+  ({List<DomScrollStep> steps, DomBox? box}) scrollIntoViewSteps(
+    int node, {
+    required String block,
+    required String inline,
+  }) => (steps: const [], box: boundingBox(node));
 
   @override
   ({double x, double y, double width, double height})? boxBelow(
