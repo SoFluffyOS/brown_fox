@@ -2807,6 +2807,56 @@ final class BlockLayouter {
   /// How many float edges a box looks past for room.
   static const int _floatSteps = 64;
 
+  /// The room a box with a formatting context of its own, [box] its
+  /// metrics, gets beside the [floats] that reach the band at [top], as
+  /// Chrome gives it: the width it is laid out against, the border-box width
+  /// it is given when it fills the room, and how far it moves right of where
+  /// its margin puts it.
+  (double, double?, double) _roomBeside(
+    FloatContext floats,
+    ComputedStyle style,
+    BoxMetrics box,
+    double top,
+    double minX,
+    double maxX, {
+    required bool ltr,
+  }) {
+    final contentWidth = maxX - minX;
+    final (left, right) = floats.span(top, 1, minX, maxX);
+    if (right - left >= contentWidth) return (contentWidth, null, 0);
+    final display = style.display;
+    final noAutoMargin = !box.autoMarginLeft && !box.autoMarginRight;
+    // A box that fills its line keeps its margins, which may reach over the
+    // floats, and percentages of the block's width: only its border box
+    // keeps clear of them.
+    final fills =
+        (display == Kw.block ||
+            display == Kw.flex ||
+            display == Kw.grid ||
+            display == Kw.flowRoot ||
+            display == Kw.listItem) &&
+        style.isAuto(Prop.width) &&
+        noAutoMargin &&
+        style.isAuto(Prop.minWidth) &&
+        style.isNone(Prop.maxWidth);
+    final startRoom = math.max(box.marginLeft, left - minX);
+    if (fills) {
+      final endRoom = math.max(box.marginRight, maxX - right);
+      return (
+        contentWidth,
+        math.max(0.0, contentWidth - startRoom - endRoom),
+        startRoom - box.marginLeft,
+      );
+    }
+    // A width of its own, and its percentages, resolve against the
+    // containing block; its border box stands by the floats unless its
+    // margin reaches past them.
+    if (ltr && noAutoMargin && style.kindOf(Prop.width) == ValueKind.length) {
+      return (contentWidth, null, startRoom - box.marginLeft);
+    }
+    return (math.max(0.0, right - left), null, left - minX);
+  }
+
   /// [spanWidth], for a multi-column container, is the width a child that
   /// spans its columns is laid out at.
   _FlowResult _flow(
@@ -3443,6 +3493,9 @@ final class BlockLayouter {
       double? fillWidth;
       var shiftX = 0.0;
       var clearTo = double.negativeInfinity;
+      // Where a box with a formatting context of its own meets floats.
+      var besideAt = double.nan;
+      BoxMetrics? besideBox;
       if (floats != null) {
         final childBox = BoxMetrics(style, contentWidth, engine.units);
         final estimate = bandTop(
@@ -3469,54 +3522,74 @@ final class BlockLayouter {
                 display != Kw.listItem &&
                 display != Kw.inline);
         if (formsContext && !floats.isEmpty) {
-          final (left, right) = floats.span(top, 1, minX, maxX);
-          if (right - left < contentWidth) {
-            // A box that fills its line keeps its margins, which may reach
-            // over the floats, and percentages of the block's width: only
-            // its border box keeps clear of them, as Chrome places it.
-            final fills =
-                (display == Kw.block ||
-                    display == Kw.flex ||
-                    display == Kw.grid ||
-                    display == Kw.flowRoot ||
-                    display == Kw.listItem) &&
-                style.isAuto(Prop.width) &&
-                !childBox.autoMarginLeft &&
-                !childBox.autoMarginRight &&
-                style.isAuto(Prop.minWidth) &&
-                style.isNone(Prop.maxWidth);
-            if (fills) {
-              final startRoom = math.max(childBox.marginLeft, left - minX);
-              final endRoom = math.max(childBox.marginRight, maxX - right);
-              fillWidth = math.max(0.0, contentWidth - startRoom - endRoom);
-              shiftX = startRoom - childBox.marginLeft;
-            } else {
-              childContaining = math.max(0.0, right - left);
-              shiftX = left - minX;
-            }
-          }
+          besideAt = top;
+          besideBox = childBox;
+          (childContaining, fillWidth, shiftX) = _roomBeside(
+            floats,
+            style,
+            childBox,
+            top,
+            minX,
+            maxX,
+            ltr: blockStyle.keywordOf(Prop.direction) != Kw.rtl,
+          );
         }
         engine.floatX = minX + shiftX + childBox.marginLeft;
         engine.floatY = top;
       }
       deferral.flowY =
           ownTop + metrics.contentTop + cursor + positive + negative;
-      deferral.candidate = deferral.active;
+      deferral.candidate = deferral.active && besideAt.isNaN;
       // Lines inside a box with a formatting context of its own are not
       // counted.
       final clampBefore = engine.clampLeft;
       final countsLines = clampBefore > 0 && _flowsLines(style);
       if (clampBefore > 0 && !countsLines) engine.clampLeft = 0;
+      final clampAtLayout = engine.clampLeft;
+      final childContainingHeight = switch (childMetricsNeedHeight &&
+          !heightWithoutPercents.contains(node)) {
+        true => definiteHeight,
+        false => null,
+      };
       layout(
         child,
         childContaining,
         forcedWidth: fillWidth,
-        containingHeight: switch (childMetricsNeedHeight &&
-            !heightWithoutPercents.contains(node)) {
-          true => definiteHeight,
-          false => null,
-        },
+        containingHeight: childContainingHeight,
       );
+      // A box that does not fit in the room beside the floats goes down to
+      // the first float edge below which it fits, as Chrome places it.
+      if ((floats, besideBox) case (final context?, final box?)) {
+        var at = besideAt;
+        for (var step = 0; step < _floatSteps; step++) {
+          final (_, right) = context.span(at, 1, minX, maxX);
+          final end = shiftX + store.marginLeft[child] + engine.width(child);
+          if (end <= right - minX + 0.01) break;
+          final below = context.nextBottomBelow(at);
+          if (below == null) break;
+          at = below;
+          (childContaining, fillWidth, shiftX) = _roomBeside(
+            context,
+            style,
+            box,
+            at,
+            minX,
+            maxX,
+            ltr: blockStyle.keywordOf(Prop.direction) != Kw.rtl,
+          );
+          engine.floatX = minX + shiftX + box.marginLeft;
+          engine.floatY = at;
+          engine.clampLeft = clampAtLayout;
+          layout(
+            child,
+            childContaining,
+            forcedWidth: fillWidth,
+            containingHeight: childContainingHeight,
+          );
+        }
+        // It stands there as a box with clearance does.
+        if (at > besideAt) clearTo = math.max(clearTo, at);
+      }
       deferral.candidate = false;
       deferral.flowY = ownTop;
       engine.floatX = originX;
