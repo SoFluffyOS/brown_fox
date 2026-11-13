@@ -785,25 +785,32 @@ final class StyleEngine implements StyleInvalidation {
   /// keep it. With [relativeSizes] the elements between are known, and a
   /// font size none of them sets of its own is relative to the block's,
   /// which it follows to the line's: a `<small>` on a line of 20px is
-  /// 16.67px.
+  /// 16.67px. A [line] of a block [around] the one in [block], which the
+  /// line's box sits inside, sets only what it holds unlike [around]: what
+  /// it holds as [around] does it inherits from there, and leaves.
   ComputedStyle onFirstLine(
     ComputedStyle style,
     ComputedStyle block,
     ComputedStyle line, {
     Set<int> own = const {},
     bool relativeSizes = false,
+    ComputedStyle? around,
   }) {
+    bool takes(int prop) {
+      if (own.contains(prop) || !_sameValue(style, block, prop)) return false;
+      return around == null || !_sameValue(line, around, prop);
+    }
+
     var changes = false;
     for (final prop in firstLineProperties) {
-      if (own.contains(prop)) continue;
-      final inherits = _sameValue(style, block, prop);
-      if (inherits && !_sameValue(style, line, prop)) changes = true;
+      if (takes(prop) && !_sameValue(style, line, prop)) changes = true;
     }
     final scalesSize =
         relativeSizes &&
         !own.contains(Prop.fontSize) &&
         block.fontSize > 0 &&
         line.fontSize != block.fontSize &&
+        (around == null || line.fontSize != around.fontSize) &&
         !_sameValue(style, block, Prop.fontSize);
     if (!changes && !scalesSize) return style;
     for (var prop = 0; prop < Prop.count; prop++) {
@@ -812,7 +819,7 @@ final class StyleEngine implements StyleInvalidation {
       _second[prop] = style.pxOf(prop);
     }
     for (final prop in firstLineProperties) {
-      if (own.contains(prop) || !_sameValue(style, block, prop)) continue;
+      if (!takes(prop)) continue;
       _kinds[prop] = line.kindOf(prop);
       _first[prop] = line.numberOf(prop);
       _second[prop] = line.pxOf(prop);

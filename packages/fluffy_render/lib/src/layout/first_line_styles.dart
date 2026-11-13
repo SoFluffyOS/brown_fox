@@ -22,8 +22,7 @@ abstract final class FirstLineStyles {
   ) {
     final layers = _layers(engine, block, items);
     if (layers.isEmpty) return null;
-    // The outermost block's line is around the inner ones'.
-    return _restyler(engine, block, layers.reversed.toList());
+    return _restyler(engine, block, layers);
   }
 
   /// The `::first-line` styles of the first line of the run of [items] in
@@ -67,25 +66,32 @@ abstract final class FirstLineStyles {
     return layers;
   }
 
+  /// The first-line boxes stand inside [block], the innermost block, around
+  /// its text: what the blocks around it set of their own gives way to the
+  /// line's as what [block] does, so each layer is measured against
+  /// [block]'s style, the innermost first, whose properties an outer line
+  /// then leaves as they are.
   static FirstLineRestyle _restyler(
     LayoutEngine engine,
     int block,
-    List<(ComputedStyle, ComputedStyle)> outermostFirst,
+    List<(ComputedStyle, ComputedStyle)> innermostFirst,
   ) {
     final styles = engine.styles;
     final arena = engine.arena;
+    final base = engine.style(block);
     final known = Map<ComputedStyle, ComputedStyle>.identity();
     final byNode = <int, ComputedStyle>{};
     return (style, node) {
       if (node < 0 || node == block || !arena.isElement(node)) {
-        return known[style] ??= _restyled(styles, style, outermostFirst);
+        return known[style] ??= _restyled(styles, style, base, innermostFirst);
       }
       if (byNode[node] case final restyled?) return restyled;
       final own = _ownBetween(engine, node, block);
       return byNode[node] = _restyled(
         styles,
         style,
-        outermostFirst,
+        base,
+        innermostFirst,
         own: own,
         relativeSizes: true,
       );
@@ -127,18 +133,20 @@ abstract final class FirstLineStyles {
   static ComputedStyle _restyled(
     StyleEngine styles,
     ComputedStyle style,
+    ComputedStyle block,
     List<(ComputedStyle, ComputedStyle)> layers, {
     Set<int> own = const {},
     bool relativeSizes = false,
   }) {
     var out = style;
-    for (final (block, line) in layers) {
+    for (final (holder, line) in layers) {
       out = styles.onFirstLine(
         out,
         block,
         line,
         own: own,
         relativeSizes: relativeSizes,
+        around: holder,
       );
     }
     return out;
