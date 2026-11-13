@@ -275,9 +275,12 @@ final class AbsoluteLayouter {
   /// The padding box of the inline box [container] of [style], as Chrome
   /// places a box against one: from the start of its first fragment to the
   /// end of its last, no less than empty; `null` when [container] is no
-  /// inline box laid out in lines.
+  /// inline box laid out in lines. Its fragments are carried back from the
+  /// document by a move alone, so only for an inline in the page's own
+  /// frame, outside every orthogonal flow.
   PlacementFrame? _inlineFrame(int container, ComputedStyle style) {
-    if (style.display != Kw.inline || engine.writing.inUse) return null;
+    if (style.display != Kw.inline) return null;
+    if (!engine.writing.inPageFrame(container)) return null;
     final arena = engine.arena;
     var block = arena.flatParent(container);
     while (block != DocumentArena.noNode && engine.store.runs[block] == null) {

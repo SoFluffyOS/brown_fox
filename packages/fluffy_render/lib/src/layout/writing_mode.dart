@@ -336,6 +336,15 @@ final class WritingModes {
     return root != DocumentArena.noNode && _vertical(modeOf(root));
   }
 
+  /// Whether [node] is laid out in the page's own frame: no root of an
+  /// orthogonal flow at or above it, so its laid-out place differs from
+  /// where the page shows it by a move alone.
+  bool inPageFrame(int node) {
+    if (!inUse) return true;
+    if (isRoot(node)) return false;
+    return _frameAbove(node).root == DocumentArena.noNode;
+  }
+
   /// Whether [node] stands on a line of its parent: an inline box or an
   /// inline block, other than an item of a flex or grid container.
   bool isOnLine(int node) {
