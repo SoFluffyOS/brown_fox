@@ -37,13 +37,13 @@ typedef _FlowResult = ({
 /// block children with margin collapsing, and hands inline stretches to the
 /// inline layouter. Flex and table containers delegate their contents.
 final class BlockLayouter {
-  BlockLayouter(this.engine);
+  BlockLayouter(this.engine) : _scroll = ScrollOverflow(engine);
 
   final LayoutEngine engine;
 
   /// The scrollable overflow of the box whose extents [_recordOverflow] is
   /// recording, which lays nothing out while it runs.
-  late final ScrollOverflow _scroll = ScrollOverflow(engine);
+  final ScrollOverflow _scroll;
 
   /// How far a float's bottom edge may sit below a block's top and still be
   /// counted as touching it, for margins that settle after the estimate.
@@ -1672,8 +1672,14 @@ final class BlockLayouter {
     var flowRight = right;
     var flowBottom = bottom;
     // What scrolls: the out-of-flow boxes placed against a block outside
-    // this one are left out (see [ScrollOverflow]).
-    final scroll = _scroll..begin(node, style, right, bottom);
+    // this one are left out (see [ScrollOverflow]). With none on the page
+    // and none held here, it is what the box shows.
+    final floating = store.outOfFlow[node];
+    final gathers = store.escapingReach.isNotEmpty || floating != null;
+    final scroll = switch (gathers) {
+      true => _scroll..begin(node, style, right, bottom),
+      false => null,
+    };
     // A box that scrolls on its own scrolls over its in-flow content's
     // margin boxes and lines and its padding past them, as Chrome counts
     // its scrollable overflow; the root and the body scroll the view.
@@ -1701,7 +1707,7 @@ final class BlockLayouter {
             final reachBottom = _extentBottom(item, itemStyle);
             right = math.max(right, reachRight);
             bottom = math.max(bottom, reachBottom);
-            scroll.addInFlow(
+            scroll?.addInFlow(
               item,
               itemStyle,
               reachRight: reachRight,
@@ -1729,7 +1735,7 @@ final class BlockLayouter {
             }
           } else {
             // What leaves an empty box still reaches its containing block.
-            scroll.addInFlow(
+            scroll?.addInFlow(
               item,
               itemStyle,
               reachRight: 0,
@@ -1751,7 +1757,7 @@ final class BlockLayouter {
         lowestTop = math.max(lowestTop, run.y);
         right = math.max(right, run.x + run.layoutWidth);
         bottom = math.max(bottom, run.y + run.height);
-        scroll.add(run.x + run.layoutWidth, run.y + run.height);
+        scroll?.add(run.x + run.layoutWidth, run.y + run.height);
         flowRight = math.max(flowRight, run.x + run.layoutWidth);
         flowBottom = math.max(flowBottom, run.y + run.height);
         if (padsEnd) {
@@ -1768,7 +1774,7 @@ final class BlockLayouter {
           final reachBottom = _extentBottom(atomic, atomicStyle);
           right = math.max(right, reachRight);
           bottom = math.max(bottom, reachBottom);
-          scroll.addInFlow(
+          scroll?.addInFlow(
             atomic,
             atomicStyle,
             reachRight: reachRight,
@@ -1794,7 +1800,6 @@ final class BlockLayouter {
         }
       }
     }
-    final floating = store.outOfFlow[node];
     if (floating != null) {
       for (final child in floating) {
         final childStyle = engine.style(child);
@@ -1806,7 +1811,7 @@ final class BlockLayouter {
         final reachBottom = _extentBottom(child, childStyle);
         right = math.max(right, reachRight);
         bottom = math.max(bottom, reachBottom);
-        scroll.addOutOfFlow(
+        scroll?.addOutOfFlow(
           child,
           childStyle,
           reachRight: reachRight,
@@ -1817,7 +1822,7 @@ final class BlockLayouter {
     if (padsEnd) {
       right = math.max(right, inflowRight + edges.paddingRight);
       bottom = math.max(bottom, inflowBottom + edges.paddingBottom);
-      scroll.add(
+      scroll?.add(
         inflowRight + edges.paddingRight,
         inflowBottom + edges.paddingBottom,
       );
@@ -1829,7 +1834,13 @@ final class BlockLayouter {
       false => 0,
     };
     store.escapes[node] = escapes | unordered;
-    scroll.finish();
+    switch (scroll) {
+      case final gathered?:
+        gathered.finish();
+      case null:
+        store.contentRight[node] = right;
+        store.contentBottom[node] = bottom;
+    }
     store.flowRight[node] = flowRight;
     store.flowBottom[node] = flowBottom;
     // A clipping box shows nothing past its own edge to the parent's culling.
