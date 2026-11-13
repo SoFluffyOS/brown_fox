@@ -612,6 +612,7 @@ final class AbsoluteLayouter {
         right: right,
         top: top,
         bottom: bottom,
+        container: container,
       );
     }
     double? forcedWidth;
@@ -813,10 +814,50 @@ final class AbsoluteLayouter {
         frame.y + blockHeight - value - metrics.marginBottom - boxHeight,
       _ => staticY + marginTop,
     };
-    engine.setPosition(node, absoluteX - parentX, absoluteY - parentY);
+    // A fixed box is placed against its containing block alone: the
+    // relative offsets of the positioned boxes it skips, which every reader
+    // adds up the chain, are taken back along an axis it has an inset on.
+    // At its static position it stands where they moved its flow.
+    final (skippedX, skippedY) = switch (style.position == Kw.fixed) {
+      true => _skippedOffsets(parent, container),
+      false => (0.0, 0.0),
+    };
+    final placedX = switch (alignX != null ||
+        inArea ||
+        left != null ||
+        right != null) {
+      true => absoluteX - skippedX,
+      false => absoluteX,
+    };
+    final placedY = switch (alignY != null ||
+        inArea ||
+        top != null ||
+        bottom != null) {
+      true => absoluteY - skippedY,
+      false => absoluteY,
+    };
+    engine.setPosition(node, placedX - parentX, placedY - parentY);
     store.offsetX[node] = 0;
     store.offsetY[node] = 0;
     return (absoluteX, absoluteY);
+  }
+
+  /// The relative offsets of [from] and the boxes above it, up to but not
+  /// including [container].
+  (double, double) _skippedOffsets(int from, int container) {
+    final arena = engine.arena;
+    final store = engine.store;
+    var x = 0.0;
+    var y = 0.0;
+    var cursor = from;
+    while (cursor != DocumentArena.noNode &&
+        cursor != container &&
+        arena.isElement(cursor)) {
+      x += store.offsetX[cursor];
+      y += store.offsetY[cursor];
+      cursor = arena.flatParent(cursor);
+    }
+    return (x, y);
   }
 
   /// How far right of [frameX] the static position of [node] stands where
@@ -901,6 +942,7 @@ final class AbsoluteLayouter {
     required double? right,
     required double? top,
     required double? bottom,
+    int container = DocumentArena.noNode,
   }) {
     final roomWidth = switch ((left, right)) {
       (final from?, final to?) => math.max(0.0, frame.width - from - to),
@@ -944,7 +986,16 @@ final class AbsoluteLayouter {
     final parent = engine.arena.flatParent(node);
     final (parentX, parentY) = _origin(parent);
     final store = engine.store;
-    engine.setPosition(node, placedX - parentX, placedY - parentY);
+    // Set on both axes, as in [_position].
+    final (skippedX, skippedY) = switch (style.position == Kw.fixed) {
+      true => _skippedOffsets(parent, container),
+      false => (0.0, 0.0),
+    };
+    engine.setPosition(
+      node,
+      placedX - skippedX - parentX,
+      placedY - skippedY - parentY,
+    );
     store.offsetX[node] = 0;
     store.offsetY[node] = 0;
     return (placedX, placedY);
