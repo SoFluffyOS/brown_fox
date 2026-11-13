@@ -35,7 +35,9 @@ abstract final class WideLines {
   /// the text engine put it to where [side] puts it in the line box of
   /// [script] (see [LinePlan.perLine]). The lines of a block reading from
   /// the right start as far left of the box as the paragraph is wider
-  /// (see `BlockLayouter`), which the move takes back.
+  /// (see `BlockLayouter`), which the move takes back. The run is moved back
+  /// by its glyph shift (see [ParagraphScript.glyphShift]), so each line
+  /// stands that much further along here.
   static void shift(
     ParagraphScript script,
     ui.Paragraph paragraph,
@@ -44,10 +46,12 @@ abstract final class WideLines {
   ) {
     final box = script.lineWidth;
     final fromRight = script.blockStyle.keywordOf(Prop.direction) == Kw.rtl;
-    final origin = switch (fromRight && paragraph.width > box) {
-      true => paragraph.width - box,
-      false => 0.0,
-    };
+    final origin =
+        script.glyphShift +
+        switch (fromRight && paragraph.width > box) {
+          true => paragraph.width - box,
+          false => 0.0,
+        };
     final count = paragraph.numberOfLines;
     for (var line = 0; line < count && line * 2 < perLine.length; line++) {
       final metrics = paragraph.getLineMetricsAt(line);

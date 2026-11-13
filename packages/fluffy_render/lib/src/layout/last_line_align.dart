@@ -41,6 +41,9 @@ abstract final class LastLineAlign {
       if (paragraph.getLineNumberAt(at) case final line?) lines.add(line);
     }
     final width = paragraph.width;
+    // The run is moved back by its glyph shift, so the lines stand that much
+    // further along here (see [ParagraphScript.glyphShift]).
+    final shift = script.glyphShift;
     for (final line in lines) {
       if (line < 0 || line >= count || line * 2 >= perLine.length) continue;
       final metrics = paragraph.getLineMetricsAt(line);
@@ -52,7 +55,7 @@ abstract final class LastLineAlign {
         Kw.center => room / 2,
         _ => 0.0,
       };
-      perLine[line * 2] += left - metrics.left;
+      perLine[line * 2] += shift + left - metrics.left;
     }
   }
 

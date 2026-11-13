@@ -417,12 +417,19 @@ final class ParagraphScript {
   /// of it after each, so every glyph of the line stands that much further
   /// along. Taken from the first glyph of the paragraph, which is the one the
   /// first line starts with; lines that are not aligned to the left do not
-  /// move.
+  /// move. Justified lines reading from the left start at the left too, and
+  /// the text engine puts the half before them alike.
   double get glyphShift {
     final spacing = _firstSpacing();
     if (spacing == 0) return 0;
-    final aligned = TextStyleBuilder.textAlign(blockStyle.textAlign);
-    return switch (aligned == ui.TextAlign.left) {
+    final startsLeft = switch (TextStyleBuilder.textAlign(
+      blockStyle.textAlign,
+    )) {
+      ui.TextAlign.left => true,
+      ui.TextAlign.justify => blockStyle.keywordOf(Prop.direction) != Kw.rtl,
+      _ => false,
+    };
+    return switch (startsLeft) {
       true => spacing / 2,
       false => 0,
     };
