@@ -207,34 +207,111 @@ abstract final class ListMarker {
         return '▪';
     }
     final index = _ordinal(engine, node);
+    // Letters start at 1 and Roman numerals stop at 3999; past them the
+    // number is written in digits.
+    final alphabetic = index >= 1;
+    final roman = index >= 1 && index <= 3999;
     return switch (type) {
-      Kw.lowerAlpha => '${_alpha(index, false)}.',
-      Kw.upperAlpha => '${_alpha(index, true)}.',
-      Kw.lowerRoman => '${_roman(index).toLowerCase()}.',
-      Kw.upperRoman => '${_roman(index)}.',
+      Kw.lowerAlpha when alphabetic => '${_alpha(index, false)}.',
+      Kw.upperAlpha when alphabetic => '${_alpha(index, true)}.',
+      Kw.lowerRoman when roman => '${_roman(index).toLowerCase()}.',
+      Kw.upperRoman when roman => '${_roman(index)}.',
       _ => '$index.',
     };
   }
 
+  /// The number of the list item [node], as Chrome numbers it: its own
+  /// `value` attribute, or one step on from the item before, the first item
+  /// taking the list's `start`. A `reversed` list counts down from its
+  /// `start`, or from how many items it holds.
   static int _ordinal(LayoutEngine engine, int node) {
     final arena = engine.arena;
-    final parent = arena.flatParent(node);
-    var start = 1;
-    if (parent != DocumentArena.noNode) {
-      final startText = arena.attribute(parent, arena.atoms.intern('start'));
-      start = int.tryParse(startText ?? '') ?? 1;
+    final valueAtom = arena.atoms.intern('value');
+    if (_integer(arena.attribute(node, valueAtom)) case final own?) {
+      return own;
     }
+    final parent = arena.flatParent(node);
+    final reversed =
+        parent != DocumentArena.noNode &&
+        arena.attribute(parent, arena.atoms.intern('reversed')) != null;
+    final step = switch (reversed) {
+      true => -1,
+      false => 1,
+    };
     var count = 0;
     var cursor = arena.prevSiblingIdx[node];
     while (cursor != DocumentArena.noNode) {
       if (arena.isElement(cursor) &&
           engine.style(cursor).display == Kw.listItem) {
         count++;
+        if (_integer(arena.attribute(cursor, valueAtom)) case final value?) {
+          return value + count * step;
+        }
       }
       cursor = arena.prevSiblingIdx[cursor];
     }
-    return start + count;
+    return _first(engine, parent, reversed: reversed) + count * step;
   }
+
+  /// The number of the first item of the list [parent]: its `start`, or
+  /// for a `reversed` list without one how many items it holds, else 1.
+  static int _first(LayoutEngine engine, int parent, {required bool reversed}) {
+    if (parent == DocumentArena.noNode) return 1;
+    final arena = engine.arena;
+    final start = arena.attribute(parent, arena.atoms.intern('start'));
+    if (_integer(start) case final value?) return value;
+    if (!reversed) return 1;
+    var items = 0;
+    var child = arena.flatFirstChild(parent);
+    while (child != DocumentArena.noNode) {
+      if (arena.isElement(child) &&
+          engine.style(child).display == Kw.listItem) {
+        items++;
+      }
+      child = arena.flatNextSibling(child);
+    }
+    return items;
+  }
+
+  /// [text] read by the HTML rules for integers: spaces, a sign and the
+  /// digits up to the first that is not one; `null` without a digit.
+  static int? _integer(String? text) {
+    if (text == null) return null;
+    var index = 0;
+    while (index < text.length && _isHtmlSpace(text.codeUnitAt(index))) {
+      index++;
+    }
+    var negative = false;
+    if (index < text.length) {
+      switch (text[index]) {
+        case '-':
+          negative = true;
+          index++;
+        case '+':
+          index++;
+      }
+    }
+    final from = index;
+    while (index < text.length &&
+        text.codeUnitAt(index) >= 0x30 &&
+        text.codeUnitAt(index) <= 0x39) {
+      index++;
+    }
+    if (index == from) return null;
+    final value = int.tryParse(text.substring(from, index));
+    if (value == null) return null;
+    return switch (negative) {
+      true => -value,
+      false => value,
+    };
+  }
+
+  static bool _isHtmlSpace(int unit) =>
+      unit == 0x20 ||
+      unit == 0x09 ||
+      unit == 0x0A ||
+      unit == 0x0C ||
+      unit == 0x0D;
 
   static String _alpha(int index, bool upper) {
     var value = index;
