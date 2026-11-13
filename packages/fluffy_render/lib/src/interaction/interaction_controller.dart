@@ -454,15 +454,16 @@ final class InteractionController {
     return moved;
   }
 
-  /// How far the box [node] is scrolled, how far it can go, and how big its
-  /// view is, for keys that scroll by a page or to an end.
-  ({ui.Offset scroll, ui.Offset range, double height}) scrollerMetrics(
+  /// How far the box [node] is scrolled, the offsets it can take (see
+  /// [LayoutEngine.scrollRange]), and how big its view is, for keys that
+  /// scroll by a page or to an end.
+  ({ui.Offset scroll, ui.Rect range, double height}) scrollerMetrics(
     int node,
   ) {
     final engine = document.layout;
     return (
       scroll: engine.scrollOf(node),
-      range: engine.maxScroll(node),
+      range: engine.scrollRange(node),
       height: engine.height(node),
     );
   }

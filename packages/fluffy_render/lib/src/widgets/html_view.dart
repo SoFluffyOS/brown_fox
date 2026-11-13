@@ -967,17 +967,19 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
     final metrics = switch (isPage) {
       true => (
         scroll: Offset(0, _controller.scrollY),
-        range: Offset(0, _controller.maxScroll),
+        range: Rect.fromLTRB(0, 0, 0, _controller.maxScroll),
         height: _controller.viewportHeight,
       ),
       false => _interaction.scrollerMetrics(scroller),
     };
+    // Home and End go to the top and bottom of the range, which runs up
+    // from 0 in a box whose lines run up.
     final delta = switch (reach) {
       _Reach.step => Offset(dx * arrowStep, dy * arrowStep),
       _Reach.page => Offset(0, dy * metrics.height * pageShare),
       _Reach.end => Offset(0, switch (dy > 0) {
-        true => metrics.range.dy - metrics.scroll.dy,
-        false => -metrics.scroll.dy,
+        true => metrics.range.bottom - metrics.scroll.dy,
+        false => metrics.range.top - metrics.scroll.dy,
       }),
     };
     _smooth.scrollBy(

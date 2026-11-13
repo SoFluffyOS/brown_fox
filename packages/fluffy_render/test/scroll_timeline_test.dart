@@ -86,6 +86,40 @@ void main() {
     expect(_opacity(document, 'a2'), 1);
   });
 
+  test('rtl and vertical scrollers run their timelines from their start', () {
+    // Chrome's progress is how far the scroller is from where it starts,
+    // over its whole range, along block and inline axes as it writes them
+    // (probe t991).
+    String box(String id, String mode, String timeline) =>
+        '<div class="sc" id="$id" style="$mode"><div class="in"></div>'
+        '<div class="a" id="${id}a" style="animation-timeline: $timeline">'
+        '</div></div>';
+    final document = _document(
+      '<style>@keyframes f { from { opacity: 0.2 } to { opacity: 0.8 } }'
+      '.sc { overflow: auto; width: 100px; height: 60px; position: relative }'
+      '.in { width: 200px; height: 100px }'
+      '.a { position: absolute; left: 0; top: 0; width: 5px; height: 5px;'
+      ' animation: f linear both }</style>'
+      '${box('r', 'direction: rtl', 'scroll(nearest x)')}'
+      '${box('b', 'writing-mode: vertical-rl', 'scroll(nearest block)')}'
+      '${box('i', 'writing-mode: vertical-rl', 'scroll(nearest inline)')}'
+      '${box('u', 'writing-mode: vertical-rl; direction: rtl', 'scroll(nearest y)')}',
+    );
+    void scrollTo(String id, double left, double top) {
+      document.layout.setScroll(document.byId(id), left, top);
+      document.pump(800, 600);
+    }
+
+    scrollTo('r', -75, 0);
+    scrollTo('b', -50, 10);
+    scrollTo('i', -50, 10);
+    scrollTo('u', -25, -10);
+    expect(_opacity(document, 'ra'), closeTo(0.65, 1e-6));
+    expect(_opacity(document, 'ba'), closeTo(0.5, 1e-6));
+    expect(_opacity(document, 'ia'), closeTo(0.35, 1e-6));
+    expect(_opacity(document, 'ua'), closeTo(0.35, 1e-6));
+  });
+
   test('a named view timeline on the page follows the page scroll', () {
     final document = _document(
       '<style>@keyframes f { from { opacity: 0 } to { opacity: 1 } }'

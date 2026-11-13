@@ -50,8 +50,8 @@ final class ScrollTimelines {
   /// effect.
   ResolvedTimeline? resolve(int element, TimelineSpec spec) => switch (spec) {
     DocumentTimelineSpec() || NoTimeline() => null,
-    AnonymousScroll(:final scroller, :final axis) => (
-      source: switch (scroller) {
+    AnonymousScroll(:final scroller, :final axis) => _scrollAlong(
+      switch (scroller) {
         TimelineScroller.root => viewport,
         TimelineScroller.self => switch (_scrolls(element)) {
           true => element,
@@ -59,21 +59,62 @@ final class ScrollTimelines {
         },
         TimelineScroller.nearest => nearestScroller(element),
       },
-      subject: DocumentArena.noNode,
-      vertical: axis.isVertical,
-      inset: TimelineInset.auto,
+      axis,
     ),
-    AnonymousView(:final axis, :final inset) => (
-      source: nearestScroller(element),
-      subject: element,
-      vertical: axis.isVertical,
-      inset: inset,
+    AnonymousView(:final axis, :final inset) => _viewAlong(
+      element,
+      axis,
+      inset,
     ),
     NamedTimeline(:final name) => switch (scripted[name]) {
       final made? => _scripted(made),
       null => _named(element, name),
     },
   };
+
+  /// The scroll timeline of [source] along [axis].
+  ResolvedTimeline _scrollAlong(int source, TimelineAxis axis) => (
+    source: source,
+    subject: DocumentArena.noNode,
+    vertical: _runsDown(axis, source),
+    inset: TimelineInset.auto,
+  );
+
+  /// The view timeline of [subject] along [axis] of its scroller.
+  ResolvedTimeline _viewAlong(
+    int subject,
+    TimelineAxis axis,
+    TimelineInset inset,
+  ) {
+    final source = nearestScroller(subject);
+    return (
+      source: source,
+      subject: subject,
+      vertical: _runsDown(axis, source),
+      inset: inset,
+    );
+  }
+
+  /// Whether [axis] runs down the scroll container [source]: `block` and
+  /// `inline` are its own block and inline axes, which a box writing down
+  /// turns, as the root's are for the page.
+  bool _runsDown(TimelineAxis axis, int source) {
+    final box = switch (source) {
+      viewport => layout.rootElement(),
+      _ => source,
+    };
+    final writesDown =
+        box >= 0 &&
+        box < arena.length &&
+        arena.isElement(box) &&
+        layout.writing.modeOf(box) != Kw.horizontalTb;
+    return switch (axis) {
+      TimelineAxis.x => false,
+      TimelineAxis.y => true,
+      TimelineAxis.block => !writesDown,
+      TimelineAxis.inline => writesDown,
+    };
+  }
 
   /// Timelines script made (`new ScrollTimeline()`), by the name the
   /// animations it drives give them: the element a scroll timeline
@@ -216,15 +257,10 @@ final class ScrollTimelines {
     final scrollAt = scrollNames.indexOf(name);
     if (scrollAt >= 0) {
       final axes = _listOf(style, Prop.scrollTimelineAxis);
-      return (
-        source: switch (_scrolls(node)) {
-          true => node,
-          false => _sourceOfSelf(node),
-        },
-        subject: DocumentArena.noNode,
-        vertical: _axisAt(axes, scrollAt).isVertical,
-        inset: TimelineInset.auto,
-      );
+      return _scrollAlong(switch (_scrolls(node)) {
+        true => node,
+        false => _sourceOfSelf(node),
+      }, _axisAt(axes, scrollAt));
     }
     final viewNames = _listOf(style, Prop.viewTimelineName);
     final viewAt = viewNames.indexOf(name);
@@ -237,12 +273,7 @@ final class ScrollTimelines {
         insets[viewAt % insets.length].split(RegExp(r'\s+')),
       ),
     };
-    return (
-      source: nearestScroller(node),
-      subject: node,
-      vertical: _axisAt(axes, viewAt).isVertical,
-      inset: inset,
-    );
+    return _viewAlong(node, _axisAt(axes, viewAt), inset);
   }
 
   static TimelineAxis _axisAt(List<String> axes, int index) {
@@ -290,17 +321,19 @@ final class ScrollTimelines {
       final metrics = BoxMetrics(style, layout.width(source), layout.units);
       final box = layout.borderBoxInDocument(source);
       final scroll = layout.scrollOf(source);
-      final range = layout.maxScroll(source);
+      // A box reading from the right, or whose lines run up, scrolls the
+      // other way from 0: its timeline is as long as its whole range.
+      final range = layout.scrollRange(source);
       switch (vertical) {
         case true:
           view =
               layout.height(source) - metrics.borderTop - metrics.borderBottom;
-          max = range.dy;
+          max = range.height;
           contentStart = box.top + metrics.borderTop - scroll.dy;
         case false:
           view =
               layout.width(source) - metrics.borderLeft - metrics.borderRight;
-          max = range.dx;
+          max = range.width;
           contentStart = box.left + metrics.borderLeft - scroll.dx;
       }
     }
@@ -331,7 +364,9 @@ final class ScrollTimelines {
     );
   }
 
-  /// How far [timeline]'s source is scrolled along its axis now.
+  /// How far [timeline]'s source is scrolled along its axis now; for a
+  /// scroll timeline, how far from where its scroll starts, which is 0 and
+  /// the one end of its range, as Chrome measures it.
   double offset(ResolvedTimeline timeline) {
     final source = timeline.source;
     if (source == viewport) {
@@ -341,9 +376,13 @@ final class ScrollTimelines {
       };
     }
     final scroll = layout.scrollOf(source);
-    return switch (timeline.vertical) {
+    final along = switch (timeline.vertical) {
       true => scroll.dy,
       false => scroll.dx,
+    };
+    return switch (timeline.subject == DocumentArena.noNode) {
+      true => along.abs(),
+      false => along,
     };
   }
 

@@ -102,6 +102,28 @@ void main() {
     expect(view.scrollY, 87.5);
   });
 
+  testWidgets('Home and End go to the top and bottom of a box scrolling up', (
+    tester,
+  ) async {
+    // Lines of vertical-rl rtl text run up: the box scrolls from 0 at the
+    // bottom to -40 at the top, and Chrome's keys are physical (probe
+    // t994).
+    final (view: _, :page) = await _show(
+      tester,
+      '<div id="box" style="width:100px;height:60px;overflow:auto;'
+      'writing-mode:vertical-rl;direction:rtl">'
+      '<div style="width:200px;height:100px"></div></div>$tall',
+    );
+    await tester.tapAt(const Offset(20, 20));
+    await tester.sendKeyEvent(LogicalKeyboardKey.home);
+    await tester.pumpAndSettle();
+    final box = page.document.byId('box');
+    expect(page.scrollerMetrics(box).scroll.dy, -40);
+    await tester.sendKeyEvent(LogicalKeyboardKey.end);
+    await tester.pumpAndSettle();
+    expect(page.scrollerMetrics(box).scroll.dy, 0);
+  });
+
   testWidgets('with reduced motion keys jump', (tester) async {
     final (:view, page: _) = await _show(tester, tall, reduceMotion: true);
     await tester.tapAt(const Offset(150, 50));
