@@ -2991,7 +2991,18 @@ final class _SessionEnvironment implements DomEnvironment {
     if (!_document.arena.isElement(node)) return null;
     session._flushSheetChanges();
     if (node == engine.rootElement()) return null;
-    if (!UsedStyle(engine).makesBox(node)) return null;
+    // An inline that is no box of its own, or an element shown through its
+    // children, has no scroll size, whatever its lines cover.
+    if (!UsedStyle(engine).makesBox(node)) {
+      return (
+        left: 0,
+        top: 0,
+        width: 0,
+        height: 0,
+        clientWidth: 0,
+        clientHeight: 0,
+      );
+    }
     final style = engine.style(node);
     if (style.isScrollContainer) return null;
     if (engine.measureReplaced(node, style) != null) return null;
