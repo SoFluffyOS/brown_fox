@@ -212,8 +212,12 @@ abstract final class ListMarker {
     final alphabetic = index >= 1;
     final roman = index >= 1 && index <= 3999;
     return switch (type) {
-      Kw.lowerAlpha when alphabetic => '${_alpha(index, false)}.',
-      Kw.upperAlpha when alphabetic => '${_alpha(index, true)}.',
+      Kw.lowerAlpha ||
+      Kw.lowerLatin when alphabetic => '${_alpha(index, false)}.',
+      Kw.upperAlpha ||
+      Kw.upperLatin when alphabetic => '${_alpha(index, true)}.',
+      Kw.lowerGreek => '${lowerGreek(index)}.',
+      Kw.decimalLeadingZero => '${decimalLeadingZero(index)}.',
       Kw.lowerRoman when roman => '${_roman(index).toLowerCase()}.',
       Kw.upperRoman when roman => '${_roman(index)}.',
       _ => '$index.',

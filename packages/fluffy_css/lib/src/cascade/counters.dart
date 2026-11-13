@@ -22,17 +22,16 @@ List<CounterEntry> parseCounterEntries(String raw, int fallback) {
 
 /// Writes [value] in the counter [style] of `counter()`: `decimal`,
 /// `decimal-leading-zero`, `lower-roman`, `upper-roman`, `lower-alpha`,
-/// `upper-alpha` and their `-latin` names; `none` writes nothing.
+/// `upper-alpha` and their `-latin` names, and `lower-greek`; `none` writes
+/// nothing.
 String formatCounter(int value, String style) {
   switch (style.trim().toLowerCase()) {
     case 'none':
       return '';
     case 'decimal-leading-zero':
-      final digits = value.abs().toString().padLeft(2, '0');
-      return switch (value < 0) {
-        true => '-$digits',
-        false => digits,
-      };
+      return decimalLeadingZero(value);
+    case 'lower-greek':
+      return lowerGreek(value);
     case 'lower-roman':
       return _roman(value).toLowerCase();
     case 'upper-roman':
@@ -43,6 +42,29 @@ String formatCounter(int value, String style) {
       return _alphabetic(value, 0x41);
   }
   return '$value';
+}
+
+/// [value] in two digits at least, a leading zero before one digit: the
+/// minus sign of a negative value takes the place of the zero, as Chrome
+/// writes `decimal-leading-zero`.
+String decimalLeadingZero(int value) => switch (value) {
+  >= 0 && < 10 => '0$value',
+  _ => '$value',
+};
+
+/// [value] in lower-case Greek letters, as `lower-greek` counts: α to ω,
+/// then αα; below 1 in digits.
+String lowerGreek(int value) {
+  if (value <= 0) return '$value';
+  const letters = 'αβγδεζηθικλμνξοπρστυφχψω';
+  final out = <int>[];
+  var rest = value;
+  while (rest > 0) {
+    rest--;
+    out.add(letters.codeUnitAt(rest % letters.length));
+    rest ~/= letters.length;
+  }
+  return String.fromCharCodes(out.reversed);
 }
 
 String _roman(int value) {

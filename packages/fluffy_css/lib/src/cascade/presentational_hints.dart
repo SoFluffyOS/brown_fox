@@ -317,6 +317,8 @@ final class PresentationalHints {
         _embedded(arena, node, out);
       case Atoms.hr:
         _length(arena, node, Atoms.width, 'width', out);
+      case Atoms.ol || Atoms.ul || Atoms.li:
+        _listType(arena, node, arena.tagAtom[node], out);
       case Atoms.br:
         switch (arena.attribute(node, _clear)?.trim().toLowerCase()) {
           case 'all' || 'both':
@@ -575,6 +577,33 @@ final class PresentationalHints {
     }
     if (_number(arena, node, _vspace) case final space?) {
       out.write('margin-top:${space}px;margin-bottom:${space}px;');
+    }
+  }
+
+  /// The `type` attribute of a list or list item as Chrome maps it to
+  /// `list-style-type`: `1`, `a`, `A`, `i` and `I`, told apart by case, on
+  /// an `<ol>` or `<li>`; `disc`, `circle` and `square` on a `<ul>` or
+  /// `<li>`.
+  void _listType(DocumentArena arena, int node, int tag, StringBuffer out) {
+    final type = arena.attribute(node, Atoms.typeAttr)?.trim();
+    if (type == null || type.isEmpty) return;
+    final numbered = switch (type) {
+      '1' => 'decimal',
+      'a' => 'lower-alpha',
+      'A' => 'upper-alpha',
+      'i' => 'lower-roman',
+      'I' => 'upper-roman',
+      _ => null,
+    };
+    if (numbered != null && tag != Atoms.ul) {
+      out.write('list-style-type:$numbered;');
+      return;
+    }
+    if (tag == Atoms.ol) return;
+    final shape = type.toLowerCase();
+    switch (shape) {
+      case 'disc' || 'circle' || 'square':
+        out.write('list-style-type:$shape;');
     }
   }
 

@@ -296,6 +296,12 @@ abstract final class Kw {
   /// baseline of the last line.
   static const int lastBaseline = 232;
 
+  /// `list-style-type` counter styles past the first eight.
+  static const int decimalLeadingZero = 233;
+  static const int lowerLatin = 234;
+  static const int upperLatin = 235;
+  static const int lowerGreek = 236;
+
   /// Keyword id by CSS spelling.
   static const Map<String, int> byName = {
     'flat': flat,
@@ -420,6 +426,10 @@ abstract final class Kw {
     'upper-alpha': upperAlpha,
     'lower-roman': lowerRoman,
     'upper-roman': upperRoman,
+    'decimal-leading-zero': decimalLeadingZero,
+    'lower-latin': lowerLatin,
+    'upper-latin': upperLatin,
+    'lower-greek': lowerGreek,
     'top': top,
     'middle': middle,
     'bottom': bottom,
