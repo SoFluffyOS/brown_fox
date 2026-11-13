@@ -755,6 +755,19 @@ final class BlockLayouter {
         _viewRoom(margins) - extraHeight,
       );
     }
+    // A control showing a line of text centres it in the content box its
+    // set height, min / max height or box sizing gives, taller or shorter
+    // than the line, and stands on that text's baseline, as Chrome places a
+    // 40px search field.
+    if (replaced != null &&
+        finalContentHeight != contentHeight &&
+        engine.replaced.showsCentredText(arena, node)) {
+      final (lineHeight, lineBaseline) = engine.controlTextMetrics(
+        node,
+        style,
+      );
+      baseline = (finalContentHeight - lineHeight) / 2 + lineBaseline;
+    }
     // A checkbox or radio button stands on the bottom of its border box,
     // however tall a set height makes it.
     if (replaced != null &&
