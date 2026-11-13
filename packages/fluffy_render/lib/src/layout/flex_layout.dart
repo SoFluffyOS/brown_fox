@@ -844,6 +844,9 @@ final class FlexLayouter {
     if (style.kindOf(Prop.height) != ValueKind.length) return null;
     final percent = style.percentOf(Prop.height) != 0;
     if (percent && percentHeight == null) return null;
+    // A width attribute is a width of its own, as a presentational hint,
+    // which a height does not reach through the ratio.
+    if (engine.block.hintsSize(node, Atoms.width, style)) return null;
     final ratio = _ratioOf(node, style);
     if (ratio == null) return null;
     final borderBox = style.boxSizing == Kw.borderBox;

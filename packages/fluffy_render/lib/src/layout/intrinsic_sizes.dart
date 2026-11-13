@@ -499,7 +499,15 @@ final class IntrinsicSizer {
       minimum = fallback.$1 + extra;
       maximum = fallback.$2 + extra;
     } else if (!hasDefiniteWidth && replaced != null) {
-      minimum = _naturalWidth(style, replaced, borderBox) + extra;
+      // A width attribute is a width of its own, as a presentational hint,
+      // which a height, min-height or max-height does not reach through the
+      // ratio, as in Chrome.
+      final widthGiven = engine.block.hintsSize(node, Atoms.width, style);
+      final natural = switch (widthGiven) {
+        true => replaced.width,
+        false => _naturalWidth(style, replaced, borderBox),
+      };
+      minimum = natural + extra;
       maximum = minimum;
       // Its width follows the container, so it can shrink to nothing; an
       // svg that fills its container asks for nothing either, as in Chrome.
@@ -510,7 +518,11 @@ final class IntrinsicSizer {
       }
       // A height of its own gives the width through the picture's shape,
       // as for a logo sized by `height` alone in a flex row.
-      if (_widthFromOwnHeight(style, replaced, borderBox) case final width?) {
+      final fromHeight = switch (widthGiven) {
+        true => null,
+        false => _widthFromOwnHeight(style, replaced, borderBox),
+      };
+      if (fromHeight case final width?) {
         maximum = width + extra;
         if (!_isCompressible(node, style)) minimum = maximum;
       }
