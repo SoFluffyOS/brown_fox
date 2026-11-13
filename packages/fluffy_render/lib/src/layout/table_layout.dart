@@ -1068,10 +1068,12 @@ final class TableLayouter {
       cell.maximum = engine.intrinsic.maxContent(cell.node);
       return false;
     }
+    // A width of 0 is fixed too: the column takes the cell's min-content
+    // width, as in Chrome.
     final fixed =
         style.kindOf(Prop.width) == ValueKind.length &&
         style.percentOf(Prop.width) == 0 &&
-        style.pxOf(Prop.width) > 0;
+        style.pxOf(Prop.width) >= 0;
     if (!fixed) {
       cell.minimum = engine.intrinsic.minContent(cell.node);
       cell.maximum = engine.intrinsic.maxContent(cell.node);
