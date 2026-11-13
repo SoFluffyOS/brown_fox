@@ -6,6 +6,7 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/culled_inline.dart';
 import 'package:fluffy_render/src/layout/first_line_styles.dart';
+import 'package:fluffy_render/src/layout/inline_builder.dart';
 import 'package:fluffy_render/src/layout/laid_paragraph.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
@@ -1771,9 +1772,26 @@ final class ClientRects {
       block = _arena.flatParent(block);
     }
     if (block == DocumentArena.noNode || !_arena.isElement(block)) return false;
-    return engine.style(block).whiteSpace != Kw.nowrap &&
-        engine.style(block).whiteSpace != Kw.pre;
+    final keepsLines = switch (engine.style(block).whiteSpace) {
+      Kw.nowrap || Kw.pre => true,
+      _ => false,
+    };
+    if (!keepsLines) return true;
+    // A block that keeps its lines wraps after all, and keeps its own text
+    // whole, when a box in it sets its text back to wrapping.
+    return _wrapsInside[block] ??= InlineBuilder.holdsWrappingText(engine, [
+      for (
+        var child = _arena.flatFirstChild(block);
+        child != DocumentArena.noNode;
+        child = _arena.flatNextSibling(child)
+      )
+        child,
+    ]);
   }
+
+  /// Whether each block asked of keeps its lines but holds text that wraps
+  /// (see [InlineBuilder.holdsWrappingText]), by node.
+  final Map<int, bool> _wrapsInside = {};
 
   /// How many of the new lines of [node] before data offset [offset] follow
   /// another: the paragraph writes a zero-width space before each, to give

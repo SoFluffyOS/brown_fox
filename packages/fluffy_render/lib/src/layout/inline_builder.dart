@@ -76,6 +76,8 @@ final class InlineBuilder {
       }
     }
     _blockStyle = blockStyle;
+    blockNoWrap =
+        _keepsLines(blockStyle.whiteSpace) && !holdsWrappingText(engine, items);
     final clips =
         clampLines > 0 ||
         (blockStyle.keywordOf(Prop.textOverflow) == Kw.ellipsis &&
@@ -279,6 +281,21 @@ final class InlineBuilder {
   /// The text node whose collapsed space is pending: the first of a run of
   /// white space, wherever it is written, owns the space and its font.
   var _pendingOwner = DocumentArena.noNode;
+
+  /// Whether the last text written wraps and no box has opened since: a
+  /// space that follows it, after the ends of boxes alone, is a place to
+  /// wrap in Chrome even in text that does not wrap.
+  var _wrapsBefore = false;
+
+  /// [_wrapsBefore] as it stood when the pending space started.
+  var _pendingWraps = false;
+
+  /// The space a collapsed space waiting to be written is written as:
+  /// [spaceChar], or a breaking space after text that wraps.
+  String _pendingChar(String spaceChar) => switch (_pendingWraps) {
+    true => ' ',
+    false => spaceChar,
+  };
 
   /// The text node being added, owner of the spaces it starts.
   var _textNode = DocumentArena.noNode;
@@ -696,7 +713,10 @@ final class InlineBuilder {
   /// Side of the icon a browser draws before the `alt` of a broken image.
   static const double brokenIconSize = BrokenAlt.iconSize;
 
-  bool _isAtomic(int node, ComputedStyle style) {
+  bool _isAtomic(int node, ComputedStyle style) =>
+      _atomicIn(engine, node, style);
+
+  static bool _atomicIn(LayoutEngine engine, int node, ComputedStyle style) {
     final display = style.display;
     if (display == Kw.inlineBlock ||
         display == Kw.inlineFlex ||
@@ -852,6 +872,7 @@ final class InlineBuilder {
         _pendingBreaks > 0 && (!holdsNothing || _followedByContent(node));
     if (opensLine) _flushPending();
     script.pushStyle(style, node: node);
+    _wrapsBefore = false;
     _placeRelative(node, style);
     // The outermost box whose text does not wrap: the boxes inside it are
     // no place to break.
@@ -1511,6 +1532,7 @@ final class InlineBuilder {
       return;
     }
     _flushPending();
+    _wrapsBefore = false;
     _keepAroundAtomic(style);
     if (glued) _glueBefore(node);
     if (!glued && !inlineBox) _markBeforeBox();
@@ -1934,14 +1956,48 @@ final class InlineBuilder {
   /// Whether spaces must be non-breaking: a no-wrap span inside a block that
   /// wraps. A block that is itself no-wrap is laid out wide enough instead.
   bool _needsNbsp(int whiteSpace) {
-    final spanNoWrap = whiteSpace == Kw.pre || whiteSpace == Kw.nowrap;
-    if (!spanNoWrap) return false;
+    if (!_keepsLines(whiteSpace)) return false;
     return !blockNoWrap;
   }
 
-  /// Whether the block itself never wraps.
-  bool get blockNoWrap =>
-      _blockStyle.whiteSpace == Kw.pre || _blockStyle.whiteSpace == Kw.nowrap;
+  /// Whether the block's lines never wrap: its own text does not, and no
+  /// inline box in it sets its text back to a white-space that wraps. A
+  /// block that holds one wraps there, and its own text is kept whole as a
+  /// no-wrap span's is.
+  late final bool blockNoWrap;
+
+  static bool _keepsLines(int whiteSpace) =>
+      whiteSpace == Kw.pre || whiteSpace == Kw.nowrap;
+
+  /// Whether an inline box among [nodes], or in one, has a white-space that
+  /// wraps and holds text. Atomic boxes lay out their own lines, and floats
+  /// and out-of-flow boxes stand on none.
+  static bool holdsWrappingText(LayoutEngine engine, List<int> nodes) {
+    final arena = engine.arena;
+    bool holds(int node, bool wraps) {
+      if (arena.tagAtom[node] == Atoms.text) {
+        return wraps && arena.textOf(node).isNotEmpty;
+      }
+      if (!arena.isElement(node)) return false;
+      final style = engine.style(node);
+      if (style.isDisplayNone || style.isOutOfFlow || style.isFloat) {
+        return false;
+      }
+      if (_atomicIn(engine, node, style)) return false;
+      final inside = !_keepsLines(style.whiteSpace);
+      var child = arena.flatFirstChild(node);
+      while (child != DocumentArena.noNode) {
+        if (holds(child, inside)) return true;
+        child = arena.flatNextSibling(child);
+      }
+      return false;
+    }
+
+    for (final node in nodes) {
+      if (holds(node, false)) return true;
+    }
+    return false;
+  }
 
   /// Where the pending line breaks were last written, and how many code
   /// units they took.
@@ -2011,7 +2067,7 @@ final class InlineBuilder {
       true => _blockStyle.whiteSpace,
       false => engine.style(owner).whiteSpace,
     };
-    _emitSpace(switch (_needsNbsp(whiteSpace)) {
+    _emitSpace(switch (_needsNbsp(whiteSpace) && !_pendingWraps) {
       true => '\u00A0',
       false => ' ',
     }, _boxStyle);
@@ -2521,6 +2577,7 @@ final class InlineBuilder {
   void _collapseInto(StringBuffer out, String raw, String spaceChar) {
     final length = raw.length;
     if (spaceChar == ' ' && _singleSpaced(raw)) {
+      _wrapsBefore = true;
       _addSingleSpaced(out, raw);
       return;
     }
@@ -2858,9 +2915,12 @@ final class InlineBuilder {
     if (_pendingSpace) return;
     _pendingSpace = true;
     _pendingOwner = _textNode;
+    _pendingWraps = _wrapsBefore;
   }
 
   void _takePending(StringBuffer out, String spaceChar) {
+    // What follows is this text's: a space within it is its own.
+    _wrapsBefore = spaceChar == ' ';
     if (_pendingBreaks > 0) {
       _breaksAt = _length + out.length;
       _breaksLength = _pendingBreaks * 2 - 1;
@@ -2890,12 +2950,12 @@ final class InlineBuilder {
     final ownedHere = owner == DocumentArena.noNode || owner == _textNode;
     if (ownedHere) {
       _pendingOwner = DocumentArena.noNode;
-      out.write(spaceChar);
+      out.write(_pendingChar(spaceChar));
       return;
     }
     _afterSpace = true;
     final at = _length;
-    _emitSpace(spaceChar, engine.style(_textNode));
+    _emitSpace(_pendingChar(spaceChar), engine.style(_textNode));
     _placeAfterSpace(at);
   }
 
