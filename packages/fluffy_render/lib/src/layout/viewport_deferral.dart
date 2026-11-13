@@ -680,6 +680,7 @@ final class ViewportDeferral {
     store.contentBottom[node] = height;
     store.flowRight[node] = width;
     store.flowBottom[node] = height;
+    if (store.escapingReach.isNotEmpty) store.escapingReach.remove(node);
     store.cacheFlags[node] = 0;
     _deferred[node] = 1;
     _partial[node] = 0;

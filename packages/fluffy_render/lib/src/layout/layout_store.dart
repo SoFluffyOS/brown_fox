@@ -501,6 +501,23 @@ final class LayoutStore {
   late Float32List flowRight;
   late Float32List flowBottom;
 
+  /// For a box holding out-of-flow boxes whose containing block lies
+  /// outside it: how far the absolutely positioned ones and the fixed ones
+  /// reach, right and bottom from its border box's top left, negative
+  /// infinity for neither. Its [contentRight] and [contentBottom] leave them
+  /// out; the boxes above pass them on to the containing block, which
+  /// counts them (see `ScrollOverflow`).
+  final Map<
+    int,
+    ({
+      double absoluteRight,
+      double absoluteBottom,
+      double fixedRight,
+      double fixedBottom,
+    })
+  >
+  escapingReach = {};
+
   /// Positions of floating-free "static" placement for out-of-flow boxes.
   late Float32List staticX;
   late Float32List staticY;
@@ -618,6 +635,7 @@ final class LayoutStore {
       captionRoom.remove(node);
       legendBands.remove(node);
       pictureDrops.remove(node);
+      escapingReach.remove(node);
     }
     end = math.min(end, _capacity);
     if (first >= end) return;
@@ -692,6 +710,7 @@ final class LayoutStore {
     gridTracks.clear();
     captionRoom.clear();
     legendBands.clear();
+    escapingReach.clear();
     _allocate(_releasedCapacity);
     epoch++;
   }
