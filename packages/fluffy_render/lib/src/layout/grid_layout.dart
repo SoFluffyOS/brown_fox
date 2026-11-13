@@ -144,7 +144,7 @@ void _spanBases(List<_Track> tracks, List<_AxisItem> group, double gap) {
   for (final item in group) {
     final span = tracks.sublist(item.start, item.start + item.span);
     final sum = span.fold(0.0, (total, track) => total + track.base);
-    final least = item.heldMinimum(item.minContribution, span, gap);
+    final least = item.heldMinimum(item.spanMinimum(span), span, gap);
     final space = least - sum - gap * (item.span - 1);
     if (space <= 0) continue;
     final targets = [
@@ -378,13 +378,25 @@ final class _AxisItem {
   }) : _min = minContribution,
        _max = maxContribution,
        _autoMin = autoMinimum,
-       _contentMin = contentMinimum;
+       _contentMin = contentMinimum,
+       _ownMinimum = false;
 
-  _AxisItem.known(this.start, this.span, double min, double max)
-    : _min = (() => min),
-      _max = (() => max),
-      _autoMin = null,
-      _contentMin = null;
+  /// An item whose contributions are known; one that has no content-based
+  /// minimum, as a scroll container in a row, gives its [autoMinimum].
+  _AxisItem.known(
+    this.start,
+    this.span,
+    double min,
+    double max, {
+    double? autoMinimum,
+  }) : _min = (() => min),
+       _max = (() => max),
+       _autoMin = switch (autoMinimum) {
+         final value? => () => value,
+         null => null,
+       },
+       _contentMin = null,
+       _ownMinimum = autoMinimum != null;
 
   final int start;
   final int span;
@@ -392,6 +404,7 @@ final class _AxisItem {
   final double Function() _max;
   final double Function()? _autoMin;
   final bool Function()? _contentMin;
+  final bool _ownMinimum;
 
   /// What the item asks of a track at its narrowest and at its widest. Read
   /// only when an intrinsic track needs them, so items in fixed tracks are
@@ -420,6 +433,18 @@ final class _AxisItem {
     true => autoMinimum,
     false => 0,
   };
+
+  /// What the item asks at least of the several [tracks] it spans: an item
+  /// with no content-based minimum gives its [autoMinimum] when each track
+  /// sized by its content has an `auto` minimum (css-grid-1, 11.5.3).
+  double spanMinimum(List<_Track> tracks) {
+    if (!_ownMinimum) return minContribution;
+    for (final track in tracks) {
+      final min = track.def.min;
+      if (min.isIntrinsic && min.kind != _Size.auto) return minContribution;
+    }
+    return autoMinimum;
+  }
 
   /// [minimum] held to the fixed maximum of the [tracks] the item spans,
   /// with the [gap]s between them, when its least size comes from its
@@ -1412,6 +1437,40 @@ final class GridLayouter {
     _ => false,
   };
 
+  /// What [item] asks of the rows it spans, sized over the grid's height.
+  _AxisItem _rowItem(_GridItem item) => _AxisItem.known(
+    item.row ?? 0,
+    item.rowSpan,
+    item.rowContribution,
+    item.rowContribution,
+    autoMinimum: _rowAutoMinimum(item),
+  );
+
+  /// The least outer height a scroll container, a textarea among them,
+  /// takes of an `auto` row minimum, having no content-based minimum
+  /// (css-grid-1, 6.6): its set `min-height`, or no content at all, inside
+  /// its padding and border; `null` for any other item, which keeps its
+  /// content's height.
+  double? _rowAutoMinimum(_GridItem item) {
+    if (item.textItems.isNotEmpty) return null;
+    final style = item.style;
+    final scrolls =
+        (style.isScrollContainer &&
+            engine.measureReplaced(item.node, style) == null) ||
+        engine.scrollsAsControl(item.node);
+    if (!scrolls) return null;
+    final metrics = item.metrics;
+    final extra = metrics.extraHeight;
+    final border = switch (style.kindOf(Prop.minHeight) == ValueKind.length) {
+      false => extra,
+      true => switch (style.sizesBorderBox) {
+        true => math.max(style.lengthOf(Prop.minHeight, 0), extra),
+        false => style.lengthOf(Prop.minHeight, 0) + extra,
+      },
+    };
+    return border + item.marginTop + metrics.marginBottom;
+  }
+
   /// Sizes the tracks of one axis. [available] is the space to fill, or
   /// `null` for intrinsic measurement; [maximize] picks max-content over
   /// min-content then. [maxContent] marks sizing under a max-content
@@ -2173,15 +2232,7 @@ final class GridLayouter {
       rowTracks,
       rowGap,
       definiteHeight,
-      [
-        for (final item in items)
-          _AxisItem.known(
-            item.row ?? 0,
-            item.rowSpan,
-            item.rowContribution,
-            item.rowContribution,
-          ),
-      ],
+      [for (final item in items) _rowItem(item)],
       fontSize,
       stretchAuto: _stretchesTracks(style.keywordOf(Prop.alignContent)),
       maximize: definiteHeight == null,
@@ -2255,15 +2306,7 @@ final class GridLayouter {
         rowTracks,
         rowGap,
         definiteHeight,
-        [
-          for (final item in items)
-            _AxisItem.known(
-              item.row ?? 0,
-              item.rowSpan,
-              item.rowContribution,
-              item.rowContribution,
-            ),
-        ],
+        [for (final item in items) _rowItem(item)],
         fontSize,
         stretchAuto: _stretchesTracks(style.keywordOf(Prop.alignContent)),
         maximize: definiteHeight == null,
@@ -2316,15 +2359,7 @@ final class GridLayouter {
         resolved,
         rowGap,
         rowsUsed,
-        [
-          for (final item in items)
-            _AxisItem.known(
-              item.row ?? 0,
-              item.rowSpan,
-              item.rowContribution,
-              item.rowContribution,
-            ),
-        ],
+        [for (final item in items) _rowItem(item)],
         fontSize,
         stretchAuto: _stretchesTracks(style.keywordOf(Prop.alignContent)),
       );
