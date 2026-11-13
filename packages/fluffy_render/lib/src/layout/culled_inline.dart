@@ -4,6 +4,7 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/client_rects.dart';
+import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/text/device_units.dart';
 
 /// The client rects of an inline box Chrome culls: one that makes no box of
@@ -24,58 +25,74 @@ abstract final class CulledInline {
     return pieces;
   }
 
-  /// Adds the rects of what the culled [node] holds to [pieces], or returns
-  /// false where it holds a block, which splits it as [ClientRects] has it.
+  /// Adds the rects of what the culled [node] holds to [pieces], its
+  /// `::before` box first and its `::after` box last, or returns false where
+  /// it holds a block, which splits it as [ClientRects] has it.
   static bool _collect(ClientRects rects, int node, List<ui.Rect> pieces) {
-    final engine = rects.engine;
-    final arena = engine.arena;
+    final arena = rects.engine.arena;
+    final (before, after) = _generated(arena, node);
+    if (!_collectElement(rects, before, pieces)) return false;
     var child = arena.flatFirstChild(node);
     while (child != DocumentArena.noNode) {
       final next = arena.flatNextSibling(child);
       if (arena.tagAtom[child] == Atoms.text) {
         pieces.addAll(rects.untransformedText(child));
-        child = next;
-        continue;
+      } else if (!_collectElement(rects, child, pieces)) {
+        return false;
       }
-      if (!arena.isElement(child)) {
-        child = next;
-        continue;
-      }
-      final style = engine.style(child);
-      final placedOff = style.isOutOfFlow || style.isFloat;
-      if (style.display == Kw.none || placedOff) {
-        child = next;
-        continue;
-      }
-      if (style.display == Kw.contents) {
-        if (!_collect(rects, child, pieces)) return false;
-        child = next;
-        continue;
-      }
-      if (style.display != Kw.inline) return false;
-      final culled = _isCulled(rects, child);
-      if (culled && !_collect(rects, child, pieces)) return false;
-      if (!culled) pieces.addAll(rects.untransformed(child));
       child = next;
     }
+    return _collectElement(rects, after, pieces);
+  }
+
+  /// Adds the rects of [child], held by a culled box, to [pieces]: none when
+  /// it is no element or is placed out of the line; false where it is a
+  /// block.
+  static bool _collectElement(
+    ClientRects rects,
+    int child,
+    List<ui.Rect> pieces,
+  ) {
+    final engine = rects.engine;
+    if (child == DocumentArena.noNode || !engine.arena.isElement(child)) {
+      return true;
+    }
+    final style = engine.style(child);
+    final placedOff = style.isOutOfFlow || style.isFloat;
+    if (style.display == Kw.none || placedOff) return true;
+    if (style.display == Kw.contents) return _collect(rects, child, pieces);
+    if (style.display != Kw.inline) return false;
+    if (_isCulled(rects, child)) return _collect(rects, child, pieces);
+    pieces.addAll(rects.untransformed(child));
     return true;
+  }
+
+  /// The `::before` and `::after` boxes of [node], [DocumentArena.noNode]
+  /// for one it does not have.
+  static (int, int) _generated(DocumentArena arena, int node) {
+    if (arena.pseudoNodes.isEmpty) {
+      return (DocumentArena.noNode, DocumentArena.noNode);
+    }
+    return (
+      arena.pseudoOf(node, before: true),
+      arena.pseudoOf(node, before: false),
+    );
   }
 
   /// Whether Chrome culls the inline box of [node]: it has no padding,
   /// border, margin, background, shadow or outline, is not positioned, and
-  /// none of its children is an atomic box, a box with a margin, one moved
-  /// off the baseline or one whose text stands in other font metrics. An
-  /// empty box is never culled.
+  /// none of its children, its `::before` and `::after` boxes among them,
+  /// is an atomic box, a box with a margin, one moved off the baseline or
+  /// one whose text stands in other font metrics. An empty box is never
+  /// culled.
   static bool _isCulled(ClientRects rects, int node) {
     final engine = rects.engine;
     final arena = engine.arena;
     if (arena.tagAtom[node] == Atoms.br) return false;
-    // What a ::before or ::after box holds is left to the rects of the box.
-    final generated =
-        arena.pseudoNodes.isNotEmpty &&
-        (arena.pseudoOf(node, before: true) != DocumentArena.noNode ||
-            arena.pseudoOf(node, before: false) != DocumentArena.noNode);
-    if (generated) return false;
+    final (before, after) = _generated(arena, node);
+    // The rects of a first letter come with its text's: the box holding it
+    // is left whole.
+    if (engine.styles.isFirstLetterBox(before)) return false;
     final style = engine.style(node);
     if (style.display != Kw.inline) return false;
     if (engine.measureReplaced(node, style) != null) return false;
@@ -86,7 +103,14 @@ abstract final class CulledInline {
     final metrics = BoxMetrics(style, 0, engine.units);
     if (_hasMargin(metrics)) return false;
     final box = engine.text.freshBoxes.box(style);
+    final ascent = box.ascent;
+    final descent = box.descent;
     var holds = false;
+    for (final generated in [before, after]) {
+      if (generated == DocumentArena.noNode) continue;
+      holds = true;
+      if (!_keepsCulled(engine, generated, ascent, descent)) return false;
+    }
     var child = arena.flatFirstChild(node);
     while (child != DocumentArena.noNode) {
       if (!arena.isElement(child)) {
@@ -95,23 +119,31 @@ abstract final class CulledInline {
         continue;
       }
       holds = true;
-      final inner = engine.style(child);
-      final placedOff = inner.isOutOfFlow || inner.isFloat;
-      if (inner.display == Kw.none || placedOff) {
-        child = arena.flatNextSibling(child);
-        continue;
-      }
-      if (inner.display != Kw.inline) return false;
-      if (engine.measureReplaced(child, inner) != null) return false;
-      if (_hasMargin(BoxMetrics(inner, 0, engine.units))) return false;
-      if (inner.keywordOf(Prop.verticalAlign) != Kw.baseline) return false;
-      final innerBox = engine.text.freshBoxes.box(inner);
-      final sameMetrics =
-          innerBox.ascent == box.ascent && innerBox.descent == box.descent;
-      if (!sameMetrics) return false;
+      if (!_keepsCulled(engine, child, ascent, descent)) return false;
       child = arena.flatNextSibling(child);
     }
     return holds;
+  }
+
+  /// Whether the element [child] leaves the box around it, whose text
+  /// stands [ascent] and [descent] about the baseline, culled: it is placed
+  /// out of the line or not shown, or an inline on the baseline with no
+  /// margin whose text stands in the same metrics.
+  static bool _keepsCulled(
+    LayoutEngine engine,
+    int child,
+    double ascent,
+    double descent,
+  ) {
+    final inner = engine.style(child);
+    final placedOff = inner.isOutOfFlow || inner.isFloat;
+    if (inner.display == Kw.none || placedOff) return true;
+    if (inner.display != Kw.inline) return false;
+    if (engine.measureReplaced(child, inner) != null) return false;
+    if (_hasMargin(BoxMetrics(inner, 0, engine.units))) return false;
+    if (inner.keywordOf(Prop.verticalAlign) != Kw.baseline) return false;
+    final innerBox = engine.text.freshBoxes.box(inner);
+    return innerBox.ascent == ascent && innerBox.descent == descent;
   }
 
   /// Whether nothing of a box of [style] would show: no padding, border,
