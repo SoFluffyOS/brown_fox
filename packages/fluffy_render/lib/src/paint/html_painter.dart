@@ -1878,8 +1878,7 @@ final class HtmlPainter {
   /// mask being drawn: inside one, text is drawn opaque and nothing else.
   var _maskDepth = 0;
 
-  final Map<int, ClipShape?> _clipPathCache = {};
-  final Map<int, ClipShape?> _clipRectCache = {};
+  final ClipShapes _clipShapes = ClipShapes();
 
   /// Paints the outline of [node] around each of [boxes], a focus ring for
   /// `outline-style: auto` that follows the shape of a control the user
@@ -1943,45 +1942,13 @@ final class HtmlPainter {
     double y,
     double width,
     double height,
-  ) {
-    final atoms = _engine.arena.atoms;
-    final pathAtom = style.rawAtom(Prop.clipPath);
-    final shape = switch (pathAtom < 0) {
-      true => null,
-      false => _clipPathCache.putIfAbsent(
-        pathAtom,
-        () => ClipShape.parsePath(atoms.resolve(pathAtom)),
-      ),
-    };
-    final rectAtom = style.rawAtom(Prop.clip);
-    final positioned =
-        style.position == Kw.absolute || style.position == Kw.fixed;
-    final rect = switch (rectAtom < 0 || !positioned) {
-      true => null,
-      false => _clipRectCache.putIfAbsent(
-        rectAtom,
-        () => ClipShape.parseRect(atoms.resolve(rectAtom)),
-      ),
-    };
-    if (shape == null && rect == null) return null;
-    final box = ui.Rect.fromLTWH(x, y, width, height);
-    final fonts = (
-      fontSize: style.fontSize,
-      rootFontSize: _engine.rootFontSize,
-    );
-    final cut = rect?.pathOn(box, fonts);
-    final outline = shape?.pathOn(box, fonts);
-    return switch ((cut, outline)) {
-      (final first?, final second?) => ui.Path.combine(
-        ui.PathOperation.intersect,
-        first,
-        second,
-      ),
-      (final first?, null) => first,
-      (null, final second?) => second,
-      _ => null,
-    };
-  }
+  ) => _clipShapes.pathOf(
+    style,
+    _engine.arena.atoms,
+    ui.Rect.fromLTWH(x, y, width, height),
+    _engine.units,
+    rootFontSize: _engine.rootFontSize,
+  );
 
   /// The scale [canvas] shows a box at when it only scales and moves it,
   /// the same across as down, else 1.

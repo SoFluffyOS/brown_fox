@@ -1,10 +1,123 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/layout/box_metrics.dart';
+import 'package:fluffy_render/src/paint/box_decoration.dart';
+import 'package:fluffy_render/src/text/device_units.dart';
 
 /// The font sizes a length in a clip shape resolves `em` and `rem` with.
 typedef ClipFonts = ({double fontSize, double rootFontSize});
+
+/// The box of an element a `clip-path` is placed on.
+enum ClipBox { margin, border, padding, content }
+
+/// A `clip-path`: a [shape] placed on the reference [box], or that box's
+/// own rounded outline without a shape.
+typedef ClipPathValue = ({ClipShape? shape, ClipBox box});
+
+/// The outlines `clip-path` and `clip` cut boxes to, each distinct value
+/// parsed once, for the painter and for hit testing alike.
+final class ClipShapes {
+  final Map<int, ClipPathValue?> _paths = {};
+  final Map<int, ClipShape?> _rects = {};
+  final BoxDecorationPainter _corners = BoxDecorationPainter();
+
+  /// The outline `clip-path`, or `clip` on an absolutely positioned box,
+  /// cuts the border box [box] of [style] to, or `null` when nothing does.
+  ui.Path? pathOf(
+    ComputedStyle style,
+    AtomTable atoms,
+    ui.Rect box,
+    DeviceUnits units, {
+    required double rootFontSize,
+  }) {
+    final pathAtom = style.rawAtom(Prop.clipPath);
+    final rectAtom = style.rawAtom(Prop.clip);
+    if (pathAtom < 0 && rectAtom < 0) return null;
+    final value = switch (pathAtom < 0) {
+      true => null,
+      false => _paths.putIfAbsent(
+        pathAtom,
+        () => ClipShape.parseClipPath(atoms.resolve(pathAtom)),
+      ),
+    };
+    final positioned =
+        style.position == Kw.absolute || style.position == Kw.fixed;
+    final rect = switch (rectAtom < 0 || !positioned) {
+      true => null,
+      false => _rects.putIfAbsent(
+        rectAtom,
+        () => ClipShape.parseRect(atoms.resolve(rectAtom)),
+      ),
+    };
+    if (value == null && rect == null) return null;
+    final fonts = (fontSize: style.fontSize, rootFontSize: rootFontSize);
+    final cut = rect?.pathOn(box, fonts);
+    final outline = switch (value) {
+      final clipPath? => _outline(clipPath, style, box, units, fonts),
+      null => null,
+    };
+    return switch ((cut, outline)) {
+      (final first?, final second?) => ui.Path.combine(
+        ui.PathOperation.intersect,
+        first,
+        second,
+      ),
+      (final first?, null) => first,
+      (null, final second?) => second,
+      _ => null,
+    };
+  }
+
+  /// The outline of [value] on the border box [box] of [style]: its shape
+  /// on its reference box, or that box with its rounded corners.
+  ui.Path _outline(
+    ClipPathValue value,
+    ComputedStyle style,
+    ui.Rect box,
+    DeviceUnits units,
+    ClipFonts fonts,
+  ) {
+    final rounded = _corners.roundedBox(
+      style,
+      box.left,
+      box.top,
+      box.width,
+      box.height,
+    );
+    final reference = switch (value.box) {
+      ClipBox.border => rounded,
+      ClipBox.margin => () {
+        final metrics = BoxMetrics(style, box.width, units);
+        // Inset by the negative margins: out, the corners growing with them.
+        return _corners.contentBox(
+          rounded,
+          -metrics.marginLeft,
+          -metrics.marginTop,
+          -metrics.marginRight,
+          -metrics.marginBottom,
+        );
+      }(),
+      ClipBox.padding => _corners.paddingBox(style, rounded),
+      ClipBox.content => () {
+        final metrics = BoxMetrics(style, box.width, units);
+        return _corners.contentBox(
+          _corners.paddingBox(style, rounded),
+          metrics.paddingLeft,
+          metrics.paddingTop,
+          metrics.paddingRight,
+          metrics.paddingBottom,
+        );
+      }(),
+    };
+    return switch (value.shape) {
+      final shape? => shape.pathOn(reference.outerRect, fonts),
+      null => ui.Path()..addRRect(reference),
+    };
+  }
+}
 
 /// A shape `clip-path` or `clip` cuts a box to, parsed once per distinct
 /// value and placed on a box's border box when painted.
@@ -28,6 +141,52 @@ sealed class ClipShape {
       _ => null,
     };
   }
+
+  /// The `clip-path` [text] with its reference box: a box before or after
+  /// the shape, or a box alone; `null` for `none` and for what is not drawn
+  /// here.
+  static ClipPathValue? parseClipPath(String text) {
+    final value = text.trim().toLowerCase();
+    final open = value.indexOf('(');
+    if (open < 0) {
+      return switch (_boxOf(value)) {
+        final box? => (shape: null, box: box),
+        null => null,
+      };
+    }
+    final close = value.lastIndexOf(')');
+    if (close < open) return null;
+    final head = value.substring(0, open).trim();
+    final space = head.lastIndexOf(' ');
+    final before = switch (space < 0) {
+      true => '',
+      false => head.substring(0, space).trim(),
+    };
+    final after = value.substring(close + 1).trim();
+    if (before.isNotEmpty && after.isNotEmpty) return null;
+    final word = switch (before.isEmpty) {
+      true => after,
+      false => before,
+    };
+    final box = switch (word.isEmpty) {
+      true => ClipBox.border,
+      false => _boxOf(word),
+    };
+    if (box == null) return null;
+    final shape = parsePath(value.substring(space + 1, close + 1));
+    if (shape == null) return null;
+    return (shape: shape, box: box);
+  }
+
+  /// The reference box [word] names; SVG's boxes are the border box of an
+  /// HTML element.
+  static ClipBox? _boxOf(String word) => switch (word) {
+    'margin-box' => ClipBox.margin,
+    'border-box' || 'fill-box' || 'stroke-box' || 'view-box' => ClipBox.border,
+    'padding-box' => ClipBox.padding,
+    'content-box' => ClipBox.content,
+    _ => null,
+  };
 
   /// The `clip` [text] of an absolutely positioned box: `rect()` with four
   /// lengths or `auto`, by commas or spaces; `null` for `auto`.

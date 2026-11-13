@@ -5,6 +5,8 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/layout.dart';
 import 'package:fluffy_render/src/layout/transform_style.dart';
+import 'package:fluffy_render/src/paint/box_decoration.dart';
+import 'package:fluffy_render/src/paint/clip_shape.dart';
 
 final class _Candidate {
   const _Candidate.box(
@@ -115,6 +117,9 @@ final class HitTester {
   /// the pointer on that plane.
   final Map<int, ({TransformMatrix matrix, double x, double y})> _spaces = {};
   static final TransformMatrix _identity = TransformMatrix.identity();
+
+  final ClipShapes _clipShapes = ClipShapes();
+  final BoxDecorationPainter _corners = BoxDecorationPainter();
 
   /// Whether the last [hitTest] landed on text rather than on a box, which
   /// shows the text cursor where CSS leaves the cursor `auto`.
@@ -360,6 +365,9 @@ final class HitTester {
             (double.infinity, double.infinity);
       }
     }
+    // What a clip-path or a clip cuts away is not there for the pointer, nor
+    // is anything the box holds, all of which it clips.
+    if (_cutAway(style, x, y, width, height, px, py)) return;
     final outside = px < x || py < y || px > x + right || py > y + bottom;
     if (outside && store.escapes[node] & LayoutStore.escapesCull == 0) return;
 
@@ -496,7 +504,14 @@ final class HitTester {
     final store = engine.store;
     final order = engine.paintOrder;
     final clips = style.clipsContent;
-    final insideBox = px >= x && py >= y && px <= x + width && py <= y + height;
+    // A clipping box with rounded corners clips at its padding box's.
+    final insideBox =
+        px >= x &&
+        py >= y &&
+        px <= x + width &&
+        py <= y + height &&
+        (!clips ||
+            _withinCorners(style, x, y, width, height, px, py, padding: true));
     if (clips && !insideBox) {
       // What the box clips cannot be hit outside it, but a box positioned
       // against one further out is not clipped by it.
@@ -867,7 +882,69 @@ final class HitTester {
         px <= candidate.x + candidate.width &&
         py <= candidate.y + candidate.height;
     if (!inside) return DocumentArena.noNode;
+    final rounded = _withinCorners(
+      style,
+      candidate.x,
+      candidate.y,
+      candidate.width,
+      candidate.height,
+      px,
+      py,
+    );
+    if (!rounded) return DocumentArena.noNode;
     return node;
+  }
+
+  /// Whether ([px], [py]), inside the border box at ([x], [y]) of [style],
+  /// is inside its rounded corners too, or those of its [padding] box.
+  bool _withinCorners(
+    ComputedStyle style,
+    double x,
+    double y,
+    double width,
+    double height,
+    double px,
+    double py, {
+    bool padding = false,
+  }) {
+    final border = _corners.roundedBox(style, x, y, width, height);
+    if (border.isRect) return true;
+    final box = switch (padding) {
+      true => _corners.paddingBox(style, border),
+      false => border,
+    };
+    // The far edges, which a rounded rectangle leaves out, count as inside,
+    // as they do for a square box.
+    return box.contains(
+      ui.Offset(
+        math.min(px, box.right - _farEdge),
+        math.min(py, box.bottom - _farEdge),
+      ),
+    );
+  }
+
+  static const double _farEdge = 1e-6;
+
+  /// Whether the clip-path or `clip` of [style] cuts ([px], [py]) away
+  /// from the border box at ([x], [y]).
+  bool _cutAway(
+    ComputedStyle style,
+    double x,
+    double y,
+    double width,
+    double height,
+    double px,
+    double py,
+  ) {
+    final path = _clipShapes.pathOf(
+      style,
+      engine.arena.atoms,
+      ui.Rect.fromLTWH(x, y, width, height),
+      engine.units,
+      rootFontSize: engine.rootFontSize,
+    );
+    if (path == null) return false;
+    return !path.contains(ui.Offset(px, py));
   }
 
   int _testRun(
