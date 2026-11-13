@@ -225,15 +225,13 @@ abstract final class ListMarker {
   }
 
   /// The number of the list item [node], as Chrome numbers it: its own
-  /// `value` attribute, or one step on from the item before, the first item
-  /// taking the list's `start`. A `reversed` list counts down from its
-  /// `start`, or from how many items it holds.
+  /// `value` attribute or `counter-set` of `list-item`, or its step on from
+  /// the item before, the first item taking the list's `start`. The step is
+  /// what its `counter-increment` gives `list-item`, else one; a `reversed`
+  /// list counts down from its `start`, or from how many items it holds.
   static int _ordinal(LayoutEngine engine, int node) {
     final arena = engine.arena;
     final valueAtom = arena.atoms.intern('value');
-    if (_integer(arena.attribute(node, valueAtom)) case final own?) {
-      return own;
-    }
     final parent = arena.flatParent(node);
     final reversed =
         parent != DocumentArena.noNode &&
@@ -242,19 +240,47 @@ abstract final class ListMarker {
       true => -1,
       false => 1,
     };
-    var count = 0;
-    var cursor = arena.prevSiblingIdx[node];
+    // The steps of the items after the one whose number is known.
+    var steps = 0;
+    var cursor = node;
     while (cursor != DocumentArena.noNode) {
-      if (arena.isElement(cursor) &&
-          engine.style(cursor).display == Kw.listItem) {
-        count++;
+      final counts =
+          cursor == node ||
+          (arena.isElement(cursor) &&
+              engine.style(cursor).display == Kw.listItem);
+      if (counts) {
         if (_integer(arena.attribute(cursor, valueAtom)) case final value?) {
-          return value + count * step;
+          return value + steps;
         }
+        final style = engine.style(cursor);
+        if (_listItemEntry(engine, style, Prop.counterSet) case final set?) {
+          return set + steps;
+        }
+        steps += _listItemEntry(engine, style, Prop.counterIncrement) ?? step;
       }
       cursor = arena.prevSiblingIdx[cursor];
     }
-    return _first(engine, parent, reversed: reversed) + count * step;
+    return _first(engine, parent, reversed: reversed) - step + steps;
+  }
+
+  /// The value the counter property [prop] of [style] gives `list-item`, or
+  /// `null` when it does not name it.
+  static int? _listItemEntry(
+    LayoutEngine engine,
+    ComputedStyle style,
+    int prop,
+  ) {
+    final atom = style.rawAtom(prop);
+    if (atom < 0) return null;
+    final fallback = switch (prop) {
+      Prop.counterIncrement => 1,
+      _ => 0,
+    };
+    final raw = engine.arena.atoms.resolve(atom);
+    for (final entry in parseCounterEntries(raw, fallback)) {
+      if (entry.name == 'list-item') return entry.value;
+    }
+    return null;
   }
 
   /// The number of the first item of the list [parent]: its `start`, or
