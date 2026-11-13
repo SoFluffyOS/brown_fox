@@ -274,8 +274,9 @@ final class PaintOrder {
   /// Whether [node] is the containing block of the absolute and fixed boxes
   /// inside it though it need not be positioned, as in Chrome: it has a
   /// filter, or a transform, a perspective or a 3D space it shares, or
-  /// `will-change` of one of those, or paint or layout containment; all but
-  /// the filter only when it is not an inline box that wraps text.
+  /// `will-change` of one of those, or paint or layout containment, which
+  /// `content-visibility: auto` and `hidden` bring; all but the filter only
+  /// when it is not an inline box that wraps text.
   bool containsOutOfFlow(int node, ComputedStyle style) {
     final id = _arena.styleId[node];
     final pooled =
@@ -303,6 +304,12 @@ final class PaintOrder {
     final willChange = _holdsBy(style, Prop.willChange);
     if (willChange == _yes) return _yes;
     if (_transformed(style) || willChange == _ifBox) return _ifBox;
+    // `content-visibility: auto` and `hidden` contain the layout of the
+    // box, whether its content is shown or skipped.
+    switch (style.keywordOf(Prop.contentVisibility)) {
+      case Kw.auto || Kw.hidden:
+        return _ifBox;
+    }
     return _holdsBy(style, Prop.contain);
   }
 
