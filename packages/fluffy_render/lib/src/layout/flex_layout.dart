@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
@@ -902,7 +903,9 @@ final class FlexLayouter {
     ComputedStyle containerStyle,
   ) {
     final style = item.style;
-    if (percentHeight == null || !style.isAuto(Prop.height)) return null;
+    if (percentHeight == null || !_autoHeight(item)) return null;
+    // A width attribute keeps its width, as a presentational hint does.
+    if (!_autoWidth(item)) return null;
     if (containerStyle.keywordOf(Prop.flexWrap) != Kw.nowrap) return null;
     if (_align(item, containerStyle) != Kw.stretch) return null;
     if (item.autoCrossStart || item.autoCrossEnd) return null;
@@ -940,7 +943,7 @@ final class FlexLayouter {
     if (!writing.inUse || !writing.isRoot(item.node)) return null;
     final style = item.style;
     final stretches =
-        style.isAuto(Prop.height) &&
+        _autoHeight(item) &&
         containerStyle.keywordOf(Prop.flexWrap) == Kw.nowrap &&
         _align(item, containerStyle) == Kw.stretch &&
         !item.autoCrossStart &&
@@ -1192,7 +1195,7 @@ final class FlexLayouter {
     final style = item.style;
     final stretch =
         _align(item, containerStyle) == Kw.stretch &&
-        style.isAuto(Prop.width) &&
+        _autoWidth(item) &&
         !item.autoCrossStart &&
         !item.autoCrossEnd;
     final crossWidth = math.max(
@@ -1338,7 +1341,7 @@ final class FlexLayouter {
       final stretches =
           containerStyle.keywordOf(Prop.flexWrap) == Kw.nowrap &&
           alignment == Kw.stretch &&
-          style.isAuto(Prop.height) &&
+          _autoHeight(item) &&
           !item.autoCrossStart &&
           !item.autoCrossEnd;
       final forcedHeight = switch ((stretches, containerCross)) {
@@ -1439,9 +1442,21 @@ final class FlexLayouter {
       style.kindOf(Prop.height) == ValueKind.length &&
       style.percentOf(Prop.height) == 0;
 
+  /// Whether [item] has no height of its own: none from CSS and none its
+  /// height attribute gives as a presentational hint, which keeps a picture
+  /// from stretching across a row, as in Chrome.
+  bool _autoHeight(_Item item) =>
+      item.style.isAuto(Prop.height) &&
+      !engine.block.hintsSize(item.node, Atoms.height, item.style);
+
+  /// Whether [item] has no width of its own, as [_autoHeight] reads it.
+  bool _autoWidth(_Item item) =>
+      item.style.isAuto(Prop.width) &&
+      !engine.block.hintsSize(item.node, Atoms.width, item.style);
+
   bool _stretchesAcross(_Item item, ComputedStyle containerStyle) =>
       _align(item, containerStyle) == Kw.stretch &&
-      item.style.isAuto(Prop.width) &&
+      _autoWidth(item) &&
       !item.autoCrossStart &&
       !item.autoCrossEnd;
 
@@ -1702,7 +1717,7 @@ final class FlexLayouter {
       final available =
           line.cross - item.crossMarginStart - item.crossMarginEnd;
       if (isRow) {
-        if (!item.style.isAuto(Prop.height)) continue;
+        if (!_autoHeight(item)) continue;
         if ((item.cross - available).abs() < 0.001) continue;
         final stretched = BoxMetrics.clampHeight(
           item.style,
@@ -1728,7 +1743,7 @@ final class FlexLayouter {
         item.cross = engine.height(item.node);
         continue;
       }
-      if (!item.style.isAuto(Prop.width)) continue;
+      if (!_autoWidth(item)) continue;
       if ((item.cross - available).abs() < 0.001) continue;
       engine.block.layout(
         item.node,
