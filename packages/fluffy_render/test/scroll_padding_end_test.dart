@@ -14,7 +14,8 @@ void main() {
 
   ({double dx, double dy}) range(String html) {
     final laid = layoutHtml(html, width: 400, height: 300);
-    final offset = laid.layout.maxScroll(laid.byId('s'));
+    final box = laid.byId('s');
+    final offset = laid.layout.contentReach(box, laid.layout.style(box));
     return (dx: offset.dx, dy: offset.dy);
   }
 

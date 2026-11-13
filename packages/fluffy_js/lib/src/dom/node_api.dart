@@ -1435,7 +1435,9 @@ final class NodeApi {
         false => node,
       };
       ctx.environment.ensureLayoutFor(target);
-      final scroll = ctx.environment.elementScroll(target);
+      final scroll =
+          ctx.environment.elementScroll(target) ??
+          ctx.environment.unscrolledOverflow(target);
       if (scroll != null) return pick(scroll).round();
       return read(target, fallback);
     }

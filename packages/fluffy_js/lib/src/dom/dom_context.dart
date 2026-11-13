@@ -194,6 +194,20 @@ abstract interface class DomEnvironment {
   })?
   elementScroll(int node);
 
+  /// The scroll state of the element box [node] that is no scroll
+  /// container ([elementScroll] answers `null` for it): never scrolled,
+  /// over the scrollable overflow of what it holds; `null` when it is not
+  /// laid out as a box of its own.
+  ({
+    double left,
+    double top,
+    double width,
+    double height,
+    double clientWidth,
+    double clientHeight,
+  })?
+  unscrolledOverflow(int node);
+
   /// Scrolls the element box [node]; a `null` coordinate is left as it is.
   void scrollElementTo(
     int node, {
@@ -339,6 +353,17 @@ final class HeadlessEnvironment implements DomEnvironment {
     double clientHeight,
   })?
   elementScroll(int node) => null;
+
+  @override
+  ({
+    double left,
+    double top,
+    double width,
+    double height,
+    double clientWidth,
+    double clientHeight,
+  })?
+  unscrolledOverflow(int node) => null;
 
   /// Every scroll scripts asked for, the viewport's as node `-1`.
   final List<({int node, double? top, bool smooth})> scrolls = [];

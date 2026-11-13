@@ -2931,7 +2931,7 @@ final class _SessionEnvironment implements DomEnvironment {
     final clientHeight = box.height - metrics.borderTop - metrics.borderBottom;
     final range = switch (isBody) {
       true => _bodyRange(engine, node, metrics, clientWidth, clientHeight),
-      false => engine.maxScroll(node),
+      false => engine.contentReach(node, engine.style(node)),
     };
     final scroll = engine.scrollOf(node);
     return (
@@ -2939,6 +2939,40 @@ final class _SessionEnvironment implements DomEnvironment {
       top: scroll.dy,
       width: clientWidth + range.dx,
       height: clientHeight + range.dy,
+      clientWidth: clientWidth,
+      clientHeight: clientHeight,
+    );
+  }
+
+  @override
+  ({
+    double left,
+    double top,
+    double width,
+    double height,
+    double clientWidth,
+    double clientHeight,
+  })?
+  unscrolledOverflow(int node) {
+    final engine = _document.layout;
+    if (!_document.arena.isElement(node)) return null;
+    session._flushSheetChanges();
+    if (node == engine.rootElement()) return null;
+    if (!UsedStyle(engine).makesBox(node)) return null;
+    final style = engine.style(node);
+    if (style.isScrollContainer) return null;
+    if (engine.measureReplaced(node, style) != null) return null;
+    _document.layoutFor(node);
+    final box = engine.borderBoxInDocument(node);
+    final metrics = BoxMetrics(style, box.width, engine.units);
+    final clientWidth = box.width - metrics.borderLeft - metrics.borderRight;
+    final clientHeight = box.height - metrics.borderTop - metrics.borderBottom;
+    final reach = engine.contentReach(node, style);
+    return (
+      left: 0,
+      top: 0,
+      width: clientWidth + reach.dx,
+      height: clientHeight + reach.dy,
       clientWidth: clientWidth,
       clientHeight: clientHeight,
     );

@@ -525,9 +525,31 @@ final class LayoutEngine {
   /// Scroll positions of boxes with `overflow: auto | scroll | hidden`.
   final Map<int, ui.Offset> scrollOffsets = {};
 
-  /// How far [node] can scroll: its content's reach past its padding box.
+  /// How far [node] can scroll: its content's reach past its padding box
+  /// ([contentReach]) along each axis it scrolls on. A box that is no
+  /// scroll container, `overflow: clip` or `visible`, scrolls nowhere, nor
+  /// does a scroller along an axis that is `clip`, as in Chrome, whatever a
+  /// script asks.
   ui.Offset maxScroll(int node) {
     final style = this.style(node);
+    if (!style.isScrollContainer) return ui.Offset.zero;
+    final reach = contentReach(node, style);
+    return ui.Offset(
+      switch (style.overflowX) {
+        Kw.clip => 0,
+        _ => reach.dx,
+      },
+      switch (style.overflowY) {
+        Kw.clip => 0,
+        _ => reach.dy,
+      },
+    );
+  }
+
+  /// How far the content of [node] reaches past its padding box, never
+  /// less than nothing: what `scrollWidth` and `scrollHeight` add to its
+  /// client size.
+  ui.Offset contentReach(int node, ComputedStyle style) {
     final metrics = BoxMetrics(style, width(node), units);
     final clientWidth = width(node) - metrics.borderLeft - metrics.borderRight;
     final clientHeight =
