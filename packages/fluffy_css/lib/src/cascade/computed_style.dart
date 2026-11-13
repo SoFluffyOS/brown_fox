@@ -93,11 +93,9 @@ final class ComputedStyle {
   bool get isDisplayNone => display == Kw.none;
 
   /// Whether `width` and `height` size the border box: `box-sizing:
-  /// border-box`, or a table, which browsers always size that way.
-  bool get sizesBorderBox =>
-      boxSizing == Kw.borderBox ||
-      display == Kw.table ||
-      display == Kw.inlineTable;
+  /// border-box`. A `<table>` does so through the user agent sheet; a box
+  /// set to `display: table` sizes its content box, as in Chrome.
+  bool get sizesBorderBox => boxSizing == Kw.borderBox;
 
   int get position => keywordOf(Prop.position);
 
