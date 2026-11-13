@@ -101,11 +101,21 @@ final class IntrinsicSizer {
   }
 
   /// Whether a line may break after offset [at] of [text]: after a
-  /// zero-width space, or a hyphen between a letter or digit and a letter.
+  /// zero-width space, a hyphen between a letter or digit and a letter, or a
+  /// question mark before a letter, a digit or what opens a query's next
+  /// part, as in `page?id=12` (an exclamation mark holds, as in Chrome).
   static bool _breaksAtMark(String text, int at) {
     final unit = text.codeUnitAt(at);
     // A soft hyphen, which the text engine breaks at too.
     if (unit == 0x200B || unit == SoftHyphens.softHyphen) return true;
+    if (unit == 0x3F && at + 1 < text.length) {
+      final next = text.codeUnitAt(at + 1);
+      return _isAsciiWord(next) ||
+          switch (next) {
+            0x3D || 0x28 || 0x5B || 0x7B || 0x5F || 0x26 || 0x23 => true,
+            _ => false,
+          };
+    }
     if (unit != 0x2D || at == 0 || at + 1 >= text.length) return false;
     return _isAsciiWord(text.codeUnitAt(at - 1)) &&
         _isAsciiLetter(text.codeUnitAt(at + 1));
