@@ -2795,14 +2795,27 @@ final class BlockLayouter {
       borderBox,
     );
     final perHeight = replaced.width / replaced.height;
+    // An `aspect-ratio` of the border box gives the border box its width
+    // from the border box's height, padding and borders included.
+    final borderRatio = switch (ratioSizesBorderBox(style)) {
+      true => aspectRatio(style),
+      false => null,
+    };
+    double across(double contentHeight) => switch (borderRatio) {
+      final ratio? => math.max(
+        0.0,
+        (contentHeight + extraHeight) * ratio - extraWidth,
+      ),
+      null => contentHeight * perHeight,
+    };
     var content = switch (definiteHeight) {
-      final height? => height * perHeight,
+      final height? => across(height),
       null => width - extraWidth,
     };
     if (maximum != null) {
-      content = math.min(content, math.max(0.0, maximum) * perHeight);
+      content = math.min(content, across(math.max(0.0, maximum)));
     }
-    if (minimum != null) content = math.max(content, minimum * perHeight);
+    if (minimum != null) content = math.max(content, across(minimum));
     return content + extraWidth;
   }
 
