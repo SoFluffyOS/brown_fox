@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
+import 'package:fluffy_render/src/text/text_style_builder.dart';
 
 /// Lines for text with a word wider than its line, as CSS breaks them, where
 /// the text engine cuts such a word wherever the line ends: it fills the
@@ -75,6 +76,7 @@ final class LongWordLines {
     double width,
     double layoutWidth,
   ) {
+    script.justifiedSpaces = const {};
     final units = _unitsOf(script);
     final changes = <int, int>{};
     final emptied = <int>{};
@@ -122,9 +124,80 @@ final class LongWordLines {
     }
     if (!settled) return null;
     script.forcedBreaks = _sorted(script, breaks);
+    if (TextStyleBuilder.textAlign(script.blockStyle.textAlign) ==
+        ui.TextAlign.justify) {
+      _justify(script, breaks, width, layoutWidth);
+    }
     return script.build(rewritten: breaks)
       ..layout(ui.ParagraphConstraints(width: layoutWidth));
   }
+
+  /// Sets [ParagraphScript.justifiedSpaces] of [script] so each line that
+  /// ends at one of [breaks] is [width] wide in the paragraph laid out
+  /// [layoutWidth] wide, as Chrome justifies every line it wraps: the text
+  /// engine justifies no line ended by a break. A line with no space, such
+  /// as the wide word's, is left as it is. The spaces are set twice: a stretched space is shaped apart from the letters
+  /// around it, which loses their kerning, so the line laid out with them
+  /// is not quite as wide as the sum of its pieces.
+  static void _justify(
+    ParagraphScript script,
+    Map<int, int> breaks,
+    double width,
+    double layoutWidth,
+  ) {
+    final text = script.plainText;
+    final stretches = <int, double>{};
+    for (var pass = 0; pass < 2; pass++) {
+      script.justifiedSpaces = stretches;
+      final laid = script.build(rewritten: breaks, justify: false)
+        ..layout(ui.ParagraphConstraints(width: layoutWidth));
+      var start = 0;
+      while (start < text.length) {
+        final end = _lineEnd(laid, start);
+        if (end < start) break;
+        final line = laid.getLineNumberAt(start);
+        final laidWidth = switch (line) {
+          final line? => laid.getLineMetricsAt(line)?.width,
+          null => null,
+        };
+        if (laidWidth != null && breaks.containsKey(end)) {
+          var last = end;
+          while (last > start && _isStretchable(text.codeUnitAt(last - 1))) {
+            last--;
+          }
+          final spaces = [
+            for (var at = start; at < last; at++)
+              if (_isStretchable(text.codeUnitAt(at))) at,
+          ];
+          final extra = switch (spaces.isEmpty) {
+            true => 0.0,
+            false => (width - laidWidth) / spaces.length,
+          };
+          final stretched = switch (pass) {
+            0 => extra > _slack,
+            _ => spaces.isNotEmpty && stretches.containsKey(spaces.first),
+          };
+          if (stretched) {
+            for (final at in spaces) {
+              stretches[at] = math.max((stretches[at] ?? 0) + extra, 0);
+            }
+          }
+        }
+        start = end + 1;
+      }
+      laid.dispose();
+      if (stretches.isEmpty) break;
+    }
+    script.justifiedSpaces = switch (stretches.isEmpty) {
+      true => const {},
+      false => stretches,
+    };
+  }
+
+  static bool _isStretchable(int unit) => unit == _space || unit == 0xA0;
+
+  /// How far a line may fall short of its width and count as justified.
+  static const double _slack = 0.01;
 
   /// The breaks [changes] forces, with those [script] ends lines beside
   /// floats at.

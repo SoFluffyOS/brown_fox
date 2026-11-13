@@ -224,6 +224,12 @@ final class ParagraphScript {
   /// are among [forcedBreaks] too.
   LinePlan? floatPlan;
 
+  /// How much wider than its glyph each space of a justified line stands, by
+  /// its offset, for the lines of a paragraph with a word wider than its
+  /// line, which are ended by breaks the text engine justifies no line at
+  /// (see `LongWordLines.overflowing`). A [floatPlan]'s own stretches win.
+  Map<int, double> justifiedSpaces = const {};
+
   /// How each line moves to its column in a multi-column container, two
   /// numbers a line (see [InlineRun.columnPlan]), or `null`.
   Float64List? columnPlan;
@@ -1968,7 +1974,10 @@ final class ParagraphScript {
     bool justify = true,
     bool clamped = true,
   }) {
-    final stretches = floatPlan?.stretches ?? const <int, double>{};
+    final stretches = switch (floatPlan?.stretches) {
+      final planned? when planned.isNotEmpty => planned,
+      _ => justifiedSpaces,
+    };
     final marks = <int, ui.TextStyle>{
       for (final offset in ownRunDots) offset: MiddleDots.unlocalized,
       for (final offset in halfWidths) offset: PunctuationTrim.halfWide,
