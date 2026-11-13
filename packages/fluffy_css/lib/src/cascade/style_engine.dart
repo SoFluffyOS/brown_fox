@@ -272,6 +272,7 @@ final class StyleEngine implements StyleInvalidation {
     styleOf,
     _contentText,
     waiting: _isUnstyled,
+    marker: _countMarker,
   );
 
   /// Whether any author rule uses counters; the walk that tracks them runs
@@ -1212,6 +1213,7 @@ final class StyleEngine implements StyleInvalidation {
   var _countsOnDemand = false;
 
   static bool _counts(ComputedStyle style) =>
+      style.display == Kw.listItem ||
       style.rawAtom(Prop.counterReset) >= 0 ||
       style.rawAtom(Prop.counterSet) >= 0 ||
       style.rawAtom(Prop.counterIncrement) >= 0;
@@ -1609,7 +1611,7 @@ final class StyleEngine implements StyleInvalidation {
 
   /// Whether the rules of [sheet] can be filed into a built index: nothing
   /// in it is matched across elements or remembered for the whole page.
-  static bool _staysSimple(StyleSheet sheet) =>
+  bool _staysSimple(StyleSheet sheet) =>
       !sheet.hasSiblingCombinators &&
       !sheet.hasRelational &&
       sheet.contexts.isEmpty &&
@@ -1620,8 +1622,28 @@ final class StyleEngine implements StyleInvalidation {
         (rule) =>
             rule.container.isEmpty &&
             rule.scope == null &&
-            !rule.block.setsCounters,
+            !_blockCounts(rule.block),
       );
+
+  /// Whether [block] resets, sets or increments a counter, or shows one in
+  /// `content`: `list-item` is counted without any counter property.
+  bool _blockCounts(DeclarationBlock block) {
+    if (block.setsCounters) return true;
+    if (!block.setsContent) return false;
+    for (final declaration in block.declarations) {
+      final text = switch (declaration.value) {
+        final value? when declaration.prop == Prop.content =>
+          switch (value.kind) {
+            ValueKind.atom => arena.atoms.resolve(value.number.toInt()),
+            _ => '',
+          },
+        _ when declaration.name == 'content' => declaration.raw,
+        _ => '',
+      };
+      if (text.contains('counter')) return true;
+    }
+    return false;
+  }
 
   /// Files the rules of [added], sheets put among those indexed, as
   /// [_rebuildIndex] files them, but as rules matched for every element
@@ -2527,7 +2549,7 @@ final class StyleEngine implements StyleInvalidation {
       for (final scoped in _authorSheets) ...scoped.sheet.rules,
     ]);
     _usesCounters = _authorSheets.any(
-      (scoped) => scoped.sheet.rules.any((rule) => rule.block.setsCounters),
+      (scoped) => scoped.sheet.rules.any((rule) => _blockCounts(rule.block)),
     );
     index.applyEnvironment(_environment);
     beforeIndex.applyEnvironment(_environment);
@@ -3793,6 +3815,22 @@ final class StyleEngine implements StyleInvalidation {
     arena.parentIdx[box] = DocumentArena.noNode;
     arena.styleId[box] = newId;
     return oldId != newId || known == null;
+  }
+
+  /// Writes the `::marker` content of the list item [element] with the
+  /// counters in [scopes], when it shows one; whether its text changed.
+  bool _countMarker(int element, CounterScopes scopes) {
+    final box = _markers[element];
+    if (box == null) return false;
+    final atom = pool[arena.styleId[box]].rawAtom(Prop.content);
+    if (atom < 0) return false;
+    final raw = arena.atoms.resolve(atom);
+    if (!raw.contains('counter')) return false;
+    final text = _contentText(element, raw.trim(), scopes);
+    if (_markerContents[element] == text) return false;
+    _markerContents[element] = text;
+    arena.markDirty(element, DirtyFlags.layout | DirtyFlags.paint);
+    return true;
   }
 
   String? _markerContent(int element, ComputedStyle style) {
