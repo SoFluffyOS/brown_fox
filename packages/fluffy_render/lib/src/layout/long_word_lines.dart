@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/layout/line_break_rules.dart';
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
 import 'package:fluffy_render/src/text/text_style_builder.dart';
 
@@ -326,12 +327,26 @@ final class LongWordLines {
       (_isGlue(units, lineEnd - 1, rooms) || _isGlue(units, lineEnd, rooms));
 
   /// Whether the unit at [at] belongs to a word: a letter or digit, a word
-  /// joiner or a box one stands beside, or an edge's room at [rooms].
+  /// joiner or a box one stands beside, an edge's room at [rooms], or a
+  /// Hangul, kana or CJK letter a word joiner stands beside, as
+  /// `word-break: keep-all` keeps such letters one word
+  /// (`LineBreakRules.keepWords`).
   static bool _inWord(
     Uint16List units,
     int at, [
     Set<int> rooms = const {},
-  ]) => _isWordUnit(units[at]) || _isGlue(units, at, rooms);
+  ]) =>
+      _isWordUnit(units[at]) ||
+      _isGlue(units, at, rooms) ||
+      _isKeptLetter(units, at);
+
+  /// Whether the unit at [at] is a Hangul, kana or CJK letter with a word
+  /// joiner beside it.
+  static bool _isKeptLetter(Uint16List units, int at) {
+    if (!LineBreakRules.isIdeographic(units[at])) return false;
+    return (at > 0 && units[at - 1] == _joiner) ||
+        (at + 1 < units.length && units[at + 1] == _joiner);
+  }
 
   static bool _isGlue(
     Uint16List units,

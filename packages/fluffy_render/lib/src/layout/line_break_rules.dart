@@ -322,6 +322,10 @@ abstract final class LineBreakRules {
     return ideographic && _isWordUnit(before) && _isWordUnit(after);
   }
 
+  /// Whether [unit] is Hangul, kana or a CJK ideograph, which [keepWords]
+  /// keeps together.
+  static bool isIdeographic(int unit) => _isIdeographic(unit);
+
   /// Hangul, kana and CJK ideographs, which break anywhere unless kept.
   static bool _isIdeographic(int unit) =>
       (unit >= 0xAC00 && unit <= 0xD7A3) ||
