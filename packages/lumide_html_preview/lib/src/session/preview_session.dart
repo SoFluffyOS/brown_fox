@@ -2516,7 +2516,10 @@ final class _SessionEnvironment implements DomEnvironment {
       offset,
       _document.layout.units,
     );
-    final client = offset - metrics.borderLeft - metrics.borderRight;
+    final client = switch (_editorBox(node, offset)) {
+      final editor? => editor.width,
+      null => offset - metrics.borderLeft - metrics.borderRight,
+    };
     return (offset: offset, client: math.max(0.0, client));
   }
 
@@ -2731,7 +2734,16 @@ final class _SessionEnvironment implements DomEnvironment {
   DomBox clientBox(int node) {
     final geometry = _geometryFor(node);
     if (geometry == null) return (x: 0, y: 0, width: 0, height: 0);
-    return _box(geometry.clientBox(node));
+    final client = _box(geometry.clientBox(node));
+    return switch (_editorBox(node, _document.layout.width(node))) {
+      final editor? => (
+        x: editor.left,
+        y: client.y,
+        width: editor.width,
+        height: client.height,
+      ),
+      null => client,
+    };
   }
 
   @override
@@ -2949,6 +2961,7 @@ final class _SessionEnvironment implements DomEnvironment {
         arena.tagAtom[node] == Atoms.body &&
         arena.parentIdx[node] == engine.rootElement();
     if (!engine.style(node).isScrollContainer && !isBody) return null;
+    if (_controlScroll(node) case final control?) return control;
     _document.layoutFor(node);
     final box = engine.borderBoxInDocument(node);
     final metrics = BoxMetrics(engine.style(node), box.width, engine.units);
@@ -3003,6 +3016,7 @@ final class _SessionEnvironment implements DomEnvironment {
         clientHeight: 0,
       );
     }
+    if (_controlScroll(node) case final control?) return control;
     final style = engine.style(node);
     if (style.isScrollContainer) return null;
     if (engine.measureReplaced(node, style) != null) return null;
@@ -3019,6 +3033,107 @@ final class _SessionEnvironment implements DomEnvironment {
       height: clientHeight + reach.dy,
       clientWidth: clientWidth,
       clientHeight: clientHeight,
+    );
+  }
+
+  /// The scroll size of the form control [node], or `null` for any other
+  /// element: its client box when nothing reaches past it, as Chrome
+  /// measures a control, not its border box. A single-line text field's
+  /// client box is its inner editor, its content width, and it reaches as
+  /// far as its value's text does; a textarea reaches as low as its lines
+  /// and its padding.
+  ({
+    double left,
+    double top,
+    double width,
+    double height,
+    double clientWidth,
+    double clientHeight,
+  })?
+  _controlScroll(int node) {
+    final engine = _document.layout;
+    final arena = _document.arena;
+    final tag = arena.tagAtom[node];
+    final control =
+        tag == Atoms.input || tag == Atoms.textarea || tag == Atoms.select;
+    if (!control) return null;
+    final style = engine.style(node);
+    if (engine.measureReplaced(node, style) == null) return null;
+    _document.layoutFor(node);
+    final box = engine.borderBoxInDocument(node);
+    final metrics = BoxMetrics(style, box.width, engine.units);
+    final paddingWidth = box.width - metrics.borderLeft - metrics.borderRight;
+    final paddingHeight = box.height - metrics.borderTop - metrics.borderBottom;
+    final scroll = engine.scrollOf(node);
+    final fields = FieldGeometry.of(engine);
+    if (!fields.isTextField(node)) {
+      return (
+        left: scroll.dx,
+        top: scroll.dy,
+        width: paddingWidth,
+        height: paddingHeight,
+        clientWidth: paddingWidth,
+        clientHeight: paddingHeight,
+      );
+    }
+    final contentWidth = math.max(
+      0.0,
+      paddingWidth - metrics.paddingLeft - metrics.paddingRight,
+    );
+    // A textarea that does not wrap reaches as far as its longest line.
+    final unwrapped =
+        tag == Atoms.textarea &&
+        arena.attribute(node, arena.atoms.intern('wrap'))?.toLowerCase() ==
+            'off';
+    final paragraph = fields.paragraph(node, switch (unwrapped) {
+      true => _unwrappedWidth,
+      false => contentWidth,
+    });
+    if (fields.isMultiline(node)) {
+      final lines =
+          metrics.paddingTop + paragraph.height + metrics.paddingBottom;
+      final across = switch (unwrapped) {
+        true =>
+          metrics.paddingLeft + paragraph.longestLine + metrics.paddingRight,
+        false => 0.0,
+      };
+      return (
+        left: scroll.dx,
+        top: scroll.dy,
+        width: math.max(paddingWidth, across),
+        height: math.max(paddingHeight, lines),
+        clientWidth: paddingWidth,
+        clientHeight: paddingHeight,
+      );
+    }
+    return (
+      left: scroll.dx,
+      top: scroll.dy,
+      width: math.max(contentWidth, paragraph.longestLine),
+      height: paddingHeight,
+      clientWidth: contentWidth,
+      clientHeight: paddingHeight,
+    );
+  }
+
+  /// Wide enough that a textarea's lines never wrap.
+  static const double _unwrappedWidth = 1e6;
+
+  /// The left of the inner editor of the single-line text field [node] and
+  /// its width, its client box as Chrome reads it, or `null` for any other
+  /// element.
+  ({double left, double width})? _editorBox(int node, double borderWidth) {
+    final arena = _document.arena;
+    if (arena.tagAtom[node] != Atoms.input) return null;
+    final engine = _document.layout;
+    final fields = FieldGeometry.of(engine);
+    if (!fields.isTextField(node)) return null;
+    final style = engine.style(node);
+    if (engine.measureReplaced(node, style) == null) return null;
+    final metrics = BoxMetrics(style, borderWidth, engine.units);
+    return (
+      left: metrics.borderLeft + metrics.paddingLeft,
+      width: math.max(0.0, borderWidth - metrics.extraWidth),
     );
   }
 
