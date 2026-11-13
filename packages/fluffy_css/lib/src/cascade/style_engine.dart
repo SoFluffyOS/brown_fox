@@ -4448,7 +4448,11 @@ final class StyleEngine implements StyleInvalidation {
     if (item && _first[Prop.display].toInt() == Kw.contents) {
       _first[Prop.contentsItems] = 1;
     }
-    if (!outOfFlow && !floated && !item) return;
+    // A legend is a block box whatever it says, as Blink computes it: the
+    // legend a fieldset renders in its border must be one, and Blink picks
+    // that legend during layout, so it makes them all blocks.
+    final legend = arena.tagAtom[_styledNode] == Atoms.legend;
+    if (!outOfFlow && !floated && !item && !legend) return;
     final blockified = switch (_first[Prop.display].toInt()) {
       Kw.inline || Kw.inlineBlock => Kw.block,
       Kw.webkitInlineBox => Kw.webkitBox,
