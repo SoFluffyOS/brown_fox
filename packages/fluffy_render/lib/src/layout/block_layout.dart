@@ -1895,7 +1895,8 @@ final class BlockLayouter {
   /// Where the box [child] and what overflows it end up once its transform
   /// moves them, in the coordinates of the box that holds it, or `null` when
   /// it has no transform. A transformed box adds the place it is drawn at to
-  /// the scrollable overflow, not the place it was laid out at.
+  /// the scrollable overflow, not the place it was laid out at; one drawn
+  /// with no area reaches nowhere (negative infinity).
   ({double right, double bottom})? _transformedExtent(
     int child,
     ComputedStyle style,
@@ -1921,11 +1922,21 @@ final class BlockLayouter {
       matrix.apply(left, top + height),
       matrix.apply(left + width, top + height),
     ];
-    return (
-      right: corners.map((corner) => corner.$1).reduce(math.max),
-      bottom: corners.map((corner) => corner.$2).reduce(math.max),
-    );
+    final right = corners.map((corner) => corner.$1).reduce(math.max);
+    final bottom = corners.map((corner) => corner.$2).reduce(math.max);
+    final across = right - corners.map((corner) => corner.$1).reduce(math.min);
+    final down = bottom - corners.map((corner) => corner.$2).reduce(math.min);
+    // Flattened to a line or a point, as by scale(0), it adds nothing, as
+    // in Chrome: no edge it reaches counts.
+    if (across < _flat || down < _flat) {
+      return (right: double.negativeInfinity, bottom: double.negativeInfinity);
+    }
+    return (right: right, bottom: bottom);
   }
+
+  /// How thin a transformed box may be drawn before it counts as having no
+  /// area at all.
+  static const double _flat = 1e-6;
 
   /// Takes the runs [node] had away before its layout now. With [keep],
   /// for block flow, they wait in [LayoutStore.lastRuns] with their
