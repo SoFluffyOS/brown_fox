@@ -1086,7 +1086,14 @@ final class LayoutEngine {
   /// inside an orthogonal flow (see [WritingModes]).
   ComputedStyle style(int node) {
     var written = styles.styleOf(node);
-    if (arena.tagAtom[node] == Atoms.table && !collapsed.isCurrent(node)) {
+    // A table works out the borders it and its parts collapse to before
+    // any of them is read, whether it is a <table> or a box set to be one.
+    final display = written.display;
+    final isTable =
+        arena.tagAtom[node] == Atoms.table ||
+        display == Kw.table ||
+        display == Kw.inlineTable;
+    if (isTable && !collapsed.isCurrent(node)) {
       table.prepareCollapse(node);
     }
     if (collapsed.inUse) written = collapsed.styleOf(node) ?? written;
