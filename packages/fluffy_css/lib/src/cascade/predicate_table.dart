@@ -27,7 +27,7 @@ final class PredicateTable {
   final Set<int> _attributesAnywhere = {};
 
   var _frozenOwn = <Int32List?>[];
-  var _frozenAttributes = <Int32List?>[];
+  var _frozenAttributes = <AttributePredicates?>[];
   var _frozenPseudosAnywhere = Int32List(0);
   var _frozenAttributesAnywhere = Uint8List(0);
 
@@ -128,7 +128,10 @@ final class PredicateTable {
     }
 
     _frozenOwn = byAtom(_ownByAtom);
-    _frozenAttributes = byAtom(_byAttribute);
+    _frozenAttributes = List<AttributePredicates?>.filled(atoms, null);
+    _byAttribute.forEach((atom, ids) {
+      if (atom < atoms) _frozenAttributes[atom] = _group(list(ids));
+    });
     _frozenPseudosAnywhere = list(_pseudosAnywhere);
     _frozenAttributesAnywhere = Uint8List(length);
     for (final id in _attributesAnywhere) {
@@ -136,8 +139,36 @@ final class PredicateTable {
     }
   }
 
+  /// [ids], attribute predicates of one name, split by how a value is tested.
+  AttributePredicates _group(Int32List ids) {
+    final exact = <String, List<int>>{};
+    final folded = <String, List<int>>{};
+    final rest = <int>[];
+    for (final id in ids) {
+      final selector = _attributes[id];
+      if (selector == null) continue;
+      switch ((selector.operator, selector.ignoreCase)) {
+        case (AttributeOperator.equals, false):
+          (exact[selector.value] ??= []).add(id);
+        case (AttributeOperator.equals, true):
+          (folded[selector.value.toLowerCase()] ??= []).add(id);
+        default:
+          rest.add(id);
+      }
+    }
+    Map<String, Int32List> frozen(Map<String, List<int>> source) => {
+      for (final MapEntry(:key, :value) in source.entries)
+        key: Int32List.fromList(value),
+    };
+    return AttributePredicates(
+      exact: frozen(exact),
+      folded: frozen(folded),
+      rest: Int32List.fromList(rest),
+    );
+  }
+
   /// The attribute predicates for attribute name [name], or `null`.
-  Int32List? attributesNamed(int name) {
+  AttributePredicates? attributesNamed(int name) {
     if (name >= _frozenAttributes.length) return null;
     return _frozenAttributes[name];
   }
@@ -188,4 +219,24 @@ final class PredicateTable {
   AttributeSelector? attributeOf(int id) => _attributes[id];
 
   PseudoSelector? pseudoOf(int id) => _pseudos[id];
+}
+
+/// The attribute predicates of one attribute name. An element's value is
+/// looked up once in [exact] and [folded] instead of being compared with
+/// each `=` predicate: the `type` of an input is asked by some twenty rules.
+final class AttributePredicates {
+  AttributePredicates({
+    required this.exact,
+    required this.folded,
+    required this.rest,
+  });
+
+  /// `[name=value]` predicates, by their value.
+  final Map<String, Int32List> exact;
+
+  /// `[name=value i]` predicates, by their value in lower case.
+  final Map<String, Int32List> folded;
+
+  /// The others, whose value is tested one by one (or not read: `[name]`).
+  final Int32List rest;
 }

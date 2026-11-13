@@ -133,20 +133,41 @@ final class ElementSignals {
     }
   }
 
-  void _readAttribute(Int32List named, int slot) {
+  void _readAttribute(AttributePredicates named, int slot) {
     final table = _table;
     String? raw;
-    for (final id in named) {
+    for (final id in named.rest) {
       final selector = table.attributeOf(id);
-      if (selector == null) continue;
-      final asked = _stamps[id] == _serial || table.attributeIsAnywhere(id);
-      if (!asked || !_isLive(id)) continue;
+      if (selector == null || !_isAsked(id)) continue;
       if (selector.operator == AttributeOperator.exists) {
         _hold(id);
         continue;
       }
       final value = raw ??= _arena.attributeAt(slot);
       if (_matcher.attributeValueMatches(selector, value)) _hold(id);
+    }
+    // `=` predicates hold only for the value they name: one lookup each.
+    if (named.exact.isNotEmpty) {
+      final value = raw ??= _arena.attributeAt(slot);
+      _holdAsked(named.exact[value]);
+    }
+    if (named.folded.isNotEmpty) {
+      final value = raw ??= _arena.attributeAt(slot);
+      _holdAsked(named.folded[value.toLowerCase()]);
+    }
+  }
+
+  /// Whether attribute predicate [id] is asked of the element being read and
+  /// may matter below its parent chain.
+  bool _isAsked(int id) {
+    final asked = _stamps[id] == _serial || _table.attributeIsAnywhere(id);
+    return asked && _isLive(id);
+  }
+
+  void _holdAsked(Int32List? ids) {
+    if (ids == null) return;
+    for (final id in ids) {
+      if (_isAsked(id)) _hold(id);
     }
   }
 
