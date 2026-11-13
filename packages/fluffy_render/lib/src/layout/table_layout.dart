@@ -2010,10 +2010,10 @@ final class TableLayouter {
         engine.shiftContent(cell.node, drop);
         engine.store.baseline[cell.node] += drop;
       }
-      // A cell over a collapsed column narrows to the columns left, and one
-      // in a collapsed row is 0 tall, even below its padding and border, as
-      // in Chrome.
-      if (cell.layoutWidth != cell.width || row.collapsed) {
+      // A cell is as wide as its columns and one in a collapsed row 0 tall,
+      // even below its padding and border, as in Chrome: a column a fixed
+      // table leaves nothing, or what a collapsed column leaves.
+      if (engine.width(cell.node) > cell.width + 0.001 || row.collapsed) {
         engine.setSize(
           cell.node,
           cell.width,
