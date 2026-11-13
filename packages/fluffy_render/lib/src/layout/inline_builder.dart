@@ -871,7 +871,15 @@ final class InlineBuilder {
     final opensLine =
         _pendingBreaks > 0 && (!holdsNothing || _followedByContent(node));
     if (opensLine) _flushPending();
-    script.pushStyle(style, node: node);
+    // An empty box after the breaks that end the block stands on the line
+    // they would open, which holds nothing and is no line, so Chrome gives
+    // the line they end none of its height: it is written there in the
+    // style of the box it stands in.
+    final afterLastBreak = _pendingBreaks > 0 && holdsNothing && !opensLine;
+    script.pushStyle(switch (afterLastBreak) {
+      true => _boxStyle,
+      false => style,
+    }, node: node);
     _wrapsBefore = false;
     _placeRelative(node, style);
     // The outermost box whose text does not wrap: the boxes inside it are
@@ -1188,8 +1196,12 @@ final class InlineBuilder {
           // A line ends at a break, which drops the space before it.
           if (_arena.tagAtom[next] == Atoms.br) return false;
           final style = engine.style(next);
+          // An empty box after it is no content either.
           final skipped =
-              style.isDisplayNone || style.isOutOfFlow || style.isFloat;
+              style.isDisplayNone ||
+              style.isOutOfFlow ||
+              style.isFloat ||
+              _isEmptyBox(next, 0);
           if (!skipped) return _flowsInLine(style.display);
         } else if (_arena.tagAtom[next] == Atoms.text &&
             _arena.textOf(next).trim().isNotEmpty) {
