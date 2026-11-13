@@ -428,15 +428,15 @@ final class InteractionController {
       final scrollsY =
           style.overflowY == Kw.auto || style.overflowY == Kw.scroll;
       final current = engine.scrollOf(cursor);
-      final range = engine.maxScroll(cursor);
+      final range = engine.scrollRange(cursor);
       final roomX = switch (dx) {
-        > 0 => current.dx < range.dx,
-        < 0 => current.dx > 0,
+        > 0 => current.dx < range.right,
+        < 0 => current.dx > range.left,
         _ => false,
       };
       final roomY = switch (dy) {
-        > 0 => current.dy < range.dy,
-        < 0 => current.dy > 0,
+        > 0 => current.dy < range.bottom,
+        < 0 => current.dy > range.top,
         _ => false,
       };
       if ((scrollsX && roomX) || (scrollsY && roomY)) return cursor;

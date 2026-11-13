@@ -2929,9 +2929,17 @@ final class _SessionEnvironment implements DomEnvironment {
     final metrics = BoxMetrics(engine.style(node), box.width, engine.units);
     final clientWidth = box.width - metrics.borderLeft - metrics.borderRight;
     final clientHeight = box.height - metrics.borderTop - metrics.borderBottom;
+    // A scroller's size reaches as far as it can scroll each way, which
+    // for one reading from the right or turned starts left of or above 0.
     final range = switch (isBody) {
       true => _bodyRange(engine, node, metrics, clientWidth, clientHeight),
-      false => engine.contentReach(node, engine.style(node)),
+      false =>
+        engine
+            .scrollBounds(node, engine.style(node))
+            .size
+            .bottomRight(
+              ui.Offset.zero,
+            ),
     };
     final scroll = engine.scrollOf(node);
     return (

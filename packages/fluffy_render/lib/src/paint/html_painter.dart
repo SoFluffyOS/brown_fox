@@ -2134,7 +2134,8 @@ final class HtmlPainter {
     final showX = overflowX == Kw.auto || overflowX == Kw.scroll;
     final showY = overflowY == Kw.auto || overflowY == Kw.scroll;
     if (!showX && !showY) return;
-    final range = _engine.maxScroll(node);
+    // A box reading from the right scrolls from 0 to the left, below 0.
+    final range = _engine.scrollRange(node);
     final metrics = BoxMetrics(style, width, _engine.units);
     final left = x + metrics.borderLeft;
     final top = y + metrics.borderTop;
@@ -2144,11 +2145,11 @@ final class HtmlPainter {
     const margin = 2.0;
     const minimum = 24.0;
     _layerPaint.color = const ui.Color(0x66000000);
-    if (showY && range.dy > 0 && clientHeight > 0) {
-      final total = clientHeight + range.dy;
+    if (showY && range.height > 0 && clientHeight > 0) {
+      final total = clientHeight + range.height;
       final length = math.max(minimum, clientHeight * clientHeight / total);
       final travel = clientHeight - length - 2 * margin;
-      final offset = margin + travel * scroll.dy / range.dy;
+      final offset = margin + travel * (scroll.dy - range.top) / range.height;
       canvas.drawRRect(
         ui.RRect.fromRectAndRadius(
           ui.Rect.fromLTWH(
@@ -2162,11 +2163,11 @@ final class HtmlPainter {
         _layerPaint,
       );
     }
-    if (showX && range.dx > 0 && clientWidth > 0) {
-      final total = clientWidth + range.dx;
+    if (showX && range.width > 0 && clientWidth > 0) {
+      final total = clientWidth + range.width;
       final length = math.max(minimum, clientWidth * clientWidth / total);
       final travel = clientWidth - length - 2 * margin;
-      final offset = margin + travel * scroll.dx / range.dx;
+      final offset = margin + travel * (scroll.dx - range.left) / range.width;
       canvas.drawRRect(
         ui.RRect.fromRectAndRadius(
           ui.Rect.fromLTWH(

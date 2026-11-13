@@ -525,26 +525,112 @@ final class LayoutEngine {
   /// Scroll positions of boxes with `overflow: auto | scroll | hidden`.
   final Map<int, ui.Offset> scrollOffsets = {};
 
-  /// How far [node] can scroll: its content's reach past its padding box
-  /// ([contentReach]) along each axis it scrolls on. A box that is no
-  /// scroll container, `overflow: clip` or `visible`, scrolls nowhere, nor
-  /// does a scroller along an axis that is `clip`, as in Chrome, whatever a
-  /// script asks.
-  ui.Offset maxScroll(int node) {
+  /// How far [node] can scroll each way: the end of [scrollRange].
+  ui.Offset maxScroll(int node) => scrollRange(node).bottomRight;
+
+  /// The scroll offsets [node] can take, along each axis it scrolls on:
+  /// [scrollBounds]. A box that is no scroll container, `overflow: clip` or
+  /// `visible`, scrolls nowhere, nor does a scroller along an axis that is
+  /// `clip`, as in Chrome, whatever a script asks.
+  ui.Rect scrollRange(int node) {
     final style = this.style(node);
-    if (!style.isScrollContainer) return ui.Offset.zero;
-    final reach = contentReach(node, style);
-    return ui.Offset(
-      switch (style.overflowX) {
-        Kw.clip => 0,
-        _ => reach.dx,
-      },
-      switch (style.overflowY) {
-        Kw.clip => 0,
-        _ => reach.dy,
-      },
-    );
+    if (!style.isScrollContainer) return ui.Rect.zero;
+    final bounds = scrollBounds(node, style);
+    final (left, right) = switch (style.overflowX) {
+      Kw.clip => (0.0, 0.0),
+      _ => (bounds.left, bounds.right),
+    };
+    final (top, bottom) = switch (style.overflowY) {
+      Kw.clip => (0.0, 0.0),
+      _ => (bounds.top, bounds.bottom),
+    };
+    return ui.Rect.fromLTRB(left, top, right, bottom);
   }
+
+  /// The scroll offsets that bring every part of what the scroller [node]
+  /// holds into its view, in the frame the box stands in, where its scroll
+  /// is applied: from where its content starts, so a box that reads from
+  /// the right scrolls left from 0, and one whose lines are turned scrolls
+  /// as its turned frame stands in the page (see
+  /// [WritingModes.outerScroll]).
+  ui.Rect scrollBounds(int node, ComputedStyle style) {
+    final turns = writing.inUse && writing.isRoot(node);
+    if (!turns) return _scrollBoundsIn(node, style, width(node), height(node));
+    final inner = writing.innerStyle(node);
+    final bounds = _scrollBoundsIn(node, inner, height(node), width(node));
+    return writing.outerScroll(node, bounds);
+  }
+
+  /// [scrollBounds] of [node] in the frame its content is laid out in, its
+  /// sides read from [style] and its border box [boxWidth] by [boxHeight]
+  /// there.
+  ui.Rect _scrollBoundsIn(
+    int node,
+    ComputedStyle style,
+    double boxWidth,
+    double boxHeight,
+  ) {
+    final metrics = BoxMetrics(style, boxWidth, units);
+    final clientWidth = boxWidth - metrics.borderLeft - metrics.borderRight;
+    final clientHeight = boxHeight - metrics.borderTop - metrics.borderBottom;
+    final reachX = math.max(
+      0.0,
+      store.contentRight[node] - metrics.borderLeft - clientWidth,
+    );
+    final reachY = math.max(
+      0.0,
+      store.contentBottom[node] - metrics.borderTop - clientHeight,
+    );
+    return switch (style.keywordOf(Prop.direction)) {
+      Kw.rtl => ui.Rect.fromLTRB(-_leftReach(node, metrics), 0, 0, reachY),
+      _ => ui.Rect.fromLTRB(0, 0, reachX, reachY),
+    };
+  }
+
+  /// How far what [node] holds reaches left of its padding box: the border
+  /// boxes of its children, the margin boxes of those in flow with its left
+  /// padding past them, which ends the lines of a box reading from the
+  /// right, its lines, and the boxes placed against it. Its children's own
+  /// overflow is not counted.
+  double _leftReach(int node, BoxMetrics metrics) {
+    var inflow = double.infinity;
+    var left = double.infinity;
+    final items = store.paintItems[node];
+    if (items != null) {
+      for (final item in items) {
+        if (item >= 0) {
+          left = math.min(left, x(item));
+          if (style(item).isOutOfFlow) continue;
+          inflow = math.min(inflow, _marginLeftEdge(item));
+          continue;
+        }
+        final run = store.runs[node]?[-1 - item];
+        if (run == null) continue;
+        inflow = math.min(inflow, run.x);
+        for (final atomic in run.atomics) {
+          inflow = math.min(inflow, _marginLeftEdge(atomic));
+        }
+      }
+    }
+    final placed = store.outOfFlow[node];
+    if (placed != null) {
+      for (final child in placed) {
+        if (style(child).position == Kw.fixed && isViewportFixed(child)) {
+          continue;
+        }
+        left = math.min(left, x(child));
+      }
+    }
+    left = math.min(left, inflow - metrics.paddingLeft);
+    if (left == double.infinity) return 0;
+    return math.max(0.0, metrics.borderLeft - left);
+  }
+
+  /// The left edge of the in-flow box [node] as scrollable overflow counts
+  /// it: its margin box, or its border box where a negative margin pulls
+  /// that further in.
+  double _marginLeftEdge(int node) =>
+      x(node) - math.max(0.0, store.marginLeft[node]);
 
   /// How far the content of [node] reaches past its padding box, never
   /// less than nothing: what `scrollWidth` and `scrollHeight` add to its
@@ -566,10 +652,10 @@ final class LayoutEngine {
   ui.Offset scrollOf(int node) {
     final stored = scrollOffsets[node];
     if (stored == null) return ui.Offset.zero;
-    final range = maxScroll(node);
+    final range = scrollRange(node);
     return ui.Offset(
-      stored.dx.clamp(0.0, range.dx),
-      stored.dy.clamp(0.0, range.dy),
+      stored.dx.clamp(range.left, range.right),
+      stored.dy.clamp(range.top, range.bottom),
     );
   }
 
@@ -593,8 +679,11 @@ final class LayoutEngine {
 
   /// Moves [node]'s scroll position; returns whether it changed.
   bool setScroll(int node, double x, double y) {
-    final range = maxScroll(node);
-    final next = ui.Offset(x.clamp(0.0, range.dx), y.clamp(0.0, range.dy));
+    final range = scrollRange(node);
+    final next = ui.Offset(
+      x.clamp(range.left, range.right),
+      y.clamp(range.top, range.bottom),
+    );
     final before = scrollOf(node);
     if (next == before) return false;
     // Content estimated past the box's view may scroll into it, so the box
@@ -1289,6 +1378,9 @@ final class LayoutEngine {
     var cursor = node;
     var turnsOwn = inContent;
     var placedAgainst = DocumentArena.noNode;
+    // The scroll of the root of an orthogonal flow moves its content in the
+    // frame the box stands in, once it is turned back.
+    var rootScroll = ui.Offset.zero;
     while (cursor != DocumentArena.noNode && arena.isElement(cursor)) {
       if (turnsOwn && writing.isRoot(cursor)) {
         result = writing.toPhysical(
@@ -1297,6 +1389,10 @@ final class LayoutEngine {
           width(cursor),
           height(cursor),
         );
+      }
+      if (rootScroll != ui.Offset.zero) {
+        result = result.translate(-rootScroll.dx, -rootScroll.dy);
+        rootScroll = ui.Offset.zero;
       }
       if (turnsOwn) {
         // A box placed against a containing block is not mirrored with the
@@ -1330,7 +1426,12 @@ final class LayoutEngine {
       // Content inside a scrolled box has moved the other way.
       if (cursor != DocumentArena.noNode && scrollOffsets.containsKey(cursor)) {
         final scroll = scrollOf(cursor);
-        result = result.translate(-scroll.dx, -scroll.dy);
+        switch (writing.isRoot(cursor)) {
+          case true:
+            rootScroll = scroll;
+          case false:
+            result = result.translate(-scroll.dx, -scroll.dy);
+        }
       }
     }
     return result;

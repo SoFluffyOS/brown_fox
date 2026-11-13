@@ -474,6 +474,31 @@ final class WritingModes {
         ),
       };
 
+  /// The scroll offsets [inner], as far as the content of the root [node]
+  /// moves in its turned frame, as the frame the box stands in sees them,
+  /// where its scroll is applied: the content turns with the frame, so an
+  /// offset along its lines becomes one across them.
+  ui.Rect outerScroll(int node, ui.Rect inner) => switch (_turnOf(node)) {
+    _Turn.diagonal => ui.Rect.fromLTRB(
+      inner.top,
+      inner.left,
+      inner.bottom,
+      inner.right,
+    ),
+    _Turn.counterclockwise => ui.Rect.fromLTRB(
+      inner.top,
+      -inner.right,
+      inner.bottom,
+      -inner.left,
+    ),
+    _Turn.clockwise => ui.Rect.fromLTRB(
+      -inner.bottom,
+      inner.left,
+      -inner.top,
+      inner.right,
+    ),
+  };
+
   /// [point] in the box's own frame, taken into the turned frame of the
   /// root [node] of [width] by [height].
   ui.Offset toTurned(int node, ui.Offset point, double width, double height) =>
