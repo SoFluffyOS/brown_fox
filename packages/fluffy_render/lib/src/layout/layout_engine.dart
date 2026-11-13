@@ -587,12 +587,36 @@ final class LayoutEngine {
     };
   }
 
+  /// [_leftReach] of the scrollers asked about since layout pass
+  /// [_leftReachPass] ended: the walk covers all a scroller holds, and
+  /// [scrollOf] asks for it for each scroller around every box placed.
+  final Map<int, double> _leftReaches = {};
+  var _leftReachPass = -1;
+
   /// How far what [node] holds reaches left of its padding box: the border
   /// boxes of its children, the margin boxes of those in flow with its left
   /// padding past them, which ends the lines of a box reading from the
-  /// right, its lines, and the boxes placed against it. Its children's own
-  /// overflow is not counted.
+  /// right, its lines, the boxes placed against it, and whatever those hold
+  /// further left (see [_innerLeft]).
   double _leftReach(int node, BoxMetrics metrics) {
+    // A pass may ask before its boxes are all placed: only what it left
+    // behind is kept.
+    final settled = !styles.holdNewBoxes;
+    if (settled && _leftReachPass == pass) {
+      if (_leftReaches[node] case final known?) return known;
+    }
+    final reach = _measureLeftReach(node, metrics);
+    if (settled) {
+      if (_leftReachPass != pass) {
+        _leftReaches.clear();
+        _leftReachPass = pass;
+      }
+      _leftReaches[node] = reach;
+    }
+    return reach;
+  }
+
+  double _measureLeftReach(int node, BoxMetrics metrics) {
     var inflow = double.infinity;
     var left = double.infinity;
     final items = store.paintItems[node];
@@ -602,6 +626,7 @@ final class LayoutEngine {
           left = math.min(left, x(item));
           if (style(item).isOutOfFlow) continue;
           inflow = math.min(inflow, _marginLeftEdge(item));
+          left = math.min(left, x(item) + _innerLeft(item));
           continue;
         }
         final run = store.runs[node]?[-1 - item];
@@ -609,6 +634,7 @@ final class LayoutEngine {
         inflow = math.min(inflow, run.x);
         for (final atomic in run.atomics) {
           inflow = math.min(inflow, _marginLeftEdge(atomic));
+          left = math.min(left, x(atomic) + _innerLeft(atomic));
         }
       }
     }
@@ -618,12 +644,50 @@ final class LayoutEngine {
         if (style(child).position == Kw.fixed && isViewportFixed(child)) {
           continue;
         }
-        left = math.min(left, x(child));
+        left = math.min(left, x(child) + _innerLeft(child));
       }
     }
     left = math.min(left, inflow - metrics.paddingLeft);
     if (left == double.infinity) return 0;
     return math.max(0.0, metrics.borderLeft - left);
+  }
+
+  /// How far left of its own left edge the boxes and lines [node] holds
+  /// reach, never right of it: its children in flow and what they hold, its
+  /// lines and inline blocks, and the boxes placed against it; nothing of a
+  /// box that clips what it holds, or lays it out turned.
+  double _innerLeft(int node) {
+    if (style(node).clipsContent) return 0;
+    if (writing.inUse && writing.isRoot(node)) return 0;
+    var left = 0.0;
+    final items = store.paintItems[node];
+    if (items != null) {
+      for (final item in items) {
+        if (item >= 0) {
+          // A box placed out of flow counts with the box it is placed
+          // against.
+          if (style(item).isOutOfFlow) continue;
+          left = math.min(left, x(item) + _innerLeft(item));
+          continue;
+        }
+        final run = store.runs[node]?[-1 - item];
+        if (run == null) continue;
+        left = math.min(left, run.x);
+        for (final atomic in run.atomics) {
+          left = math.min(left, x(atomic) + _innerLeft(atomic));
+        }
+      }
+    }
+    final placed = store.outOfFlow[node];
+    if (placed != null) {
+      for (final child in placed) {
+        if (style(child).position == Kw.fixed && isViewportFixed(child)) {
+          continue;
+        }
+        left = math.min(left, x(child) + _innerLeft(child));
+      }
+    }
+    return left;
   }
 
   /// The left edge of the in-flow box [node] as scrollable overflow counts
