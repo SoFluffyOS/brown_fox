@@ -1526,7 +1526,12 @@ final class InlineBuilder {
               style,
             ),
           );
-          if (style.display == Kw.inline) _keepToLineHeight(node, style);
+          // A replaced box whose display is inline, such as an embed or an
+          // object, is no inline box: all of it stands in the line.
+          final inlineBoxed =
+              style.display == Kw.inline &&
+              engine.measureReplaced(node, style) == null;
+          if (inlineBoxed) _keepToLineHeight(node, style);
           _sizeByStyle[engine.arena.styleId[node]] = (
             engine.width(node),
             engine.height(node),

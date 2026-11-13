@@ -160,13 +160,37 @@ class ReplacedSizes {
           height: attributeHeight ?? 150,
           ratio: false,
         );
+      // One with no picture and no fallback content is a box of its own
+      // for the plugin Chrome does not have, as big as a frame.
       case 'object':
         return switch (objectPicture(arena, node)) {
           final url? => _objectImage(url, attributeWidth, attributeHeight),
+          null when !_holdsFallback(arena, node) => (
+            width: attributeWidth ?? 300,
+            height: attributeHeight ?? 150,
+            ratio: false,
+          ),
           null => null,
         };
     }
     return null;
+  }
+
+  /// Whether the `<object>` [node] holds fallback content: any child but
+  /// white space and `<param>` elements, a comment too, as Chrome reads it.
+  static bool _holdsFallback(DocumentArena arena, int node) {
+    var child = arena.firstChildIdx[node];
+    while (child != DocumentArena.noNode) {
+      final tag = arena.tagAtom[child];
+      final nothing = switch (tag) {
+        Atoms.text => arena.isBlankText(child),
+        Atoms.param => true,
+        _ => false,
+      };
+      if (!nothing) return true;
+      child = arena.nextSiblingIdx[child];
+    }
+    return false;
   }
 
   /// The address of the picture the `<object>` [node] shows: its `data`,

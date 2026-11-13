@@ -2361,15 +2361,15 @@ final class BlockLayouter {
 
   /// Whether the [attribute] (width or height) of [node] gives it that side
   /// as a presentational hint (HTML 15.4.3), so the side is not auto: a
-  /// picture's as [_hintsSize] reads it, and a video's, frame's or embed's
-  /// own, unless CSS sizes that side or sets the attribute aside. A canvas's
-  /// attributes size its drawing, not its box.
+  /// picture's as [_hintsSize] reads it, and a video's, frame's, embed's or
+  /// object's own, unless CSS sizes that side or sets the attribute aside. A
+  /// canvas's attributes size its drawing, not its box.
   bool hintsSize(int node, int attribute, ComputedStyle style) {
     final arena = engine.arena;
     final tag = arena.tagAtom[node];
     if (tag == Atoms.img) return _hintsSize(node, attribute, style);
     final hinted = switch (arena.atoms.resolve(tag)) {
-      'video' || 'iframe' || 'embed' => true,
+      'video' || 'iframe' || 'embed' || 'object' => true,
       _ => false,
     };
     if (!hinted) return false;
