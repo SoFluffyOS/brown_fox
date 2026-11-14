@@ -360,8 +360,13 @@ final class AbsoluteLayouter {
     );
     // Where a line stands from the start of the content box.
     double? at(List<double> starts, List<double> sizes, int? line, bool start) {
-      if (line == null || starts.isEmpty || sizes.length < starts.length) {
-        return null;
+      if (line == null || sizes.length < starts.length) return null;
+      // With no tracks, the first line still stands at the content edge.
+      if (starts.isEmpty) {
+        return switch (line) {
+          0 => 0.0,
+          _ => null,
+        };
       }
       final count = starts.length;
       if (start && line < count) return starts[line];
