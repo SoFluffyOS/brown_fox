@@ -114,6 +114,11 @@ final class _GridItem {
   bool stretchesWidth = false;
   bool stretchesHeight = false;
 
+  /// Whether its alignment down its area stretches it, as it would without
+  /// an aspect ratio: such an item asks the columns for the width its rows
+  /// give through its ratio, even when the ratio leaves it its own height.
+  bool alignsStretch = false;
+
   /// Estimated rather than laid out: its row starts below what layout
   /// reaches.
   bool estimated = false;
@@ -1344,10 +1349,10 @@ final class GridLayouter {
 
   /// The border-box widths the items of [items] whose width follows their
   /// height through `aspect-ratio` ask of the columns once the rows are
-  /// sized: an item with no width and no height of its own, or a
-  /// percentage width, as tall as its rows less its margins, that height
-  /// times its ratio across, within its min-width and max-width, those of
-  /// percentages taken of the grid's [contentWidth].
+  /// sized: an item aligned to stretch down its rows, with no width and no
+  /// height of its own or a percentage width, as tall as its rows less its
+  /// margins, that height times its ratio across, within its min-width and
+  /// max-width, those of percentages taken of the grid's [contentWidth].
   Map<_GridItem, double> _ratioWidths(
     List<_GridItem> items,
     List<_Track> rowTracks,
@@ -1364,6 +1369,9 @@ final class GridLayouter {
           style.kindOf(Prop.width) == ValueKind.length &&
           style.percentOf(Prop.width) == 0;
       if (fixedWidth || !style.isAuto(Prop.height)) continue;
+      // One aligned to the start, centre or end of its rows asks nothing:
+      // its height is the one its width gives.
+      if (!item.alignsStretch) continue;
       final outer = _span(rowTracks, item.row ?? 0, item.rowSpan, rowGap);
       final height = math.max(
         0.0,
@@ -2009,6 +2017,32 @@ final class GridLayouter {
     return alignment == Kw.stretch || alignment == Kw.normal;
   }
 
+  /// Keeps an item with an aspect ratio stretched in one axis only, the
+  /// other following through the ratio, as Chrome stretches it: `normal`
+  /// stretches it across unless its height is set or `align-self` is an
+  /// explicit `stretch`, and down only when its width is auto and not
+  /// stretched; an explicit `stretch` always stretches.
+  void _stretchOneAxis(_GridItem item, int justify, int align) {
+    final style = item.style;
+    if (style.rawAtom(Prop.aspectRatio) < 0) return;
+    if (engine.block.aspectRatio(style) == null) return;
+    final widthAuto = style.isAuto(Prop.width);
+    final heightAuto = style.isAuto(Prop.height);
+    final across = switch (justify) {
+      Kw.stretch => true,
+      Kw.normal => heightAuto && align != Kw.stretch,
+      _ => false,
+    };
+    final down = switch (align) {
+      Kw.stretch => true,
+      Kw.normal => widthAuto && !(across && item.stretchesWidth),
+      _ => false,
+    };
+    item
+      ..stretchesWidth = item.stretchesWidth && across
+      ..stretchesHeight = item.stretchesHeight && down;
+  }
+
   /// Whether [node] is a form control, which a grid aligns as a box: of
   /// the elements measured as replaced, only pictures, frames and the like
   /// keep their own size under `normal` alignment, as in Chrome.
@@ -2166,6 +2200,10 @@ final class GridLayouter {
             item.style.isAuto(Prop.height) &&
             !item.metrics.autoMarginTop &&
             !item.metrics.autoMarginBottom;
+      item.alignsStretch = item.stretchesHeight;
+      if (!replaced && item.textItems.isEmpty) {
+        _stretchOneAxis(item, justify, align);
+      }
     }
 
     // Columns first: their sizes come from what the items need across.
@@ -2280,7 +2318,12 @@ final class GridLayouter {
               item.columnSpan,
               () => ask(item, _minContentOf(item)) + item.metrics.marginWidth,
               () => ask(item, _maxContentOf(item)) + item.metrics.marginWidth,
-              autoMinimum: () => ask(item, _autoMinimumOf(item)),
+              // The width asked is the border box's; the minimum holds the
+              // margins too.
+              autoMinimum: () => math.max(
+                _autoMinimumOf(item),
+                ask(item, 0) + item.metrics.marginWidth,
+              ),
               contentMinimum: () => _setMinimumOf(item) == null,
             ),
         ],
