@@ -79,6 +79,26 @@ final class _Inherited {
   final double gap;
 }
 
+/// What a grid tells a subgrid item while it lays it out: how many columns
+/// and rows it spans, the grid's gaps, and the names of the lines it spans.
+final class _SubgridParent {
+  const _SubgridParent(
+    this.columnSpan,
+    this.rowSpan,
+    this.columnGap,
+    this.rowGap,
+    this.columnNames,
+    this.rowNames,
+  );
+
+  final int columnSpan;
+  final int rowSpan;
+  final double columnGap;
+  final double rowGap;
+  final List<List<String>> columnNames;
+  final List<List<String>> rowNames;
+}
+
 /// The named areas of `grid-template-areas`, as grid lines starting at 1.
 final class _Areas {
   final Map<String, (int, int, int, int)> rects = {};
@@ -127,6 +147,11 @@ final class _GridItem {
   /// its area spans, and they size those tracks.
   bool subgridColumns = false;
   bool subgridRows = false;
+
+  /// For a subgrid, the names its grid gives each line its area spans, on
+  /// the columns and on the rows.
+  List<List<String>> columnNames = const [];
+  List<List<String>> rowNames = const [];
 
   double width = 0;
   double height = 0;
@@ -503,6 +528,7 @@ final class GridLayouter {
   final Map<int, _Line> _lineCache = {};
   final Map<int, List<_TrackDef>> _autoTracks = {};
   final Map<int, bool> _subgridAtoms = {};
+  final Map<int, List<List<String>>> _ownNameCache = {};
 
   /// The tracks a grid gives its subgrid items while it lays them out, by
   /// node, on the columns and on the rows.
@@ -510,8 +536,8 @@ final class GridLayouter {
   final Map<int, _Inherited> _inheritedRows = {};
 
   /// For each subgrid item of a grid being laid out: how many columns and
-  /// rows it spans, and the grid's column and row gaps.
-  final Map<int, (int, int, double, double)> _subgridParents = {};
+  /// rows it spans, the grid's column and row gaps and its lines' names.
+  final Map<int, _SubgridParent> _subgridParents = {};
 
   /// What the items of a row subgrid laid out without its grid's rows ask
   /// of its rows: the row, the rows spanned and the outer height, its own
@@ -726,8 +752,28 @@ final class GridLayouter {
     ).trim().toLowerCase().startsWith('subgrid');
   }
 
-  /// Marks the items of [items] that are subgrids, on either axis.
-  void _markSubgrids(List<_GridItem> items) {
+  /// The line names a subgrid template [atom] gives its own lines: the
+  /// lists after `subgrid`, the first naming its first line.
+  List<List<String>> _ownNames(int atom) {
+    if (atom < 0) return const [];
+    return _ownNameCache[atom] ??= [
+      for (final token in _split(_text(atom).trim().substring(7)))
+        if (token.startsWith('[') && token.endsWith(']')) _namesOf(token),
+    ];
+  }
+
+  /// Marks the items of [items] that are subgrids, on either axis, and
+  /// gives each the names of the lines its area spans: those of the grid's
+  /// [columns] and [rows], [columnShift] and [rowShift] implicit tracks
+  /// ahead of them, and of its [areas]' edges.
+  void _markSubgrids(
+    List<_GridItem> items,
+    _Expanded columns,
+    _Expanded rows,
+    int columnShift,
+    int rowShift,
+    _Areas? areas,
+  ) {
     for (final item in items) {
       if (item.textItems.isNotEmpty) continue;
       final style = item.style;
@@ -736,6 +782,96 @@ final class GridLayouter {
       item
         ..subgridColumns = _isSubgrid(style.rawAtom(Prop.gridTemplateColumns))
         ..subgridRows = _isSubgrid(style.rawAtom(Prop.gridTemplateRows));
+      if (item.subgridColumns) {
+        item.columnNames = _spannedNames(
+          columns,
+          columnShift,
+          areas,
+          true,
+          item.column ?? 0,
+          item.columnSpan,
+        );
+      }
+      if (item.subgridRows) {
+        item.rowNames = _spannedNames(
+          rows,
+          rowShift,
+          areas,
+          false,
+          item.row ?? 0,
+          item.rowSpan,
+        );
+      }
+    }
+  }
+
+  /// The names of the [span] + 1 lines of one axis from line [from], counted
+  /// with [shift] implicit tracks ahead of [axis]: the template's and those
+  /// the edges of named [areas] carry.
+  static List<List<String>> _spannedNames(
+    _Expanded axis,
+    int shift,
+    _Areas? areas,
+    bool isColumn,
+    int from,
+    int span,
+  ) {
+    final result = <List<String>>[];
+    for (var line = from; line <= from + span; line++) {
+      final index = line - shift;
+      final names = <String>[
+        if (index >= 0 && index < axis.names.length) ...axis.names[index],
+      ];
+      if (areas != null) {
+        for (final MapEntry(:key, :value) in areas.rects.entries) {
+          final (r0, c0, r1, c1) = value;
+          final (start, end) = switch (isColumn) {
+            true => (c0 - 1, c1 - 1),
+            false => (r0 - 1, r1 - 1),
+          };
+          if (start == index) names.add('$key-start');
+          if (end == index) names.add('$key-end');
+        }
+      }
+      result.add(names);
+    }
+    return result;
+  }
+
+  /// Clamps the items of a subgrid to the [count] tracks of an axis it
+  /// subgrids, which has no implicit tracks: a line past them stands at the
+  /// last, an item whose lines meet takes the track beside them, the last
+  /// at the end, and a span is cut to fit.
+  static void _clampTo(
+    List<_GridItem> items,
+    int count, {
+    required bool isColumn,
+  }) {
+    if (count < 1) return;
+    for (final item in items) {
+      final (start, span) = switch (isColumn) {
+        true => (item.column, item.columnSpan),
+        false => (item.row, item.rowSpan),
+      };
+      var (from, extent) = (start, math.min(span, count));
+      if (start != null) {
+        var low = math.min(math.max(start, 0), count);
+        var high = math.min(math.max(start + span, 0), count);
+        if (high == low) {
+          if (low == count) low = count - 1;
+          high = low + 1;
+        }
+        (from, extent) = (low, high - low);
+      }
+      if (isColumn) {
+        item
+          ..column = from
+          ..columnSpan = extent;
+      } else {
+        item
+          ..row = from
+          ..rowSpan = extent;
+      }
     }
   }
 
@@ -756,13 +892,16 @@ final class GridLayouter {
   /// each with half the difference between that grid's gap and the
   /// subgrid's own [gap] on each side another track meets, the first less
   /// [start] and the last less [end], the subgrid's own edges; with none
-  /// given, [span] `auto` tracks.
+  /// given, [span] `auto` tracks. Each line carries the name its grid gives
+  /// it in [names] and the subgrid's [own].
   static _Expanded _subgridAxis(
     _Inherited? inherited,
     double gap,
     double start,
     double end,
     int span,
+    List<List<String>> names,
+    List<List<String>> own,
   ) {
     final result = _Expanded();
     void add(_TrackDef def) {
@@ -792,6 +931,10 @@ final class GridLayouter {
           add(_TrackDef(bound, bound));
         }
     }
+    for (var line = 0; line < result.names.length; line++) {
+      if (line < names.length) result.names[line].addAll(names[line]);
+      if (line < own.length) result.names[line].addAll(own[line]);
+    }
     return result;
   }
 
@@ -818,9 +961,25 @@ final class GridLayouter {
     _font = style;
     _grid = node;
     try {
-      final columns = _subgridAxis(null, 0, 0, 0, span);
+      final columns = _subgridAxis(
+        null,
+        0,
+        0,
+        0,
+        span,
+        subgrid.columnNames,
+        _ownNames(style.rawAtom(Prop.gridTemplateColumns)),
+      );
       final rows = switch (subgrid.subgridRows) {
-        true => _subgridAxis(null, 0, 0, 0, subgrid.rowSpan),
+        true => _subgridAxis(
+          null,
+          0,
+          0,
+          0,
+          subgrid.rowSpan,
+          subgrid.rowNames,
+          _ownNames(style.rawAtom(Prop.gridTemplateRows)),
+        ),
         false => _expand(
           _templateOf(style.rawAtom(Prop.gridTemplateRows)),
           null,
@@ -840,6 +999,10 @@ final class GridLayouter {
         explicitColumns,
         explicitRows,
       );
+      _clampTo(children, span, isColumn: true);
+      if (subgrid.subgridRows) {
+        _clampTo(children, subgrid.rowSpan, isColumn: false);
+      }
       final columnShift = _shiftOf(children, isColumn: true);
       final rowShift = _shiftOf(children, isColumn: false);
       _shift(children, columnShift, rowShift);
@@ -854,6 +1017,10 @@ final class GridLayouter {
         flowText.contains('column'),
         flowText.contains('dense'),
       );
+      _clampTo(children, span, isColumn: true);
+      if (subgrid.subgridRows) {
+        _clampTo(children, subgrid.rowSpan, isColumn: false);
+      }
       final metrics = subgrid.metrics;
       final start =
           metrics.marginLeft + metrics.borderLeft + metrics.paddingLeft;
@@ -960,10 +1127,10 @@ final class GridLayouter {
   ) {
     final parent = _subgridParents[node];
     if (parent == null) return;
-    final span = parent.$2;
+    final span = parent.rowSpan;
     final half = switch (engine.style(node).kindOf(Prop.rowGap) ==
         ValueKind.length) {
-      true => (parent.$4 - gap) / 2,
+      true => (parent.rowGap - gap) / 2,
       false => 0.0,
     };
     final start = metrics.marginTop + metrics.borderTop + metrics.paddingTop;
@@ -2583,7 +2750,9 @@ final class GridLayouter {
         columnGap,
         metrics.marginLeft + metrics.borderLeft + metrics.paddingLeft,
         metrics.marginRight + metrics.borderRight + metrics.paddingRight,
-        parent?.$1 ?? 1,
+        parent?.columnSpan ?? 1,
+        parent?.columnNames ?? const [],
+        _ownNames(style.rawAtom(Prop.gridTemplateColumns)),
       ),
       false => _expand(columnTemplate, contentWidth, columnGap, fontSize),
     };
@@ -2593,7 +2762,9 @@ final class GridLayouter {
         rowGap,
         metrics.marginTop + metrics.borderTop + metrics.paddingTop,
         metrics.marginBottom + metrics.borderBottom + metrics.paddingBottom,
-        parent?.$2 ?? 1,
+        parent?.rowSpan ?? 1,
+        parent?.rowNames ?? const [],
+        _ownNames(style.rawAtom(Prop.gridTemplateRows)),
       ),
       false => switch ((
         definiteHeight,
@@ -2619,6 +2790,15 @@ final class GridLayouter {
 
     final items = _collect(node, style, contentWidth);
     _resolveLines(items, areas, columns, rows, explicitColumns, explicitRows);
+    // A subgridded axis has no implicit tracks: its items are clamped to it.
+    void clamp() {
+      if (subgridColumns) {
+        _clampTo(items, columns.defs.length, isColumn: true);
+      }
+      if (subgridRows) _clampTo(items, rows.defs.length, isColumn: false);
+    }
+
+    clamp();
     // Lines before the explicit grid add implicit tracks ahead of it.
     final columnShift = _shiftOf(items, isColumn: true);
     final rowShift = _shiftOf(items, isColumn: false);
@@ -2627,13 +2807,22 @@ final class GridLayouter {
       final atom when atom >= 0 => _text(atom).toLowerCase(),
       _ => 'row',
     };
-    final (columnCount, rowCount) = _place(
+    final (placedColumns, placedRows) = _place(
       items,
       columnShift + explicitColumns,
       rowShift + explicitRows,
       flowText.contains('column'),
       flowText.contains('dense'),
     );
+    clamp();
+    final columnCount = switch (subgridColumns) {
+      true => columns.defs.length,
+      false => placedColumns,
+    };
+    final rowCount = switch (subgridRows) {
+      true => rows.defs.length,
+      false => placedRows,
+    };
     final columnTracks = _tracks(
       columns,
       _autoTrackDefs(style.rawAtom(Prop.gridAutoColumns)),
@@ -2649,17 +2838,19 @@ final class GridLayouter {
     );
     _collapseEmptyFits(columnTracks, items, true);
     _collapseEmptyFits(rowTracks, items, false);
-    _markSubgrids(items);
+    _markSubgrids(items, columns, rows, columnShift, rowShift, areas);
     final subgrids = [
       for (final item in items)
         if (item.subgridColumns || item.subgridRows) item,
     ];
     for (final item in subgrids) {
-      _subgridParents[item.node] = (
+      _subgridParents[item.node] = _SubgridParent(
         item.columnSpan,
         item.rowSpan,
         columnGap,
         rowGap,
+        item.columnNames,
+        item.rowNames,
       );
     }
 
@@ -3541,10 +3732,18 @@ final class GridLayouter {
     final areas = _areasOf(style.rawAtom(Prop.gridTemplateAreas));
     // A subgridded axis has as many tracks as the subgrid spans.
     final parent = _subgridParents[node];
-    final columns = switch (_isSubgrid(
-      style.rawAtom(Prop.gridTemplateColumns),
-    )) {
-      true => _subgridAxis(null, 0, 0, 0, parent?.$1 ?? 1),
+    final subgridColumns = _isSubgrid(style.rawAtom(Prop.gridTemplateColumns));
+    final subgridRows = _isSubgrid(style.rawAtom(Prop.gridTemplateRows));
+    final columns = switch (subgridColumns) {
+      true => _subgridAxis(
+        null,
+        0,
+        0,
+        0,
+        parent?.columnSpan ?? 1,
+        parent?.columnNames ?? const [],
+        _ownNames(style.rawAtom(Prop.gridTemplateColumns)),
+      ),
       // An auto repeat counts in the grid's max or min width.
       false => switch (columnTemplate?.autoRepeats ?? false) {
         true => _expandIn(
@@ -3561,8 +3760,16 @@ final class GridLayouter {
         false => _expand(columnTemplate, null, columnGap, fontSize),
       },
     };
-    final rows = switch (_isSubgrid(style.rawAtom(Prop.gridTemplateRows))) {
-      true => _subgridAxis(null, 0, 0, 0, parent?.$2 ?? 1),
+    final rows = switch (subgridRows) {
+      true => _subgridAxis(
+        null,
+        0,
+        0,
+        0,
+        parent?.rowSpan ?? 1,
+        parent?.rowNames ?? const [],
+        _ownNames(style.rawAtom(Prop.gridTemplateRows)),
+      ),
       // An auto repeat counts in the grid's height, else its max or min
       // height, as its layout counts it.
       false => switch (rowTemplate?.autoRepeats ?? false) {
@@ -3575,6 +3782,14 @@ final class GridLayouter {
     final items = _collect(node, style, 0);
     if (items.isEmpty) return (0, 0);
     _resolveLines(items, areas, columns, rows, explicitColumns, explicitRows);
+    void clamp() {
+      if (subgridColumns) {
+        _clampTo(items, columns.defs.length, isColumn: true);
+      }
+      if (subgridRows) _clampTo(items, rows.defs.length, isColumn: false);
+    }
+
+    clamp();
     final columnShift = _shiftOf(items, isColumn: true);
     final rowShift = _shiftOf(items, isColumn: false);
     _shift(items, columnShift, rowShift);
@@ -3582,14 +3797,19 @@ final class GridLayouter {
       final atom when atom >= 0 => _text(atom).toLowerCase(),
       _ => 'row',
     };
-    final (columnCount, _) = _place(
+    final (placedColumns, _) = _place(
       items,
       columnShift + explicitColumns,
       rowShift + explicitRows,
       flowText.contains('column'),
       flowText.contains('dense'),
     );
-    _markSubgrids(items);
+    clamp();
+    final columnCount = switch (subgridColumns) {
+      true => columns.defs.length,
+      false => placedColumns,
+    };
+    _markSubgrids(items, columns, rows, columnShift, rowShift, areas);
     final axisItems = _columnAxisItems(items, columnGap);
     final autoColumns = _autoTrackDefs(style.rawAtom(Prop.gridAutoColumns));
     double total({required bool maximize}) {
