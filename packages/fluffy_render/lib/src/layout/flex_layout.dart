@@ -167,9 +167,13 @@ final class FlexLayouter {
     for (final group in engine.anonymousItems(node)) {
       final child = group.first;
       final isText = engine.joinsAnonymousItem(child);
-      final (childMin, childMax) = switch (isText) {
+      final (contentMin, contentMax) = switch (isText) {
         true => engine.intrinsic.runIntrinsic(node, group),
         false => _elementIntrinsic(child, ownHeight),
+      };
+      final (childMin, childMax) = switch (isRow && !isText) {
+        true => _clampedByBasis(child, contentMin, contentMax),
+        false => (contentMin, contentMax),
       };
       count++;
       if (columnItems != null) {
@@ -324,6 +328,59 @@ final class FlexLayouter {
       engine.intrinsic.minContent(child) + metrics.marginWidth,
       engine.intrinsic.maxContent(child) + metrics.marginWidth,
     );
+  }
+
+  /// The outer min-content and max-content contributions [minimum] and
+  /// [maximum] of the row item [child], clamped by its flex base size where
+  /// that is a fixed length: no more than it when the item cannot grow, no
+  /// less when it cannot shrink, then within its min and max width, an
+  /// automatic minimum being its content's (css-flexbox 9.9.3), as Chrome
+  /// sums a row's items.
+  (double, double) _clampedByBasis(int child, double minimum, double maximum) {
+    final style = engine.style(child);
+    final fixedBasis =
+        style.kindOf(Prop.flexBasis) == ValueKind.length &&
+        style.percentOf(Prop.flexBasis) == 0;
+    if (!fixedBasis) return (minimum, maximum);
+    final growable = style.numberOf(Prop.flexGrow) > 0;
+    final shrinkable = style.numberOf(Prop.flexShrink) > 0;
+    if (growable && shrinkable) return (minimum, maximum);
+    final metrics = BoxMetrics(style, 0, engine.units);
+    final extra = metrics.extraWidth;
+    double toBorderBox(double value) => switch (style.sizesBorderBox) {
+      true => value,
+      false => value + extra,
+    };
+    double? fixed(int prop) {
+      if (style.kindOf(prop) != ValueKind.length) return null;
+      if (style.percentOf(prop) != 0) return null;
+      return toBorderBox(style.pxOf(prop));
+    }
+
+    // A flex base size is never less than the padding and border.
+    final base = math.max(extra, toBorderBox(style.pxOf(Prop.flexBasis)));
+    final ceiling = fixed(Prop.maxWidth) ?? double.infinity;
+    final scrolls = style.isScrollContainer || engine.scrollsAsControl(child);
+    final floor = switch (style.kindOf(Prop.minWidth)) {
+      ValueKind.auto when !scrolls => math.min(
+        math.min(
+          engine.intrinsic.contentSizeSuggestion(child),
+          fixed(Prop.width) ?? double.infinity,
+        ),
+        ceiling,
+      ),
+      _ => fixed(Prop.minWidth) ?? 0.0,
+    };
+    final margins = metrics.marginWidth;
+    double clamp(double outer) {
+      var width = outer - margins;
+      if (!growable) width = math.min(width, base);
+      if (!shrinkable) width = math.max(width, base);
+      width = math.max(math.min(width, ceiling), math.max(floor, extra));
+      return width + margins;
+    }
+
+    return (clamp(minimum), clamp(maximum));
   }
 
   bool _isRow(ComputedStyle style) {
