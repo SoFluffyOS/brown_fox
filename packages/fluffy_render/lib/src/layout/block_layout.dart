@@ -1314,20 +1314,45 @@ final class BlockLayouter {
     return false;
   }
 
+  /// Whether the inline [node] ends in a forced break: a `<br>`, or an
+  /// inline box whose last content is one.
+  bool _endsInBreak(int node) {
+    final arena = engine.arena;
+    var at = node;
+    while (true) {
+      if (arena.tagAtom[at] == Atoms.br) return true;
+      if (!arena.isElement(at)) return false;
+      if (engine.classify(at) != FlowKind.inline) return false;
+      if (engine.style(at).display != Kw.inline) return false;
+      var child = arena.lastChildIdx[at];
+      while (child != DocumentArena.noNode &&
+          (engine.isCollapsibleBlank(child) ||
+              (arena.isElement(child) &&
+                  engine.classify(child) != FlowKind.inline))) {
+        child = arena.prevSiblingIdx[child];
+      }
+      if (child == DocumentArena.noNode) return false;
+      at = child;
+    }
+  }
+
   /// Places the floats that come after the text of [run]: on its last line
-  /// while that line has room left for them, below the run after that.
+  /// while that line has room left for them, below the run after that, and
+  /// below it when the run ends in a forced break ([afterBreak]), on the
+  /// line the break starts.
   void _placeTrailing(
     InlineRun run,
     List<int> trailing,
     double originY,
     void Function(int child, {double? at}) placeFloat, {
     FloatRoom? beside,
+    bool afterBreak = false,
   }) {
     final lines = engine.inline.paragraphFor(run).computeLineMetrics();
     final runTop = originY + run.y;
     var lineTop = runTop + run.height;
     var room = 0.0;
-    if (lines.isNotEmpty) {
+    if (lines.isNotEmpty && !afterBreak) {
       final last = lines.last;
       lineTop = runTop + last.baseline - last.ascent;
       // A last line beside floats has the room they leave it.
@@ -3439,6 +3464,10 @@ final class BlockLayouter {
         // Floats between the items after the first text, each with the item
         // it stands before: they are placed with the line they stand on.
         final anchored = <(int, int)>[];
+        // Whether the last content of the stretch ends in a forced break:
+        // the floats after it stand on the line the break starts, below
+        // the run's lines.
+        var endsInBreak = false;
         while (index < children.length) {
           final next = children[index];
           final nextKind = engine.classify(next);
@@ -3476,6 +3505,7 @@ final class BlockLayouter {
                 true => engine.style(next).clearSide,
                 false => Kw.none,
               };
+              endsInBreak = _endsInBreak(next);
               // Text follows them, so they stand on the line they were met
               // on.
               for (final waiting in trailing) {
@@ -3770,6 +3800,7 @@ final class BlockLayouter {
             originY,
             placeFloat,
             beside: beside,
+            afterBreak: endsInBreak,
           );
         }
         if (floats case final context? when clearAfter != Kw.none) {

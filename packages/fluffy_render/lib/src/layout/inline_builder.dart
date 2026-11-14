@@ -332,7 +332,18 @@ final class InlineBuilder {
 
   void addAll(List<int> nodes) {
     for (final node in nodes) {
-      itemStarts.add(_length);
+      // Breaks are written when what follows them comes ("\n", then
+      // "​\n" for each further one, see _lineBreaks), so a node after
+      // them starts past them, on the line they start, and a `<br>` at its
+      // own newline, as breakElementOffsets notes it.
+      itemStarts.add(
+        _length +
+            switch ((_pendingBreaks, _arena.tagAtom[node] == Atoms.br)) {
+              (0, _) => 0,
+              (final count, true) => 2 * count,
+              (final count, false) => 2 * count - 1,
+            },
+      );
       final split = _splitAncestors(node);
       if (split.isEmpty) {
         add(node);
