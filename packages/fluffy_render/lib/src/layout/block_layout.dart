@@ -3554,9 +3554,19 @@ final class BlockLayouter {
         };
         // A run whose lines all have the room its first has is laid out that
         // narrow, as text clear of floats is, without its lines planned one
-        // by one: a paragraph beside a tall figure.
+        // by one: a paragraph beside a tall figure. A float that starts or
+        // ends within the first line's height leaves its lines different
+        // rooms however tall the run is, so that layout is not tried:
+        // paulgraham.com's index sets a 14px bullet beside each title and
+        // laid out its 235 titles twice.
         var uniformOffset = double.nan;
-        if (beside != null && anchored.isEmpty && !_clearsInside(items)) {
+        if (beside != null &&
+            anchored.isEmpty &&
+            !_clearsInside(items) &&
+            beside.floats.steadyBetween(
+              startTop,
+              startTop + beside.lineHeight,
+            )) {
           final height = beside.lineHeight;
           final (left, right) = beside.floats.span(
             startTop,
