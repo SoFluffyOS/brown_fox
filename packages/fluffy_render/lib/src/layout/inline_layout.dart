@@ -17,6 +17,7 @@ import 'package:fluffy_render/src/layout/inline_builder.dart';
 import 'package:fluffy_render/src/layout/intrinsic_sizes.dart';
 import 'package:fluffy_render/src/layout/laid_paragraph.dart';
 import 'package:fluffy_render/src/layout/last_line_align.dart';
+import 'package:fluffy_render/src/layout/last_line_justify.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
 import 'package:fluffy_render/src/layout/line_geometry.dart';
@@ -537,8 +538,10 @@ final class InlineLayouter {
   static bool _alignsAtStart(ComputedStyle style) {
     final align = style.textAlign;
     final last = LastLineAlign.sideOf(style);
+    // A last line justified (`LastLineJustify`) stretches to the width.
     return (align == Kw.start || align == Kw.left) &&
-        (last == null || last == Kw.left);
+        (last == null || last == Kw.left) &&
+        style.keywordOf(Prop.textAlignLast) != Kw.justify;
   }
 
   /// Whether [node] and what it holds are as the run laid them out: no
@@ -787,6 +790,7 @@ final class InlineLayouter {
         script.holdsClonedBoxes ||
         script.clampLines > 0 ||
         PrettyLines.applies(script) ||
+        LastLineJustify.applies(script) ||
         !free ||
         needsLines;
     final cached =
@@ -851,7 +855,7 @@ final class InlineLayouter {
       noWrap,
       script,
     );
-    final native = SoftHyphens.drawn(
+    final hyphened = SoftHyphens.drawn(
       script,
       PunctuationTrim.trimmed(
         script,
@@ -880,6 +884,11 @@ final class InlineLayouter {
       ),
       layoutWidth,
     );
+    // `text-align-last: justify` stretches the last lines to the width.
+    final native = switch (layoutWidth == width) {
+      true => LastLineJustify.stretched(script, hyphened, width),
+      false => hyphened,
+    };
     final paragraph = laid(script, native);
     final baseline = paragraph.alphabeticBaseline;
     final lastBaseline = paragraph.lines.lastBaseline;

@@ -230,6 +230,11 @@ final class ParagraphScript {
   /// (see `LongWordLines.overflowing`). A [floatPlan]'s own stretches win.
   Map<int, double> justifiedSpaces = const {};
 
+  /// How much wider than its glyph each space of a last line stands, by its
+  /// offset, for `text-align-last: justify` (see `LastLineJustify`), on top
+  /// of [justifiedSpaces].
+  Map<int, double> lastLineSpaces = const {};
+
   /// How each line moves to its column in a multi-column container, two
   /// numbers a line (see [InlineRun.columnPlan]), or `null`.
   Float64List? columnPlan;
@@ -2014,7 +2019,9 @@ final class ParagraphScript {
   }) {
     final stretches = switch (floatPlan?.stretches) {
       final planned? when planned.isNotEmpty => planned,
-      _ => justifiedSpaces,
+      _ when lastLineSpaces.isEmpty => justifiedSpaces,
+      _ when justifiedSpaces.isEmpty => lastLineSpaces,
+      _ => {...justifiedSpaces, ...lastLineSpaces},
     };
     final marks = <int, ui.TextStyle>{
       for (final offset in ownRunDots) offset: MiddleDots.unlocalized,

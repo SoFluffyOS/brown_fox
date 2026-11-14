@@ -11,12 +11,17 @@ import 'package:fluffy_render/src/layout/paragraph_script.dart';
 abstract final class LastLineAlign {
   /// The side `text-align-last` of [style] puts last lines on: [Kw.left],
   /// [Kw.right] or [Kw.center]; `null` for `auto`, as `text-align` has
-  /// them, and for `justify`, which is not done.
+  /// them. For `justify` the start: `LastLineJustify` stretches a line with
+  /// spaces to the width, and one with none stands at its start.
   static int? sideOf(ComputedStyle style) {
     final fromRight = style.keywordOf(Prop.direction) == Kw.rtl;
     return switch ((style.keywordOf(Prop.textAlignLast), fromRight)) {
-      (Kw.left, _) || (Kw.start, false) || (Kw.end, true) => Kw.left,
-      (Kw.right, _) || (Kw.start, true) || (Kw.end, false) => Kw.right,
+      (Kw.left, _) ||
+      (Kw.start || Kw.justify, false) ||
+      (Kw.end, true) => Kw.left,
+      (Kw.right, _) ||
+      (Kw.start || Kw.justify, true) ||
+      (Kw.end, false) => Kw.right,
       (Kw.center, _) => Kw.center,
       _ => null,
     };
