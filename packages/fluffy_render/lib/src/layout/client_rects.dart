@@ -2073,8 +2073,11 @@ final class ClientRects {
                 Kw.inlineGrid ||
                 Kw.inlineTable:
               break;
+            // A float is no block the inline is split around, so its box
+            // is not among the inline's, as in Chrome.
             default:
-              if (!engine.style(child).isOutOfFlow) {
+              final style = engine.style(child);
+              if (!style.isOutOfFlow && !style.isFloat) {
                 blocks.add((child, engine.borderBoxInDocument(child)));
                 blockNodes.add(child);
               }
