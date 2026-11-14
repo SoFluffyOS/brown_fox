@@ -790,8 +790,17 @@ final class BlockLayouter {
       // `alt` text in a page of standards mode stands on that text's
       // baseline, as an inline block on its lines.
       final alt = BrokenAlt.textOf(engine, node);
+      // The fallback is as tall as the height given, so under border-box
+      // it reaches the padding and border past the content box, as Chrome
+      // lays it out; a height attribute gives it as CSS does.
+      final heightGiven =
+          definiteHeight != null || _hintsSize(node, Atoms.height, style);
+      final fallback = switch (borderBox && heightGiven) {
+        true => finalContentHeight + extraHeight,
+        false => finalContentHeight,
+      };
       baseline = switch (alt.isEmpty || engine.styles.quirksMode) {
-        true => finalContentHeight,
+        true => fallback,
         false => BrokenAlt.linesAt(
           engine,
           alt,
