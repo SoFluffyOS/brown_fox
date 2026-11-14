@@ -341,6 +341,54 @@ final class LaidParagraph implements ui.Paragraph {
     ),
   };
 
+  /// The ellipsis a line clamp ends the paragraph's last kept line in: that
+  /// line and its text range, the x its text ends at, the x the ellipsis
+  /// stands at (the cut, else the text's end) and its width; `null` when
+  /// the paragraph ends in none, or reads from the right. The text engine
+  /// draws the ellipsis itself after a line a break ends.
+  ({
+    int line,
+    int start,
+    int end,
+    double lineEnd,
+    double left,
+    double width,
+  })?
+  get clampEllipsis {
+    final drawn = script.endsClamped;
+    final byEngine =
+        !drawn && script.clampLines > 0 && native.didExceedMaxLines;
+    if (!drawn && !byEngine) return null;
+    if (script.blockStyle.keywordOf(Prop.direction) == Kw.rtl) return null;
+    final line = _clampedLine;
+    if (line < 0) return null;
+    final metrics = native.getLineMetricsAt(line);
+    if (metrics == null) return null;
+    final range = native.getLineBoundary(
+      native.getPositionForOffset(ui.Offset(metrics.left, metrics.baseline)),
+    );
+    // A line the text engine ends in its ellipsis is as wide as both.
+    var lineEnd = metrics.left + metrics.width;
+    if (byEngine) {
+      lineEnd = metrics.left;
+      for (final box in native.getBoxesForRange(range.start, range.end)) {
+        lineEnd = math.max(lineEnd, box.right);
+      }
+    }
+    final left = switch (drawn) {
+      true => _ellipsisCut ?? lineEnd,
+      false => lineEnd,
+    };
+    return (
+      line: line,
+      start: range.start,
+      end: range.end,
+      lineEnd: lineEnd,
+      left: left,
+      width: (_ellipsis ??= script.buildEllipsis()).maxIntrinsicWidth,
+    );
+  }
+
   /// Clips what is drawn of each line of [ends] that is cut to before its
   /// cut, the other lines whole; with [toBottom] the band of a cut line
   /// reaches down to the clip's bottom, as below a clamped last line.

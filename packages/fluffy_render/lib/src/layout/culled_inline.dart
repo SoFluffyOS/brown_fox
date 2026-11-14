@@ -37,6 +37,11 @@ abstract final class CulledInline {
       final next = arena.flatNextSibling(child);
       if (arena.tagAtom[child] == Atoms.text) {
         pieces.addAll(rects.untransformedText(child));
+        // The ellipsis a line clamp ends its line in is a piece of the
+        // text it follows.
+        if (rects.clampEllipsisOf(child) case final ellipsis?) {
+          pieces.add(ellipsis);
+        }
       } else if (!_collectElement(rects, child, pieces)) {
         return false;
       }

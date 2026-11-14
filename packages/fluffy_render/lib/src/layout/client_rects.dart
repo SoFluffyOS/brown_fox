@@ -296,6 +296,101 @@ final class ClientRects {
         final other => other,
       };
 
+  /// The ellipsis a `-webkit-line-clamp` ends the last line it keeps of
+  /// [run] in: the offset of what ends that line, the `<br>` or the last
+  /// letter Chrome makes the ellipsis a piece of, the line, how far the
+  /// ellipsis stands from where the line ends (left of it where the line is
+  /// cut) and how wide it is; `null` for a run that ends in none.
+  ({int last, int line, double shift, double width})? _clampEllipsisIn(
+    InlineRun run,
+  ) {
+    if (run.clampLines == 0 && !run.ellipsisAfter) return null;
+    final laid = engine.inline.paragraphFor(run);
+    if (laid is! LaidParagraph) return null;
+    final ellipsis = laid.clampEllipsis;
+    if (ellipsis == null) return null;
+    final text = laid.text;
+    final end = math.min(ellipsis.end, text.length);
+    var last = end - 1;
+    while (last >= ellipsis.start && _trailsLine(text.codeUnitAt(last))) {
+      last--;
+    }
+    // The break that ends the line may stand just past its range.
+    final breakAfter =
+        end < text.length &&
+        text.codeUnitAt(end) == _newLine &&
+        laid.native.getLineNumberAt(end) == ellipsis.line;
+    if (breakAfter) last = end;
+    if (last < ellipsis.start) return null;
+    return (
+      last: last,
+      line: ellipsis.line,
+      shift: ellipsis.left - ellipsis.lineEnd,
+      width: ellipsis.width,
+    );
+  }
+
+  /// Whether [unit] trails a line without being any of its content: a
+  /// space, or the separator or mark a line was ended at.
+  static bool _trailsLine(int unit) =>
+      unit == 0x20 || unit == 0x2028 || unit == 0x200B;
+
+  static const int _newLine = 0x0A;
+
+  /// The box of the ellipsis a `-webkit-line-clamp` ends its last line in,
+  /// when the text node [node] holds the last letter of that line: Chrome
+  /// makes the ellipsis a piece of that text, beside its box on the line,
+  /// so an inline box it culls takes it in (see `CulledInline`); `null`
+  /// otherwise.
+  ui.Rect? clampEllipsisOf(int node) {
+    if (_arena.tagAtom[node] != Atoms.text) return null;
+    // Only the runs of a block a clamp cuts are looked into.
+    var block = _arena.flatParent(node);
+    while (block != DocumentArena.noNode && engine.store.runs[block] == null) {
+      block = _arena.flatParent(block);
+    }
+    final runs = engine.store.runs[block];
+    if (runs == null) return null;
+    if (!runs.any((run) => run.clampLines > 0 || run.ellipsisAfter)) {
+      return null;
+    }
+    final located = _spanOf(node);
+    if (located == null) return null;
+    final (holder, run, span) = located;
+    final ellipsis = _clampEllipsisIn(run);
+    if (ellipsis == null) return null;
+    final last = ellipsis.last;
+    if (last < span.start || last >= span.end) return null;
+    final laid = engine.inline.paragraphFor(run);
+    if (laid is! LaidParagraph) return null;
+    if (laid.text.codeUnitAt(last) == _newLine) return null;
+    final rects = untransformedText(node);
+    if (rects.isEmpty) return null;
+    // The text's box on the clamped line: the one whose middle is nearest
+    // that line's.
+    final band = _inDocument(
+      holder,
+      run,
+      ui.Rect.fromLTRB(
+        0,
+        laid.lines.topOf(ellipsis.line),
+        0,
+        laid.lines.topOf(ellipsis.line + 1),
+      ),
+    );
+    var onLine = rects.first;
+    for (final rect in rects) {
+      final off = (rect.center.dy - band.center.dy).abs();
+      if (off < (onLine.center.dy - band.center.dy).abs()) onLine = rect;
+    }
+    return ui.Rect.fromLTWH(
+      onLine.right + ellipsis.shift,
+      onLine.top,
+      ellipsis.width,
+      onLine.height,
+    );
+  }
+
   /// The box of the `<br>` [node]: no wider than a caret, where its line
   /// ends before the break, as tall as the text of the box it is in.
   ui.Rect? _breakBox(int node) {
@@ -341,10 +436,19 @@ final class ClientRects {
           true => line.top + area.ascent,
           false => line.top,
         };
+        // A break that ends the last line a line clamp keeps is the piece
+        // its ellipsis is, as wide.
+        final (left, width) = switch (_clampEllipsisIn(run)) {
+          final ellipsis? when ellipsis.last == at => (
+            line.left + ellipsis.shift,
+            ellipsis.width,
+          ),
+          _ => (line.left, 0.0),
+        };
         return _inDocument(
           block,
           run,
-          ui.Rect.fromLTWH(line.left, top, 0, height),
+          ui.Rect.fromLTWH(left, top, width, height),
         );
       }
       inside.add(block);
