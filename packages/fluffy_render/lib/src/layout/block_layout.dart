@@ -831,6 +831,15 @@ final class BlockLayouter {
     if (holdsNoLine) {
       baseline = finalContentHeight;
       lastBaseline = finalContentHeight;
+    } else if (arena.tagAtom[node] == Atoms.button &&
+        replaced == null &&
+        !isFlex &&
+        !isGrid &&
+        !isTable &&
+        lastBaseline.isNaN) {
+      // One whose content ends in a table, which gives it no last line,
+      // stands on the bottom of that content, as Chrome places it.
+      lastBaseline = contentTaken;
     }
     // A button centres its content vertically in the room a set height gives.
     final centresContent =
@@ -3934,8 +3943,12 @@ final class BlockLayouter {
       if (baseline.isNaN && !childBaseline.isNaN) {
         baseline = cursor + childBaseline;
       }
+      // A table is skipped for the last baseline, which an inline block
+      // stands on, as Chrome skips it: what came before it stays the last.
       final childLast = store.lastBaseline[child];
-      if (!childLast.isNaN) lastBaseline = cursor + childLast;
+      if (!childLast.isNaN && style.display != Kw.table) {
+        lastBaseline = cursor + childLast;
+      }
       cursor += engine.height(child);
       if (clampsHere && clampedAt == null) {
         clampedAt = cursor;
