@@ -3021,10 +3021,17 @@ final class BlockLayouter {
     if (right - left >= contentWidth) return (contentWidth, null, 0);
     final display = style.display;
     final noAutoMargin = !box.autoMarginLeft && !box.autoMarginRight;
+    // A replaced box with a width of its own takes it, as a box given a
+    // width does, and never fills the room.
+    final naturalWidth =
+        engine.measureReplaced(node, style) != null &&
+        !engine.intrinsic.fillsContainer(node, style) &&
+        !engine.isBrokenBlockPicture(node, style);
     // A box that fills its line keeps its margins, which may reach over the
     // floats, and percentages of the block's width: only its border box
     // keeps clear of them.
     final fills =
+        !naturalWidth &&
         (display == Kw.block ||
             display == Kw.flex ||
             display == Kw.grid ||
@@ -3047,7 +3054,9 @@ final class BlockLayouter {
     // A width of its own, and its percentages, resolve against the
     // containing block; its border box stands by the floats unless its
     // margin reaches past them.
-    if (ltr && noAutoMargin && style.kindOf(Prop.width) == ValueKind.length) {
+    final ownWidth =
+        naturalWidth || style.kindOf(Prop.width) == ValueKind.length;
+    if (ltr && noAutoMargin && ownWidth) {
       return (contentWidth, null, startRoom - box.marginLeft);
     }
     return (math.max(0.0, right - left), null, left - minX);
@@ -3715,18 +3724,20 @@ final class BlockLayouter {
         final top = math.max(estimate, clearTo);
         final display = style.display;
         // A scroll container starts a formatting context; `overflow: clip`
-        // does not, but a replaced box keeps clear of floats whatever its
-        // overflow.
+        // does not, but every block-level replaced box keeps clear of
+        // floats whatever its overflow: a form field or a frame as much as
+        // a picture.
         final formsContext =
             style.isScrollContainer ||
             _ownsContext(child, style) ||
             BlockContentAlignment.aligns(style) ||
-            (style.clipsContent &&
-                engine.measureReplaced(child, style) != null) ||
             (display != Kw.block &&
                 display != Kw.listItem &&
                 display != Kw.inline);
-        if (formsContext && !floats.isEmpty) {
+        final keepsClear =
+            !floats.isEmpty &&
+            (formsContext || engine.measureReplaced(child, style) != null);
+        if (keepsClear) {
           besideAt = top;
           besideBox = childBox;
           (childContaining, fillWidth, shiftX) = _roomBeside(

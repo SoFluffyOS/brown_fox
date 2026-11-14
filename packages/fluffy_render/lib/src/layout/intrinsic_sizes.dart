@@ -882,8 +882,10 @@ final class IntrinsicSizer {
     final display = style.display;
     return style.isScrollContainer ||
         BlockContentAlignment.aligns(style) ||
-        (style.clipsContent && engine.measureReplaced(node, style) != null) ||
-        (display != Kw.block && display != Kw.listItem && display != Kw.inline);
+        (display != Kw.block &&
+            display != Kw.listItem &&
+            display != Kw.inline) ||
+        engine.measureReplaced(node, style) != null;
   }
 
   /// [plain], the widths of [items] in [block], with the lines moved as
