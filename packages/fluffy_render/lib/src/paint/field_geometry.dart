@@ -149,6 +149,21 @@ final class FieldGeometry {
   /// How far the field's text is scrolled inside its content box.
   ui.Offset scrollOf(int node) => _scroll[node] ?? ui.Offset.zero;
 
+  /// Scrolls the field's text to [offset], as script sets its scroll
+  /// position; the caller keeps it within how far the text reaches. Whether
+  /// it moved.
+  bool scrollTo(int node, ui.Offset offset) {
+    if (offset == scrollOf(node)) return false;
+    switch (offset == ui.Offset.zero) {
+      case true:
+        _scroll.remove(node);
+      case false:
+        _scroll[node] = offset;
+    }
+    _arena.markDirty(node, DirtyFlags.paint);
+    return true;
+  }
+
   /// Puts the text back at its start, as a field shows when it loses focus.
   void resetScroll(int node) => _scroll.remove(node);
 

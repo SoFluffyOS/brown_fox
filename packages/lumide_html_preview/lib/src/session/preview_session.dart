@@ -2960,8 +2960,9 @@ final class _SessionEnvironment implements DomEnvironment {
     final isBody =
         arena.tagAtom[node] == Atoms.body &&
         arena.parentIdx[node] == engine.rootElement();
-    if (!engine.style(node).isScrollContainer && !isBody) return null;
+    // A form control scrolls its own text, whatever its overflow.
     if (_controlScroll(node) case final control?) return control;
+    if (!engine.style(node).isScrollContainer && !isBody) return null;
     _document.layoutFor(node);
     final box = engine.borderBoxInDocument(node);
     final metrics = BoxMetrics(engine.style(node), box.width, engine.units);
@@ -3086,6 +3087,8 @@ final class _SessionEnvironment implements DomEnvironment {
         clientHeight: paddingHeight,
       );
     }
+    // A text field's text scrolls inside it, where its painter shows it.
+    final kept = fields.scrollOf(node);
     final contentWidth = math.max(
       0.0,
       paddingWidth - metrics.paddingLeft - metrics.paddingRight,
@@ -3108,8 +3111,8 @@ final class _SessionEnvironment implements DomEnvironment {
         false => 0.0,
       };
       return (
-        left: scroll.dx,
-        top: scroll.dy,
+        left: kept.dx,
+        top: kept.dy,
         width: math.max(paddingWidth, across),
         height: math.max(paddingHeight, lines),
         clientWidth: paddingWidth,
@@ -3117,8 +3120,8 @@ final class _SessionEnvironment implements DomEnvironment {
       );
     }
     return (
-      left: scroll.dx,
-      top: scroll.dy,
+      left: kept.dx,
+      top: kept.dy,
       width: math.max(contentWidth, paragraph.longestLine),
       height: paddingHeight,
       clientWidth: contentWidth,
@@ -3205,6 +3208,7 @@ final class _SessionEnvironment implements DomEnvironment {
     // clamped to nothing.
     ensureLayoutFor(node);
     final document = _document;
+    if (_scrollField(node, left, top)) return;
     final from = document.layout.scrollOf(node);
     final toLeft = left ?? from.dx;
     final toTop = top ?? from.dy;
@@ -3227,6 +3231,41 @@ final class _SessionEnvironment implements DomEnvironment {
     );
     _elementScrolls[node] = animation;
     animation.start();
+  }
+
+  /// Scrolls the text of the text field or textarea [node] to [left] and
+  /// [top], each kept when `null`, as far as its text reaches past its
+  /// client box: a single-line field across, a textarea down, its lines
+  /// wrapped. Whether [node] is such a field; a smooth scroll jumps.
+  bool _scrollField(int node, double? left, double? top) {
+    final engine = _document.layout;
+    final fields = FieldGeometry.of(engine);
+    if (!fields.isTextField(node)) return false;
+    final control = _controlScroll(node);
+    if (control == null) return false;
+    final multiline = fields.isMultiline(node);
+    // As far as scrollWidth and scrollHeight, whole pixels, reach past the
+    // client box.
+    final across = math.max(
+      0.0,
+      control.width.roundToDouble() - control.clientWidth.roundToDouble(),
+    );
+    final down = math.max(
+      0.0,
+      control.height.roundToDouble() - control.clientHeight.roundToDouble(),
+    );
+    final next = ui.Offset(
+      switch (multiline) {
+        true => 0,
+        false => (left ?? control.left).clamp(0.0, across),
+      },
+      switch (multiline) {
+        true => (top ?? control.top).clamp(0.0, down),
+        false => 0,
+      },
+    );
+    if (fields.scrollTo(node, next)) _document.notifyChanged();
+    return true;
   }
 
   static void _setElementScroll(
