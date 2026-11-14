@@ -52,6 +52,27 @@ void main() {
     );
   });
 
+  test('a content keyword as max or min width still bounds it', () {
+    // A label of flex: 1 0 6ch kept to its text by max-width: max-content,
+    // as in lego.com's navigation buttons.
+    expect(
+      width(
+        'max-content',
+        '<div style="flex:1 0 60px;max-width:max-content">XX</div>'
+            '<div>XXX</div>',
+      ),
+      20 + 30,
+    );
+    expect(
+      width(
+        'max-content',
+        '<div style="flex:0 0 20px;min-width:max-content">XX XX</div>'
+            '<div>XXX</div>',
+      ),
+      50 + 30,
+    );
+  });
+
   test('an item that cannot shrink gives at least its base size', () {
     expect(
       width(

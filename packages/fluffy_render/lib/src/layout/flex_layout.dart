@@ -357,9 +357,27 @@ final class FlexLayouter {
       return toBorderBox(style.pxOf(prop));
     }
 
+    // `min-content`, `max-content` and `fit-content` name the item's own
+    // content widths, fit-content its widest in a pass of no set width.
+    double? named(int prop) {
+      if (style.kindOf(prop) != ValueKind.keyword) return null;
+      final keyword = style.keywordOf(prop);
+      final known =
+          keyword == Kw.minContent ||
+          keyword == Kw.maxContent ||
+          keyword == Kw.fitContent;
+      if (!known) return null;
+      final (least, most) = engine.intrinsic.contentWidths(child);
+      return switch (keyword) {
+        Kw.minContent => least + extra,
+        _ => most + extra,
+      };
+    }
+
     // A flex base size is never less than the padding and border.
     final base = math.max(extra, toBorderBox(style.pxOf(Prop.flexBasis)));
-    final ceiling = fixed(Prop.maxWidth) ?? double.infinity;
+    final ceiling =
+        fixed(Prop.maxWidth) ?? named(Prop.maxWidth) ?? double.infinity;
     final scrolls = style.isScrollContainer || engine.scrollsAsControl(child);
     final floor = switch (style.kindOf(Prop.minWidth)) {
       ValueKind.auto when !scrolls => math.min(
@@ -369,7 +387,7 @@ final class FlexLayouter {
         ),
         ceiling,
       ),
-      _ => fixed(Prop.minWidth) ?? 0.0,
+      _ => fixed(Prop.minWidth) ?? named(Prop.minWidth) ?? 0.0,
     };
     final margins = metrics.marginWidth;
     double clamp(double outer) {
