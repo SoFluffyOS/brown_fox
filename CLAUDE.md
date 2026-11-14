@@ -26,6 +26,7 @@ packages/lumide_html_preview/tool/compare.sh SITE_DIR [W] [H]   # one page again
 packages/fluffy_svg/tool/svg_compare.sh [--update] [FILTER]   # fluffy_svg, flutter_svg and jovial_svg against Chrome over the resvg suite, badges and Lumide icons (holds the bench lock)
 packages/lumide_html_preview/tool/line_probe.sh [--chrome] [--scale=2] [page ...]   # line and box geometry of the probe pages against Chrome's, value by value (--chrome re-records Chrome, --scale=2 at device scale 2)
 packages/lumide_html_preview/tool/geometry.sh [--chrome] SITE_DIR...   # every element's border box against Chrome's, layout apart from text rasterization (holds the bench lock)
+packages/lumide_html_preview/tool/stall_probe.sh SITE_DIR...   # the longest stretch loading each saved page with the default loader holds the main isolate, and the stage it fell in (holds the bench lock)
 cd packages/lumide_html_preview && ../../tool/mem_cap.sh flutter test tool/record_fonts_test.dart   # re-record the fonts the compare tools draw in, after this machine's fonts change
 ```
 
@@ -106,6 +107,7 @@ These are milestones with tests, not aspirations. A change that breaks one is a 
 | Resolve styles for 10,000 nodes | under 3 ms, 95%+ descendant rejections by Bloom mask |
 | Script click to repaint | under 1 ms |
 | Paragraph pool | at most 256 live `ui.Paragraph` objects |
+| Longest main-isolate block loading nodejs.org's front page (default loader, 8 ms style and script slices) | under 250 ms, best of 4 warm loads |
 
 Run expensive work (parse, cascade, layout) synchronously only within a frame budget; script runs under an opcode fuel budget per tick so an infinite loop cannot freeze the UI.
 
