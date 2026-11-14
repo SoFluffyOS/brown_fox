@@ -1760,16 +1760,37 @@ final class TableLayouter {
       rowTop += row.height;
     }
     deferral.flowY = flowY;
-    for (var index = 0; index < rows.length; index++) {
-      for (final cell in rows[index].cells) {
-        if (cell.rowSpan == 1) continue;
-        final last = math.min(rows.length - 1, index + cell.rowSpan - 1);
+    // Cells spanning rows grow them smallest span first, in row order among
+    // equal spans, as Chrome does.
+    final spanning = [
+      for (var index = 0; index < rows.length; index++)
+        for (final cell in rows[index].cells)
+          if (cell.rowSpan > 1)
+            (index, math.min(rows.length - 1, index + cell.rowSpan - 1), cell),
+    ];
+    if (spanning.isNotEmpty) {
+      final starts = List.filled(rows.length, false);
+      for (final (index, _, _) in spanning) {
+        starts[index] = true;
+      }
+      final order = List.generate(spanning.length, (at) => at)
+        ..sort((a, b) {
+          final (fromA, toA, _) = spanning[a];
+          final (fromB, toB, _) = spanning[b];
+          final bySpan = (toA - fromA).compareTo(toB - fromB);
+          return switch (bySpan) {
+            0 => a.compareTo(b),
+            _ => bySpan,
+          };
+        });
+      for (final at in order) {
+        final (index, last, cell) = spanning[at];
         var total = rows[index].height;
         for (var row = index + 1; row <= last; row++) {
           total += gaps[row] + rows[row].height;
         }
         if (cell.natural <= total) continue;
-        _shareSpan(rows, index, last, cell.natural - total);
+        _shareSpan(rows, index, last, cell.natural - total, starts);
       }
     }
     if (tableHeight != null && rows.isNotEmpty) {
@@ -1824,7 +1845,8 @@ final class TableLayouter {
 
   /// Grows [rows] to fill [room], what a table [tableHeight] tall leaves
   /// them, as Chrome does: rows of a percentage height first, up to that
-  /// share of the table, then the rows of no set height in proportion to
+  /// share of the table, then the rows not held to a height (see
+  /// [_isConstrained]) in proportion to
   /// their heights (evenly when they have none), or failing those every row.
   /// Only the body grows while there is one: the rows of the header and
   /// footer groups keep their heights.
@@ -1858,7 +1880,7 @@ final class TableLayouter {
     if (extra <= 0.01) return;
     var taking = [
       for (final row in rows)
-        if (!_hasSetHeight(row) && _percentHeight(row) <= 0) row,
+        if (!_isConstrained(row) && _percentHeight(row) <= 0) row,
     ];
     if (taking.isEmpty) taking = rows;
     final weight = taking.fold(0.0, (sum, row) => sum + row.height);
@@ -1920,35 +1942,63 @@ final class TableLayouter {
   };
 
   /// Gives rows [first] to [last] the [extra] height a cell spanning them
-  /// needs, as Chrome does: in proportion to their heights, leaving rows of
-  /// a set height alone, or to the last row when none has any height yet.
-  void _shareSpan(List<_Row> rows, int first, int last, double extra) {
-    var weight = 0.0;
-    for (var index = first; index <= last; index++) {
-      if (_hasSetHeight(rows[index]) || rows[index].collapsed) continue;
-      weight += rows[index].height;
+  /// needs, as Chrome does: to the rows below [first] where another
+  /// spanning cell starts ([starts]) first, then in proportion to their
+  /// heights to the rows with a height not held to it, failing those to
+  /// every row with a height, or to the last row when none has any yet.
+  void _shareSpan(
+    List<_Row> rows,
+    int first,
+    int last,
+    double extra,
+    List<bool> starts,
+  ) {
+    List<_Row> open(bool Function(int index) test) => [
+      for (var index = first; index <= last; index++)
+        if (!rows[index].collapsed && test(index)) rows[index],
+    ];
+    var taking = open((index) => index > first && starts[index]);
+    if (taking.isEmpty) {
+      taking = open(
+        (index) => rows[index].height > 0 && !_isConstrained(rows[index]),
+      );
     }
-    if (weight <= 0) {
+    if (taking.isEmpty) taking = open((index) => rows[index].height > 0);
+    if (taking.isEmpty) {
       // A collapsed row stays 0 tall: the last open row grows.
-      for (var index = last; index >= first; index--) {
-        if (rows[index].collapsed) continue;
-        rows[index].height += extra;
-        return;
-      }
+      taking = open((index) => true);
+      if (taking.isNotEmpty) taking.last.height += extra;
       return;
     }
-    for (var index = first; index <= last; index++) {
-      final row = rows[index];
-      if (_hasSetHeight(row) || row.collapsed) continue;
-      row.height += extra * row.height / weight;
+    final weight = taking.fold(0.0, (sum, row) => sum + row.height);
+    for (final row in taking) {
+      row.height += switch (weight > 0) {
+        true => extra * row.height / weight,
+        false => extra / taking.length,
+      };
     }
   }
 
-  bool _hasSetHeight(_Row row) {
-    if (row.node == DocumentArena.noNode) return false;
-    final style = engine.style(row.node);
-    return style.kindOf(Prop.height) == ValueKind.length &&
-        style.percentOf(Prop.height) == 0;
+  /// Whether [row] is held to its height, as Chrome has it: by a fixed
+  /// height on the row or on one of its cells that span no other row,
+  /// unless the row or one of those cells has a percentage height.
+  bool _isConstrained(_Row row) {
+    var fixed = false;
+    bool percent(ComputedStyle style) {
+      if (style.kindOf(Prop.height) != ValueKind.length) return false;
+      if (style.percentOf(Prop.height) > 0) return true;
+      fixed = true;
+      return false;
+    }
+
+    if (row.node != DocumentArena.noNode && percent(engine.style(row.node))) {
+      return false;
+    }
+    for (final cell in row.cells) {
+      if (cell.rowSpan != 1 || cell.run.isNotEmpty) continue;
+      if (percent(engine.style(cell.node))) return false;
+    }
+    return fixed;
   }
 
   void _placeRow(
