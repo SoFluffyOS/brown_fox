@@ -205,9 +205,10 @@ void _spanBases(List<_Track> tracks, List<_AxisItem> group, double gap) {
         if (track.def.min.isIntrinsic && !track.collapsed) track,
     ];
     if (targets.isEmpty) continue;
+    // A fit-content track grows with its content as an intrinsic one does.
     final overflow = [
       for (final track in targets)
-        if (track.def.max.isIntrinsic) track,
+        if (track.def.max.isIntrinsic || track.def.fitContent) track,
     ];
     final increase = _share(
       targets,
@@ -215,7 +216,7 @@ void _spanBases(List<_Track> tracks, List<_AxisItem> group, double gap) {
       size: (track) => track.base,
       // A fixed maximum is the track's growth limit from the start.
       limit: (track) => switch ((track.def.max.kind, track.grown)) {
-        (_Size.length, _) => track.limit,
+        (_Size.length, _) when !track.def.fitContent => track.limit,
         (_, true) => math.max(track.growth, track.base),
         (_, false) => double.infinity,
       },
@@ -232,10 +233,17 @@ void _spanBases(List<_Track> tracks, List<_AxisItem> group, double gap) {
 }
 
 /// Grows the growth limits of the content-sized tracks a [group] of items
-/// of one span count crosses to hold their max-content contributions: a
-/// track with no limit of its own takes the space first, as one whose
-/// limit was unbounded until then may grow without end.
-void _spanGrowths(List<_Track> tracks, List<_AxisItem> group, double gap) {
+/// of one span count crosses: with [minimum], every track of an intrinsic
+/// maximum to hold their min-content contributions, else those of a
+/// max-content or `auto` maximum to hold their max-content ones
+/// (css-grid-1, 11.5.3). A track with no limit of its own takes the space
+/// first, as one whose limit was unbounded until then may grow without end.
+void _spanGrowths(
+  List<_Track> tracks,
+  List<_AxisItem> group,
+  double gap, {
+  required bool minimum,
+}) {
   final planned = <_Track, double>{};
   for (final item in group) {
     final span = tracks.sublist(item.start, item.start + item.span);
@@ -244,10 +252,21 @@ void _spanGrowths(List<_Track> tracks, List<_AxisItem> group, double gap) {
       false => track.base,
     };
     final sum = span.fold(0.0, (total, track) => total + size(track));
-    final space = item.maxContribution - sum - gap * (item.span - 1);
+    final contribution = switch (minimum) {
+      true => item.minContribution,
+      false => item.maxContribution,
+    };
+    final space = contribution - sum - gap * (item.span - 1);
     final targets = [
       for (final track in span)
-        if (track.def.max.isIntrinsic && !track.collapsed) track,
+        if (!track.collapsed &&
+            switch (minimum) {
+              true => track.def.max.isIntrinsic,
+              false =>
+                track.def.max.kind == _Size.maxContent ||
+                    track.def.max.kind == _Size.auto,
+            })
+          track,
     ];
     // Every track crossed takes a growth limit, its base size where it had
     // none, whether the item needs more or not.
@@ -2177,7 +2196,9 @@ final class GridLayouter {
         track.growth = math.max(track.growth, item.maxContribution);
       }
       if (def.fitContent) {
-        track.growth = math.max(track.growth, item.maxContribution);
+        track
+          ..growth = math.max(track.growth, item.maxContribution)
+          ..grown = true;
       }
     }
     // Items spanning several tracks, those of fewer tracks first and those
@@ -2191,7 +2212,8 @@ final class GridLayouter {
       final group = spanning.sublist(from, to);
       from = to;
       _spanBases(tracks, group, gap);
-      _spanGrowths(tracks, group, gap);
+      _spanGrowths(tracks, group, gap, minimum: true);
+      _spanGrowths(tracks, group, gap, minimum: false);
     }
     _flexBases(tracks, flexSpanning, gap, maxContent: maxContent);
     for (final track in tracks) {
