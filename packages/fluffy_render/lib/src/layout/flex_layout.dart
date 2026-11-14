@@ -158,15 +158,16 @@ final class FlexLayouter {
       false => null,
     };
     // A column that wraps within a fixed height puts its lines side by
-    // side; their items' heights are known when each sets its own.
+    // side; an item that does not set its own height is laid out at its
+    // max-content width to know it.
     final lineLimit = switch (!isRow && wraps) {
       true =>
         _fixedHeight(style, Prop.height) ?? _fixedHeight(style, Prop.maxHeight),
       false => null,
     };
-    List<(double, double)>? columnItems = switch (lineLimit) {
+    final columnItems = switch (lineLimit) {
       null => null,
-      _ => [],
+      _ => <(double, double)>[],
     };
     for (final group in engine.anonymousItems(node)) {
       final child = group.first;
@@ -182,15 +183,11 @@ final class FlexLayouter {
       count++;
       if (columnItems != null) {
         final main = switch (isText) {
-          true => null,
-          false => _fixedOuterHeight(child),
+          true => _runHeight(node, group, childMax),
+          false =>
+            _fixedOuterHeight(child) ?? _measuredOuterHeight(child, childMax),
         };
-        switch (main) {
-          case final value?:
-            columnItems.add((value, childMax));
-          case null:
-            columnItems = null;
-        }
+        columnItems.add((main, childMax));
       }
       if (isRow) {
         maximum += childMax;
@@ -295,6 +292,22 @@ final class FlexLayouter {
         metrics.marginTop +
         metrics.marginBottom;
   }
+
+  /// The outer height of the column flex item [child] laid out [width] wide
+  /// at most, its outer max-content width: what a column that wraps and is
+  /// sized by its content breaks its items into lines by, as Chrome does.
+  double _measuredOuterHeight(int child, double width) {
+    engine.block.layout(child, width, shrinkToFit: true, bfcRoot: true);
+    final store = engine.store;
+    return store.marginTop[child] +
+        engine.height(child) +
+        store.marginBottom[child];
+  }
+
+  /// The height of the text run [group] of the flex container [node] laid
+  /// out [width] wide, its max-content width.
+  double _runHeight(int node, List<int> group, double width) =>
+      engine.inline.layoutRun(node, group, width)?.height ?? 0.0;
 
   (double, double) _elementIntrinsic(int child, double? rowHeight) {
     final style = engine.style(child);
@@ -1415,8 +1428,10 @@ final class FlexLayouter {
     item.safeAlign = _safeAlign(item, containerStyle);
     if (item.textItems.isNotEmpty) {
       // Down a column, the anonymous item is as wide as its text unless
-      // align-items stretches it, so the container can move it across.
-      final width = switch ((isRow, _stretchesText(containerStyle))) {
+      // align-items stretches it, so the container can move it across; in
+      // a column that wraps, its text sizes its line.
+      final wraps = containerStyle.keywordOf(Prop.flexWrap) != Kw.nowrap;
+      final width = switch ((isRow, _stretchesText(containerStyle) && !wraps)) {
         (true, _) => item.target,
         (false, true) => contentWidth,
         (false, false) => _fitContent(container, item.textItems, contentWidth),
