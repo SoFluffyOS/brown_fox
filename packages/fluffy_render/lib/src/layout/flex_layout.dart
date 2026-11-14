@@ -45,6 +45,10 @@ final class _Item {
   /// its automatic minimum is no more. Infinity without one.
   double specifiedMain = double.infinity;
 
+  /// A table down a column: its measured height, the least its rows need,
+  /// is its least main size, whatever its own height or min size says.
+  bool table = false;
+
   double mainMarginStart = 0;
   double mainMarginEnd = 0;
   double crossMarginStart = 0;
@@ -881,6 +885,21 @@ final class FlexLayouter {
         item.minMain = limit;
       }
     }
+    // A table is never narrower than its columns need nor shorter than its
+    // rows: that is the least its main size can be, whatever its own size
+    // or min size says, as in Chrome. Down a column it is measured for it.
+    final isTable = !isText && _isTable(style);
+    if (isTable && isRow) {
+      final least =
+          engine.table.fixedLeast(item.node) ??
+          engine.intrinsic.contentMinContent(item.node);
+      item.minMain = math.max(item.minMain, least);
+      item.maxMain = math.max(item.maxMain, least);
+    }
+    if (isTable && !isRow) {
+      item.table = true;
+      item.autoMinimum = true;
+    }
     if (!basis.isNaN) {
       item.hypothetical = math.min(math.max(basis, item.minMain), item.maxMain);
     }
@@ -1611,7 +1630,10 @@ final class FlexLayouter {
     };
     if (captions case (final above, final below)) item.basis += above + below;
     if (item.basis.isNaN) item.basis = item.content;
-    if (item.autoMinimum) {
+    if (item.table) {
+      item.minMain = math.max(item.minMain, item.content);
+      item.maxMain = math.max(item.maxMain, item.content);
+    } else if (item.autoMinimum) {
       final suggestion = math.min(
         switch (item.contentSuggestion.isNaN) {
           true => item.content,
