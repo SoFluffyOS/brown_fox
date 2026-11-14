@@ -39,6 +39,25 @@ void main() {
     expect(laid.boxOf('s').x, 240);
   });
 
+  test('inside an inline of the other direction, the block\'s side', () {
+    final ltr = layoutHtml(
+      page(
+        'ltr',
+        '<span dir="rtl">ab<span id="s" style="float:inline-start;'
+            'width:60px;height:20px"></span>cd</span>',
+      ),
+    );
+    expect(ltr.boxOf('s').x, 0);
+    final rtl = layoutHtml(
+      page(
+        'rtl',
+        '<span dir="ltr"><b><span id="e" style="float:inline-end;'
+            'width:60px;height:20px"></span>ab</b></span>',
+      ),
+    );
+    expect(rtl.boxOf('e').x, 0);
+  });
+
   test('clear: inline-start clears the floats on the starting side', () {
     final laid = layoutHtml(
       page(

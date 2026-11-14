@@ -1014,6 +1014,24 @@ final class StyleEngine implements StyleInvalidation {
     false => arena.flatParent(node),
   };
 
+  /// The style of the block the element being styled stands in, [parent]
+  /// its parent's: past the inline boxes, and the boxes that make none, it
+  /// is in, as a float's containing block is. Its ancestors are styled
+  /// before it, so their styles are read from the pool as they are.
+  ComputedStyle _blockAround(ComputedStyle parent) {
+    var style = parent;
+    var cursor = _styleParent(_styledNode);
+    while (style.display == Kw.inline || style.display == Kw.contents) {
+      if (cursor == DocumentArena.noNode) return style;
+      cursor = _styleParent(cursor);
+      if (cursor == DocumentArena.noNode || !arena.isElement(cursor)) {
+        return style;
+      }
+      style = pool[arena.styleId[cursor]];
+    }
+    return style;
+  }
+
   /// Time spent styling elements as something read their style, in
   /// microseconds, since the engine was made: the cascade that layout,
   /// script or idle time ran as they reached elements the first pass left.
@@ -4671,11 +4689,12 @@ final class StyleEngine implements StyleInvalidation {
       };
     }
     // A float or a clear toward the start or the end of the line takes the
-    // side the parent's direction puts it on.
+    // side the direction of its containing block puts it on.
     for (final prop in const [Prop.float, Prop.clear]) {
       final side = _first[prop].toInt();
       if (side != Kw.inlineStart && side != Kw.inlineEnd) continue;
-      final fromRight = parent.keywordOf(Prop.direction) == Kw.rtl;
+      final fromRight =
+          _blockAround(parent).keywordOf(Prop.direction) == Kw.rtl;
       _first[prop] = switch ((side == Kw.inlineStart, fromRight)) {
         (true, false) || (false, true) => Kw.left * 1.0,
         _ => Kw.right * 1.0,
