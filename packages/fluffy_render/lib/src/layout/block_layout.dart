@@ -744,10 +744,12 @@ final class BlockLayouter {
     }
     // A min-height that makes the box taller than what it holds takes the
     // place of the margin its last child would collapse through it, which
-    // no longer escapes and is dropped, as Chrome lays it out.
+    // no longer escapes and is dropped, as Chrome lays it out; so does a
+    // max-height that cuts what it holds.
     final bottomCollapses =
         collapseBottom &&
-        !(minHeightSet && finalContentHeight > contentHeight + 0.001);
+        !(minHeightSet && finalContentHeight > contentHeight + 0.001) &&
+        finalContentHeight > contentHeight - 0.001;
     if (definiteHeight == null && _fillsView(node, style)) {
       // The margins its children's collapse through it count as its own.
       final margins =
