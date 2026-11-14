@@ -861,13 +861,14 @@ final class FlexLayouter {
       final transferred =
           _widthFromHeight(item, percentHeight) ??
           _widthFromStretch(item, percentHeight, containerStyle);
-      final content = switch (transferred) {
+      final suggestion = switch (transferred) {
         null => engine.intrinsic.contentSizeSuggestion(item.node),
         final double width
             when engine.measureReplaced(item.node, style) == null =>
           math.max(width, engine.intrinsic.contentMinContent(item.node)),
         final double width => width,
       };
+      final content = _ratioBounded(item, suggestion, percentHeight);
       final specified = switch (style.kindOf(sizeProp) == ValueKind.length) {
         true => toBorderBox(style.lengthOf(sizeProp, basisBasis)),
         false => double.infinity,
@@ -965,23 +966,58 @@ final class FlexLayouter {
     var height = style.lengthOf(Prop.height, percentHeight ?? 0);
     if (borderBox) height -= metrics.extraHeight;
     // The height it stands at is kept within its min-height and max-height.
-    double? limit(int prop) {
-      if (style.kindOf(prop) != ValueKind.length) return null;
-      if (style.percentOf(prop) != 0 && percentHeight == null) return null;
-      final value = style.lengthOf(prop, percentHeight ?? 0);
-      return switch (borderBox) {
-        true => value - metrics.extraHeight,
-        false => value,
-      };
-    }
-
-    if (limit(Prop.maxHeight) case final maximum?) {
-      height = math.min(height, maximum);
-    }
-    if (limit(Prop.minHeight) case final minimum?) {
-      height = math.max(height, minimum);
-    }
+    final maximum = _heightLimit(style, metrics, Prop.maxHeight, percentHeight);
+    if (maximum != null) height = math.min(height, maximum);
+    final minimum = _heightLimit(style, metrics, Prop.minHeight, percentHeight);
+    if (minimum != null) height = math.max(height, minimum);
     return _widthAt(ratio, math.max(0.0, height), metrics);
+  }
+
+  /// The content height the min-height or max-height [prop] of [style]
+  /// gives, or `null` when it is no length, or a percentage of no definite
+  /// [percentHeight].
+  static double? _heightLimit(
+    ComputedStyle style,
+    BoxMetrics metrics,
+    int prop,
+    double? percentHeight,
+  ) {
+    if (style.kindOf(prop) != ValueKind.length) return null;
+    if (style.percentOf(prop) != 0 && percentHeight == null) return null;
+    final value = style.lengthOf(prop, percentHeight ?? 0);
+    return switch (style.boxSizing == Kw.borderBox) {
+      true => value - metrics.extraHeight,
+      false => value,
+    };
+  }
+
+  /// [width], the content size suggestion of the row [item], kept within
+  /// the widths its min-height and max-height give through its
+  /// `aspect-ratio` (css-flexbox 4.5), as Chrome bounds it; a picture keeps
+  /// its own, and a box without a ratio has none to bound it.
+  double _ratioBounded(_Item item, double width, double? percentHeight) {
+    final style = item.style;
+    if (engine.block.aspectRatio(style) == null) return width;
+    if (engine.measureReplaced(item.node, style) != null) return width;
+    final ratio = _ratioOf(item.node, style);
+    if (ratio == null) return width;
+    final metrics = item.metrics;
+    var result = width;
+    final maximum = _heightLimit(style, metrics, Prop.maxHeight, percentHeight);
+    if (maximum != null) {
+      result = math.min(
+        result,
+        _widthAt(ratio, math.max(0.0, maximum), metrics),
+      );
+    }
+    final minimum = _heightLimit(style, metrics, Prop.minHeight, percentHeight);
+    if (minimum != null) {
+      result = math.max(
+        result,
+        _widthAt(ratio, math.max(0.0, minimum), metrics),
+      );
+    }
+    return result;
   }
 
   /// The width over height [style] gives the box [node]: a picture's own
