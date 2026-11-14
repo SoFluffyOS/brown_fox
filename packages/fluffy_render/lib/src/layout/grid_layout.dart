@@ -41,10 +41,14 @@ final class _TrackDef {
 /// `repeat(auto-fill | auto-fit, ...)` in a template, expanded when the
 /// container's size is known.
 final class _AutoRepeat {
-  _AutoRepeat(this.pattern, this.isFit);
+  _AutoRepeat(this.pattern, this.isFit, this.names);
 
   final List<_TrackDef> pattern;
   final bool isFit;
+
+  /// Names of the line before each track of [pattern], with one more after
+  /// the last.
+  final List<List<String>> names;
 }
 
 /// A parsed `grid-template-columns` or `grid-template-rows`.
@@ -54,6 +58,9 @@ final class _Template {
 
   /// Names of the line before each entry, with one more at the end.
   final List<List<String>> names = [[]];
+
+  /// Whether an entry is an `auto-fill` or `auto-fit` repeat.
+  late final bool autoRepeats = entries.any((entry) => entry is _AutoRepeat);
 }
 
 /// A template expanded to concrete tracks.
@@ -646,7 +653,9 @@ final class GridLayouter {
           if (defs.isEmpty) return false;
           template.names[template.names.length - 1].addAll(pending);
           pending = [];
-          template.entries.add(_AutoRepeat(defs, args[0] == 'auto-fit'));
+          template.entries.add(
+            _AutoRepeat(defs, args[0] == 'auto-fit', inner.names),
+          );
           template.names.add([]);
           continue;
         }
@@ -1131,12 +1140,16 @@ final class GridLayouter {
         );
   }
 
+  /// The tracks of [template] for an axis of [available] room: as many
+  /// repetitions of an auto repeat as fit it, or with [fill], as few as
+  /// reach it; one with no room.
   _Expanded _expand(
     _Template? template,
     double? available,
     double gap,
-    double fontSize,
-  ) {
+    double fontSize, {
+    bool fill = false,
+  }) {
     final result = _Expanded();
     if (template == null) return result;
     var autoCount = 1;
@@ -1157,7 +1170,10 @@ final class GridLayouter {
       final size = perRepeat + gap * entry.pattern.length;
       if (available != null && size > 0) {
         final room = available - fixedTotal - gap * fixedTracks + gap;
-        autoCount = math.max(1, (room / size).floor());
+        autoCount = switch (fill) {
+          true => math.max(1, (room / size - 1e-9).ceil()),
+          false => math.max(1, (room / size).floor()),
+        };
       }
     }
     for (var index = 0; index < template.entries.length; index++) {
@@ -1169,17 +1185,81 @@ final class GridLayouter {
           result.fits.add(false);
           result.names.add([]);
         case _AutoRepeat():
+          // The names inside it repeat with its tracks.
+          final names = switch (entry.names.length ==
+              entry.pattern.length + 1) {
+            true => entry.names,
+            false => null,
+          };
           for (var time = 0; time < autoCount; time++) {
-            for (final def in entry.pattern) {
-              result.defs.add(def);
+            for (var local = 0; local < entry.pattern.length; local++) {
+              if (names != null) {
+                result.names[result.names.length - 1].addAll(names[local]);
+              }
+              result.defs.add(entry.pattern[local]);
               result.fits.add(entry.isFit);
               result.names.add([]);
+            }
+            if (names != null) {
+              result.names[result.names.length - 1].addAll(names.last);
             }
           }
       }
     }
     result.names[result.names.length - 1].addAll(template.names.last);
     return result;
+  }
+
+  /// The room the rows of the grid of [style] count an auto repeat in, its
+  /// height not known: the one its `height` gives, or else [_repeatRoom].
+  (double, bool)? _rowRoom(ComputedStyle style) {
+    final extra = BoxMetrics(style, 0, engine.units).extraHeight;
+    return _repeatRoom(style, Prop.height, Prop.height, extra) ??
+        _repeatRoom(style, Prop.maxHeight, Prop.minHeight, extra);
+  }
+
+  /// [_expand] in the [room] [_repeatRoom] gives, or none.
+  _Expanded _expandIn(
+    _Template? template,
+    (double, bool)? room,
+    double gap,
+    double fontSize,
+  ) => switch (room) {
+    (final size, final fill)? => _expand(
+      template,
+      size,
+      gap,
+      fontSize,
+      fill: fill,
+    ),
+    null => _expand(template, null, gap, fontSize),
+  };
+
+  /// The room an auto repeat counts its repetitions in on an axis the grid
+  /// of [style] has no definite size on: the content box its max size
+  /// [maxProp] gives, the most repetitions that fit it, or else the one its
+  /// min size [minProp] gives, with `true`, the fewest that reach it;
+  /// `null` for neither. [extra] is the grid's border and padding on the
+  /// axis; percentages count as no size.
+  (double, bool)? _repeatRoom(
+    ComputedStyle style,
+    int maxProp,
+    int minProp,
+    double extra,
+  ) {
+    double? room(int prop) {
+      if (style.kindOf(prop) != ValueKind.length) return null;
+      if (style.percentOf(prop) != 0) return null;
+      final value = style.lengthOf(prop, 0);
+      return switch (style.sizesBorderBox) {
+        true => math.max(0.0, value - extra),
+        false => value,
+      };
+    }
+
+    if (room(maxProp) case final most?) return (most, false);
+    if (room(minProp) case final least?) return (least, true);
+    return null;
   }
 
   /// The size a track contributes to an `auto-fill` count: its fixed length,
@@ -2515,7 +2595,24 @@ final class GridLayouter {
         metrics.marginBottom + metrics.borderBottom + metrics.paddingBottom,
         parent?.$2 ?? 1,
       ),
-      false => _expand(rowTemplate, definiteHeight, rowGap, fontSize),
+      false => switch ((
+        definiteHeight,
+        rowTemplate?.autoRepeats ?? false,
+      )) {
+        // With no height, an auto repeat counts in its max or min height.
+        (null, true) => _expandIn(
+          rowTemplate,
+          _repeatRoom(
+            style,
+            Prop.maxHeight,
+            Prop.minHeight,
+            metrics.extraHeight,
+          ),
+          rowGap,
+          fontSize,
+        ),
+        _ => _expand(rowTemplate, definiteHeight, rowGap, fontSize),
+      },
     };
     final explicitColumns = math.max(columns.defs.length, areas?.columns ?? 0);
     final explicitRows = math.max(rows.defs.length, areas?.rows ?? 0);
@@ -3448,11 +3545,30 @@ final class GridLayouter {
       style.rawAtom(Prop.gridTemplateColumns),
     )) {
       true => _subgridAxis(null, 0, 0, 0, parent?.$1 ?? 1),
-      false => _expand(columnTemplate, null, columnGap, fontSize),
+      // An auto repeat counts in the grid's max or min width.
+      false => switch (columnTemplate?.autoRepeats ?? false) {
+        true => _expandIn(
+          columnTemplate,
+          _repeatRoom(
+            style,
+            Prop.maxWidth,
+            Prop.minWidth,
+            BoxMetrics(style, 0, engine.units).extraWidth,
+          ),
+          columnGap,
+          fontSize,
+        ),
+        false => _expand(columnTemplate, null, columnGap, fontSize),
+      },
     };
     final rows = switch (_isSubgrid(style.rawAtom(Prop.gridTemplateRows))) {
       true => _subgridAxis(null, 0, 0, 0, parent?.$2 ?? 1),
-      false => _expand(rowTemplate, null, 0, fontSize),
+      // An auto repeat counts in the grid's height, else its max or min
+      // height, as its layout counts it.
+      false => switch (rowTemplate?.autoRepeats ?? false) {
+        true => _expandIn(rowTemplate, _rowRoom(style), 0, fontSize),
+        false => _expand(rowTemplate, null, 0, fontSize),
+      },
     };
     final explicitColumns = math.max(columns.defs.length, areas?.columns ?? 0);
     final explicitRows = math.max(rows.defs.length, areas?.rows ?? 0);
@@ -3484,6 +3600,8 @@ final class GridLayouter {
         shift: columnShift,
         definite: false,
       );
+      // Empty auto-fit tracks collapse, gaps and all, as in layout.
+      _collapseEmptyFits(tracks, items, true);
       _sizeAxis(
         tracks,
         columnGap,
@@ -3494,11 +3612,14 @@ final class GridLayouter {
         maximize: maximize,
         maxContent: maximize,
       );
-      var sum = columnGap * math.max(0, tracks.length - 1);
+      var active = 0;
+      var sum = 0.0;
       for (final track in tracks) {
+        if (track.collapsed) continue;
+        active++;
         sum += track.base;
       }
-      return sum;
+      return sum + columnGap * math.max(0, active - 1);
     }
 
     return (total(maximize: false), total(maximize: true));
