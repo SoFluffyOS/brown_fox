@@ -1164,7 +1164,9 @@ final class FlexLayouter {
         };
         scaledSum += item.shrink * inner(item);
       }
-      if (growing && factorSum < 1) {
+      // Factors adding up to less than 1 take only that share of the free
+      // space, or of the overflow when they shrink.
+      if (factorSum < 1) {
         final scaled = initialFree * factorSum;
         if (scaled.abs() < free.abs()) free = scaled;
       }
