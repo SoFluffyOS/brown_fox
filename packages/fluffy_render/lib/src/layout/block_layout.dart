@@ -780,6 +780,10 @@ final class BlockLayouter {
       baseline =
           finalContentHeight + metrics.paddingBottom + metrics.borderBottom;
     }
+    // A color input stands on the bottom of its swatch.
+    if (replaced != null && engine.replaced.isColorWell(arena, node)) {
+      baseline = ControlMetrics.colorSwatchBottom(finalContentHeight);
+    }
     if (replaced != null && _isBrokenSizedPicture(node, style)) {
       // The fallback of a sized picture stands on the bottom of its content:
       // the padding and border are below the baseline. One that shows its

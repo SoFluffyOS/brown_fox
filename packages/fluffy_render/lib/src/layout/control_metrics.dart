@@ -164,6 +164,21 @@ final class ControlMetrics {
 
   static const double _optionPaddingBottom = 1;
 
+  /// How far below the top of a color input's content box, [contentHeight]
+  /// tall, its swatch ends, which it stands on: Chrome centres in it the
+  /// swatch's wrapper, its height with 4px of padding above and below and
+  /// at least those 8px, and the swatch fills the wrapper's content, at
+  /// least its 2px of border tall.
+  static double colorSwatchBottom(double contentHeight) {
+    final wrapper = math.max(contentHeight, 2 * _swatchInset);
+    return (contentHeight - wrapper) / 2 +
+        _swatchInset +
+        math.max(wrapper - 2 * _swatchInset, _swatchBorders);
+  }
+
+  static const double _swatchInset = 4;
+  static const double _swatchBorders = 2;
+
   /// Where an option's text stands below the top of its row: its font's
   /// ascent, its padding all below it.
   double listBoxBaseline(ComputedStyle style) => _metrics().font(style).ascent;

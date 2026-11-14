@@ -521,6 +521,12 @@ class ReplacedSizes {
     };
   }
 
+  /// Whether [node] is a color input, which stands on the bottom of its
+  /// swatch ([ControlMetrics.colorSwatchBottom]).
+  bool isColorWell(DocumentArena arena, int node) =>
+      arena.tagAtom[node] == Atoms.input &&
+      (arena.attribute(node, Atoms.typeAttr) ?? '').toLowerCase() == 'color';
+
   /// Whether [node] is an inline `<svg>` that has a `viewBox` but no size of
   /// its own, which then fills the width of its container.
   bool fillsContainer(DocumentArena arena, int node) {
