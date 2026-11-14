@@ -71,12 +71,14 @@ final class _Expanded {
 }
 
 /// The tracks a grid gives a subgrid on one axis: the sizes of those its
-/// area spans and the grid's gap between them.
+/// area spans, the grid's gap between them and the space its content
+/// distribution puts after each but the last.
 final class _Inherited {
-  const _Inherited(this.sizes, this.gap);
+  const _Inherited(this.sizes, this.gap, this.afters);
 
   final List<double> sizes;
   final double gap;
+  final List<double> afters;
 }
 
 /// What a grid tells a subgrid item while it lays it out: how many columns
@@ -947,6 +949,16 @@ final class GridLayouter {
       },
   ];
 
+  /// The space content distribution puts after each of the [span] tracks
+  /// of [tracks] from [start] but the last.
+  static List<double> _aftersOf(List<_Track> tracks, int start, int span) => [
+    for (var index = start; index < start + span - 1; index++)
+      switch (tracks[index].collapsed) {
+        true => 0.0,
+        false => tracks[index].after,
+      },
+  ];
+
   /// What the items of the column subgrid [subgrid] ask of the columns it
   /// spans, numbered as its grid's, whose column gap is [gap]: their own
   /// contributions with their margins, the subgrid's margin, border and
@@ -1163,16 +1175,20 @@ final class GridLayouter {
     _subgridRowItems[node] = parts;
   }
 
+  /// What the row subgrid [item] recorded its items ask of its rows, or
+  /// `null` for any other item.
+  List<(int, int, double)>? _rowPartsOf(_GridItem item) =>
+      switch (item.subgridRows) {
+        true => _subgridRowItems[item.node],
+        false => null,
+      };
+
   /// What [items] ask of the rows: a row subgrid's items, as it recorded
   /// them, in its stead.
   List<_AxisItem> _rowAxisItems(List<_GridItem> items) {
     final result = <_AxisItem>[];
     for (final item in items) {
-      final parts = switch (item.subgridRows) {
-        true => _subgridRowItems[item.node],
-        false => null,
-      };
-      switch (parts) {
+      switch (_rowPartsOf(item)) {
         case null:
           result.add(_rowItem(item));
         case final recorded:
@@ -1921,18 +1937,23 @@ final class GridLayouter {
       limit,
       [
         for (final item in items)
-          _AxisItem.known(
-            item.row ?? 0,
-            item.rowSpan,
-            switch (_scrolls(item.style)) {
-              true =>
-                item.marginTop +
-                    item.metrics.marginBottom +
-                    item.metrics.extraHeight,
-              false => item.rowContribution,
-            },
-            item.rowContribution,
-          ),
+          ...switch (_rowPartsOf(item)) {
+            final parts? => _subgridRowParts(item, parts),
+            null => [
+              _AxisItem.known(
+                item.row ?? 0,
+                item.rowSpan,
+                switch (_scrolls(item.style)) {
+                  true =>
+                    item.marginTop +
+                        item.metrics.marginBottom +
+                        item.metrics.extraHeight,
+                  false => item.rowContribution,
+                },
+                item.rowContribution,
+              ),
+            ],
+          },
       ],
       fontSize,
       stretchAuto: false,
@@ -2020,12 +2041,17 @@ final class GridLayouter {
       least,
       [
         for (final item in items)
-          _AxisItem.known(
-            item.row ?? 0,
-            item.rowSpan,
-            item.rowContribution,
-            item.rowContribution,
-          ),
+          ...switch (_rowPartsOf(item)) {
+            final parts? => _subgridRowParts(item, parts),
+            null => [
+              _AxisItem.known(
+                item.row ?? 0,
+                item.rowSpan,
+                item.rowContribution,
+                item.rowContribution,
+              ),
+            ],
+          },
       ],
       fontSize,
       stretchAuto: _stretchesTracks(style.keywordOf(Prop.alignContent)),
@@ -2296,6 +2322,7 @@ final class GridLayouter {
     double? available,
     int content, {
     bool safe = false,
+    List<double> afters = const [],
   }) {
     final active = [
       for (final track in tracks)
@@ -2304,6 +2331,25 @@ final class GridLayouter {
     var used = gap * math.max(0, active.length - 1);
     for (final track in active) {
       used += track.base;
+    }
+    // A subgridded axis keeps the space its grid's content distribution
+    // put between the tracks it gave, and puts none of its own.
+    if (afters.isNotEmpty) {
+      var cursor = 0.0;
+      for (var index = 0; index < tracks.length; index++) {
+        final track = tracks[index];
+        final after = switch (index < afters.length && !track.collapsed) {
+          true => afters[index],
+          false => 0.0,
+        };
+        track
+          ..position = cursor
+          ..after = after;
+        if (track.collapsed) continue;
+        cursor += track.base + gap + after;
+        used += after;
+      }
+      return used;
     }
     var offset = 0.0;
     var spacing = 0.0;
@@ -2911,6 +2957,7 @@ final class GridLayouter {
           _inheritedColumns[item.node] = _Inherited(
             _sizesOf(columnTracks, item.column ?? 0, item.columnSpan),
             columnGap,
+            _aftersOf(columnTracks, item.column ?? 0, item.columnSpan),
           );
         }
         if (item.subgridRows) _subgridRowItems.remove(item.node);
@@ -2927,12 +2974,14 @@ final class GridLayouter {
       fontSize,
       stretchAuto: _stretchesTracks(style.keywordOf(Prop.justifyContent)),
     );
+    final columnAfters = inheritedColumns?.afters ?? const <double>[];
     _position(
       columnTracks,
       columnGap,
       contentWidth,
       style.keywordOf(Prop.justifyContent),
       safe: style.isSafe(Prop.justifyContent),
+      afters: columnAfters,
     );
     _fitMetrics(items, columnTracks, columnGap);
     readySubgrids();
@@ -3026,6 +3075,7 @@ final class GridLayouter {
         columnGap,
         contentWidth,
         style.keywordOf(Prop.justifyContent),
+        afters: columnAfters,
       );
       _fitMetrics(items, columnTracks, columnGap);
       readySubgrids();
@@ -3073,6 +3123,7 @@ final class GridLayouter {
       definiteHeight,
       style.keywordOf(Prop.alignContent),
       safe: style.isSafe(Prop.alignContent),
+      afters: inheritedRows?.afters ?? const [],
     );
     // Rows sized as auto for want of a height to take their percentages of
     // are sized again for the height that gave the grid, which it keeps,
@@ -3147,6 +3198,7 @@ final class GridLayouter {
         _inheritedRows[item.node] = _Inherited(
           _sizesOf(rowTracks, row, item.rowSpan),
           rowGap,
+          _aftersOf(rowTracks, row, item.rowSpan),
         );
         engine.store.cacheFlags[item.node] &= ~LayoutStore.cacheValid;
         _layoutItem(item, areaWidth, areaHeight, areaHeight);
