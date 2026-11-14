@@ -2235,11 +2235,12 @@ final class GridLayouter {
           }
         }
         // The fr is as big as any flexible track or item needs it to be
-        // (css-grid-1, 11.7: free space of an indefinite length).
+        // (css-grid-1, 11.7: free space of an indefinite length); a track's
+        // factor below 1 counts as 1 there, as in "find the size of an fr".
         var frSize = 0.0;
         for (final track in active) {
           if (track.fr > 0) {
-            frSize = math.max(frSize, track.growth / math.max(track.fr, 1e-9));
+            frSize = math.max(frSize, track.growth / math.max(track.fr, 1));
             frSize = math.max(frSize, switch (track.fr > 1) {
               true => track.base / track.fr,
               false => track.base,
