@@ -508,15 +508,16 @@ final class TextStyleBuilder {
   }
 
   /// Small capitals: no font here carries them, so the capital letters are
-  /// drawn at [smallCapsScale] of the size, as browsers do when they
-  /// synthesize them.
+  /// drawn at [smallCapsScale] of the size rounded to a whole pixel of the
+  /// screen, halves up, as Chrome sizes the font it synthesizes them in.
   ui.TextStyle cachedSmallCapsStyle(ComputedStyle style) {
     _dropStaleStyles();
-    return _small[style] ??= textStyle(
-      style,
-      scale: smallCapsScale,
-      inLine: true,
-    );
+    final size = style.fontSize;
+    final scale = switch (size > 0) {
+      true => units.whole(size * smallCapsScale) / size,
+      false => smallCapsScale,
+    };
+    return _small[style] ??= textStyle(style, scale: scale, inLine: true);
   }
 
   static const double smallCapsScale = 0.7;
