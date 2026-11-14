@@ -10,7 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lumide_html_preview/lumide_html_preview.dart';
 
 /// The front page of nodejs.org (MIT, nodejs/nodejs.org) as saved for the
-/// visual corpus: 530 KB of markup, 16 scripts and 5 sheets, its text
+/// visual corpus: 530 KB of markup, 15 scripts and 5 sheets, its text
 /// files by name.
 Map<String, String> _page() {
   final packed = File('test/fixtures/nodejs_page.json.gz').readAsBytesSync();
