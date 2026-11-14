@@ -1392,6 +1392,22 @@ final class TableLayouter {
   bool _standsBelow(int caption) =>
       engine.style(caption).keywordOf(Prop.captionSide) == Kw.bottom;
 
+  /// The height the captions of the table [node] take above and below its
+  /// border box, [borderWidth] wide, their margins included: laid out as
+  /// [layout] lays them out, so that layout finds them done.
+  double captionsHeight(int node, double borderWidth) {
+    final arena = engine.arena;
+    var height = 0.0;
+    for (final child in engine.flowChildren(node)) {
+      if (!arena.isElement(child) || !_isCaption(child)) continue;
+      final kind = engine.classify(child);
+      if (kind == FlowKind.skip || kind == FlowKind.outOfFlow) continue;
+      engine.block.layout(child, borderWidth, bfcRoot: true);
+      height += _outerHeight(child);
+    }
+    return height;
+  }
+
   /// Places the captions of the table [node] that stand below it from
   /// [top], the bottom of its border box in its own box.
   void placeCaptionsBelow(int node, double top) {

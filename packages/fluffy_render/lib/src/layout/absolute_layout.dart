@@ -641,7 +641,12 @@ final class AbsoluteLayouter {
     final heightFromRatio =
         style.kindOf(Prop.width) == ValueKind.length &&
         engine.block.aspectRatio(style) != null;
+    // A table is as tall as its rows and captions, never stretched between
+    // its insets, as in Chrome.
+    final isTable =
+        style.display == Kw.table || style.display == Kw.inlineTable;
     final stretchesHeight =
+        !isTable &&
         style.kindOf(Prop.height) != ValueKind.length &&
         style.kindOf(Prop.height) != ValueKind.keyword &&
         !heightFromRatio &&

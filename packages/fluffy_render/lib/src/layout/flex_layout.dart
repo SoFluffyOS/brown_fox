@@ -1524,6 +1524,10 @@ final class FlexLayouter {
     item.baseline = engine.store.baseline[node];
   }
 
+  /// Whether [style] makes a box a table.
+  static bool _isTable(ComputedStyle style) =>
+      style.display == Kw.table || style.display == Kw.inlineTable;
+
   /// Whether [style] gives a box a height of its own that needs no
   /// containing block.
   static bool _ownHeight(ComputedStyle style) =>
@@ -1599,6 +1603,13 @@ final class FlexLayouter {
   }
 
   void _applyContent(_Item item) {
+    // A table's own height or flex-basis sizes its box below its captions,
+    // which the item, its wrapper, holds as well.
+    final captions = switch (item.basis.isNaN || !_isTable(item.style)) {
+      true => null,
+      false => engine.store.captionRoom[item.node],
+    };
+    if (captions case (final above, final below)) item.basis += above + below;
     if (item.basis.isNaN) item.basis = item.content;
     if (item.autoMinimum) {
       final suggestion = math.min(

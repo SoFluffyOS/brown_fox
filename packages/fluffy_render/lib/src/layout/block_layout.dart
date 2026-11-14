@@ -243,7 +243,7 @@ final class BlockLayouter {
     final extraWidth = metrics.extraWidth;
     final extraHeight = metrics.extraHeight;
 
-    final definiteHeight = switch (rowCell && forcedHeight == null) {
+    var definiteHeight = switch (rowCell && forcedHeight == null) {
       true => null,
       false => _definiteContentHeight(
         style,
@@ -315,6 +315,16 @@ final class BlockLayouter {
         _ => engine.intrinsic.contentWidths(node).$1 + extraWidth,
       };
       borderBoxWidth = math.max(borderBoxWidth, least);
+    }
+    // A height a flex or grid container gives a table is its whole box's,
+    // captions included, as Chrome sizes the table's wrapper: the table's
+    // own box gets what they leave, its rows still holding it open.
+    if (isTableBox && forcedHeight != null && definiteHeight != null) {
+      final captions = engine.table.captionsHeight(node, borderBoxWidth);
+      if (captions > 0) {
+        definiteHeight = math.max(0.0, definiteHeight - captions);
+        store.contentHeight[node] = definiteHeight;
+      }
     }
     final contentWidth = borderBoxWidth - extraWidth;
     // The height an aspect-ratio gives a box of no height of its own, which
