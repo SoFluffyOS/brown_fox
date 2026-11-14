@@ -6,6 +6,7 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/block_content_alignment.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/broken_alt.dart';
+import 'package:fluffy_render/src/layout/control_metrics.dart';
 import 'package:fluffy_render/src/layout/float_context.dart';
 import 'package:fluffy_render/src/layout/float_lines.dart';
 import 'package:fluffy_render/src/layout/laid_paragraph.dart';
@@ -900,6 +901,14 @@ final class BlockLayouter {
       (true, false) when !flows => baseline + metrics.contentTop,
       _ => double.nan,
     };
+    // A textarea stands on its first line in a baseline-aligned flex or
+    // grid row, as Chrome aligns it; it has no last baseline, so on a line
+    // of text it keeps standing on its bottom edge.
+    if (replaced != null && arena.tagAtom[node] == Atoms.textarea) {
+      store.baseline[node] =
+          metrics.contentTop +
+          engine.controls.textLine(ControlKind.field, style).baseline;
+    }
     _applyRelativeOffset(node, style, containingWidth, containingHeight);
     // The overflow of a turned box is measured as the page sees it.
     _recordOverflow(node, switch (turnedStyle) {
