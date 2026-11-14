@@ -402,6 +402,8 @@ final class FluffyDocument extends ChangeNotifier {
     if (_hasParsed) layout.dispose();
     arena.reset();
     parsed = build();
+    _sheetReads = null;
+    _sheetsRead = 0;
     if (_hasParsed) _create();
     _hasParsed = true;
     _laidOut = false;
@@ -420,26 +422,38 @@ final class FluffyDocument extends ChangeNotifier {
     styleMicros += clock.elapsedMicroseconds;
   }
 
-  /// Whether a sliced cascade read the sheets and has elements left.
-  var _slicing = false;
+  /// The sheet reads of a sliced cascade under way, in cascade order, and
+  /// how many of them ran; `null` outside one.
+  List<void Function()>? _sheetReads;
+  var _sheetsRead = 0;
 
   /// Styles the parsed document a slice of time at a time, as [applyStyles]
-  /// does at once: the first call reads the sheets, and each call styles
-  /// elements in document order until [budget] is used. Returns whether
-  /// every element is styled, so a host can yield to input between calls.
+  /// does at once: the calls read the sheets, at least one a call and more
+  /// while [budget] lasts, then file their rules and style elements in
+  /// document order until [budget] is used. Returns whether every element
+  /// is styled, so a host can yield to input between calls. Read in one
+  /// call, github.com's 39 sheets held a load's first slice 250 ms.
   bool applyStylesSlice(Duration budget) {
     final clock = Stopwatch()..start();
-    if (!_slicing) {
-      _applySheets();
-      _slicing = true;
+    final reads = _sheetReads ??= _sheetReadsInOrder();
+    while (_sheetsRead < reads.length) {
+      reads[_sheetsRead++]();
+      final readsLeft = _sheetsRead < reads.length;
+      if (readsLeft && clock.elapsed >= budget) {
+        styleMicros += clock.elapsedMicroseconds;
+        return false;
+      }
     }
     final left = budget - clock.elapsed;
-    final done = styles.resolveSlice(switch (left.isNegative) {
+    // The rule index is filed over slices too, as a shown page's restyle
+    // files it.
+    final done = styles.restyleSlice(switch (left.isNegative) {
       true => Duration.zero,
       false => left,
     });
     if (done) {
-      _slicing = false;
+      _sheetReads = null;
+      _sheetsRead = 0;
       if (animations.afterStyle()) styles.resolveDirty();
     }
     styleMicros += clock.elapsedMicroseconds;
@@ -470,32 +484,44 @@ final class FluffyDocument extends ChangeNotifier {
   final Set<String> dependencies = {};
 
   void _applySheets() {
-    final result = parsed;
-    if (result == null) return;
-    styles.quirksMode = result.quirksMode;
-    fontFaces.clear();
-    _applyElementSheets(result.root, 0);
-    for (final css in extraSheets) {
-      fontFaces.addAll(styles.addAuthorSheet(css).fontFaces);
-    }
-    if (arena.shadow.isEmpty) return;
-    // Each shadow root styles its own tree: its `<style>` and `<link>`
-    // elements, then the sheets script adopted into it.
-    for (final entry in arena.shadow.roots.toList()) {
-      final root = entry.value;
-      _applyElementSheets(root, root);
-      for (final css in extraScopedSheets[root] ?? const <String>[]) {
-        fontFaces.addAll(styles.addAuthorSheet(css, scope: root).fontFaces);
-      }
+    for (final read in _sheetReadsInOrder()) {
+      read();
     }
   }
 
-  /// Adds the `<style>` and stylesheet `<link>` elements under [top], for
-  /// the tree [scope] stands for.
-  void _applyElementSheets(int top, int scope) {
-    for (final node in arena.descendants(top)) {
-      _applySheetElement(node, scope);
-    }
+  /// The sheets of the parsed document, one read each in cascade order: the
+  /// `<style>` and `<link>` elements, the sheets added besides them, then
+  /// each shadow root's elements and the sheets script adopted into it, as
+  /// each shadow root styles its own tree.
+  List<void Function()> _sheetReadsInOrder() {
+    final result = parsed;
+    if (result == null) return const [];
+    styles.quirksMode = result.quirksMode;
+    fontFaces.clear();
+    return [
+      ..._elementSheetReads(result.root, 0),
+      for (final css in extraSheets)
+        () => fontFaces.addAll(styles.addAuthorSheet(css).fontFaces),
+      for (final MapEntry(value: root) in arena.shadow.roots.toList()) ...[
+        ..._elementSheetReads(root, root),
+        for (final css in extraScopedSheets[root] ?? const <String>[])
+          () => fontFaces.addAll(
+            styles.addAuthorSheet(css, scope: root).fontFaces,
+          ),
+      ],
+    ];
+  }
+
+  /// A read of each `<style>` and `<link>` element under [top], for the tree
+  /// [scope] stands for.
+  List<void Function()> _elementSheetReads(int top, int scope) => [
+    for (final node in arena.descendants(top))
+      if (_mayHoldSheet(node)) () => _applySheetElement(node, scope),
+  ];
+
+  bool _mayHoldSheet(int node) {
+    final tag = arena.tagAtom[node];
+    return tag == Atoms.style || tag == Atoms.link;
   }
 
   /// Whether the sheet of [node] is off: script turned it off through
