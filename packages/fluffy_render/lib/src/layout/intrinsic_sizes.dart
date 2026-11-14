@@ -987,10 +987,36 @@ final class IntrinsicSizer {
       minimumBreaks: false,
       items: items,
     )..addAll(items);
-    final paragraph = builder.finish().build();
+    final script = builder.finish();
+    final paragraph = script.build();
     paragraph.layout(const ui.ParagraphConstraints(width: unbounded));
     final width = LayoutUnit.ceil(paragraph.maxIntrinsicWidth);
-    paragraph.dispose();
+    // Without the breaks this is the paragraph the layout that follows
+    // builds, so it is kept for that layout as a run of text alone is, and
+    // the text is shaped twice rather than three times: a read on
+    // developer.mozilla.org, which breaks its text anywhere, laid out 230
+    // such runs. Spacers sized against no width, and spaces kept for
+    // measuring alone, make a paragraph that is not the layout's.
+    final kept =
+        script.isRepeatable &&
+        items.isNotEmpty &&
+        !script.hasPlaceholders &&
+        !builder.breaksOnlyInMinimum;
+    if (!kept) {
+      paragraph.dispose();
+      return width;
+    }
+    engine.measured.keep(
+      pass: engine.pass,
+      block: block,
+      items: items,
+      script: script,
+      paragraph: paragraph,
+      spans: builder.spans,
+      boxes: builder.boxes,
+      edges: builder.edges,
+      noWrap: builder.blockNoWrap,
+    );
     return width;
   }
 

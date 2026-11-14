@@ -61,6 +61,14 @@ void main() {
     'text and an image':
         '<table><tr><td>caption <img width="20" height="10"> more</td></tr>'
         '</table>',
+    'text that breaks anywhere':
+        '<table style="width:90px"><tr>'
+        '<td style="overflow-wrap:anywhere">hello wonderfulworld and more</td>'
+        '<td style="word-break:break-word">another cellwithalongword</td>'
+        '</tr></table>',
+    'kept spaces that break anywhere':
+        '<table><tr><td style="white-space:break-spaces;'
+        'overflow-wrap:anywhere">two  spaces  here</td></tr></table>',
   };
 
   group('a measured paragraph is laid out again instead of shaped again', () {
@@ -75,6 +83,14 @@ void main() {
     test('a table of text takes over what measuring shaped', () {
       final document = _document(pages['a table of text cells']!, reuse: true);
       expect(document.layout.measured.reused, greaterThanOrEqualTo(6));
+    });
+
+    test('text that breaks anywhere takes over its words shaped whole', () {
+      final document = _document(
+        pages['text that breaks anywhere'] ?? '',
+        reuse: true,
+      );
+      expect(document.layout.measured.reused, greaterThanOrEqualTo(2));
     });
 
     test('text with other boxes in it is shaped for the layout itself', () {
