@@ -1626,7 +1626,10 @@ final class LayoutEngine {
     // What overflows the root to the right is part of the page it scrolls
     // across, as a table wider than the view is.
     documentWidth = math.max(
-      math.max(documentWidth, width(root)),
+      math.max(
+        documentWidth,
+        store.marginLeft[root] + width(root) + store.marginRight[root],
+      ),
       store.marginLeft[root] + store.overflowRight[root],
     );
     _placeTurnedPage(root);
@@ -1677,15 +1680,23 @@ final class LayoutEngine {
 
   /// Puts the root of the page where its scroll across shows it: lines
   /// stacking from the right start a page written down at the right edge of
-  /// the view, what does not fit lying to the left of it.
+  /// the view, what does not fit lying to the left of it. A page that is not
+  /// turned stands at the root's margins, as Chrome puts it, so a
+  /// `margin-top` on `html` moves the whole page down.
   void _placeTurnedPage(int root) {
     final (least, most) = acrossRange;
     scrolledAcross = scrolledAcross.clamp(least, most);
-    final start = switch (pageTurned && writing.stacksFromRight(root)) {
-      true => viewportWidth - width(root),
-      false => 0.0,
+    final (start, top) = switch (pageTurned) {
+      true => (
+        switch (writing.stacksFromRight(root)) {
+          true => viewportWidth - width(root),
+          false => 0.0,
+        },
+        0.0,
+      ),
+      false => (store.marginLeft[root], store.marginTop[root]),
     };
-    setPosition(root, start - scrolledAcross, 0);
+    setPosition(root, start - scrolledAcross, top);
   }
 
   /// The min-content and max-content widths of the whole page, the root's

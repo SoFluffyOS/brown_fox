@@ -1181,20 +1181,30 @@ final class ClientRects {
 
   /// `offsetLeft`, `offsetTop`, `offsetWidth` and `offsetHeight` of [node]:
   /// its border box, or for an inline the bounds of its lines placed at the
-  /// first, before transforms, from the padding edge of its offset parent,
-  /// or from the document when that is a `body` that is not positioned.
+  /// first, before transforms, from the padding edge of its offset parent.
+  /// Under a `body` that is not positioned, Chrome counts a box in the flow
+  /// from the root's border box and an absolute one, placed against the
+  /// initial containing block, from the document; `body` itself stands at
+  /// 0, 0, as CSSOM has it.
   ui.Rect? offsetBox(int node) {
     final rects = untransformed(node);
     if (rects.isEmpty) return null;
     final bounds = rects.reduce((all, rect) => all.expandToInclude(rect));
+    if (_arena.tagAtom[node] == Atoms.body) {
+      return ui.Rect.fromLTWH(0, 0, bounds.width, bounds.height);
+    }
     final first = rects.first;
     final parent = offsetParent(node);
     var origin = ui.Offset.zero;
-    final fromDocument =
-        parent == DocumentArena.noNode ||
-        (_arena.tagAtom[parent] == Atoms.body &&
-            engine.style(parent).position == Kw.staticPosition);
-    if (!fromDocument) {
+    final fromBody =
+        parent != DocumentArena.noNode &&
+        _arena.tagAtom[parent] == Atoms.body &&
+        engine.style(parent).position == Kw.staticPosition;
+    if (fromBody) {
+      if (!engine.pageTurned && engine.style(node).position != Kw.absolute) {
+        origin = engine.borderBoxInDocument(engine.rootElement()).topLeft;
+      }
+    } else if (parent != DocumentArena.noNode) {
       final box = engine.borderBoxInDocument(parent);
       final metrics = BoxMetrics(engine.style(parent), box.width, engine.units);
       origin = box.topLeft.translate(metrics.borderLeft, metrics.borderTop);
