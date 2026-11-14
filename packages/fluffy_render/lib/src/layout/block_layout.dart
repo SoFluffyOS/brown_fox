@@ -3004,9 +3004,10 @@ final class BlockLayouter {
   /// The room a box [node] with a formatting context of its own, [box] its
   /// metrics, gets beside the [floats] that reach the band at [top], as
   /// Chrome gives it: the width it is laid out against, the border-box width
-  /// it is given when it fills the room, and how far it moves right of where
-  /// its margin puts it.
-  (double, double?, double) _roomBeside(
+  /// it is given when it fills the room, how far it moves right of where
+  /// its margin puts it, and whether it is placed in the room only once laid
+  /// out ([_shiftIntoRoom]).
+  (double, double?, double, bool) _roomBeside(
     FloatContext floats,
     int node,
     ComputedStyle style,
@@ -3018,7 +3019,7 @@ final class BlockLayouter {
   }) {
     final contentWidth = maxX - minX;
     final (left, right) = floats.span(top, 1, minX, maxX);
-    if (right - left >= contentWidth) return (contentWidth, null, 0);
+    if (right - left >= contentWidth) return (contentWidth, null, 0, false);
     final display = style.display;
     final noAutoMargin = !box.autoMarginLeft && !box.autoMarginRight;
     // A replaced box with a width of its own takes it, as a box given a
@@ -3049,6 +3050,7 @@ final class BlockLayouter {
         contentWidth,
         math.max(0.0, contentWidth - startRoom - endRoom),
         startRoom - box.marginLeft,
+        false,
       );
     }
     // A width of its own, and its percentages, resolve against the
@@ -3057,9 +3059,46 @@ final class BlockLayouter {
     final ownWidth =
         naturalWidth || style.kindOf(Prop.width) == ValueKind.length;
     if (ltr && noAutoMargin && ownWidth) {
-      return (contentWidth, null, startRoom - box.marginLeft);
+      return (contentWidth, null, startRoom - box.marginLeft, false);
     }
-    return (math.max(0.0, right - left), null, left - minX);
+    // With an auto margin too, its auto margins share the room once its
+    // width is known.
+    if (ownWidth && !noAutoMargin) return (contentWidth, null, 0, true);
+    return (math.max(0.0, right - left), null, left - minX, false);
+  }
+
+  /// How far the box [node], laid out against the containing block, moves
+  /// right of where its own margins put it to stand in the room beside the
+  /// [floats] at [top], as Chrome places a box with an auto margin there: a
+  /// margin set on a side counts only where it reaches past the floats on
+  /// that side, and the auto margins share what the room leaves.
+  double _shiftIntoRoom(
+    FloatContext floats,
+    int node,
+    BoxMetrics box,
+    double top,
+    double minX,
+    double maxX,
+  ) {
+    final (left, right) = floats.span(top, 1, minX, maxX);
+    final start = switch (box.autoMarginLeft) {
+      true => 0.0,
+      false => math.max(0.0, box.marginLeft - (left - minX)),
+    };
+    final end = switch (box.autoMarginRight) {
+      true => 0.0,
+      false => math.max(0.0, box.marginRight - (maxX - right)),
+    };
+    final free = math.max(
+      0.0,
+      right - left - engine.width(node) - start - end,
+    );
+    final before = switch ((box.autoMarginLeft, box.autoMarginRight)) {
+      (true, true) => free / 2,
+      (true, false) => free,
+      _ => 0.0,
+    };
+    return left - minX + start + before - engine.store.marginLeft[node];
   }
 
   /// [spanWidth], for a multi-column container, is the width a child that
@@ -3705,6 +3744,7 @@ final class BlockLayouter {
       };
       double? fillWidth;
       var shiftX = 0.0;
+      var intoRoom = false;
       var clearTo = double.negativeInfinity;
       // Where a box with a formatting context of its own meets floats.
       var besideAt = double.nan;
@@ -3740,7 +3780,7 @@ final class BlockLayouter {
         if (keepsClear) {
           besideAt = top;
           besideBox = childBox;
-          (childContaining, fillWidth, shiftX) = _roomBeside(
+          (childContaining, fillWidth, shiftX, intoRoom) = _roomBeside(
             floats,
             child,
             style,
@@ -3778,6 +3818,9 @@ final class BlockLayouter {
       // the first float edge below which it fits, as Chrome places it.
       if ((floats, besideBox) case (final context?, final box?)) {
         var at = besideAt;
+        if (intoRoom) {
+          shiftX = _shiftIntoRoom(context, child, box, at, minX, maxX);
+        }
         for (var step = 0; step < _floatSteps; step++) {
           final (_, right) = context.span(at, 1, minX, maxX);
           final end = shiftX + store.marginLeft[child] + engine.width(child);
@@ -3785,7 +3828,7 @@ final class BlockLayouter {
           final below = context.nextBottomBelow(at);
           if (below == null) break;
           at = below;
-          (childContaining, fillWidth, shiftX) = _roomBeside(
+          (childContaining, fillWidth, shiftX, intoRoom) = _roomBeside(
             context,
             child,
             style,
@@ -3804,6 +3847,9 @@ final class BlockLayouter {
             forcedWidth: fillWidth,
             containingHeight: childContainingHeight,
           );
+          if (intoRoom) {
+            shiftX = _shiftIntoRoom(context, child, box, at, minX, maxX);
+          }
         }
         // It stands there as a box with clearance does.
         if (at > besideAt) clearTo = math.max(clearTo, at);
