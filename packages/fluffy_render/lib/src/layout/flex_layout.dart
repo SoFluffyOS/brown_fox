@@ -786,6 +786,9 @@ final class FlexLayouter {
       };
     }
     if (hasSize) basis = toBorderBox(style.lengthOf(sizeProp, basisBasis));
+    // A flex base size is a content-box size, never less than nothing: a
+    // border-box length below the padding and border starts from them.
+    if (hasBasisLength || hasSize) basis = math.max(basis, extra);
     final autoBasis =
         isRow &&
         !isText &&
