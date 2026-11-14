@@ -4670,6 +4670,17 @@ final class StyleEngine implements StyleInvalidation {
         (final align, _) => align * 1.0,
       };
     }
+    // A float or a clear toward the start or the end of the line takes the
+    // side the parent's direction puts it on.
+    for (final prop in const [Prop.float, Prop.clear]) {
+      final side = _first[prop].toInt();
+      if (side != Kw.inlineStart && side != Kw.inlineEnd) continue;
+      final fromRight = parent.keywordOf(Prop.direction) == Kw.rtl;
+      _first[prop] = switch ((side == Kw.inlineStart, fromRight)) {
+        (true, false) || (false, true) => Kw.left * 1.0,
+        _ => Kw.right * 1.0,
+      };
+    }
     // A table sets the `-webkit-` alignments that `<center>` and `align`
     // hand down back to the start, as Blink does.
     if (arena.tagAtom[_styledNode] == Atoms.table) {

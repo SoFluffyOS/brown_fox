@@ -302,6 +302,12 @@ abstract final class Kw {
   static const int upperLatin = 235;
   static const int lowerGreek = 236;
 
+  /// `float` and `clear` toward the start or the end of the line, the side
+  /// the parent's direction puts them on; the cascade turns them into
+  /// [left] and [right].
+  static const int inlineStart = 237;
+  static const int inlineEnd = 238;
+
   /// Keyword id by CSS spelling.
   static const Map<String, int> byName = {
     'flat': flat,
@@ -540,6 +546,8 @@ abstract final class Kw {
     'strict': strict,
     'reverse': reverse,
     'balance-all': balanceAll,
+    'inline-start': inlineStart,
+    'inline-end': inlineEnd,
   };
 
   static String nameOf(int keyword) {

@@ -71,8 +71,9 @@ void main() {
     );
     expect(keyword('display', 'ruby', Prop.display), Kw.inline);
     expect(keyword('display', 'math', Prop.display), Kw.inline);
-    expect(keyword('float', 'inline-start', Prop.float), Kw.left);
-    expect(keyword('clear', 'inline-end', Prop.clear), Kw.right);
+    // The cascade gives the logical sides the parent's direction.
+    expect(keyword('float', 'inline-start', Prop.float), Kw.inlineStart);
+    expect(keyword('clear', 'inline-end', Prop.clear), Kw.inlineEnd);
     expect(keyword('overflow-x', 'overlay', Prop.overflowX), Kw.auto);
     expect(keyword('font-style', 'oblique 10deg', Prop.fontStyle), Kw.oblique);
   });

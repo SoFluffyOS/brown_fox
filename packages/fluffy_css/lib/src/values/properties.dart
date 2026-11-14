@@ -1434,7 +1434,7 @@ abstract final class PropertyTable {
       inherited: false,
       affectsLayout: true,
       initial: CssValue.keyword(Kw.none),
-      keywords: {Kw.none, Kw.left, Kw.right},
+      keywords: {Kw.none, Kw.left, Kw.right, Kw.inlineStart, Kw.inlineEnd},
     ),
     PropertyInfo(
       'clear',
@@ -1442,7 +1442,14 @@ abstract final class PropertyTable {
       inherited: false,
       affectsLayout: true,
       initial: CssValue.keyword(Kw.none),
-      keywords: {Kw.none, Kw.left, Kw.right, Kw.both},
+      keywords: {
+        Kw.none,
+        Kw.left,
+        Kw.right,
+        Kw.both,
+        Kw.inlineStart,
+        Kw.inlineEnd,
+      },
     ),
     PropertyInfo(
       'grid-template-columns',

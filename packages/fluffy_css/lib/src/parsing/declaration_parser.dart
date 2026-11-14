@@ -1015,12 +1015,6 @@ final class DeclarationParser {
           'block-axis' => 'vertical',
           _ => null,
         };
-      case 'float' || 'clear':
-        return switch (lower) {
-          'inline-start' => 'left',
-          'inline-end' => 'right',
-          _ => null,
-        };
       case 'flex-wrap':
         return switch (lower) {
           'balance' => 'wrap',
