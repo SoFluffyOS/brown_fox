@@ -1031,17 +1031,20 @@ final class GridLayouter {
         false => 0.0,
       };
       final origin = subgrid.column ?? 0;
+      // A column subgrid among its items reaches through to these columns
+      // with its own items, its own gap between them.
+      _markSubgrids(children, columns, rows, columnShift, rowShift, areas);
+      final ownGap = switch (style.kindOf(Prop.columnGap) == ValueKind.length) {
+        true => style.lengthOf(Prop.columnGap, 0),
+        false => gap,
+      };
       return [
         for (final child in children)
-          _subgridChildItem(
-            child,
-            origin,
-            span,
-            columnShift,
-            start,
-            end,
-            half,
-          ),
+          for (final item in switch (child.subgridColumns) {
+            true => _subgridColumnItems(child, ownGap),
+            false => [_subgridLocalItem(child, span, columnShift)],
+          })
+            _edgedItem(item, origin, span, start, end, half),
       ];
     } finally {
       _font = outerFont;
@@ -1049,19 +1052,35 @@ final class GridLayouter {
     }
   }
 
-  /// What [child], an item of a column subgrid of [span] columns from its
-  /// grid's column [origin], asks of them; see [_subgridColumnItems].
-  _AxisItem _subgridChildItem(
-    _GridItem child,
+  /// What [child], an item of a column subgrid of [span] columns, asks of
+  /// them, numbered from the subgrid's first; see [_subgridColumnItems].
+  _AxisItem _subgridLocalItem(_GridItem child, int span, int shift) {
+    final local = math.min(math.max(0, (child.column ?? 0) - shift), span - 1);
+    final count = math.max(1, math.min(child.columnSpan, span - local));
+    return _AxisItem(
+      local,
+      count,
+      () => _minContentOf(child) + child.metrics.marginWidth,
+      () => _maxContentOf(child) + child.metrics.marginWidth,
+      autoMinimum: () => _autoMinimumOf(child),
+      contentMinimum: () => _setMinimumOf(child) == null,
+    );
+  }
+
+  /// [item], numbered from the first of a subgrid's [span] columns, as its
+  /// grid's columns from [origin] take it: the subgrid's [start] and [end]
+  /// edges added at its first and last column, less [half] the difference
+  /// between the gaps at each side another of its columns meets.
+  static _AxisItem _edgedItem(
+    _AxisItem item,
     int origin,
     int span,
-    int shift,
     double start,
     double end,
     double half,
   ) {
-    final local = math.min(math.max(0, (child.column ?? 0) - shift), span - 1);
-    final count = math.max(1, math.min(child.columnSpan, span - local));
+    final local = math.min(math.max(0, item.start), span - 1);
+    final count = math.max(1, math.min(item.span, span - local));
     var edges = 0.0;
     if (local == 0) edges += start;
     if (local + count == span) edges += end;
@@ -1070,16 +1089,10 @@ final class GridLayouter {
     return _AxisItem(
       origin + local,
       count,
-      () => math.max(
-        0.0,
-        _minContentOf(child) + child.metrics.marginWidth + edges,
-      ),
-      () => math.max(
-        0.0,
-        _maxContentOf(child) + child.metrics.marginWidth + edges,
-      ),
-      autoMinimum: () => math.max(0.0, _autoMinimumOf(child) + edges),
-      contentMinimum: () => _setMinimumOf(child) == null,
+      () => math.max(0.0, item.minContribution + edges),
+      () => math.max(0.0, item.maxContribution + edges),
+      autoMinimum: () => math.max(0.0, item.autoMinimum + edges),
+      contentMinimum: () => item.contentMinimum,
     );
   }
 
