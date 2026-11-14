@@ -1215,6 +1215,7 @@ final class LayoutEngine {
   }) {
     if (!style.hasTransform && animated == null) return null;
     if (!transformsBox(node, style)) return null;
+    boxTransforms++;
     return style.boxTransform(
       arena.atoms,
       left: left,
@@ -1225,6 +1226,10 @@ final class LayoutEngine {
       animated: animated,
     );
   }
+
+  /// Transforms [boxTransform] worked out from their styles since the engine
+  /// was made, for tests and profiling.
+  int boxTransforms = 0;
 
   /// The style [node] has before anchor positioning resolves its anchor
   /// functions and picks the position it tries.

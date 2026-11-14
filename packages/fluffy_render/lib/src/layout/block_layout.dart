@@ -1802,8 +1802,9 @@ final class BlockLayouter {
           final itemStyle = engine.style(item);
           final empty = _isEmptyBox(item);
           if (!empty) {
-            final reachRight = _extentRight(item, itemStyle);
-            final reachBottom = _extentBottom(item, itemStyle);
+            final moved = _transformedExtent(item, itemStyle);
+            final reachRight = _extentRight(item, moved);
+            final reachBottom = _extentBottom(item, moved);
             right = math.max(right, reachRight);
             bottom = math.max(bottom, reachBottom);
             scroll?.addInFlow(
@@ -1817,14 +1818,14 @@ final class BlockLayouter {
             flowRight = math.max(
               flowRight,
               switch (holdsOutOfFlow) {
-                true => _flowExtentRight(item, itemStyle),
+                true => _flowExtentRight(item, itemStyle, moved),
                 false => reachRight,
               },
             );
             flowBottom = math.max(
               flowBottom,
               switch (holdsOutOfFlow) {
-                true => _flowExtentBottom(item, itemStyle),
+                true => _flowExtentBottom(item, itemStyle, moved),
                 false => reachBottom,
               },
             );
@@ -1869,8 +1870,9 @@ final class BlockLayouter {
             inflowRight = math.max(inflowRight, _marginRight(atomic));
             inflowBottom = math.max(inflowBottom, _marginBottom(atomic));
           }
-          final reachRight = _extentRight(atomic, atomicStyle);
-          final reachBottom = _extentBottom(atomic, atomicStyle);
+          final moved = _transformedExtent(atomic, atomicStyle);
+          final reachRight = _extentRight(atomic, moved);
+          final reachBottom = _extentBottom(atomic, moved);
           right = math.max(right, reachRight);
           bottom = math.max(bottom, reachBottom);
           scroll?.addInFlow(
@@ -1884,14 +1886,14 @@ final class BlockLayouter {
           flowRight = math.max(
             flowRight,
             switch (holdsOutOfFlow) {
-              true => _flowExtentRight(atomic, atomicStyle),
+              true => _flowExtentRight(atomic, atomicStyle, moved),
               false => reachRight,
             },
           );
           flowBottom = math.max(
             flowBottom,
             switch (holdsOutOfFlow) {
-              true => _flowExtentBottom(atomic, atomicStyle),
+              true => _flowExtentBottom(atomic, atomicStyle, moved),
               false => reachBottom,
             },
           );
@@ -1906,8 +1908,9 @@ final class BlockLayouter {
         if (childStyle.position == Kw.fixed && engine.isViewportFixed(child)) {
           continue;
         }
-        final reachRight = _extentRight(child, childStyle);
-        final reachBottom = _extentBottom(child, childStyle);
+        final moved = _transformedExtent(child, childStyle);
+        final reachRight = _extentRight(child, moved);
+        final reachBottom = _extentBottom(child, moved);
         right = math.max(right, reachRight);
         bottom = math.max(bottom, reachBottom);
         scroll?.addOutOfFlow(
@@ -1999,8 +2002,11 @@ final class BlockLayouter {
         store.overflowBottom[child] <= height;
   }
 
-  double _extentRight(int child, ComputedStyle style) =>
-      switch (_transformedExtent(child, style)) {
+  /// The right edge [child] and what overflows it reach, where [moved], its
+  /// [_transformedExtent] worked out once for all its edges, puts them when
+  /// it has a transform.
+  double _extentRight(int child, ({double right, double bottom})? moved) =>
+      switch (moved) {
         final reach? => reach.right,
         null =>
           engine.x(child) +
@@ -2018,23 +2024,29 @@ final class BlockLayouter {
 
   /// [_extentRight] of what [child] holds in flow: a box that clips shows
   /// its own edge, and out-of-flow boxes inside it are not counted.
-  double _flowExtentRight(int child, ComputedStyle style) =>
-      switch (_transformedExtent(child, style)) {
-        final reach? => reach.right,
-        null =>
-          engine.x(child) +
-              engine.store.offsetX[child] +
-              math.max(engine.width(child), _flowReachRight(child, style)),
-      };
+  double _flowExtentRight(
+    int child,
+    ComputedStyle style,
+    ({double right, double bottom})? moved,
+  ) => switch (moved) {
+    final reach? => reach.right,
+    null =>
+      engine.x(child) +
+          engine.store.offsetX[child] +
+          math.max(engine.width(child), _flowReachRight(child, style)),
+  };
 
-  double _flowExtentBottom(int child, ComputedStyle style) =>
-      switch (_transformedExtent(child, style)) {
-        final reach? => reach.bottom,
-        null =>
-          engine.y(child) +
-              engine.store.offsetY[child] +
-              math.max(engine.height(child), _flowReachBottom(child, style)),
-      };
+  double _flowExtentBottom(
+    int child,
+    ComputedStyle style,
+    ({double right, double bottom})? moved,
+  ) => switch (moved) {
+    final reach? => reach.bottom,
+    null =>
+      engine.y(child) +
+          engine.store.offsetY[child] +
+          math.max(engine.height(child), _flowReachBottom(child, style)),
+  };
 
   double _flowReachRight(int child, ComputedStyle style) =>
       switch (style.clipsContent) {
@@ -2048,8 +2060,8 @@ final class BlockLayouter {
         false => engine.store.flowBottom[child],
       };
 
-  double _extentBottom(int child, ComputedStyle style) =>
-      switch (_transformedExtent(child, style)) {
+  double _extentBottom(int child, ({double right, double bottom})? moved) =>
+      switch (moved) {
         final reach? => reach.bottom,
         null =>
           engine.y(child) +
