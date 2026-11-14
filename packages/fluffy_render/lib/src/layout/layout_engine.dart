@@ -588,60 +588,109 @@ final class LayoutEngine {
       0.0,
       store.contentBottom[node] - metrics.borderTop - clientHeight,
     );
-    return switch (style.keywordOf(Prop.direction)) {
-      Kw.rtl => ui.Rect.fromLTRB(-_leftReach(node, metrics), 0, 0, reachY),
-      _ => ui.Rect.fromLTRB(0, 0, reachX, reachY),
+    final (fromRight, fromBottom) = _scrollOrigin(style);
+    final (left, right) = switch (fromRight) {
+      true => (-_startReach(node, metrics, false), 0.0),
+      false => (0.0, reachX),
+    };
+    final (top, bottom) = switch (fromBottom) {
+      true => (-_startReach(node, metrics, true), 0.0),
+      false => (0.0, reachY),
+    };
+    return ui.Rect.fromLTRB(left, top, right, bottom);
+  }
+
+  /// Whether a box of [style] scrolls from its right and from its bottom:
+  /// the side its content starts from. A box reading from the right starts
+  /// there; a flex container starts where its main axis does, reversed or
+  /// read from the right, and where its lines do, which `wrap-reverse`
+  /// stacks from the far side, as Chrome puts its scroll origin.
+  static (bool, bool) _scrollOrigin(ComputedStyle style) {
+    final rtl = style.keywordOf(Prop.direction) == Kw.rtl;
+    final display = style.display;
+    if (display != Kw.flex && display != Kw.inlineFlex) return (rtl, false);
+    final direction = style.keywordOf(Prop.flexDirection);
+    final wrapReverse = style.keywordOf(Prop.flexWrap) == Kw.wrapReverse;
+    return switch (direction) {
+      Kw.row => (rtl, wrapReverse),
+      Kw.rowReverse => (!rtl, wrapReverse),
+      Kw.columnReverse => (rtl != wrapReverse, true),
+      _ => (rtl != wrapReverse, false),
     };
   }
 
-  /// [_leftReach] of the scrollers asked about since layout pass
-  /// [_leftReachPass] ended: the walk covers all a scroller holds, and
-  /// [scrollOf] asks for it for each scroller around every box placed.
+  /// [_startReach] of the scrollers asked about since layout pass
+  /// [_reachPass] ended, across and down: the walk covers all a scroller
+  /// holds, and [scrollOf] asks for it for each scroller around every box
+  /// placed.
   final Map<int, double> _leftReaches = {};
-  var _leftReachPass = -1;
+  final Map<int, double> _topReaches = {};
+  var _reachPass = -1;
 
-  /// How far what [node] holds reaches left of its padding box: the border
-  /// boxes of its children, the margin boxes of those in flow with its left
-  /// padding past them, which ends the lines of a box reading from the
-  /// right, its lines, the boxes placed against it, and whatever those hold
-  /// further left (see [_innerLeft]).
-  double _leftReach(int node, BoxMetrics metrics) {
+  /// How far what [node] holds reaches left of its padding box, or above
+  /// it when [down]: the border boxes of its children where relative
+  /// offsets move them, the margin boxes of those in flow with its padding
+  /// on that side past them, which ends the content of a box that starts
+  /// from the far side, its lines, the boxes placed against it, and
+  /// whatever those hold further out (see [_innerStart]).
+  double _startReach(int node, BoxMetrics metrics, bool down) {
     // A pass may ask before its boxes are all placed: only what it left
     // behind is kept.
     final settled = !styles.holdNewBoxes;
-    if (settled && _leftReachPass == pass) {
-      if (_leftReaches[node] case final known?) return known;
+    final known = switch (down) {
+      true => _topReaches,
+      false => _leftReaches,
+    };
+    if (settled && _reachPass == pass) {
+      if (known[node] case final reach?) return reach;
     }
-    final reach = _measureLeftReach(node, metrics);
+    final reach = _measureStartReach(node, metrics, down);
     if (settled) {
-      if (_leftReachPass != pass) {
+      if (_reachPass != pass) {
         _leftReaches.clear();
-        _leftReachPass = pass;
+        _topReaches.clear();
+        _reachPass = pass;
       }
-      _leftReaches[node] = reach;
+      known[node] = reach;
     }
     return reach;
   }
 
-  double _measureLeftReach(int node, BoxMetrics metrics) {
+  /// Where the box [node] stands across, or down when [down], in its
+  /// parent, moved by its relative offset.
+  double _startOf(int node, bool down) => switch (down) {
+    true => y(node) + store.offsetY[node],
+    false => x(node) + store.offsetX[node],
+  };
+
+  double _measureStartReach(int node, BoxMetrics metrics, bool down) {
     var inflow = double.infinity;
-    var left = double.infinity;
+    var start = double.infinity;
     final items = store.paintItems[node];
     if (items != null) {
       for (final item in items) {
         if (item >= 0) {
-          left = math.min(left, x(item));
+          start = math.min(start, _startOf(item, down));
           if (style(item).isOutOfFlow) continue;
-          inflow = math.min(inflow, _marginLeftEdge(item));
-          left = math.min(left, x(item) + _innerLeft(item));
+          inflow = math.min(inflow, _marginStartEdge(item, down));
+          start = math.min(
+            start,
+            _startOf(item, down) + _innerStart(item, down),
+          );
           continue;
         }
         final run = store.runs[node]?[-1 - item];
         if (run == null) continue;
-        inflow = math.min(inflow, run.x);
+        inflow = math.min(inflow, switch (down) {
+          true => run.y,
+          false => run.x,
+        });
         for (final atomic in run.atomics) {
-          inflow = math.min(inflow, _marginLeftEdge(atomic));
-          left = math.min(left, x(atomic) + _innerLeft(atomic));
+          inflow = math.min(inflow, _marginStartEdge(atomic, down));
+          start = math.min(
+            start,
+            _startOf(atomic, down) + _innerStart(atomic, down),
+          );
         }
       }
     }
@@ -651,22 +700,30 @@ final class LayoutEngine {
         if (style(child).position == Kw.fixed && isViewportFixed(child)) {
           continue;
         }
-        left = math.min(left, x(child) + _innerLeft(child));
+        start = math.min(
+          start,
+          _startOf(child, down) + _innerStart(child, down),
+        );
       }
     }
-    left = math.min(left, inflow - metrics.paddingLeft);
-    if (left == double.infinity) return 0;
-    return math.max(0.0, metrics.borderLeft - left);
+    final (padding, border) = switch (down) {
+      true => (metrics.paddingTop, metrics.borderTop),
+      false => (metrics.paddingLeft, metrics.borderLeft),
+    };
+    start = math.min(start, inflow - padding);
+    if (start == double.infinity) return 0;
+    return math.max(0.0, border - start);
   }
 
-  /// How far left of its own left edge the boxes and lines [node] holds
-  /// reach, never right of it: its children in flow and what they hold, its
-  /// lines and inline blocks, and the boxes placed against it; nothing of a
-  /// box that clips what it holds, or lays it out turned.
-  double _innerLeft(int node) {
+  /// How far left of its own left edge, or above its top when [down], the
+  /// boxes and lines [node] holds reach, never past the other way: its
+  /// children in flow and what they hold, its lines and inline blocks, and
+  /// the boxes placed against it; nothing of a box that clips what it
+  /// holds, or lays it out turned.
+  double _innerStart(int node, bool down) {
     if (style(node).clipsContent) return 0;
     if (writing.inUse && writing.isRoot(node)) return 0;
-    var left = 0.0;
+    var start = 0.0;
     final items = store.paintItems[node];
     if (items != null) {
       for (final item in items) {
@@ -674,14 +731,23 @@ final class LayoutEngine {
           // A box placed out of flow counts with the box it is placed
           // against.
           if (style(item).isOutOfFlow) continue;
-          left = math.min(left, x(item) + _innerLeft(item));
+          start = math.min(
+            start,
+            _startOf(item, down) + _innerStart(item, down),
+          );
           continue;
         }
         final run = store.runs[node]?[-1 - item];
         if (run == null) continue;
-        left = math.min(left, run.x);
+        start = math.min(start, switch (down) {
+          true => run.y,
+          false => run.x,
+        });
         for (final atomic in run.atomics) {
-          left = math.min(left, x(atomic) + _innerLeft(atomic));
+          start = math.min(
+            start,
+            _startOf(atomic, down) + _innerStart(atomic, down),
+          );
         }
       }
     }
@@ -691,17 +757,22 @@ final class LayoutEngine {
         if (style(child).position == Kw.fixed && isViewportFixed(child)) {
           continue;
         }
-        left = math.min(left, x(child) + _innerLeft(child));
+        start = math.min(
+          start,
+          _startOf(child, down) + _innerStart(child, down),
+        );
       }
     }
-    return left;
+    return start;
   }
 
-  /// The left edge of the in-flow box [node] as scrollable overflow counts
-  /// it: its margin box, or its border box where a negative margin pulls
-  /// that further in.
-  double _marginLeftEdge(int node) =>
-      x(node) - math.max(0.0, store.marginLeft[node]);
+  /// The left edge, or top edge when [down], of the in-flow box [node] as
+  /// scrollable overflow counts it: its margin box, or its border box where
+  /// a negative margin pulls that further in.
+  double _marginStartEdge(int node, bool down) => switch (down) {
+    true => y(node) - math.max(0.0, store.marginTop[node]),
+    false => x(node) - math.max(0.0, store.marginLeft[node]),
+  };
 
   /// How far the content of [node] reaches past its padding box, never
   /// less than nothing: what `scrollWidth` and `scrollHeight` add to its
