@@ -3067,11 +3067,21 @@ final class _SessionEnvironment implements DomEnvironment {
     final scroll = engine.scrollOf(node);
     final fields = FieldGeometry.of(engine);
     if (!fields.isTextField(node)) {
+      // A list box reaches as low as its rows and its padding.
+      final rows = switch (tag == Atoms.select &&
+          engine.replaced.listBoxRows(arena, node) != null) {
+        true =>
+          metrics.paddingTop +
+              ListBoxRows.of(arena, node).length *
+                  engine.controls.listBoxRow(style) +
+              metrics.paddingBottom,
+        false => 0.0,
+      };
       return (
         left: scroll.dx,
         top: scroll.dy,
         width: paddingWidth,
-        height: paddingHeight,
+        height: math.max(paddingHeight, rows),
         clientWidth: paddingWidth,
         clientHeight: paddingHeight,
       );

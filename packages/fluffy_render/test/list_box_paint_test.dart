@@ -16,12 +16,15 @@ void main() {
       height: 70,
     );
     final pixels = await renderPixels(document, width: 100, height: 70);
-    // Rows of 20px inside the 1px border: the second is selected; its
-    // text starts 2px in, at the top of its row.
+    // Rows of 13px inside the 1px border, whatever height the box has
+    // (Ahem's 10px line is less than 1.2em, and a pixel of padding below):
+    // the second is selected; its text starts 2px in, at the top of its
+    // row; below the rows the field shows.
     expect(pixels.at(40, 10), 0xFFFFFFFF);
-    expect(pixels.at(40, 31), 0xFFCECECE);
-    expect(pixels.at(2, 31), 0xFFCECECE);
-    expect(pixels.at(4, 25) & 0xFFFFFF, 0);
+    expect(pixels.at(40, 20), 0xFFCECECE);
+    expect(pixels.at(2, 20), 0xFFCECECE);
+    expect(pixels.at(4, 18) & 0xFFFFFF, 0);
+    expect(pixels.at(40, 31), 0xFFFFFFFF);
     expect(pixels.at(40, 51), 0xFFFFFFFF);
     expect(pixels.at(71, 2), 0xFFFFFFFF);
   });
@@ -36,10 +39,12 @@ void main() {
       height: 40,
     );
     final pixels = await renderPixels(document, width: 40, height: 40);
-    // Rows of 12 inside the 1px border: Ahem's 8 above the baseline and 2
-    // below, and the pixel of padding under each option.
+    // Rows of 13 inside the 1px border: 1.2em, Ahem's 8 above the baseline
+    // and 2 below at the top of it, and the pixel of padding under each
+    // option.
     expect(pixels.at(5, 1) & 0xFFFFFF, 0);
     expect(pixels.at(5, 11), 0xFFFFFFFF);
-    expect(pixels.at(5, 13) & 0xFFFFFF, 0);
+    expect(pixels.at(5, 13), 0xFFFFFFFF);
+    expect(pixels.at(5, 15) & 0xFFFFFF, 0);
   });
 }

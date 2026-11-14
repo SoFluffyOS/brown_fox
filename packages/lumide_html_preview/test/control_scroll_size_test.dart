@@ -111,4 +111,16 @@ void main() {
     expect(select[0], (select[5] as int) - 8);
     expect(select[1], (select[6] as int) - 8);
   });
+
+  test('a list box scrolls as tall as its rows and padding', () {
+    // Rows of 13px (1.2em and a pixel of padding), six of them below a 2px
+    // padding, in a box of two rows (probe t1100 c).
+    final values = read(
+      '<select id="e" size="2" style="padding:2px;font:10px Ahem">'
+      '<option>1</option><option>2</option><option>3</option>'
+      '<option>4</option><option>5</option><option>6</option></select>',
+    );
+    expect(values[3], 2 * 13 + 4);
+    expect(values[1], 6 * 13 + 4);
+  });
 }

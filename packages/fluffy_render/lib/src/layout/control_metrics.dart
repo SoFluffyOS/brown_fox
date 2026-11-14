@@ -145,18 +145,28 @@ final class ControlMetrics {
   }
 
   /// The content box of a select shown as a list box of [rows] rows whose
-  /// widest option is [widestOption] across: each row its font's content
-  /// area and a pixel above and below, and 2px beside the text.
-  ReplacedBox listBox(double widestOption, int rows, ComputedStyle style) {
-    final font = _metrics().font(style);
-    return (
-      width: widestOption + _listBoxTextInset,
-      height: rows * (font.ascent + font.descent + _selectTextInset),
-      ratio: false,
-    );
-  }
+  /// widest option is [widestOption] across: [listBoxRow] tall each, and
+  /// 2px beside the text.
+  ReplacedBox listBox(double widestOption, int rows, ComputedStyle style) => (
+    width: widestOption + _listBoxTextInset,
+    height: rows * listBoxRow(style),
+    ratio: false,
+  );
 
   static const double _listBoxTextInset = 4;
+
+  /// How tall a row of a list box in [style] is: an option, its font's
+  /// normal line height or 1.2em, whichever is more, and the pixel of
+  /// padding below it, as Chrome's default sheet sizes one.
+  double listBoxRow(ComputedStyle style) =>
+      math.max(_normal(_metrics().font(style)), 1.2 * style.fontSize) +
+      _optionPaddingBottom;
+
+  static const double _optionPaddingBottom = 1;
+
+  /// Where an option's text stands below the top of its row: its font's
+  /// ascent, its padding all below it.
+  double listBoxBaseline(ComputedStyle style) => _metrics().font(style).ascent;
 
   /// The content height of a one-line text field: its line height when
   /// that is more than the font size, else the font's own, as Chrome sizes

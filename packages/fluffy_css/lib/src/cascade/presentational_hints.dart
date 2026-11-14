@@ -7,7 +7,7 @@ import 'package:fluffy_css/src/values/css_color.dart';
 /// The styling old HTML attributes ask for, as CSS the cascade treats like an
 /// author rule of zero specificity: `bgcolor`, `width`, `align`, `valign`,
 /// `cellpadding`, `cellspacing`, `border`, `nowrap`, `text`, `clear` on
-/// `<br>`, `<font>` and `dir`.
+/// `<br>`, `<font>`, `dir`, and `multiple` or `size` on a `<select>`.
 final class PresentationalHints {
   PresentationalHints(AtomTable atoms)
     : _bgcolor = atoms.intern('bgcolor'),
@@ -26,6 +26,7 @@ final class PresentationalHints {
       _colorAttr = atoms.intern('color'),
       _face = atoms.intern('face'),
       _size = atoms.intern('size'),
+      _multiple = atoms.intern('multiple'),
       _font = atoms.intern('font'),
       _tbody = atoms.intern('tbody'),
       _thead = atoms.intern('thead'),
@@ -159,6 +160,7 @@ final class PresentationalHints {
   final int _colorAttr;
   final int _face;
   final int _size;
+  final int _multiple;
   final int _font;
   final int _tbody;
   final int _thead;
@@ -317,6 +319,14 @@ final class PresentationalHints {
         _embedded(arena, node, out);
       case Atoms.hr:
         _length(arena, node, Atoms.width, 'width', out);
+      case Atoms.select:
+        // A select shown as a list box stands its bottom on the text bottom
+        // of its line, as Chrome's default sheet places it.
+        final rows = int.tryParse(arena.attribute(node, _size) ?? '');
+        final listBox =
+            arena.attribute(node, _multiple) != null ||
+            (rows != null && rows > 1);
+        if (listBox) out.write('vertical-align:text-bottom;');
       case Atoms.ol || Atoms.ul || Atoms.li:
         _listType(arena, node, arena.tagAtom[node], out);
       case Atoms.br:

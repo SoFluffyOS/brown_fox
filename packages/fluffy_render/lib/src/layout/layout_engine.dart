@@ -22,6 +22,7 @@ import 'package:fluffy_render/src/layout/grid_layout.dart';
 import 'package:fluffy_render/src/layout/inline_layout.dart';
 import 'package:fluffy_render/src/layout/intrinsic_sizes.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
+import 'package:fluffy_render/src/layout/list_box_rows.dart';
 import 'package:fluffy_render/src/layout/measured_runs.dart';
 import 'package:fluffy_render/src/layout/paint_order.dart';
 import 'package:fluffy_render/src/layout/placed_mirror.dart';
@@ -325,13 +326,19 @@ final class LayoutEngine {
     }
     if (arena.tagAtom[node] != Atoms.select) return box;
     var widest = 0.0;
+    final listBox = replaced.listBoxRows(arena, node) != null;
     for (final option in arena.descendants(node)) {
       if (arena.tagAtom[option] != Atoms.option) continue;
       final label = arena
           .textContent(option)
           .trim()
           .replaceAll(RegExp(r'\s+'), ' ');
-      final width = _labelWidth(label, node, style);
+      // A list box starts an option in an optgroup further in.
+      final indent = switch (listBox && ListBoxRows.inGroup(arena, option)) {
+        true => ListBoxRows.groupIndent,
+        false => 0.0,
+      };
+      final width = _labelWidth(label, node, style) + indent;
       if (width > widest) widest = width;
     }
     return switch (replaced.listBoxRows(arena, node)) {

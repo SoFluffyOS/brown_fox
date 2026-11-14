@@ -680,8 +680,8 @@ final class ControlPainter {
     double height,
     double? baselineY,
   ) {
-    if (engine.replaced.listBoxRows(engine.arena, node) case final rows?) {
-      _listBox(canvas, node, style, left, top, width, height, rows);
+    if (engine.replaced.listBoxRows(engine.arena, node) != null) {
+      _listBox(canvas, node, style, left, top, width, height);
       return;
     }
     final label = _selectedLabel(node);
@@ -719,9 +719,11 @@ final class ControlPainter {
     canvas.drawPath(path, _stroke);
   }
 
-  /// Draws a select shown as a list box: its first [rows] options, one to
-  /// a row, a selected one on the grey Chrome marks a selection in a list
-  /// that does not have focus with.
+  /// Draws a select shown as a list box: its rows ([ListBoxRows]) that its
+  /// content box shows, an option or an optgroup's label each, a selected
+  /// option on the grey Chrome marks a selection in a list that does not
+  /// have focus with. A row is as tall as Chrome's default sheet makes an
+  /// option, whatever height the box is given.
   void _listBox(
     ui.Canvas canvas,
     int node,
@@ -730,17 +732,37 @@ final class ControlPainter {
     double top,
     double width,
     double height,
-    int rows,
   ) {
     final arena = engine.arena;
-    final rowHeight = height / rows;
+    final rowHeight = engine.controls.listBoxRow(style);
     final dark = engine.styles.colorSchemes.styleIsDark(style);
-    final ascent = engine.text.boxes.font(style).ascent;
-    var row = 0;
-    for (final option in arena.descendants(node)) {
-      if (row >= rows) break;
-      if (arena.tagAtom[option] != Atoms.option) continue;
+    final ascent = engine.controls.listBoxBaseline(style);
+    final rows = ListBoxRows.of(arena, node);
+    canvas.save();
+    canvas.clipRect(ui.Rect.fromLTWH(left, top, width, height));
+    for (var row = 0; row < rows.length; row++) {
       final rowTop = top + row * rowHeight;
+      if (rowTop >= top + height) break;
+      final option = rows[row];
+      if (arena.tagAtom[option] == Atoms.optgroup) {
+        _text(
+          canvas,
+          option,
+          engine.style(option),
+          arena.attribute(option, Atoms.label) ?? '',
+          left + ControlMetrics.listBoxTextStart,
+          rowTop,
+          width - ControlMetrics.listBoxTextStart,
+          ui.TextAlign.left,
+          centerVertically: rowHeight,
+          baselineY: (rowTop + ascent).roundToDouble(),
+        );
+        continue;
+      }
+      final indent = switch (ListBoxRows.inGroup(arena, option)) {
+        true => ListBoxRows.groupIndent,
+        false => 0.0,
+      };
       if (arena.controls.isSelected(option)) {
         _paint.color = ui.Color(switch (dark) {
           true => 0xFF545454,
@@ -756,17 +778,17 @@ final class ControlPainter {
         option,
         style,
         arena.textContent(option).trim(),
-        left + ControlMetrics.listBoxTextStart,
+        left + ControlMetrics.listBoxTextStart + indent,
         rowTop,
-        width - ControlMetrics.listBoxTextStart,
+        width - ControlMetrics.listBoxTextStart - indent,
         ui.TextAlign.left,
         centerVertically: rowHeight,
         // An option's padding is all below its text, which stands on its
         // font's ascent below the row's top.
         baselineY: (rowTop + ascent).roundToDouble(),
       );
-      row++;
     }
+    canvas.restore();
   }
 
   String _selectedLabel(int node) {

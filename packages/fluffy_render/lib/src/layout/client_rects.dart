@@ -11,6 +11,7 @@ import 'package:fluffy_render/src/layout/laid_paragraph.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
 import 'package:fluffy_render/src/layout/line_break_rules.dart';
+import 'package:fluffy_render/src/layout/list_box_rows.dart';
 import 'package:fluffy_render/src/layout/preserved_space.dart';
 import 'package:fluffy_render/src/layout/split_edge_lines.dart';
 import 'package:fluffy_render/src/layout/text_transform.dart';
@@ -115,6 +116,9 @@ final class ClientRects {
         null => const [],
       };
     }
+    if (tag == Atoms.option || tag == Atoms.optgroup) {
+      if (_listBoxRow(node) case final rect?) return [rect];
+    }
     if (!_rendered(node)) return const [];
     final style = engine.style(node);
     if (style.display == Kw.contents) {
@@ -128,6 +132,32 @@ final class ClientRects {
     final rects = _laidOut(node, style);
     if (shift == 0 && across == 0) return rects;
     return [for (final rect in rects) rect.translate(across, shift)];
+  }
+
+  /// The box of the option or optgroup [node] in a select shown as a list
+  /// box: its rows, as wide as the select's content box, from where the
+  /// rows before it end, as Chrome lays an option out as a block; `null`
+  /// when it is in no list box that is shown.
+  ui.Rect? _listBoxRow(int node) {
+    final select = ListBoxRows.selectOf(_arena, node);
+    if (select == DocumentArena.noNode) return null;
+    if (engine.replaced.listBoxRows(_arena, select) == null) return null;
+    final boxes = untransformed(select);
+    if (boxes.isEmpty) return null;
+    final rows = ListBoxRows.of(_arena, select);
+    final span = ListBoxRows.span(_arena, rows, node);
+    if (span == null) return null;
+    final (first, count) = span;
+    final selectStyle = engine.style(select);
+    final box = boxes.first;
+    final metrics = BoxMetrics(selectStyle, box.width, engine.units);
+    final row = engine.controls.listBoxRow(selectStyle);
+    return ui.Rect.fromLTWH(
+      box.left + metrics.contentLeft,
+      box.top + metrics.contentTop + first * row,
+      math.max(0.0, box.width - metrics.extraWidth),
+      count * row,
+    );
   }
 
   /// How far a fixed box [node] is in has moved down the document since the

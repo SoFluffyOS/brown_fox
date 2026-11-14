@@ -435,11 +435,7 @@ final class BlockLayouter {
         baseline = hostBaseline;
       }
       if (engine.replaced.showsCentredText(engine.arena, node)) {
-        final (lineHeight, lineBaseline) = engine.controlTextMetrics(
-          node,
-          style,
-        );
-        baseline = (contentHeight - lineHeight) / 2 + lineBaseline;
+        baseline = _controlBaseline(node, style, contentHeight);
       }
       if (engine.isBrokenBlockPicture(node, style) &&
           !BrokenAlt.givesSize(
@@ -774,11 +770,7 @@ final class BlockLayouter {
     if (replaced != null &&
         finalContentHeight != contentHeight &&
         engine.replaced.showsCentredText(arena, node)) {
-      final (lineHeight, lineBaseline) = engine.controlTextMetrics(
-        node,
-        style,
-      );
-      baseline = (finalContentHeight - lineHeight) / 2 + lineBaseline;
+      baseline = _controlBaseline(node, style, finalContentHeight);
     }
     // A checkbox or radio button stands on the bottom of its border box,
     // however tall a set height makes it.
@@ -1076,6 +1068,24 @@ final class BlockLayouter {
     if (engine.paragraphs[run.id] case final LaidParagraph laid) {
       laid.script.endsClamped = true;
     }
+  }
+
+  /// The baseline of the control [node] that shows text, below its content
+  /// top, in a content box [contentHeight] tall: a list box's first
+  /// option's text, at the top of its first row; else its line of text
+  /// centred in the box.
+  double _controlBaseline(
+    int node,
+    ComputedStyle style,
+    double contentHeight,
+  ) {
+    final arena = engine.arena;
+    final listBox =
+        arena.tagAtom[node] == Atoms.select &&
+        engine.replaced.listBoxRows(arena, node) != null;
+    if (listBox) return engine.controls.listBoxBaseline(style);
+    final (lineHeight, lineBaseline) = engine.controlTextMetrics(node, style);
+    return (contentHeight - lineHeight) / 2 + lineBaseline;
   }
 
   /// Whether the lines in [style]'s box count toward the line clamp of the

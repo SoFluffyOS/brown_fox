@@ -9,6 +9,7 @@ export 'package:fluffy_render/src/layout/laid_paragraph.dart';
 export 'package:fluffy_render/src/layout/layout_engine.dart';
 export 'package:fluffy_render/src/layout/layout_store.dart';
 export 'package:fluffy_render/src/layout/line_geometry.dart';
+export 'package:fluffy_render/src/layout/list_box_rows.dart';
 export 'package:fluffy_render/src/layout/list_marker.dart';
 export 'package:fluffy_render/src/layout/matrix_blend.dart';
 export 'package:fluffy_render/src/layout/measured_runs.dart';

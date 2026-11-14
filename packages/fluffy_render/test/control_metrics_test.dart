@@ -58,8 +58,9 @@ void main() {
       '<select id="b" size="3"><option>ab</option></select>',
       css: font,
     );
-    expect(document.boxOf('a').height, closeTo(4 * 22 + 2, 0.01));
-    expect(document.boxOf('b').height, closeTo(3 * 22 + 2, 0.01));
+    // A row is 1.2em (Ahem's 20px line is less) and a pixel of padding.
+    expect(document.boxOf('a').height, closeTo(4 * 25 + 2, 0.01));
+    expect(document.boxOf('b').height, closeTo(3 * 25 + 2, 0.01));
     expect(document.boxOf('b').width, closeTo(40 + 4 + 2, 0.01));
   });
 
