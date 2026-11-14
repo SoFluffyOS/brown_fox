@@ -532,6 +532,37 @@ final class LayoutStore {
   /// reads from the right where the box was met.
   late Uint8List staticReadsRight;
 
+  /// A second layout each box keeps beside the one its lanes hold (see
+  /// `LayoutMemo`): its constraints, [memoKeyFields] a box, as the cache
+  /// lanes hold them.
+  late Float32List memoKey;
+
+  /// What that layout gave the box itself, [memoOutFields] a box.
+  late Float64List memoOut;
+
+  /// Its cache flags, height flags, collapse-through and escapes, four a box.
+  late Uint8List memoBytes;
+
+  /// Bits of `LayoutMemo` about the two layouts of a box.
+  late Uint8List memoState;
+
+  /// The caption room and escaping reach of that layout, by node.
+  final Map<int, (double, double)> memoCaptionRoom = {};
+  final Map<
+    int,
+    ({
+      double absoluteRight,
+      double absoluteBottom,
+      double fixedRight,
+      double fixedBottom,
+    })
+  >
+  memoEscapingReach = {};
+
+  static const int memoKeyFields = 4;
+  static const int memoOutFields = 20;
+  static const int memoByteFields = 4;
+
   static const int escapesCull = 1;
   static const int escapesSkip = 2;
 
@@ -613,6 +644,13 @@ final class LayoutStore {
     replacedKind = Uint8List(next)..setRange(0, old, replacedKind);
     replacedStamp = Int32List(next)..setRange(0, old, replacedStamp);
     replacedCleanEpoch = Int32List(next)..setRange(0, old, replacedCleanEpoch);
+    memoKey = Float32List(next * memoKeyFields)
+      ..setRange(0, old * memoKeyFields, memoKey);
+    memoOut = Float64List(next * memoOutFields)
+      ..setRange(0, old * memoOutFields, memoOut);
+    memoBytes = Uint8List(next * memoByteFields)
+      ..setRange(0, old * memoByteFields, memoBytes);
+    memoState = Uint8List(next)..setRange(0, old, memoState);
     _capacity = next;
     baseline.fillRange(old, next, double.nan);
     lastBaseline.fillRange(old, next, double.nan);
@@ -636,6 +674,8 @@ final class LayoutStore {
       legendBands.remove(node);
       pictureDrops.remove(node);
       escapingReach.remove(node);
+      memoCaptionRoom.remove(node);
+      memoEscapingReach.remove(node);
     }
     end = math.min(end, _capacity);
     if (first >= end) return;
@@ -690,9 +730,11 @@ final class LayoutStore {
       collapsesThrough,
       heightFlags,
       replacedKind,
+      memoState,
     ]) {
       lane.fillRange(first, end, 0);
     }
+    memoBytes.fillRange(first * memoByteFields, end * memoByteFields, 0);
   }
 
   /// Nodes the lanes hold now.
@@ -711,6 +753,8 @@ final class LayoutStore {
     captionRoom.clear();
     legendBands.clear();
     escapingReach.clear();
+    memoCaptionRoom.clear();
+    memoEscapingReach.clear();
     _allocate(_releasedCapacity);
     epoch++;
   }
@@ -771,6 +815,10 @@ final class LayoutStore {
     staticY = Float32List(capacity);
     staticLine = Int32List(capacity);
     staticReadsRight = Uint8List(capacity);
+    memoKey = Float32List(capacity * memoKeyFields);
+    memoOut = Float64List(capacity * memoOutFields);
+    memoBytes = Uint8List(capacity * memoByteFields);
+    memoState = Uint8List(capacity);
   }
 
   static Float32List _grow(Float32List lane, int capacity, int used) =>

@@ -21,6 +21,7 @@ import 'package:fluffy_render/src/layout/foreign_objects.dart';
 import 'package:fluffy_render/src/layout/grid_layout.dart';
 import 'package:fluffy_render/src/layout/inline_layout.dart';
 import 'package:fluffy_render/src/layout/intrinsic_sizes.dart';
+import 'package:fluffy_render/src/layout/layout_memo.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
 import 'package:fluffy_render/src/layout/list_box_rows.dart';
 import 'package:fluffy_render/src/layout/measured_runs.dart';
@@ -105,6 +106,9 @@ final class LayoutEngine {
   late final int _openAtom = arena.atoms.intern('open');
 
   late final BlockLayouter block;
+
+  /// The second layout flex and grid items keep (see [LayoutMemo]).
+  late final LayoutMemo memo = LayoutMemo(this);
 
   /// The HTML content of the `<foreignObject>` elements of inline SVG.
   late final ForeignObjects foreignObjects = ForeignObjects(this);

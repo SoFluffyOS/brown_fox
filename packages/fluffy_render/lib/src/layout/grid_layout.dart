@@ -3619,6 +3619,7 @@ final class GridLayouter {
       forcedHeight: fitted,
       shrinkToFit: false,
       bfcRoot: true,
+      memo: true,
     );
     final store = engine.store;
     item
@@ -3686,6 +3687,7 @@ final class GridLayouter {
       },
       shrinkToFit: !item.stretchesWidth,
       bfcRoot: true,
+      memo: true,
     );
     final store = engine.store;
     item

@@ -297,7 +297,13 @@ final class FlexLayouter {
   /// at most, its outer max-content width: what a column that wraps and is
   /// sized by its content breaks its items into lines by, as Chrome does.
   double _measuredOuterHeight(int child, double width) {
-    engine.block.layout(child, width, shrinkToFit: true, bfcRoot: true);
+    engine.block.layout(
+      child,
+      width,
+      shrinkToFit: true,
+      bfcRoot: true,
+      memo: true,
+    );
     final store = engine.store;
     return store.marginTop[child] +
         engine.height(child) +
@@ -1121,6 +1127,7 @@ final class FlexLayouter {
       forcedHeight: forcedHeight,
       containingHeight: percentHeight,
       bfcRoot: true,
+      memo: true,
     );
     return engine.width(item.node);
   }
@@ -1524,6 +1531,7 @@ final class FlexLayouter {
         forcedHeight: forcedHeight,
         containingHeight: percentBase,
         bfcRoot: true,
+        memo: true,
       );
       item.cross = engine.height(node);
       item.contentCross = switch (forcedHeight) {
@@ -1591,6 +1599,7 @@ final class FlexLayouter {
         forcedHeight: item.target,
         shrinkToFit: !stretch,
         bfcRoot: true,
+        memo: true,
       );
     }
     if (added) withoutPercents.remove(node);
@@ -1670,6 +1679,7 @@ final class FlexLayouter {
       },
       shrinkToFit: !stretch,
       bfcRoot: true,
+      memo: true,
     );
     item.content = engine.height(item.node);
     item.contentSuggestion =
@@ -1914,6 +1924,7 @@ final class FlexLayouter {
             forcedWidth: item.target,
             forcedHeight: stretched,
             bfcRoot: true,
+            memo: true,
           );
         }
         item.cross = engine.height(item.node);
@@ -1932,6 +1943,7 @@ final class FlexLayouter {
         ),
         forcedHeight: item.target,
         bfcRoot: true,
+        memo: true,
       );
       item.cross = engine.width(item.node);
     }

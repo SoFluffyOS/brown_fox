@@ -84,6 +84,9 @@ final class BlockLayouter {
     // The room the insets of a positioned box take from its containing
     // block, which its content does not get.
     double insetWidth = 0,
+    // A flex or grid item, whose container may answer this from the second
+    // layout it keeps (see [LayoutMemo]).
+    bool memo = false,
   }) {
     final arena = engine.arena;
     final store = engine.store;
@@ -168,8 +171,10 @@ final class BlockLayouter {
         engine.store.cacheFlags[node] & LayoutStore.cacheFloatFree != 0,
       (false, _) => true,
     };
+    final memos = engine.memo;
     if (reusable &&
         engine.clampLeft == 0 &&
+        !memos.isForced(node) &&
         _isCached(
           node,
           containingWidth,
@@ -195,6 +200,30 @@ final class BlockLayouter {
       }
       return;
     }
+    final keeps =
+        memo &&
+        memos.isOpen &&
+        bfcRoot &&
+        !isRoot &&
+        insetWidth == 0 &&
+        engine.clampLeft == 0;
+    final clamped = keeps && heightWithoutPercents.contains(node);
+    if (keeps &&
+        !memos.isForced(node) &&
+        memos.recall(
+          node,
+          containingWidth,
+          forcedWidth,
+          forcedHeight,
+          containingHeight,
+          shrinkToFit,
+          clamped,
+        )) {
+      if (store.heightFlags[node] & _percentBits != 0) engine.percentReads++;
+      engine.blocksReused++;
+      deferral.reused(node);
+      return;
+    }
     if (isCandidate &&
         engine.clampLeft == 0 &&
         deferral.tryDefer(node, style, containingWidth, forcedWidth)) {
@@ -206,6 +235,7 @@ final class BlockLayouter {
       store.cacheFlags[node] &= ~LayoutStore.cacheValid;
       return;
     }
+    memos.beforeLayout(node);
     final countAtEntry = deferral.enter(node);
     engine.blocksLaidOut++;
     if (store.fragments.isNotEmpty) store.fragments.remove(node);
@@ -521,6 +551,7 @@ final class BlockLayouter {
       };
       // A height given that percentages do not resolve against sizes the
       // flex container but gives its items no basis for theirs.
+      final opened = memos.open();
       contentHeight = engine.flex.layout(
         node,
         contentWidth,
@@ -536,16 +567,19 @@ final class BlockLayouter {
         },
         heightIsClamped: heightWithoutPercents.contains(node),
       );
+      memos.settle(opened);
       flexReadsHeight = engine.flex.readsOwnHeight;
       flexNatural = engine.flex.naturalHeight;
     }
     if (replaced == null && isGrid) {
+      final opened = memos.open();
       contentHeight = engine.grid.layout(
         node,
         contentWidth,
         itemsHeight,
         metrics,
       );
+      memos.settle(opened);
     }
     if (replaced == null && isTable) {
       contentHeight = engine.table.layout(
@@ -1041,6 +1075,7 @@ final class BlockLayouter {
             shrinkToFit: shrinkToFit,
           ),
     );
+    memos.afterLayout(node, kept: keeps, clamped: clamped);
     arena.dirtyFlags[node] &= ~DirtyFlags.layout;
     deferral.exit(node, countAtEntry);
   }
@@ -1205,6 +1240,8 @@ final class BlockLayouter {
     if (shrinks) return false;
     if (engine.arena.dirtyFlags[node] & DirtyFlags.layout != 0) return false;
     if (engine.deferral.isPartial(node)) return false;
+    // A box whose own lanes are not the layout of what it holds is laid out.
+    if (engine.memo.isDetached(node)) return false;
     final flags = store.cacheFlags[node];
     if (flags & LayoutStore.cacheValid == 0) return false;
     if ((flags & LayoutStore.cacheShrink != 0) != shrinkToFit) return false;
@@ -1213,6 +1250,7 @@ final class BlockLayouter {
         _same(store.cacheForcedWidth[node], forcedWidth) &&
         _same(store.cacheContainingHeight[node], containingHeight);
     if (!sameInputs) return false;
+    engine.memo.beforeResize(node);
     final extra = BoxMetrics(
       engine.style(node),
       containingWidth,
