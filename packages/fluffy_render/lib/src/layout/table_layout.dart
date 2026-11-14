@@ -1793,6 +1793,7 @@ final class TableLayouter {
         _shareSpan(rows, index, last, cell.natural - total, starts);
       }
     }
+    if (!anonymous) _fillGroups(table, rows, gaps);
     if (tableHeight != null && rows.isNotEmpty) {
       final spaced = gaps.fold(down, (sum, gap) => sum + gap);
       _fillHeight(rows, tableHeight, tableHeight - spaced);
@@ -1889,6 +1890,44 @@ final class TableLayouter {
         true => extra / taking.length,
         false => extra * row.height / weight,
       };
+    }
+  }
+
+  /// Grows the rows of each row group of [table] set to a fixed height to
+  /// fill it, as a table's height grows its rows, as Chrome does.
+  void _fillGroups(int table, List<_Row> rows, List<double> gaps) {
+    final parents = engine.arena.parentIdx;
+    int groupOf(_Row row) => switch (row.node == DocumentArena.noNode) {
+      true => DocumentArena.noNode,
+      false => parents[row.node],
+    };
+    var first = 0;
+    while (first < rows.length) {
+      final group = groupOf(rows[first]);
+      var last = first;
+      while (last + 1 < rows.length && groupOf(rows[last + 1]) == group) {
+        last++;
+      }
+      if (group != table && group != DocumentArena.noNode) {
+        final style = engine.style(group);
+        final isGroup = switch (style.specifiedDisplay) {
+          Kw.tableRowGroup ||
+          Kw.tableHeaderGroup ||
+          Kw.tableFooterGroup => true,
+          _ => false,
+        };
+        if (isGroup &&
+            style.kindOf(Prop.height) == ValueKind.length &&
+            style.percentOf(Prop.height) == 0) {
+          final height = style.pxOf(Prop.height);
+          var room = height;
+          for (var index = first + 1; index <= last; index++) {
+            room -= gaps[index];
+          }
+          _fillHeight(rows.sublist(first, last + 1), height, room);
+        }
+      }
+      first = last + 1;
     }
   }
 

@@ -279,9 +279,12 @@ final class PresentationalHints {
             'border-color:inherit;',
           );
         }
-        final tableAlign = arena.attribute(node, _align);
-        if (tableAlign != null && _isCenter(tableAlign)) {
-          out.write('margin-left:auto;margin-right:auto;');
+        // `left` and `right` float the table, as Chrome maps them.
+        switch (arena.attribute(node, _align)?.trim().toLowerCase()) {
+          case 'center' || 'middle':
+            out.write('margin-left:auto;margin-right:auto;');
+          case final side? when side == 'left' || side == 'right':
+            out.write('float:$side;');
         }
       case Atoms.td || Atoms.th:
         _length(arena, node, Atoms.width, 'width', out);
@@ -303,8 +306,12 @@ final class PresentationalHints {
           }
         }
       case Atoms.col || Atoms.colgroup:
-        _length(arena, node, Atoms.width, 'width', out);
+        // A relative width such as `2*` sets nothing, as in Chrome.
+        if (arena.attribute(node, Atoms.width)?.contains('*') != true) {
+          _length(arena, node, Atoms.width, 'width', out);
+        }
       case Atoms.tr:
+        _length(arena, node, Atoms.height, 'height', out);
         _color(arena, node, _bgcolor, 'background-color', out);
         _textAlign(arena, node, out);
         _verticalAlign(arena, node, out);
@@ -394,6 +401,7 @@ final class PresentationalHints {
             });
           }
         } else if (tag == _tbody || tag == _thead || tag == _tfoot) {
+          _length(arena, node, Atoms.height, 'height', out);
           _color(arena, node, _bgcolor, 'background-color', out);
           _textAlign(arena, node, out);
           _verticalAlign(arena, node, out);
@@ -552,11 +560,6 @@ final class PresentationalHints {
     final match = _dimension.firstMatch(raw);
     if (match == null) return null;
     return double.parse(match.group(1) ?? '0').round();
-  }
-
-  bool _isCenter(String value) {
-    final lower = value.trim().toLowerCase();
-    return lower == 'center' || lower == 'middle';
   }
 
   /// `align`, `hspace` and `vspace` of a picture or an embedded object:
