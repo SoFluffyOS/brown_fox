@@ -695,6 +695,8 @@ final class LaidParagraph implements ui.Paragraph {
     _sharedShift = null;
     _order = null;
     _orderKnown = false;
+    _unclamped?.dispose();
+    _unclamped = null;
   }
 
   @override
@@ -772,6 +774,42 @@ final class LaidParagraph implements ui.Paragraph {
           null => 0,
           final order => order.shiftAt(line, (box.left + box.right) / 2),
         };
+    // The boxes past the clamped lines stand on the lines they have
+    // unclamped.
+    final past = switch (script.hasBoxes) {
+      true => unclamped,
+      false => this,
+    };
+    if (identical(past, this)) return _placedBoxes(boxes, tops, placed, across);
+    final whole = past.getBoxesForPlaceholders();
+    return [
+      ..._placedBoxes(boxes, tops, placed, across),
+      for (var index = boxes.length; index < whole.length; index++)
+        whole[index],
+    ];
+  }
+
+  /// This paragraph laid out without its `-webkit-line-clamp`, for where
+  /// what follows the clamped lines stands: Chrome lays every line out and
+  /// reports them, and the block's height ends after the clamped ones.
+  /// Made when first asked for; this paragraph itself when the clamp cut
+  /// nothing.
+  LaidParagraph get unclamped {
+    if (script.clampEnd < 0 || !native.didExceedMaxLines) return this;
+    if (_unclamped case final known?) return known;
+    final whole = script.build(clamped: false)
+      ..layout(ui.ParagraphConstraints(width: native.width));
+    return _unclamped = LaidParagraph(whole, _measure, script);
+  }
+
+  LaidParagraph? _unclamped;
+
+  List<ui.TextBox> _placedBoxes(
+    List<ui.TextBox> boxes,
+    Float64List tops,
+    bool placed,
+    double Function(int line, ui.TextBox box) across,
+  ) {
     return [
       for (var index = 0; index < boxes.length; index++)
         switch (placed && lines.placeholderLines[index] >= 0) {
@@ -922,6 +960,7 @@ final class LaidParagraph implements ui.Paragraph {
   @override
   void dispose() {
     _ellipsis?.dispose();
+    _unclamped?.dispose();
     native.dispose();
   }
 

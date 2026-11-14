@@ -3117,7 +3117,11 @@ final class InlineBuilder {
     if (_firstLine case (:final end, restyle: _, breaks: true)) {
       script.endLineAt(end);
     }
-    if (clampEnd >= 0) script.endsClamped = script.endLineAt(clampEnd);
+    if (clampEnd >= 0) {
+      script
+        ..clampEnd = clampEnd
+        ..endsClamped = script.endLineAt(clampEnd);
+    }
     return script;
   }
 }

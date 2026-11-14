@@ -287,6 +287,15 @@ final class ClientRects {
     return box.translate(x, y);
   }
 
+  /// The paragraph of [run] to read where things stand from: what follows
+  /// the lines of a `-webkit-line-clamp` stands on the lines it has
+  /// unclamped, as Chrome reports it.
+  ui.Paragraph _paragraphOf(InlineRun run) =>
+      switch (engine.inline.paragraphFor(run)) {
+        final LaidParagraph laid => laid.unclamped,
+        final other => other,
+      };
+
   /// The box of the `<br>` [node]: no wider than a caret, where its line
   /// ends before the break, as tall as the text of the box it is in.
   ui.Rect? _breakBox(int node) {
@@ -298,7 +307,7 @@ final class ClientRects {
     while (block != DocumentArena.noNode) {
       for (final run in engine.store.runs[block] ?? const <InlineRun>[]) {
         if (!inside.any(run.items.contains)) continue;
-        final paragraph = engine.inline.paragraphFor(run);
+        final paragraph = _paragraphOf(run);
         if (paragraph is! LaidParagraph) continue;
         final script = paragraph.script;
         final index = script.breakElements.indexOf(node);
@@ -847,7 +856,7 @@ final class ClientRects {
           run.items.isNotEmpty && _isInside(run.items.first, beside, block),
       };
       if (!holds) continue;
-      final paragraph = engine.inline.paragraphFor(run);
+      final paragraph = _paragraphOf(run);
       final at = switch (before) {
         true => switch (paragraph) {
           final LaidParagraph laid => laid.text.length,
@@ -1316,7 +1325,7 @@ final class ClientRects {
     final located = _spanOf(node);
     if (located == null) return const [];
     final (block, run, span) = located;
-    final paragraph = engine.inline.paragraphFor(run);
+    final paragraph = _paragraphOf(run);
     final text = _spaces(node, span, paragraph);
     final marked = run.wrapMarks;
     final indented = run.breakIndent != 0;
@@ -2216,7 +2225,7 @@ final class ClientRects {
     final (start, end) = range;
     for (final span in run.spans) {
       if (span.end != end || !_isInside(span.node, node, block)) continue;
-      final paragraph = engine.inline.paragraphFor(run);
+      final paragraph = _paragraphOf(run);
       if (_spaces(span.node, span, paragraph).after > 0) {
         return (start, end + 1);
       }
@@ -2243,7 +2252,7 @@ final class ClientRects {
     int node,
     (int, int) range,
   ) {
-    final paragraph = engine.inline.paragraphFor(run);
+    final paragraph = _paragraphOf(run);
     final area = _contentArea(node);
     final firstArea = _firstLineArea(run, node);
     final raised = _moved(node, block);

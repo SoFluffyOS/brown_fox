@@ -276,6 +276,11 @@ final class ParagraphScript {
   /// engine.
   bool endsClamped = false;
 
+  /// Where the last of the [clampLines] lines ends when the text goes on
+  /// past them, or -1: what follows is laid out on the lines it would have
+  /// unclamped (see LaidParagraph), as Chrome lays it out.
+  int clampEnd = -1;
+
   /// The ellipsis a clamped last line ends in, in the block's style, as
   /// Chrome draws it; laid out, for the caller to dispose.
   ui.Paragraph buildEllipsis() {
