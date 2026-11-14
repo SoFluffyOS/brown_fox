@@ -1419,10 +1419,14 @@ final class FlexLayouter {
     double? percentBase,
   }) {
     // Down a column, baselines do not run across the line: baseline
-    // alignment falls back to flex-start, last baseline to flex-end.
+    // alignment falls back to flex-start, last baseline to flex-end. An
+    // item with an auto margin across takes no part in it either: its
+    // margins place it.
+    final autoAcross = item.autoCrossStart || item.autoCrossEnd;
     item.align = switch ((_align(item, containerStyle), isRow)) {
       (Kw.baseline, false) => Kw.flexStart,
       (Kw.lastBaseline, false) => Kw.flexEnd,
+      (Kw.baseline || Kw.lastBaseline, true) when autoAcross => Kw.flexStart,
       (final alignment, _) => alignment,
     };
     item.safeAlign = _safeAlign(item, containerStyle);
