@@ -1,7 +1,7 @@
 // Loads a saved page's scripts in a DomHarness again and again and reports
 // the script time of each load, for profiling the interpreter on real pages.
 //
-//   dart run tool/page_bench.dart PAGE [--rounds=N] [--profile] [--json]
+//   dart run tool/page_bench.dart PAGE [--rounds=N] [--profile] [--json] [--cold]
 //   dart compile exe tool/page_bench.dart -o /tmp/page_bench && /tmp/page_bench PAGE
 //
 // PAGE is a folder holding `index.html`, or an HTML file, with the files it
@@ -11,7 +11,10 @@
 // best of them is mostly execution. `--profile` samples the CPU over the
 // later rounds through the VM service (JIT only) and prints the hottest
 // functions. The shipped app is compiled ahead of time; the JIT run shows
-// what the bench's `flutter test` runner does.
+// what the bench's `flutter test` runner does. `--cold` skips the JIT warm-up
+// the bench does first, so the first round is what a first visit costs in a
+// fresh process: in the JIT that is mostly the compiler warming up (github.com's
+// scripts took 7 s there and 0.66 s compiled ahead of time).
 import 'dart:convert';
 import 'dart:developer';
 import 'dart:io';
@@ -31,13 +34,15 @@ Future<void> main(List<String> args) async {
   var profile = false;
   var verbose = false;
   var json = false;
+  var cold = false;
   for (final arg in args) {
     if (arg.startsWith('--rounds=')) rounds = int.parse(arg.substring(9));
     if (arg == '--profile') profile = true;
     if (arg == '--verbose') verbose = true;
     if (arg == '--json') json = true;
+    if (arg == '--cold') cold = true;
   }
-  JitWarmUp.run();
+  if (!cold) JitWarmUp.run();
   for (final page in dirs) {
     final isFile = FileSystemEntity.isFileSync(page);
     final dir = switch (isFile) {
