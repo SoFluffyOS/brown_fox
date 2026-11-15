@@ -421,6 +421,7 @@ final class FluffyDocument extends ChangeNotifier {
     if (_hasParsed) _create();
     _hasParsed = true;
     _laidOut = false;
+    _viewLaidOut = false;
     styleMicros = 0;
     layoutMicros = 0;
     layoutTally.reset();
@@ -828,9 +829,16 @@ final class FluffyDocument extends ChangeNotifier {
   /// what the host is styling a slice at a time.
   bool restyleInSlices = false;
 
-  /// Whether a restyle sliced over the view's frames has elements left.
+  /// Whether a restyle sliced over the view's frames has elements left, or
+  /// elements wait to be styled a slice at a time before the view is first
+  /// laid out ([restyleSlice]).
   bool get restyleLeft => _restyleLeft;
   var _restyleLeft = false;
+
+  /// Whether a frame laid the view out since the page was loaded: until
+  /// then a host with a [restyleSlice] first styles, a slice at a time,
+  /// what the first pass left waiting.
+  var _viewLaidOut = false;
 
   /// Whether a `media` attribute names only media a screen is not: a sheet
   /// that never applies is not worth fetching.
@@ -1054,6 +1062,28 @@ final class FluffyDocument extends ChangeNotifier {
         height != layout.viewportHeight ||
         _reaches(wanted, height);
     if (!needsLayout) return layout.documentHeight;
+    // A host that styles in slices styles what the first pass left waiting
+    // a slice at a time before the frame that first lays out the view, which
+    // would style it one element at a time as it reached it: github.com's
+    // first frame styled 1,550 elements so, 65 to 130 ms of a 110 to 175 ms
+    // stretch. The host keeps what it showed until then.
+    if (slice != null &&
+        slice > Duration.zero &&
+        visibleBottom != null &&
+        !_viewLaidOut &&
+        styles.hasWaiting) {
+      final waitClock = Stopwatch()..start();
+      final left = slice - clock.elapsed;
+      final done = styles.styleWaitingSlice(switch (left.isNegative) {
+        true => Duration.zero,
+        false => left,
+      });
+      styleMicros += waitClock.elapsedMicroseconds;
+      if (!done) {
+        _restyleLeft = true;
+        return layout.documentHeight;
+      }
+    }
     // The first frame of a page lays out its view and a little past it;
     // the rest of the margin comes in idle time, so that frame is short.
     // So does a frame of a page the user moves: after a script put in a
@@ -1071,6 +1101,7 @@ final class FluffyDocument extends ChangeNotifier {
     final mark = _layoutMark;
     var result = _layoutPass(width, height, until);
     _laidOut = true;
+    if (visibleBottom != null) _viewLaidOut = true;
     _laidOutScale = layout.deviceScale;
     // Boxes scroll and view timelines measure may have moved.
     if (animations.hasScrollDriven && animations.afterLayout()) {

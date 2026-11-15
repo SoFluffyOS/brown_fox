@@ -926,6 +926,60 @@ final class StyleEngine implements StyleInvalidation {
   /// Whether [node] got its style yet; one that waits is styled when read.
   bool hasStyle(int node) => !_isUnstyled(node);
 
+  /// Whether elements the first pass left wait unstyled.
+  bool get hasWaiting => _unstyledCount != 0;
+
+  /// Where [styleWaitingSlice] goes on from.
+  var _waitingCursor = DocumentArena.noNode;
+
+  /// Styles the elements the first pass left waiting a slice of time at a
+  /// time, in document order, as layout reaching them would style them one
+  /// by one, at least one a call: the inside of an element styled `display:
+  /// none` waits on, as no layout reads it. Returns whether the walk came
+  /// to the end of the document; the next call after that starts again.
+  bool styleWaitingSlice(Duration budget) {
+    if (_unstyledCount == 0) {
+      _waitingCursor = DocumentArena.noNode;
+      return true;
+    }
+    final clock = Stopwatch()..start();
+    var node = switch (_waitingCursor) {
+      final cursor
+          when cursor != DocumentArena.noNode &&
+              cursor < arena.length &&
+              arena.isConnected(cursor) =>
+        cursor,
+      _ => arena.flatFirstChild(0),
+    };
+    while (node != DocumentArena.noNode) {
+      var inside = true;
+      if (arena.isElement(node)) {
+        if (_unstyledCount != 0 && _isUnstyled(node)) _styleOnDemand(node);
+        inside = !pool[arena.styleId[node]].isDisplayNone;
+      }
+      node = _nextInWalk(node, inside: inside);
+      if (clock.elapsed >= budget) break;
+    }
+    _waitingCursor = node;
+    return node == DocumentArena.noNode;
+  }
+
+  /// The node after [node] in document order in the flat tree, past what it
+  /// holds unless [inside].
+  int _nextInWalk(int node, {required bool inside}) {
+    if (inside) {
+      final child = arena.flatFirstChild(node);
+      if (child != DocumentArena.noNode) return child;
+    }
+    var cursor = node;
+    while (cursor != DocumentArena.noNode) {
+      final sibling = arena.flatNextSibling(cursor);
+      if (sibling != DocumentArena.noNode) return sibling;
+      cursor = arena.flatParent(cursor);
+    }
+    return DocumentArena.noNode;
+  }
+
   bool _isUnstyled(int node) =>
       node >= 0 && node < _unstyled.length && _unstyled[node] != 0;
 
