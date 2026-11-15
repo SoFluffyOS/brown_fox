@@ -63,6 +63,18 @@ final class _GatedSite implements RemoteFetcher {
   }
 }
 
+/// Notes, as each console line comes, whether the page's layout was clean.
+final class _LayoutAtConsole extends RecordingPreviewHost {
+  bool Function()? laidOut;
+  final List<bool> clean = [];
+
+  @override
+  void console(String level, String text) {
+    super.console(level, text);
+    clean.add(laidOut?.call() ?? false);
+  }
+}
+
 Future<void> _until(bool Function() done) async {
   for (var attempt = 0; attempt < 400 && !done(); attempt++) {
     await Future<void>.delayed(const Duration(milliseconds: 5));
@@ -276,6 +288,36 @@ void main() {
     expect(host.consoleLines, ['33px']);
     // A task for each sheet, then the styling, before the script.
     expect(turns, greaterThanOrEqualTo(6));
+  });
+
+  test('a host that styles in slices lays a piece out before its scripts '
+      'run, in a turn of its own', () async {
+    final probe = _LayoutAtConsole();
+    final session = PreviewSession(
+      sources: FileSystemSources(),
+      host: probe,
+      entryPath: '/tmp/laid.html',
+      fonts: fonts,
+      styleSlice: Duration.zero,
+      scriptSlice: Duration.zero,
+    );
+    addTearDown(session.dispose);
+    probe.laidOut = () =>
+        session.document.arena.pipelineDirtyMask & DirtyFlags.layout == 0;
+    // The view's size, which the page about to load takes.
+    session.document.pump(400, 300);
+    session.reload(
+      '<!doctype html><html><head><script>var seed = 1;</script></head>'
+      '<body><div style="height: 50px">a</div>'
+      '<script>console.log("ran");</script></body></html>',
+    );
+    var turns = 0;
+    while (probe.consoleLines.isEmpty && turns < 400) {
+      await Future<void>.delayed(Duration.zero);
+      turns++;
+    }
+    expect(probe.consoleLines, ['ran']);
+    expect(probe.clean, [true]);
   });
 
   test('the sheets of declarative shadow roots below a script apply', () async {

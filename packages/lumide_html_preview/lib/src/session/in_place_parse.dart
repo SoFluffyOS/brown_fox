@@ -7,12 +7,15 @@ import 'package:lumide_html_preview/src/session/loader_session.dart';
 
 /// What a host that styles in slices does with each piece of a page parsed
 /// where it is shown before the scripts the piece reached run: parses one
-/// of the sheets the piece reached ahead, adds them all to the cascade, and
-/// styles a slice of what came in, saying whether it is done.
+/// of the sheets the piece reached ahead, adds them all to the cascade,
+/// styles a slice of what came in, saying whether it is done, and says
+/// whether the view is owed a layout, which it lays out as a frame would.
 typedef InPlaceSettle = ({
   void Function(int node) prepareSheet,
   void Function(List<int> sheets) addSheets,
   bool Function(Duration budget) restyle,
+  bool Function() layoutOwed,
+  void Function() layOut,
 });
 
 /// The rest of a page parsed where it is shown, after the first script the
@@ -24,7 +27,11 @@ typedef InPlaceSettle = ({
 /// in one block; without a slice it goes as far as it can at once. With
 /// [settle] each piece's sheets are parsed and the piece styled in slices
 /// too before its nodes and scripts are handed over, so neither the sheets
-/// of a head nor a script's first read of styles holds the isolate.
+/// of a head nor a script's first read of styles holds the isolate; the
+/// scripts of a piece, and the end of the page, then wait for a turn of
+/// their own, with the view laid out first in a turn before it when it
+/// needs it, so a script's first read of geometry does not lay out the
+/// piece in the script's task, nor does a frame land in the same stretch.
 final class InPlaceParse {
   InPlaceParse({
     required this.session,
@@ -54,6 +61,8 @@ final class InPlaceParse {
   List<int> _sheets = const [];
   var _prepared = 0;
   var _added = false;
+  var _styled = false;
+  var _readied = false;
 
   /// The time the run of [advance] under way took, and whether it did any
   /// work yet: each run does at least one piece of work.
@@ -153,6 +162,8 @@ final class InPlaceParse {
           _sheets = sheets;
           _prepared = 0;
           _added = false;
+          _styled = false;
+          _readied = false;
           continue;
         }
         session.grew(document, first: first, scripts: scripts, sheets: sheets);
@@ -176,7 +187,9 @@ final class InPlaceParse {
 
   /// Brings in the piece held, as far as the slice lets: its sheets parsed
   /// one at a time and added, the piece styled, then its nodes and scripts
-  /// handed over. Returns whether it was handed over.
+  /// handed over; a piece with scripts, or the last one, is handed over at
+  /// the start of a turn, after one that lays the view out when it is owed
+  /// a layout. Returns whether it was handed over.
   bool _handOver() {
     final hooks = settle;
     if (hooks == null) return true;
@@ -189,10 +202,23 @@ final class InPlaceParse {
       _added = true;
       if (_sheets.isNotEmpty) hooks.addSheets(_sheets);
     }
-    while (true) {
-      if (_spent) return false;
-      _worked = true;
-      if (hooks.restyle(_left)) break;
+    if (!_styled) {
+      while (true) {
+        if (_spent) return false;
+        _worked = true;
+        if (hooks.restyle(_left)) break;
+      }
+      _styled = true;
+    }
+    if (!_readied) {
+      final runsScript = _scripts.isNotEmpty || parse.isComplete;
+      if (runsScript && _worked) return false;
+      _readied = true;
+      if (runsScript && hooks.layoutOwed()) {
+        hooks.layOut();
+        _worked = true;
+        return false;
+      }
     }
     _held = false;
     session.grew(document, first: _first, scripts: _scripts, sheets: const []);

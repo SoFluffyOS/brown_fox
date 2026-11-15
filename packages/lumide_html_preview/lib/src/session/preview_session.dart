@@ -625,6 +625,25 @@ class PreviewSession extends ChangeNotifier {
     return true;
   }
 
+  /// Whether [document], on screen with a size, has changes its layout has
+  /// not taken in yet.
+  bool _layoutOwed(FluffyDocument document) {
+    if (!identical(document, _document) || !_created) return false;
+    final environment = document.styles.environment;
+    if (environment.width <= 0 || environment.height <= 0) return false;
+    return document.arena.pipelineDirtyMask & DirtyFlags.layout != 0;
+  }
+
+  /// Lays [document] out down to a little past the view, as a frame does.
+  void _layOutView(FluffyDocument document) {
+    final environment = document.styles.environment;
+    document.pump(
+      environment.width,
+      environment.height,
+      visibleBottom: controller.scrollY + environment.height,
+    );
+  }
+
   /// The page on screen grew from [first] on, with [scripts] among the new
   /// nodes: the script engine takes them, and starts for the first script
   /// or inline handler of a page that had none.
@@ -829,6 +848,8 @@ class PreviewSession extends ChangeNotifier {
             prepareSheet: document.prepareSheet,
             addSheets: (sheets) => _sheetsParsed(document, sheets),
             restyle: (budget) => _styleGrowth(document, budget),
+            layoutOwed: () => _layoutOwed(document),
+            layOut: () => _layOutView(document),
           ),
         },
       );
