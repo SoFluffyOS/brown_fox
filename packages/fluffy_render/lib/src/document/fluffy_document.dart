@@ -375,6 +375,20 @@ final class FluffyDocument extends ChangeNotifier {
     if (hadSheets || hasSheets) reloadStyles();
   }
 
+  /// Replaces the document with [source] parsed as far as the first script
+  /// the parser waits for, without styling it, as [parse] does with all of
+  /// it; the parse returned adds the rest as the scripts run. A page without
+  /// such a script is parsed whole here.
+  SlicedHtml beginParse(SourceText source) {
+    late SlicedHtml sliced;
+    _replace(() {
+      sliced = SlicedHtml(arena, source)..advance();
+      if (sliced.isComplete) arena.shadow.adoptDeclarative(0);
+      return sliced.result;
+    });
+    return sliced;
+  }
+
   /// Replaces the document with one parsed on a worker isolate, without
   /// styling it, as [parse] does with markup at hand.
   void adoptParsed(ParsedHtml page) {

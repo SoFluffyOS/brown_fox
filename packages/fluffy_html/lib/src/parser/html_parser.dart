@@ -128,6 +128,43 @@ final class HtmlParser {
     _scan();
   }
 
+  /// Parses on as [feed] does, the text before [end] only, and stops right
+  /// after the first script element the parser waits for: a classic script
+  /// without a `src`, or with one and neither `async` nor `defer`. Returns
+  /// that script, or [DocumentArena.noNode] when the scan reached [end] or
+  /// the end of the text so far without one; [finish] parses what is left
+  /// once the whole text was fed.
+  int feedTo(int end) {
+    _length = switch (end < _source.length) {
+      true => end,
+      false => _source.length,
+    };
+    _stopsAtScripts = true;
+    _scan();
+    _stopsAtScripts = false;
+    final script = _blockingScript;
+    _blockingScript = DocumentArena.noNode;
+    return script;
+  }
+
+  /// Set while [feedTo] scans: a script the parser waits for ends the scan,
+  /// and is kept in [_blockingScript].
+  var _stopsAtScripts = false;
+  var _blockingScript = DocumentArena.noNode;
+  late final int _asyncAtom = arena.atoms.intern('async');
+  late final int _deferAtom = arena.atoms.intern('defer');
+
+  /// Whether the parser waits for [script] to run before it goes on.
+  bool _blocksParser(int script) {
+    final type = arena.attribute(script, Atoms.typeAttr)?.trim().toLowerCase();
+    final isClassic =
+        type == null || type.isEmpty || type.contains('javascript');
+    if (!isClassic) return false;
+    if (!arena.hasAttribute(script, Atoms.srcAttr)) return true;
+    return !arena.hasAttribute(script, _asyncAtom) &&
+        !arena.hasAttribute(script, _deferAtom);
+  }
+
   /// Parses whatever is left once the whole text is in and closes every
   /// open element.
   HtmlParseResult finish() {
@@ -470,6 +507,7 @@ final class HtmlParser {
         _ => _markup(index),
       };
       _scanStart = index;
+      if (_blockingScript != DocumentArena.noNode) break;
     }
     _cursor = index;
   }
@@ -629,10 +667,14 @@ final class HtmlParser {
     arena.sourceLength[node] = cursor - lessThan;
     arena.sourceEnd[node] = cursor;
     _enter(node, tag, selfClosing: selfClosing);
-    return switch (_isContentOpaque(tag, selfClosing)) {
+    final after = switch (_isContentOpaque(tag, selfClosing)) {
       true => _opaqueContent(node, tag, cursor),
       false => cursor,
     };
+    if (_stopsAtScripts && tag == Atoms.script && _blocksParser(node)) {
+      _blockingScript = node;
+    }
+    return after;
   }
 
   bool _isContentOpaque(int tag, bool selfClosing) =>

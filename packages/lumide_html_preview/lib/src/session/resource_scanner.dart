@@ -10,6 +10,7 @@ final class ScannedPage {
     required this.images,
     required this.blockingScripts,
     this.moduleScripts = const {},
+    this.stylesheets = const [],
   });
 
   /// `<link rel="preload">` and `modulepreload` targets, with what they are
@@ -29,13 +30,19 @@ final class ScannedPage {
 
   /// The `src` of the scripts that are modules.
   final Set<String> moduleScripts;
+
+  /// The `href` of every `<link rel="stylesheet">` for the screen, and
+  /// whether it is in `<head>`, where it holds the first paint.
+  final List<({String reference, bool inHead})> stylesheets;
 }
 
 /// Walks the script and link elements the parser collected and the images of
 /// the tree.
 ScannedPage scanPage(DocumentArena arena, HtmlParseResult page) {
   final preloads = <({String reference, String destination})>[];
+  final sheets = <({String reference, bool inHead})>[];
   final asAtom = arena.atoms.intern('as');
+  final mediaAtom = arena.atoms.intern('media');
   for (final node in page.linkNodes) {
     final href = arena.attribute(node, Atoms.hrefAttr)?.trim() ?? '';
     if (href.isEmpty) continue;
@@ -45,6 +52,15 @@ ScannedPage scanPage(DocumentArena arena, HtmlParseResult page) {
     if (kinds.contains('modulepreload')) {
       preloads.add((reference: href, destination: 'script'));
       continue;
+    }
+    final media = (arena.attribute(node, mediaAtom) ?? '').trim().toLowerCase();
+    final isSheet =
+        kinds.contains('stylesheet') &&
+        !kinds.contains('alternate') &&
+        media != 'print' &&
+        media != 'speech';
+    if (isSheet) {
+      sheets.add((reference: href, inHead: _isInHead(arena, node)));
     }
     if (!kinds.contains('preload')) continue;
     final destination = (arena.attribute(node, asAtom) ?? 'empty')
@@ -93,6 +109,7 @@ ScannedPage scanPage(DocumentArena arena, HtmlParseResult page) {
     images: images,
     blockingScripts: blocking,
     moduleScripts: modules,
+    stylesheets: sheets,
   );
 }
 

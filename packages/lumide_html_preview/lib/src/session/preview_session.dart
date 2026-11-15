@@ -19,6 +19,7 @@ import 'package:lumide_html_preview/src/session/background_timers.dart';
 import 'package:lumide_html_preview/src/session/cookie_access.dart';
 import 'package:lumide_html_preview/src/session/detached_page.dart';
 import 'package:lumide_html_preview/src/session/host_socket.dart';
+import 'package:lumide_html_preview/src/session/in_place_parse.dart';
 import 'package:lumide_html_preview/src/session/input_handlers.dart';
 import 'package:lumide_html_preview/src/session/load_milestone.dart';
 import 'package:lumide_html_preview/src/session/load_ticket.dart';
@@ -85,6 +86,12 @@ class PreviewSession extends ChangeNotifier {
   /// How pages are brought in: on this isolate, unless the host passed a
   /// loader that does more.
   final PageLoader _loader;
+
+  /// The rest of the page parsed on this isolate after the first script the
+  /// parser waited for, while it is not all in the tree yet.
+  InPlaceParse? _inPlace;
+
+  bool get _parsingInPlace => !(_inPlace?.finished ?? true);
 
   /// Draws pages in the system's fonts as Chrome picks them once they are
   /// read, laying the page on screen out again in them.
@@ -548,7 +555,11 @@ class PreviewSession extends ChangeNotifier {
   /// Whether the page on screen has everything it asked for, so a page
   /// replacing it may be kept for back and forward.
   bool get _isIdle =>
-      _created && _filesIdle && _arriving == null && !_loader.isLoading;
+      _created &&
+      _filesIdle &&
+      _arriving == null &&
+      !_loader.isLoading &&
+      !_parsingInPlace;
 
   /// A load started that replaces the page on screen: its timers,
   /// animation frames, observers and layout ahead of the view stop, so the
@@ -588,6 +599,16 @@ class PreviewSession extends ChangeNotifier {
     _queueFontFaces(document.fontFaces);
   }
 
+  /// Styles what the parse of a page parsed here added, as far as a first
+  /// pass styles a page parsed whole, and starts the fonts those styles
+  /// name, so they load before the first paint as for the page parsed
+  /// whole.
+  void _styleParsedInPlace(FluffyDocument document) {
+    document.styles.resolveDirty();
+    if (document.animations.afterStyle()) document.styles.resolveDirty();
+    _loadUsedFonts();
+  }
+
   /// The page on screen grew from [first] on, with [scripts] among the new
   /// nodes: the script engine takes them, and starts for the first script
   /// or inline handler of a page that had none.
@@ -614,11 +635,29 @@ class PreviewSession extends ChangeNotifier {
 
   /// The whole page is parsed and in the tree.
   void _parsingDone({required bool declarativeShadow}) {
+    final document = _document;
     if (declarativeShadow) {
-      final arena = _document.arena;
+      final arena = document.arena;
       arena.shadow.adoptDeclarative(0);
       arena.markDirty(0, DirtyFlags.all);
-      _document.notifyChanged();
+      document.notifyChanged();
+      // The sheets of the shadow roots join the cascade.
+      _styleSheetsChanged();
+    }
+    // The end of a page parsed here once it was shown, for a host that
+    // styles in one go.
+    if (styleSlice == null && identical(_inPlace?.document, document)) {
+      _styleParsedInPlace(document);
+    }
+    // A head parsed after a script may name the icon; a page from disk
+    // reads the sheets parsed after its first script too.
+    faviconUrl ??= _iconOf(document, _baseUrl);
+    if (!isRemoteDocument) {
+      dependencies.addAll(
+        document.dependencies.map(
+          (href) => resolver.resolve(href, from: _entryPath),
+        ),
+      );
     }
     _runtime?.parsingDone();
     _checkSettled();
@@ -652,6 +691,8 @@ class PreviewSession extends ChangeNotifier {
   void _abandonStaged() {
     _arriving?.cancel();
     _arriving = null;
+    _inPlace?.cancel();
+    _inPlace = null;
     _loader.abandon();
     _staged?.dispose();
     _staged = null;
@@ -723,21 +764,45 @@ class PreviewSession extends ChangeNotifier {
     document.resolveStyleSheet = (href) =>
         _readText(href, from: baseUrl, destination: 'style');
     final blocking = <String>[];
+    SlicedHtml? sliced;
     switch ((page, fill)) {
       case (final ParsedHtml parsedPage, _):
         document.adoptParsed(parsedPage);
       case (null, final StageFill filling):
         blocking.addAll(filling(document, images, baseUrl));
       case (null, null):
-        document.parse(StringSourceText(html));
+        // Parsed as far as the first script the parser waits for; the rest
+        // follows as the scripts run, once the page is shown.
+        final parse = document.beginParse(StringSourceText(html));
+        if (!parse.isComplete) sliced = parse;
     }
     final result = document.parsed;
     if (result != null) _refuseStyles(document, result.styleNodes);
-    if (_remote != null && result != null && fill == null) {
-      blocking.addAll(_requestFiles(document, result, images, baseUrl));
+    final scanned = switch (result) {
+      final HtmlParseResult parsed when fill == null || _remote == null =>
+        _scanFiles(document, parsed, html, sliced),
+      _ => null,
+    };
+    if (_remote != null && scanned != null && fill == null) {
+      blocking.addAll(_requestFiles(document, scanned, images, baseUrl));
     }
-    if (_remote == null && result != null) {
-      _preloadLocal(document, result, images);
+    if (_remote == null && scanned != null) _preloadLocal(scanned, images);
+    if (sliced != null && _remote != null && scanned != null) {
+      // The sheets below the script are not in the tree yet: they download
+      // now, and those of the head hold the first paint, as they would for
+      // the page parsed whole.
+      for (final (:reference, :inHead) in scanned.stylesheets) {
+        final address = _requestFile(reference, baseUrl, destination: 'style');
+        if (inHead && address != null) blocking.add(address);
+      }
+    }
+    if (sliced != null) {
+      _inPlace = InPlaceParse(
+        session: _SessionLoading(this),
+        document: document,
+        parse: sliced,
+        slice: scriptSlice,
+      );
     }
     faviconUrl = _iconOf(document, baseUrl);
     final pageTitle = _titleOf(document);
@@ -757,12 +822,36 @@ class PreviewSession extends ChangeNotifier {
     return staged;
   }
 
+  /// A tag below the first script that may name a file.
+  static final RegExp _namesFile = RegExp(
+    r'<(script|link|img)[\s/>]',
+    caseSensitive: false,
+  );
+
+  /// What the markup of a staged page names. A page [sliced] stopped at a
+  /// script is read whole into an arena of its own, as a browser's preload
+  /// scanner reads past the scripts its parser waits for, so the files
+  /// below them download side by side as they do for a page parsed whole;
+  /// unless no tag that names a file follows the script.
+  ScannedPage _scanFiles(
+    FluffyDocument document,
+    HtmlParseResult result,
+    String html,
+    SlicedHtml? sliced,
+  ) {
+    final namesMore =
+        sliced != null && html.indexOf(_namesFile, sliced.parsedLength) >= 0;
+    if (!namesMore) return scanPage(document.arena, result);
+    final ahead = DocumentArena(document.arena.atoms, capacity: 4096);
+    return scanPage(ahead, HtmlParser(ahead).parse(StringSourceText(html)));
+  }
+
   /// Starts every download the markup asks for, all at once: sheets and
   /// their imports, preloads, scripts and pictures. Returns the addresses
   /// of the scripts the parser would stop at in `<head>`.
   List<String> _requestFiles(
     FluffyDocument document,
-    HtmlParseResult result,
+    ScannedPage scanned,
     PreviewImages images,
     String baseUrl,
   ) {
@@ -770,7 +859,6 @@ class PreviewSession extends ChangeNotifier {
     if (remote == null) return const [];
     // Asking for the sheets is how the resolver starts their downloads.
     document.missingSheets();
-    final scanned = scanPage(document.arena, result);
     for (final (:reference, :destination) in scanned.preloads) {
       final address = _remoteUrl(reference, baseUrl);
       if (address != null) remote.request(address, destination: destination);
@@ -812,12 +900,7 @@ class PreviewSession extends ChangeNotifier {
   /// Starts the fonts the markup of a page read from disk preloads, so their
   /// time counts from the start of the page, and its pictures, so layout
   /// only reads their sizes.
-  void _preloadLocal(
-    FluffyDocument document,
-    HtmlParseResult result,
-    PreviewImages images,
-  ) {
-    final scanned = scanPage(document.arena, result);
+  void _preloadLocal(ScannedPage scanned, PreviewImages images) {
     for (final (:reference, :destination) in scanned.preloads) {
       if (destination == 'font') _pageFonts.preload(reference);
     }
@@ -886,8 +969,10 @@ class PreviewSession extends ChangeNotifier {
       ..reset()
       ..start();
     _create(staged);
-    // A page still arriving goes on growing now that it is shown.
+    // A page still arriving goes on growing now that it is shown, as does
+    // one parsed here up to a script that has nothing to wait for.
     _loader.pageShown(staged);
+    _inPlace?.shown(staged.document);
     _updateProgress();
     find.refresh();
     controller.updateExtent(
@@ -899,6 +984,9 @@ class PreviewSession extends ChangeNotifier {
         controller.restoreScroll(wanted);
       case (_, true):
         controller.scrollTo(0);
+      // The rest of a page still parsed here may not be tall enough yet.
+      case _ when _parsingInPlace:
+        controller.restoreScroll(previousScroll);
       case _:
         controller.scrollTo(previousScroll);
     }
@@ -937,6 +1025,7 @@ class PreviewSession extends ChangeNotifier {
   void _checkSettled() {
     if (_settledReported || !_loadBegun || !_created) return;
     if (_staged != null || _arriving != null || _loader.isLoading) return;
+    if (_parsingInPlace) return;
     final remote = _remote;
     if (remote != null && remote.requestedCount != remote.arrivedCount) return;
     if (_stylesDirty || _sheetsParsing > 0) return;
@@ -1030,10 +1119,17 @@ class PreviewSession extends ChangeNotifier {
     _styled = null;
     _queueFontFaces(document.fontFaces, newPage: true);
     document.scriptsForEvent = _scriptsForEvent;
+    final parsedBefore = document.arena.length;
     if (_pageNeedsScripts(document)) _startScripts();
     // The sheets were applied when the document loaded; only a script that
     // changed one needs them read again.
     if (_stylesDirty) _applySheetChanges();
+    // The scripts let the parse of a page parsed here go on: what it added
+    // is styled now as far as a first pass styles a page parsed whole, so
+    // the fonts it names start before the first paint.
+    if (_inPlace != null && document.arena.length > parsedBefore) {
+      _styleParsedInPlace(document);
+    }
     if (isRemoteDocument) return;
     dependencies
       ..addAll(
@@ -1187,7 +1283,8 @@ class PreviewSession extends ChangeNotifier {
       ..loadLocalStorage(_storage)
       ..setVisible(visible: _pageVisible);
     final result = document.parsed;
-    final resume = _loader.parserResumer(document);
+    final resume =
+        _loader.parserResumer(document) ?? _inPlace?.resumerOf(document);
     runtime.onParserUnblocked = resume;
     if (result != null) {
       runtime.runDocument(result, parsing: resume != null);
@@ -2062,6 +2159,7 @@ class PreviewSession extends ChangeNotifier {
       _staged != null ||
       _arriving != null ||
       _loader.isLoading ||
+      _parsingInPlace ||
       (_runtime?.hasBackgroundWork ?? false);
 
   /// Lets go of what the page on screen can build again, shaped text,
@@ -2463,9 +2561,10 @@ final class _SessionLoading implements LoaderSession {
     // What arrives after the first cascade waits to be styled until
     // something reads it, as the rest of a page loaded whole does.
     document.styles.parsedFrom(first);
+    // The sheets above a script the parser stopped at apply before it runs.
     session
-      .._parsedMore(first, scripts)
-      .._sheetsParsed(document, sheets);
+      .._sheetsParsed(document, sheets)
+      .._parsedMore(first, scripts);
     document.notifyChanged();
   }
 

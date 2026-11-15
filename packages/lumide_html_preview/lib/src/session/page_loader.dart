@@ -20,11 +20,12 @@ typedef StreamLoad = ({
   Object? pageKey,
 });
 
-/// How a session brings its pages in. This one does all of it on the
-/// isolate that shows the page: it parses a page whole, compiles scripts
-/// where they run, waits for a streamed body to end and disposes a page
-/// that is left. The engine already slices style, script and layout over
-/// frames, so a large page does not hold the editor.
+/// How a session brings its pages in. This one does all its work on the
+/// isolate that shows the page: it parses a page there up to each script the
+/// parser waits for and goes on once the script ran, in slices, compiles
+/// scripts where they run, waits for a streamed body to end and disposes a
+/// page that is left. The engine already slices style, script and layout
+/// over frames, so a large page does not hold the editor.
 ///
 /// A host that wants more passes a loader of its own, one per session; its
 /// hooks are asked at the points named below and the defaults keep the
@@ -58,8 +59,9 @@ class PageLoader {
   /// [page] is on screen now.
   void pageShown(StagedPage page) {}
 
-  /// What brings the parser of [document] back after a script it waited
-  /// for, while the loader still parses it; `null` when it is parsed whole.
+  /// What brings back the parser of [document] after a script it waited
+  /// for, while the loader still parses it; `null` when the loader does not
+  /// parse it, as a page parsed on the session's isolate.
   void Function()? parserResumer(FluffyDocument document) => null;
 
   /// The load in progress is dropped for a newer one.
