@@ -248,6 +248,36 @@ void main() {
     expect(host.consoleLines, ['33px']);
   });
 
+  test('a host that styles in slices takes the sheets after a head script '
+      'one per task and styles them before the script below runs', () async {
+    final session = PreviewSession(
+      sources: FileSystemSources(),
+      host: host,
+      entryPath: '/tmp/sliced.html',
+      fonts: fonts,
+      styleSlice: Duration.zero,
+      scriptSlice: Duration.zero,
+    );
+    addTearDown(session.dispose);
+    final sheets = [
+      for (var index = 0; index < 6; index++)
+        '<style>#p { width: ${28 + index}px } .s$index { color: red }</style>',
+    ].join();
+    session.reload(
+      '<!doctype html><html><head><script>var seed = 1;</script>$sheets'
+      '</head><body><p id="p">x</p><script>console.log(getComputedStyle('
+      'document.getElementById("p")).width);</script></body></html>',
+    );
+    var turns = 0;
+    while (host.consoleLines.isEmpty && turns < 400) {
+      await Future<void>.delayed(Duration.zero);
+      turns++;
+    }
+    expect(host.consoleLines, ['33px']);
+    // A task for each sheet, then the styling, before the script.
+    expect(turns, greaterThanOrEqualTo(6));
+  });
+
   test('the sheets of declarative shadow roots below a script apply', () async {
     final session = PreviewSession(
       sources: FileSystemSources(),

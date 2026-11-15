@@ -588,6 +588,39 @@ final class FluffyDocument extends ChangeNotifier {
     return true;
   }
 
+  /// Parses the sheet the `<style>` or `<link>` [node] adds into the shared
+  /// sheet cache without adding it, so adding it later only files what was
+  /// parsed: a host can parse the sheets a running parse reached one at a
+  /// time and add them together. A sheet that imports others is left to be
+  /// read when it is added.
+  void prepareSheet(int node) {
+    final tag = arena.tagAtom[node];
+    if (tag != Atoms.style && tag != Atoms.link) return;
+    if (_sheetOff(node)) return;
+    final media = arena.attribute(node, arena.atoms.intern('media')) ?? '';
+    String? css;
+    String? source;
+    if (tag == Atoms.style) {
+      if (refusedStyles.contains(node)) return;
+      css = arena.textContent(node);
+    } else {
+      final rel = (arena.attribute(node, Atoms.relAttr) ?? '').toLowerCase();
+      if (!rel.split(RegExp(r'\s+')).contains('stylesheet')) return;
+      final href = arena.attribute(node, Atoms.hrefAttr);
+      if (href == null || _isPrintOnly(media)) return;
+      css = _readSheet(href);
+      source = href;
+    }
+    if (css == null || _sheetTexts.importsOthers(css, source, [media])) return;
+    final clock = Stopwatch()..start();
+    styles.parseSheet(_prepared(css, source, [media]));
+    styleMicros += clock.elapsedMicroseconds;
+  }
+
+  /// The `<style>` and `<link>` elements of the document in tree order,
+  /// whose sheets a host may [prepareSheet] before it reads them again.
+  List<int> get sheetNodes => _sheetElements(parsed?.root ?? 0);
+
   String? _readSheet(String href) {
     dependencies.add(href);
     return resolveStyleSheet?.call(href);
@@ -752,8 +785,9 @@ final class FluffyDocument extends ChangeNotifier {
   /// their rules can reach ([StyleEngine.keepIndex]). Layout is kept where no style
   /// changed: restyling flags each box whose style moves its layout, as any
   /// restyle does, so a sheet a script adds after reading geometry does not
-  /// throw away what that read laid out.
-  void reloadStyles() {
+  /// throw away what that read laid out. With [later] they are only flagged
+  /// even before the first paint, for a host that styles them in slices.
+  void reloadStyles({bool later = false}) {
     final clock = Stopwatch()..start();
     sheetReads++;
     styles.clearAuthorSheets();
@@ -762,7 +796,7 @@ final class FluffyDocument extends ChangeNotifier {
     final kept = styles.keepIndex();
     if (!kept) _laidOut = false;
     // The view restyles a page it shows in slices, over its frames.
-    if (restyleSlice != null && paintCount > 0) {
+    if (restyleSlice != null && (paintCount > 0 || later)) {
       if (!kept) styles.flagAll();
       if (arena.pipelineDirtyMask & DirtyFlags.style != 0) sheetRestyles++;
       styleMicros += clock.elapsedMicroseconds;
@@ -786,6 +820,13 @@ final class FluffyDocument extends ChangeNotifier {
   /// `null` restyles at once. Only the view's frames slice: a script that
   /// reads styles or geometry finishes the restyle first.
   Duration? restyleSlice;
+
+  /// Whether the view's frames restyle in slices whether or not it moves,
+  /// and before the first paint once laid out: a host that brings a page
+  /// in piece by piece while it is shown and styles each piece in slices
+  /// sets it until the page is all in, so a frame does not style at once
+  /// what the host is styling a slice at a time.
+  bool restyleInSlices = false;
 
   /// Whether a restyle sliced over the view's frames has elements left.
   bool get restyleLeft => _restyleLeft;
@@ -986,7 +1027,8 @@ final class FluffyDocument extends ChangeNotifier {
     _flushHeldBoxes();
     final clock = Stopwatch()..start();
     final slice = restyleSlice;
-    if (sliced && slice != null && sameView && paintCount > 0) {
+    final shown = paintCount > 0 || (restyleInSlices && _laidOut);
+    if (sliced && slice != null && sameView && shown) {
       if (!styles.restyleSlice(slice)) {
         _restyleLeft = true;
         styleMicros += clock.elapsedMicroseconds;

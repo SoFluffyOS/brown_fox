@@ -609,6 +609,22 @@ class PreviewSession extends ChangeNotifier {
     _loadUsedFonts();
   }
 
+  /// Styles a slice of [budget] of what a piece of the page parsed here
+  /// brought, with the sheets read again first when that piece's sheets
+  /// could not be added to the others, and once all of it is styled starts
+  /// the fonts it names. Returns whether it is all styled.
+  bool _styleGrowth(FluffyDocument document, Duration budget) {
+    if (!identical(document, _document)) return true;
+    // A sheet change due is applied first, once its sheets were read ahead.
+    final scriptBusy = _runtime?.isBusy ?? false;
+    if (_stylesDirty && !scriptBusy) _sheetChangesDue();
+    if (_stylesDirty) return false;
+    if (!document.styles.restyleSlice(budget)) return false;
+    if (document.animations.afterStyle()) document.styles.resolveDirty();
+    _loadUsedFonts();
+    return true;
+  }
+
   /// The page on screen grew from [first] on, with [scripts] among the new
   /// nodes: the script engine takes them, and starts for the first script
   /// or inline handler of a page that had none.
@@ -636,6 +652,11 @@ class PreviewSession extends ChangeNotifier {
   /// The whole page is parsed and in the tree.
   void _parsingDone({required bool declarativeShadow}) {
     final document = _document;
+    if (document.restyleInSlices) {
+      document
+        ..restyleInSlices = false
+        ..styles.styleOnDemand = true;
+    }
     if (declarativeShadow) {
       final arena = document.arena;
       arena.shadow.adoptDeclarative(0);
@@ -802,7 +823,23 @@ class PreviewSession extends ChangeNotifier {
         document: document,
         parse: sliced,
         slice: scriptSlice,
+        settle: switch (styleSlice) {
+          null => null,
+          _ => (
+            prepareSheet: document.prepareSheet,
+            addSheets: (sheets) => _sheetsParsed(document, sheets),
+            restyle: (budget) => _styleGrowth(document, budget),
+          ),
+        },
       );
+      // The view's frames style in slices too until the page is all in, and
+      // every restyle styles all it reaches: done a slice at a time, nothing
+      // need wait for layout to reach it and style it there one by one.
+      if (styleSlice != null) {
+        document
+          ..restyleInSlices = true
+          ..styles.styleOnDemand = false;
+      }
     }
     faviconUrl = _iconOf(document, baseUrl);
     final pageTitle = _titleOf(document);
@@ -1120,14 +1157,32 @@ class PreviewSession extends ChangeNotifier {
     _queueFontFaces(document.fontFaces, newPage: true);
     document.scriptsForEvent = _scriptsForEvent;
     final parsedBefore = document.arena.length;
+    // A page still parsed here on a host that styles in slices is laid out
+    // as far as it is now, before its parse goes on, so the frames that come
+    // while its pieces are styled keep that layout instead of styling them.
+    final environment = document.styles.environment;
+    final layOutFirst =
+        _inPlace != null &&
+        document.restyleInSlices &&
+        environment.width > 0 &&
+        environment.height > 0;
+    if (layOutFirst) {
+      document.pump(
+        environment.width,
+        environment.height,
+        visibleBottom: environment.height,
+      );
+    }
     if (_pageNeedsScripts(document)) _startScripts();
     // The sheets were applied when the document loaded; only a script that
     // changed one needs them read again.
     if (_stylesDirty) _applySheetChanges();
     // The scripts let the parse of a page parsed here go on: what it added
     // is styled now as far as a first pass styles a page parsed whole, so
-    // the fonts it names start before the first paint.
-    if (_inPlace != null && document.arena.length > parsedBefore) {
+    // the fonts it names start before the first paint; a host that styles
+    // in slices has the parse style each piece in slices instead.
+    final grewHere = document.arena.length > parsedBefore;
+    if (_inPlace != null && grewHere && styleSlice == null) {
       _styleParsedInPlace(document);
     }
     if (isRemoteDocument) return;
@@ -1904,10 +1959,56 @@ class PreviewSession extends ChangeNotifier {
       runtime.whenIdle(_sheetChangesDue);
       return;
     }
+    // On a host that styles in slices, a page still parsed here reads its
+    // sheets ahead one per slice first: the pieces it took in may hold
+    // sheets not parsed yet, which reading them all again would parse in
+    // one block.
+    if (styleSlice case final slice?
+        when _parsingInPlace && !_sheetsReadAhead) {
+      _readSheetsAhead(slice);
+      return;
+    }
+    _sheetsReadAhead = false;
     _applySheetChanges();
     _document.notifyChanged();
     // The load may have waited only for this.
     _checkSettled();
+  }
+
+  /// Whether the sheets of the page on screen were read ahead for the
+  /// sheet change due, and whether that reading is under way.
+  var _sheetsReadAhead = false;
+  var _readingAhead = false;
+
+  /// Parses the sheets of the page on screen into the sheet cache, as many
+  /// as [slice] lets per task, then applies the sheet change due.
+  void _readSheetsAhead(Duration slice) {
+    if (_readingAhead) return;
+    _readingAhead = true;
+    final document = _document;
+    final nodes = List.of(document.sheetNodes);
+    var next = 0;
+    void step() {
+      if (!_created || !identical(document, _document)) {
+        _readingAhead = false;
+        return;
+      }
+      final clock = Stopwatch()..start();
+      var worked = false;
+      while (next < nodes.length && !(worked && clock.elapsed >= slice)) {
+        document.prepareSheet(nodes[next++]);
+        worked = true;
+      }
+      if (next < nodes.length) {
+        Timer.run(step);
+        return;
+      }
+      _readingAhead = false;
+      _sheetsReadAhead = true;
+      _sheetChangesDue();
+    }
+
+    step();
   }
 
   /// Applies sheet changes a script made and has not seen applied yet, so a
@@ -1932,7 +2033,10 @@ class PreviewSession extends ChangeNotifier {
         ..clear()
         ..addAll(scripts.adoptedScopedText());
     }
-    _document.reloadStyles();
+    // A page still parsed here on a host that styles in slices is styled
+    // by the parse, a slice at a time, before the scripts below run.
+    final sliced = styleSlice != null && _parsingInPlace;
+    _document.reloadStyles(later: sliced);
     _queueFontFaces(_document.fontFaces);
   }
 

@@ -195,7 +195,9 @@ class RenderHtmlViewport extends RenderBox {
       size.width / zoom,
       viewHeight,
       visibleBottom: _controller.scrollY + viewHeight,
-      sliced: _lastMove.isRunning && _lastMove.elapsed < _moving,
+      sliced:
+          _document.restyleInSlices ||
+          (_lastMove.isRunning && _lastMove.elapsed < _moving),
     );
     // A restyle left for the next frame goes on there; this one shows the
     // page as laid out before, from what was recorded of it.

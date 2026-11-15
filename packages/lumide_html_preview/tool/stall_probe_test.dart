@@ -368,7 +368,12 @@ final class _Frames {
     final clock = Stopwatch()..start();
     final controller = session.controller;
     final top = controller.scrollY;
-    final height = document.pump(_width, _height, visibleBottom: top + _height);
+    final height = document.pump(
+      _width,
+      _height,
+      visibleBottom: top + _height,
+      sliced: document.restyleInSlices,
+    );
     if (document.restyleLeft) _wanted = true;
     controller.updateExtent(height, _height);
     final recorder = ui.PictureRecorder();

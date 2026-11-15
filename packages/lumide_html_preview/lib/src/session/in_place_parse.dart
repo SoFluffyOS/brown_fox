@@ -5,30 +5,60 @@ import 'package:fluffy_html/fluffy_html.dart';
 import 'package:fluffy_render/fluffy_render.dart';
 import 'package:lumide_html_preview/src/session/loader_session.dart';
 
+/// What a host that styles in slices does with each piece of a page parsed
+/// where it is shown before the scripts the piece reached run: parses one
+/// of the sheets the piece reached ahead, adds them all to the cascade, and
+/// styles a slice of what came in, saying whether it is done.
+typedef InPlaceSettle = ({
+  void Function(int node) prepareSheet,
+  void Function(List<int> sheets) addSheets,
+  bool Function(Duration budget) restyle,
+});
+
 /// The rest of a page parsed where it is shown, after the first script the
 /// parser waits for: the page was staged with the nodes up to that script,
 /// and once it is on screen the parse goes on each time the scripts it
 /// waits for have run, so each script sees the nodes before it and none
 /// after, as in a browser. The parse runs in pieces of [slice], each
 /// followed by a task of its own, so a long page does not hold the isolate
-/// in one block; without a slice it goes as far as it can at once.
+/// in one block; without a slice it goes as far as it can at once. With
+/// [settle] each piece's sheets are parsed and the piece styled in slices
+/// too before its nodes and scripts are handed over, so neither the sheets
+/// of a head nor a script's first read of styles holds the isolate.
 final class InPlaceParse {
   InPlaceParse({
     required this.session,
     required this.document,
     required this.parse,
     required this.slice,
+    this.settle,
   });
 
   final LoaderSession session;
   final FluffyDocument document;
   final SlicedHtml parse;
   final Duration? slice;
+  final InPlaceSettle? settle;
 
   var _advancing = false;
   var _cancelled = false;
   var _titled = false;
   Timer? _next;
+
+  /// The piece parsed last while [settle] brings it in: where it starts,
+  /// its scripts and sheets, how many of those sheets were parsed ahead and
+  /// whether they were added.
+  var _held = false;
+  var _first = DocumentArena.noNode;
+  List<int> _scripts = const [];
+  List<int> _sheets = const [];
+  var _prepared = 0;
+  var _added = false;
+
+  /// The time the run of [advance] under way took, and whether it did any
+  /// work yet: each run does at least one piece of work.
+  final Stopwatch _clock = Stopwatch();
+  var _worked = false;
 
   /// Whether the whole page is in the tree and its end was told.
   var finished = false;
@@ -55,6 +85,22 @@ final class InPlaceParse {
     _next = null;
   }
 
+  /// Whether this run of [advance] used its slice after doing some work.
+  bool get _spent =>
+      _worked &&
+      switch (slice) {
+        final Duration whole => _clock.elapsed >= whole,
+        null => false,
+      };
+
+  /// What is left of the slice of this run of [advance].
+  Duration get _left => switch (slice) {
+    final Duration whole when _clock.elapsed < whole => whole - _clock.elapsed,
+    _ => Duration.zero,
+  };
+
+  void _later() => _next = Timer(Duration.zero, advance);
+
   /// Adds the next nodes to the page on screen, up to a script the parser
   /// waits for, which the script engine runs and brings the parser back
   /// here after, or until the slice is used, when a timer goes on.
@@ -64,12 +110,25 @@ final class InPlaceParse {
     _next?.cancel();
     _next = null;
     _advancing = true;
-    final clock = Stopwatch()..start();
+    _clock
+      ..reset()
+      ..start();
+    _worked = false;
     try {
-      while (!parse.isComplete) {
+      while (true) {
+        if (_held && !_handOver()) {
+          if (!_cancelled) _later();
+          return;
+        }
+        if (_cancelled) return;
+        if (parse.isComplete) break;
         if (session.shownRuntime?.blocksParser ?? false) break;
+        if (_spent) {
+          _later();
+          return;
+        }
         final budget = switch (slice) {
-          final Duration whole => whole - clock.elapsed,
+          final Duration whole => whole - _clock.elapsed,
           null => null,
         };
         final result = parse.result;
@@ -77,30 +136,66 @@ final class InPlaceParse {
         final stylesBefore = result.styleNodes.length;
         final linksBefore = result.linkNodes.length;
         final (:first, :blockingScript) = parse.advance(budget: budget);
+        _worked = true;
         if (!_titled) _titled = session.retitle(document);
-        session.grew(
-          document,
-          first: first,
-          scripts: result.scriptNodes.sublist(scriptsBefore),
-          sheets: [
-            ...result.styleNodes.sublist(stylesBefore),
-            ...result.linkNodes.sublist(linksBefore),
-          ]..sort(),
-        );
+        final scripts = result.scriptNodes.sublist(scriptsBefore);
+        final sheets = [
+          ...result.styleNodes.sublist(stylesBefore),
+          ...result.linkNodes.sublist(linksBefore),
+        ]..sort();
+        if (settle != null) {
+          // What arrives after the first cascade waits to be styled until
+          // something reads it, as the rest of a page loaded whole does.
+          document.styles.parsedFrom(first);
+          _held = true;
+          _first = first;
+          _scripts = scripts;
+          _sheets = sheets;
+          _prepared = 0;
+          _added = false;
+          continue;
+        }
+        session.grew(document, first: first, scripts: scripts, sheets: sheets);
         if (_cancelled) return;
         final outOfTime =
             blockingScript == DocumentArena.noNode && !parse.isComplete;
         if (outOfTime) {
-          _next = Timer(Duration.zero, advance);
-          break;
+          _later();
+          return;
         }
       }
     } finally {
       _advancing = false;
+      _clock.stop();
     }
     if (parse.isComplete && !finished) {
       finished = true;
       session.parsingDone(declarativeShadow: parse.hasDeclarativeShadow);
     }
+  }
+
+  /// Brings in the piece held, as far as the slice lets: its sheets parsed
+  /// one at a time and added, the piece styled, then its nodes and scripts
+  /// handed over. Returns whether it was handed over.
+  bool _handOver() {
+    final hooks = settle;
+    if (hooks == null) return true;
+    while (_prepared < _sheets.length) {
+      if (_spent) return false;
+      hooks.prepareSheet(_sheets[_prepared++]);
+      _worked = true;
+    }
+    if (!_added) {
+      _added = true;
+      if (_sheets.isNotEmpty) hooks.addSheets(_sheets);
+    }
+    while (true) {
+      if (_spent) return false;
+      _worked = true;
+      if (hooks.restyle(_left)) break;
+    }
+    _held = false;
+    session.grew(document, first: _first, scripts: _scripts, sheets: const []);
+    return true;
   }
 }
