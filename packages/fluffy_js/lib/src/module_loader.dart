@@ -1,9 +1,13 @@
+import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 
 import 'package:fluffy_js/src/ast/ast.dart';
 import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/lexer/lexer_export.dart';
+import 'package:fluffy_js/src/vm/function_template.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
+import 'package:fluffy_js/src/vm/module_code.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
 /// One loaded ES module.
@@ -58,6 +62,23 @@ final class ModuleLoader {
   /// Runs [action] as a task of the page: with a fuel budget, reporting what
   /// it throws, and running promise callbacks after it.
   void Function(void Function() action)? runTask;
+
+  /// How long compiling the code of modules that arrived may take in one
+  /// event-loop turn before they run, read as each arrives; `null` leaves
+  /// each function body to compile at its first call, while the module
+  /// runs. A large bundle's module calls most of its functions as it
+  /// starts: github.com's 2.4 MB chunk compiled them in the task that ran
+  /// it, 110 ms of the 290 it held the isolate.
+  Duration? Function()? compileSlice;
+
+  /// The code compiled ahead, in arrival order, and what waits for it.
+  final Queue<_AheadModule> _ahead = Queue();
+  final List<void Function()> _afterAhead = [];
+  Timer? _aheadTurn;
+
+  /// Top-level function bodies compiled ahead of their first call, for
+  /// tests and profiling.
+  int bodiesAhead = 0;
 
   /// `<script type="importmap">` entries for bare specifiers.
   final Map<String, String> importMap = {};
@@ -117,7 +138,8 @@ final class ModuleLoader {
   /// Fetches and parses the module at [url], or [given] as its text, and
   /// everything it imports, then calls [done]. A module that cannot be had
   /// is left for linking to report, so [done] always runs. It runs at once
-  /// when nothing is missing.
+  /// when nothing is missing, unless [compileSlice] has code compiled ahead
+  /// first, in turns of its own.
   void prepare(String url, void Function() done, {String? given}) {
     final visited = <String>{};
     // The walk itself counts as pending until it has visited everything it
@@ -128,7 +150,7 @@ final class ModuleLoader {
     void finish() {
       if (pending > 0 || finished) return;
       finished = true;
-      done();
+      _whenCompiled(done);
     }
 
     late void Function(String address, String? text) visit;
@@ -141,6 +163,7 @@ final class ModuleLoader {
         return;
       }
       _parsed[address] = (unit, text);
+      _compileAhead(unit, text);
       for (final request in unit.requests) {
         final String target;
         try {
@@ -186,6 +209,70 @@ final class ModuleLoader {
     visit(url, given);
     pending--;
     finish();
+  }
+
+  /// Queues the code of [unit] to compile before it runs, when modules
+  /// compile ahead.
+  void _compileAhead(ModuleUnit unit, String source) {
+    if (compileSlice?.call() == null) return;
+    _ahead.add(_AheadModule(unit, source));
+    _nextAheadTurn();
+  }
+
+  /// Calls [done] once the code queued so far is compiled.
+  void _whenCompiled(void Function() done) {
+    if (_ahead.isEmpty) {
+      done();
+      return;
+    }
+    _afterAhead.add(done);
+  }
+
+  void _nextAheadTurn() {
+    if (_aheadTurn != null) return;
+    _aheadTurn = Timer(Duration.zero, _aheadSlice);
+  }
+
+  /// Compiles queued code until the slice is used, at least one piece, and
+  /// goes on in the next turn; once all is compiled, what waited for it
+  /// goes on as a task of the page.
+  void _aheadSlice() {
+    _aheadTurn = null;
+    if (_closed) return;
+    final budget = compileSlice?.call() ?? Duration.zero;
+    final clock = Stopwatch()..start();
+    var worked = false;
+    while (_ahead.isNotEmpty && !(worked && clock.elapsed >= budget)) {
+      final piece = _ahead.first.compileNext();
+      if (piece == _AheadPiece.none) _ahead.removeFirst();
+      if (piece == _AheadPiece.body) bodiesAhead++;
+      worked = true;
+    }
+    if (_ahead.isNotEmpty) {
+      _nextAheadTurn();
+      return;
+    }
+    final waiting = List.of(_afterAhead);
+    _afterAhead.clear();
+    for (final done in waiting) {
+      switch (runTask) {
+        case final task?:
+          task(done);
+        case null:
+          done();
+      }
+    }
+  }
+
+  var _closed = false;
+
+  /// Stops compiling ahead; what waits for it is dropped.
+  void close() {
+    _closed = true;
+    _aheadTurn?.cancel();
+    _aheadTurn = null;
+    _ahead.clear();
+    _afterAhead.clear();
   }
 
   /// Runs the module [source] known as [url], with its imports. A slice
@@ -588,5 +675,46 @@ final class ModuleLoader {
     });
     waited = true;
     return result;
+  }
+}
+
+/// What one step of compiling a module ahead did.
+enum _AheadPiece { wrapper, body, none }
+
+/// A module whose code compiles ahead of its first run: its wrapper, then
+/// the pending bodies of the functions at its top level one at a time.
+final class _AheadModule {
+  _AheadModule(this.unit, this.source);
+
+  final ModuleUnit unit;
+  final String source;
+  List<FunctionTemplate>? _bodies;
+  var _next = 0;
+
+  /// Compiles the next piece; [_AheadPiece.none] once nothing is left. A
+  /// piece that does not compile is left to fail where it runs, which
+  /// reports it.
+  _AheadPiece compileNext() {
+    final bodies = _bodies;
+    if (bodies == null) {
+      try {
+        final wrapper = moduleCode[unit] ??= compileModuleWrapper(unit, source);
+        _bodies = wrapper.functions.singleOrNull?.functions ?? const [];
+      } on Object {
+        _bodies = const [];
+      }
+      return _AheadPiece.wrapper;
+    }
+    while (_next < bodies.length) {
+      final body = bodies[_next++];
+      if (!body.isPending) continue;
+      try {
+        body.ensureCompiled();
+      } on Object {
+        continue;
+      }
+      return _AheadPiece.body;
+    }
+    return _AheadPiece.none;
   }
 }

@@ -268,11 +268,14 @@ final class ScriptRuntime
       }
     };
     vm.hostInspector = _inspectHost;
-    modules = ModuleLoader(
-      vm,
-      () => ctx.baseUrl,
-      (url) => (resolveModule ?? resolveScript)?.call(url),
-    )..runTask = ((action) => _runLater(action));
+    modules =
+        ModuleLoader(
+            vm,
+            () => ctx.baseUrl,
+            (url) => (resolveModule ?? resolveScript)?.call(url),
+          )
+          ..runTask = ((action) => _runLater(action))
+          ..compileSlice = (() => scriptSlice);
     modules.fetch = (url, done) {
       final loader = loadModuleAsync ?? loadScriptAsync;
       if (loader == null) {
@@ -2050,6 +2053,7 @@ final class ScriptRuntime
     _disposed = true;
     _gate.clear();
     _page?.cancel();
+    modules.close();
     arena.onMutation = null;
     timers.clearAll();
     fonts.dispose();
