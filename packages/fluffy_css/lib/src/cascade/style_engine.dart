@@ -1117,6 +1117,9 @@ final class StyleEngine implements StyleInvalidation {
     final oldId = arena.styleId[node];
     final styleId = _compute(node, parentStyleId, 0, chain);
     arena.styleId[node] = styleId;
+    // An element styled before a pass left it for later may have been laid
+    // out with its old style: a change is flagged as a pass flags it.
+    if (oldId != pool.initialId) _flagChange(node, oldId, styleId);
     if (onStyleChanged != null) {
       _everStyled.add(node);
       onStyleChanged?.call(node, oldId, styleId, true);
