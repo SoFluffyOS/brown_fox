@@ -1749,6 +1749,34 @@ final class NodeApi {
 
   // ───────────── Document ─────────────
 
+  /// `document.body = value`, as HTML sets it: a body element replaces the
+  /// body there is, or is appended to the root element when there is none.
+  void _setBody(int document, int value) {
+    final tag = arena.tagAtom[value];
+    final isBody = tag == Atoms.body || tag == arena.atoms.intern('frameset');
+    if (!isBody) {
+      vm.throwError(
+        'HierarchyRequestError',
+        'The new body element is of type '
+            "'${arena.atoms.resolve(tag).toUpperCase()}'. It must be either "
+            "a 'BODY' or 'FRAMESET' element.",
+      );
+    }
+    final current = ctx.body(document);
+    if (current == value) return;
+    if (current != DocumentArena.noNode) {
+      _insertBefore(arena.parentIdx[current], value, current);
+      arena.detach(current);
+      _noteMutation(current);
+      return;
+    }
+    final root = ctx.documentElement(document);
+    if (root == DocumentArena.noNode) {
+      vm.throwError('HierarchyRequestError', 'The document has no root.');
+    }
+    _append(root, value);
+  }
+
   void _documentMembers(JsObject proto) {
     vm.accessor(
       proto,
@@ -1759,6 +1787,10 @@ final class NodeApi {
       proto,
       'body',
       (thisValue, _) => ctx.wrap(ctx.body(_self(thisValue))),
+      (thisValue, args) {
+        _setBody(_self(thisValue), ctx.requireNode(argAt(args, 0)));
+        return undefined;
+      },
     );
     vm.accessor(
       proto,
