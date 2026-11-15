@@ -43,6 +43,7 @@ final class PageScripts {
     required this.runClassic,
     required this.runModule,
     required this.failed,
+    this.ended,
     required this.parsed,
     required this.complete,
     this.slice,
@@ -91,6 +92,11 @@ final class PageScripts {
   /// Tells that the file of [node] could not be had.
   final void Function(int node, String src) failed;
 
+  /// Called once the parser is done and the scripts it waited for ran,
+  /// before the `defer` scripts and modules: the document is interactive
+  /// while they run, as a browser's is.
+  final void Function()? ended;
+
   /// Called once the scripts that run before `DOMContentLoaded` have run.
   final void Function() parsed;
 
@@ -110,6 +116,7 @@ final class PageScripts {
   final List<_Item> _async = [];
   var _syncCursor = 0;
   var _deferredCursor = 0;
+  var _endedFired = false;
   var _parsedFired = false;
   var _completeFired = false;
   var _advancing = false;
@@ -310,6 +317,12 @@ final class PageScripts {
     if (!_parserDone) {
       parserUnblocked?.call();
       return;
+    }
+    if (!_endedFired) {
+      if (_yielded()) return;
+      _endedFired = true;
+      ended?.call();
+      if (_cancelled) return;
     }
     while (_deferredCursor < _deferred.length) {
       final item = _deferred[_deferredCursor];

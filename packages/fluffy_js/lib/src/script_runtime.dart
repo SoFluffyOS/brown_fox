@@ -626,10 +626,12 @@ final class ScriptRuntime
       runClassic: _executeClassic,
       runModule: _runModuleElement,
       failed: (node, src) => _scriptFailed(node, src),
-      parsed: () => _afterStopped(() {
-        observers.deliverParsedContent();
+      ended: () => _afterStopped(() {
         ctx.readyState = 'interactive';
         _fireDocumentEvent('readystatechange');
+      }),
+      parsed: () => _afterStopped(() {
+        observers.deliverParsedContent();
         _fireDocumentEvent('DOMContentLoaded', bubbles: true);
       }),
       complete: () => _afterStopped(() {
