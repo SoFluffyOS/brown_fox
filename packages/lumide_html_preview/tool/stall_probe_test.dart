@@ -10,9 +10,21 @@
 //   STALL_WARMUP  loads before them, so the compiler settles (default 2)
 //   STALL_WALL_MS the longest a load may take to settle (default 30000)
 //   STALL_DETAIL  1 to list what ran in the longest block: the calls it ran
-//                 under, where script forced engine work, the leaf functions
+//                 under, where script forced engine work, the leaf functions;
+//                 worst for the longest block of the worst measured load
 //   STALL_FOCUS   with STALL_DETAIL, a stage whose longest block is listed
 //                 instead (layout, style, script-compile, ...)
+//   STALL_BLOCKS  list every block of that many ms or more of the median
+//                 load: when it began, how long, its stages and the outermost
+//                 engine call most of its samples ran under
+//   STALL_URL     a live address instead of STALL_SITE: the page and every
+//                 file it asks for come over the network through the
+//                 fetcher a browser tab uses (HttpRemoteFetcher: a timeout on
+//                 every connection and read), blocks of 16 ms or more are
+//                 listed unless STALL_BLOCKS says otherwise; only run when
+//                 asked for, never by the checks
+//   STALL_TASK_SLICE  cut script tasks at that many ms too (default none,
+//                 as the app passes)
 // Each load starts with the process caches empty (pictures, sheets, compiled
 // scripts), as a first visit does. A 1 ms timer finds the stretches the
 // isolate was held (the gaps between its ticks); the CPU samples taken in the
@@ -50,31 +62,52 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final env = Platform.environment;
   final site = env['STALL_SITE'];
+  final live = env['STALL_URL'];
   test('main-isolate blocks while a page loads', () async {
-    if (site == null) {
+    final page = switch ((site, live)) {
+      (_, final String address) => _LivePage(Uri.parse(address)),
+      (final String folder, null) => _SavedPage(folder),
+      (null, null) => null,
+    };
+    if (page == null) {
       markTestSkipped('STALL_SITE is not set');
       return;
     }
     final runs = int.parse(env['STALL_RUNS'] ?? '3');
     final warmups = int.parse(env['STALL_WARMUP'] ?? '2');
     final wallMs = int.parse(env['STALL_WALL_MS'] ?? '30000');
-    final name = p.basename(p.normalize(site));
-    final bytes = File(p.join(site, 'index.html')).readAsBytesSync();
+    final listFrom = switch (env['STALL_BLOCKS']) {
+      final String ms => int.parse(ms),
+      null when page is _LivePage => 16,
+      null => null,
+    };
+    final taskSlice = switch (env['STALL_TASK_SLICE']) {
+      final String ms => Duration(milliseconds: int.parse(ms)),
+      null => null,
+    };
+    final name = page.name;
     final profile = await _Samples.connect();
     final loads = <_Load>[];
     for (var run = 0; run < warmups + runs; run++) {
       _releaseProcessCaches();
       await profile?.clear();
-      final load = await _load(name, site, bytes, wallMs);
+      final load = await _load(page, wallMs, taskSlice);
+      if (load == null) {
+        stdout.writeln('STALL $name failed to fetch the page');
+        break;
+      }
       // The longest blocks, which name the longest of each stage too.
+      final namedFrom = math.min(16000, (listFrom ?? 16) * 1000);
       await profile?.name([
         for (final block in load.held)
-          if (block.micros >= 16000 || identical(block, load.longest)) block,
+          if (block.micros >= namedFrom || identical(block, load.longest))
+            block,
       ]);
       loads.add(load);
-      if (!load.settled) break;
+      if (!load.settled && page is _SavedPage) break;
     }
     await profile?.close();
+    if (loads.isEmpty) return;
     final cold = loads.first;
     final measured = switch (loads.length > warmups) {
       true => loads.sublist(warmups),
@@ -99,11 +132,38 @@ void main() {
         false => 'unsettled',
       }}',
     );
-    if (env['STALL_DETAIL'] == '1') {
+    if (listFrom case final ms?) {
+      for (final (index, load) in loads.indexed) {
+        final which = switch ((identical(load, median), index < warmups)) {
+          (true, _) => 'median',
+          (false, true) => 'warmup',
+          (false, false) => 'run',
+        };
+        stdout.writeln(
+          '  load ${index + 1} ($which) longest=${_ms(load.longest.micros)} '
+          'firstPaint=${_ms(load.firstPaintMicros)} '
+          'settled=${_ms(load.settledMicros)} files=${load.files}',
+        );
+        for (final block in load.held) {
+          if (block.micros < ms * 1000) continue;
+          stdout.writeln(
+            '    at ${_ms(block.start - load.startMicros)} '
+            '${_ms(block.micros)} ${block.stage} ${block.stages} '
+            '| ${block.topEntry}',
+          );
+        }
+      }
+    }
+    final detailed = switch (env['STALL_DETAIL']) {
+      '1' => median,
+      'worst' => sorted.last,
+      _ => null,
+    };
+    if (detailed != null) {
       // STALL_FOCUS names a stage: the longest block that stage held is
       // shown instead.
       final focus = env['STALL_FOCUS'];
-      final shown = median.held.fold(median.longest, (best, block) {
+      final shown = detailed.held.fold(detailed.longest, (best, block) {
         final better =
             block.stage == focus &&
             (best.stage != focus || block.micros > best.micros);
@@ -138,6 +198,7 @@ void _releaseProcessCaches() {
 /// settled.
 final class _Load {
   _Load({
+    required this.startMicros,
     required this.held,
     required this.longest,
     required this.firstPaintMicros,
@@ -146,8 +207,11 @@ final class _Load {
     required this.over50,
     required this.frames,
     required this.worstFrameMicros,
+    required this.files,
   });
 
+  /// When the load began, on the timeline clock.
+  final int startMicros;
   final List<_Block> held;
   final _Block longest;
   final int firstPaintMicros;
@@ -156,6 +220,9 @@ final class _Load {
   final int over50;
   final int frames;
   final int worstFrameMicros;
+
+  /// The files the page and its scripts asked for.
+  final int files;
 
   /// The longest block of each stage that most of a block's samples fell
   /// in, the longest first: how long parsing, compiling or styling held the
@@ -177,24 +244,116 @@ final class _Load {
   }
 }
 
-Future<_Load> _load(
-  String name,
-  String folder,
-  Uint8List bytes,
-  int wallMs,
-) async {
-  final origin = 'https://$name.stall.test/';
+/// The page a load asks for and where its files come from.
+sealed class _Page {
+  String get name;
+
+  /// A fetcher for one load's files.
+  RemoteFetcher fetcher();
+
+  /// The page's address and markup, fetched through [files]; `null` when
+  /// it could not be had.
+  Future<({String url, Uint8List bytes})?> page(RemoteFetcher files);
+
+  /// How the page's scripts open sockets; `null` over the network.
+  Future<WebSocket> Function(Uri url, List<String> protocols)? get sockets =>
+      null;
+}
+
+/// A page saved in a folder, answered as its server would.
+final class _SavedPage extends _Page {
+  _SavedPage(this.folder);
+
+  final String folder;
+
+  @override
+  String get name => p.basename(p.normalize(folder));
+
+  String get _origin => 'https://$name.stall.test/';
+
+  @override
+  RemoteFetcher fetcher() => _SiteFiles(_origin, folder);
+
+  /// A saved page reaches no server: recipetineats.com's inline script
+  /// opened a live socket whose answers ran its handler for 320 ms.
+  @override
+  Future<WebSocket> Function(Uri url, List<String> protocols) get sockets =>
+      (url, _) => Future.error(const SocketException('no network'));
+
+  @override
+  Future<({String url, Uint8List bytes})?> page(RemoteFetcher files) async => (
+    url: '${_origin}index.html',
+    bytes: File(p.join(folder, 'index.html')).readAsBytesSync(),
+  );
+}
+
+/// A page on the web, and its files, over the network as a browser tab
+/// fetches them.
+final class _LivePage extends _Page {
+  _LivePage(this.address);
+
+  final Uri address;
+
+  @override
+  String get name => '${address.host}${address.path}';
+
+  @override
+  RemoteFetcher fetcher() {
+    // The test binding answers every request with 400 unless let go.
+    HttpOverrides.global = null;
+    return _Timed(HttpRemoteFetcher());
+  }
+
+  @override
+  Future<({String url, Uint8List bytes})?> page(RemoteFetcher files) async {
+    final response = await files.fetch(address);
+    if (response == null || !response.isOk) return null;
+    return (url: response.url, bytes: response.bytes);
+  }
+}
+
+/// [inner] with a cap on the whole of each request, which counts them.
+final class _Timed implements RemoteFetcher {
+  _Timed(this.inner);
+
+  final HttpRemoteFetcher inner;
+  var count = 0;
+
+  static const Duration _cap = Duration(seconds: 30);
+
+  @override
+  Future<RemoteResponse?> fetch(
+    Uri url, {
+    String method = 'GET',
+    String? body,
+    Map<String, String> headers = const {},
+  }) {
+    count++;
+    return inner
+        .fetch(url, method: method, body: body, headers: headers)
+        .timeout(_cap, onTimeout: () => null);
+  }
+}
+
+Future<_Load?> _load(_Page page, int wallMs, Duration? taskSlice) async {
+  final files = page.fetcher();
+  final fetched = await page.page(files);
+  if (fetched == null) return null;
+  final (:url, :bytes) = fetched;
   final session = PreviewSession(
     sources: FileSystemSources(),
     host: RecordingPreviewHost(),
-    entryPath: '${origin}index.html',
-    remote: _SiteFiles(origin, folder),
+    entryPath: url,
+    remote: files,
     extensions: allScriptExtensions,
     fonts: shotFontResolver(),
     styleSlice: _slice,
     scriptSlice: _slice,
+    taskSlice: taskSlice,
+    openWebSocket: page.sockets,
   );
   session.document.pump(_width, _height);
+  final startMicros = developer.Timeline.now;
   final clock = Stopwatch()..start();
   var firstPaint = -1;
   var settledAt = -1;
@@ -227,7 +386,15 @@ Future<_Load> _load(
   frames.stop();
   session.dispose();
   await Future<void>.delayed(const Duration(milliseconds: 50));
+  final asked = switch (files) {
+    final _Timed timed => timed.count,
+    final _SiteFiles site => site.count,
+    _ => 0,
+  };
+  if (files case final _Timed timed) timed.inner.close();
   return _Load(
+    startMicros: startMicros,
+    files: asked,
     held: held,
     longest: held.reduce(
       (a, b) => switch (b.micros > a.micros) {
@@ -252,6 +419,7 @@ final class _SiteFiles implements RemoteFetcher {
 
   final String origin;
   final String folder;
+  var count = 0;
 
   @override
   Future<RemoteResponse?> fetch(
@@ -260,6 +428,7 @@ final class _SiteFiles implements RemoteFetcher {
     String? body,
     Map<String, String> headers = const {},
   }) async {
+    count++;
     final address = url.removeFragment().toString();
     if (!address.startsWith(origin)) return null;
     final path = Uri.decodeComponent(url.path).replaceFirst('/', '');
@@ -410,6 +579,20 @@ final class _Block {
   final Map<String, int> bridges = {};
 
   int get micros => end - start;
+
+  /// The outermost engine calls most of the samples ran under, its last
+  /// few, or `-` without samples.
+  String get topEntry {
+    var best = '-';
+    var most = 0;
+    for (final MapEntry(key: entry, value: count) in entries.entries) {
+      if (count <= most) continue;
+      most = count;
+      best = entry;
+    }
+    final calls = best.split(' > ');
+    return calls.skip(math.max(0, calls.length - 4)).join(' > ');
+  }
 
   /// The entries and functions most samples ran, for STALL_DETAIL.
   List<String> detail(int count) => [
@@ -624,11 +807,17 @@ final class _Samples {
     ('fluffy_js/lib/src/compile/', 'script-compile'),
     ('fluffy_js/lib/', 'script-run'),
     ('fluffy_html/lib/', 'html-parse'),
+    ('lumide_html_preview/lib/src/fonts/brotli', 'decode'),
+    ('lumide_html_preview/lib/src/session/content_encoding', 'decode'),
+    ('lumide_html_preview/lib/src/session/remote_', 'network'),
     ('lumide_html_preview/lib/src/fonts/', 'image/font'),
     ('lumide_html_preview/lib/src/session/shared_images', 'image/font'),
     ('lumide_html_preview/lib/src/session/preview_images', 'image/font'),
     ('lumide_html_preview/lib/src/canvas/', 'script-run'),
     ('dart-sdk/lib/convert/', 'decode'),
+    ('dart-sdk/lib/io/data_transformer', 'decode'),
+    ('dart-sdk/lib/_http/', 'network'),
+    ('dart-sdk/lib/io/', 'network'),
   ];
 
   static String? _stageOf(vms.ProfileFunction function) {
