@@ -684,10 +684,16 @@ final class ControlPainter {
       _listBox(canvas, node, style, left, top, width, height);
       return;
     }
-    final label = _selectedLabel(node);
+    final label = ControlMetrics.selectedLabel(engine.arena, node);
     // A select the page draws itself with `appearance: none` shows its text
-    // from its content edge and no arrow.
-    final plain = style.keywordOf(Prop.appearance) == Kw.none;
+    // from its content edge and no arrow; one with `base-select` its text
+    // from its content edge and the picker icon at its end.
+    final appearance = style.keywordOf(Prop.appearance);
+    final plain = appearance == Kw.none || appearance == Kw.baseSelect;
+    final icon = switch (appearance) {
+      Kw.baseSelect => ControlMetrics.pickerIconEms * style.fontSize,
+      _ => 0.0,
+    };
     _text(
       canvas,
       node,
@@ -698,14 +704,18 @@ final class ControlPainter {
         false => left + ControlMetrics.selectTextStart,
       },
       top,
-      switch (plain) {
-        true => width,
-        false => width - ControlMetrics.selectArrowRoom,
+      switch (appearance) {
+        Kw.baseSelect => width - icon - ControlMetrics.baseSelectGap(style),
+        Kw.none => width,
+        _ => width - ControlMetrics.selectArrowRoom,
       },
       ui.TextAlign.left,
       centerVertically: height,
       baselineY: baselineY,
     );
+    if (appearance == Kw.baseSelect) {
+      _pickerIcon(canvas, style, left + width - icon, top, icon, height);
+    }
     if (plain) return;
     _stroke
       ..color = ui.Color(style.color)
@@ -791,22 +801,28 @@ final class ControlPainter {
     canvas.restore();
   }
 
-  String _selectedLabel(int node) {
-    final arena = engine.arena;
-    var first = '';
-    var seenFirst = false;
-    for (final option in arena.descendants(node)) {
-      if (arena.tagAtom[option] != Atoms.option) continue;
-      final label = arena.textContent(option).trim();
-      if (!seenFirst) {
-        first = label;
-        seenFirst = true;
-      }
-      if (arena.controls.isSelected(option)) {
-        return label;
-      }
-    }
-    return first;
+  /// Draws the picker icon of a select with `appearance: base-select` in
+  /// the box at ([left], [top]), [width] by [height]: a triangle pointing
+  /// down in the text colour, half the box wide, centred in it, as Chrome
+  /// draws its disclosure-open counter.
+  void _pickerIcon(
+    ui.Canvas canvas,
+    ComputedStyle style,
+    double left,
+    double top,
+    double width,
+    double height,
+  ) {
+    final half = width / 4;
+    final cx = left + width / 2;
+    final cy = top + height / 2;
+    final path = ui.Path()
+      ..moveTo(cx - half, cy - half / 2)
+      ..lineTo(cx + half, cy - half / 2)
+      ..lineTo(cx, cy + half / 2)
+      ..close();
+    _paint.color = ui.Color(style.color);
+    canvas.drawPath(path, _paint);
   }
 
   /// Paints a text field whose border box is at `(x, y)`: its text scrolled

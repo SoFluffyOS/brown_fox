@@ -329,6 +329,15 @@ final class LayoutEngine {
       );
     }
     if (arena.tagAtom[node] != Atoms.select) return box;
+    if (ControlMetrics.isBaseSelect(style) &&
+        replaced.listBoxRows(arena, node) == null) {
+      // An empty label takes no room, though the gap stays.
+      final label = switch (ControlMetrics.selectedLabel(arena, node)) {
+        '' => 0.0,
+        final text => _labelWidth(text, node, style),
+      };
+      return controls.baseSelect(label, style);
+    }
     var widest = 0.0;
     final listBox = replaced.listBoxRows(arena, node) != null;
     for (final option in arena.descendants(node)) {

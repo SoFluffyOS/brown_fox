@@ -4301,6 +4301,10 @@ final class StyleEngine implements StyleInvalidation {
       PseudoElement.none => _inlineBlock(node),
       _ => null,
     };
+    if (pseudoKind == PseudoElement.none &&
+        arena.tagAtom[node] == Atoms.select) {
+      _addBaseSelect(node, inline);
+    }
     final animated = switch ((pseudoKind, plain)) {
       (PseudoElement.none, false) => animationOverrides[node],
       _ => null,
@@ -4646,10 +4650,13 @@ final class StyleEngine implements StyleInvalidation {
       };
     }
     // A select the platform draws has the line height of its font, whatever
-    // the page asks for; one with `appearance: none` takes the page's.
+    // the page asks for; one with `appearance: none` or `base-select` takes
+    // the page's.
+    final appearance = _first[Prop.appearance].toInt();
     final drawnSelect =
         arena.tagAtom[_styledNode] == Atoms.select &&
-        _first[Prop.appearance].toInt() != Kw.none;
+        appearance != Kw.none &&
+        appearance != Kw.baseSelect;
     if (drawnSelect) {
       _kinds[Prop.lineHeight] = ValueKind.normal;
       _first[Prop.lineHeight] = 0;
@@ -5769,6 +5776,88 @@ final class StyleEngine implements StyleInvalidation {
   /// Presentational hints sort after every user agent rule and before every
   /// author rule.
   static const int _hintKey = (1 << 60) - 1;
+
+  /// The values of a drop-down select whose `appearance` is `base-select`
+  /// sort after every other user agent rule and before presentational hints
+  /// and author rules: they are Chrome's user-agent values for its
+  /// customizable select.
+  static const int _baseSelectKey = _hintKey - 1;
+
+  /// Chrome's user-agent values for a drop-down select with `appearance:
+  /// base-select`: the font, colour and spacing of its parent, a 1px border
+  /// in the text colour with 0.5em corners, 0.25em of padding across its
+  /// lines and 0.5em along them, a 0.5em gap before the picker icon, and a
+  /// border box at least 24px each way.
+  static const String _baseSelectCss =
+      'color: inherit; background-color: transparent; '
+      'border: 1px solid currentcolor; border-radius: 0.5em; '
+      'padding-block: 0.25em; padding-inline: 0.5em; display: inline-flex; '
+      'gap: 0.5em; font-family: inherit; font-size: inherit; '
+      'font-weight: inherit; font-style: inherit; font-stretch: inherit; '
+      'font-variant-caps: inherit; font-kerning: inherit; '
+      'font-feature-settings: inherit; line-height: inherit; '
+      'letter-spacing: inherit; word-spacing: inherit; white-space: inherit; '
+      'text-shadow: inherit; cursor: inherit; text-align: start; '
+      'min-inline-size: 24px; min-block-size: 24px; user-select: none';
+
+  late final DeclarationBlock _baseSelectBlock = parser.parseInline(
+    _baseSelectCss,
+  );
+
+  /// Adds Chrome's base-select values to the blocks the select [node]
+  /// matched when it is a drop-down whose cascaded `appearance` is
+  /// `base-select`, once.
+  void _addBaseSelect(int node, DeclarationBlock? inline) {
+    if (!_isDropDown(node) || !_cascadesBaseSelect(inline)) return;
+    for (final block in _matchBlocks) {
+      if (identical(block, _baseSelectBlock)) return;
+    }
+    _matchKeys.add(_baseSelectKey);
+    _matchBlocks.add(_baseSelectBlock);
+    _sortMatches();
+  }
+
+  /// Whether the select [node] is a drop-down, not a list box: no
+  /// `multiple` and a `size` of at most one.
+  bool _isDropDown(int node) {
+    if (arena.attribute(node, arena.atoms.intern('multiple')) != null) {
+      return false;
+    }
+    final size = int.tryParse(
+      arena.attribute(node, arena.atoms.intern('size')) ?? '',
+    );
+    return size == null || size <= 1;
+  }
+
+  /// Whether the blocks gathered and the style attribute [inline] give
+  /// `appearance: base-select`: the last declaration of it, an important
+  /// one over every other.
+  bool _cascadesBaseSelect(DeclarationBlock? inline) {
+    int? normal;
+    int? important;
+    void read(DeclarationBlock block) {
+      for (final declaration in block.declarations) {
+        if (declaration.prop != Prop.appearance) continue;
+        final keyword = switch (declaration.value) {
+          final CssValue value when value.kind == ValueKind.keyword =>
+            value.number.toInt(),
+          _ => -1,
+        };
+        switch (declaration.important) {
+          case true:
+            important = keyword;
+          case false:
+            normal = keyword;
+        }
+      }
+    }
+
+    for (final block in _matchBlocks) {
+      read(block);
+    }
+    if (inline != null) read(inline);
+    return (important ?? normal) == Kw.baseSelect;
+  }
 
   DeclarationBlock _hintBlock(String css) {
     final cache = switch (sharedAtoms) {

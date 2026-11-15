@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/date_fields.dart';
 import 'package:fluffy_render/src/layout/replaced.dart';
@@ -144,6 +145,44 @@ final class ControlMetrics {
     );
   }
 
+  /// How wide the picker icon of a select with `appearance: base-select`
+  /// is, in ems: Chrome's ::picker-icon, 10.55px at 16px.
+  static const double pickerIconEms = 0.6592;
+
+  /// Whether [style] gives a select `appearance: base-select`, which lays
+  /// it out as Chrome's customizable select.
+  static bool isBaseSelect(ComputedStyle style) =>
+      style.keywordOf(Prop.appearance) == Kw.baseSelect;
+
+  /// The gap a select with `appearance: base-select` in [style] leaves
+  /// between its label and its picker icon.
+  static double baseSelectGap(ComputedStyle style) =>
+      style.lengthOf(Prop.columnGap, 0);
+
+  /// The content box of a drop-down select with `appearance: base-select`
+  /// whose selected option's label is [label] across: the label, the gap
+  /// and the picker icon along its line, and its line height across, as
+  /// Chrome lays out its customizable select; its user-agent minimum sizes
+  /// lift a smaller one.
+  ReplacedBox baseSelect(double label, ComputedStyle style) => (
+    width: label + baseSelectGap(style) + pickerIconEms * style.fontSize,
+    height: _metrics().lineHeight(style),
+    ratio: false,
+  );
+
+  /// The label a drop-down select [node] shows: its selected option's, else
+  /// its first option's, else nothing.
+  static String selectedLabel(DocumentArena arena, int node) {
+    String? first;
+    for (final option in arena.descendants(node)) {
+      if (arena.tagAtom[option] != Atoms.option) continue;
+      final label = arena.textContent(option).trim();
+      first ??= label;
+      if (arena.controls.isSelected(option)) return label;
+    }
+    return first ?? '';
+  }
+
   /// The content box of a select shown as a list box of [rows] rows whose
   /// widest option is [widestOption] across: [listBoxRow] tall each, and
   /// 2px beside the text.
@@ -285,7 +324,7 @@ final class ControlMetrics {
     final metrics = _metrics();
     final font = metrics.font(style);
     final native = kind == ControlKind.button && isNativeButton(style);
-    if (kind == ControlKind.select) {
+    if (kind == ControlKind.select && !isBaseSelect(style)) {
       return (height: font.ascent + font.descent, baseline: font.ascent);
     }
     if (native) {

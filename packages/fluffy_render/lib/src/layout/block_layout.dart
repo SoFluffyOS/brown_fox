@@ -683,7 +683,9 @@ final class BlockLayouter {
         }
       }
     }
-    if (isFlex || isGrid) baseline = store.baseline[node];
+    if (replaced == null && (isFlex || isGrid)) {
+      baseline = store.baseline[node];
+    }
     if (isTable) {
       baseline = _firstRowBaseline(node) - metrics.contentTop;
       lastBaseline = baseline;
