@@ -209,6 +209,11 @@ final class AnimationEngine {
   /// they ran by: they stay cancelled until their settings change.
   final Map<int, Map<String, String>> _cancelled = {};
 
+  /// The keyframe animations that ran to their end, by node and key, with
+  /// the settings they ran by: another style change of the element does not
+  /// start them again, as a browser restarts one only for a new name.
+  final Map<int, Map<String, String>> _finished = {};
+
   /// How the animations that are gone ended, by run: `finished` when they
   /// ran to their end, `idle` when script cancelled them or their style
   /// stopped asking for them. Only the latest are kept.
@@ -244,6 +249,7 @@ final class AnimationEngine {
       _applied.isEmpty &&
       _baseOf.isEmpty &&
       _cancelled.isEmpty &&
+      _finished.isEmpty &&
       _ended.isEmpty &&
       _drivenNodes.isEmpty;
 
@@ -289,6 +295,7 @@ final class AnimationEngine {
     _applied.clear();
     _baseOf.clear();
     _cancelled.clear();
+    _finished.clear();
     _ended.clear();
     _drivenNodes.clear();
   }
@@ -603,6 +610,20 @@ final class AnimationEngine {
 
   // ───────────── keyframe animations ─────────────
 
+  /// Drops what [node] keeps of its finished animations that its style no
+  /// longer names, and all of it while the element is not displayed: an
+  /// element shown again runs its animations again, as in Chrome.
+  void _forgetFinished(
+    int node,
+    Set<String> wanted, {
+    required bool hidden,
+  }) {
+    final finished = _finished[node];
+    if (finished == null) return;
+    if (!hidden) finished.removeWhere((key, _) => !wanted.contains(key));
+    if (hidden || finished.isEmpty) _finished.remove(node);
+  }
+
   void _syncAnimations(int node, ComputedStyle next) {
     final names = _list(next, Prop.animationName);
     final durations = _list(next, Prop.animationDuration);
@@ -659,6 +680,8 @@ final class AnimationEngine {
       final paused = _at(states, index, 'running') == 'paused';
       if (_cancelled[node]?[key] == signature) continue;
       _cancelled[node]?.remove(key);
+      if (_finished[node]?[key] == signature) continue;
+      _finished[node]?.remove(key);
       final existing = items.where((item) => item.key == key).firstOrNull;
       if (existing != null && existing.signature == signature) {
         existing.setPaused(paused, _now);
@@ -701,6 +724,7 @@ final class AnimationEngine {
       return dropped;
     });
     _cancelled[node]?.removeWhere((key, _) => !wanted.contains(key));
+    _forgetFinished(node, wanted, hidden: next.isDisplayNone);
     _noteDriven(node);
     if (items.isEmpty) {
       _items.remove(node);
@@ -1028,6 +1052,9 @@ final class AnimationEngine {
         survivors.add(item);
       } else {
         _end(item, 'finished');
+        if (!item.isTransition) {
+          _finished.putIfAbsent(node, () => {})[item.key] = item.signature;
+        }
       }
     }
     switch (survivors.isEmpty) {
