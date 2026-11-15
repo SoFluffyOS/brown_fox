@@ -9,13 +9,16 @@ import 'package:lumide_html_preview/src/session/loader_session.dart';
 /// where it is shown before the scripts the piece reached run: parses one
 /// of the sheets the piece reached ahead, adds them all to the cascade,
 /// styles a slice of what came in, saying whether it is done, and says
-/// whether the view is owed a layout, which it lays out as a frame would.
+/// whether the view is owed a layout, which it lays out as a frame would;
+/// before the end of the page it lays out a slice more of the page below
+/// the view, saying whether nothing is left to lay out.
 typedef InPlaceSettle = ({
   void Function(int node) prepareSheet,
   void Function(List<int> sheets) addSheets,
   bool Function(Duration budget) restyle,
   bool Function() layoutOwed,
   void Function() layOut,
+  bool Function(Duration budget) layOutAhead,
 });
 
 /// The rest of a page parsed where it is shown, after the first script the
@@ -31,7 +34,9 @@ typedef InPlaceSettle = ({
 /// scripts of a piece, and the end of the page, then wait for a turn of
 /// their own, with the view laid out first in a turn before it when it
 /// needs it, so a script's first read of geometry does not lay out the
-/// piece in the script's task, nor does a frame land in the same stretch.
+/// piece in the script's task, nor does a frame land in the same stretch;
+/// the end of a page with deferred scripts waits until the page below the
+/// view is laid out too, over turns.
 final class InPlaceParse {
   InPlaceParse({
     required this.session,
@@ -63,6 +68,7 @@ final class InPlaceParse {
   var _added = false;
   var _styled = false;
   var _readied = false;
+  var _laidAhead = false;
 
   /// The time the run of [advance] under way took, and whether it did any
   /// work yet: each run does at least one piece of work.
@@ -109,6 +115,25 @@ final class InPlaceParse {
   };
 
   void _later() => _next = Timer(Duration.zero, advance);
+
+  /// Whether the page holds a script that runs once it is parsed: a module,
+  /// or a script with `defer` and a `src`, neither of them `async`.
+  bool _defersScripts() {
+    final arena = document.arena;
+    final atoms = arena.atoms;
+    for (final node in parse.result.scriptNodes) {
+      if (arena.attribute(node, atoms.intern('async')) != null) continue;
+      final type = (arena.attribute(node, Atoms.typeAttr) ?? '')
+          .trim()
+          .toLowerCase();
+      if (type == 'module') return true;
+      final deferred =
+          arena.attribute(node, atoms.intern('defer')) != null &&
+          arena.attribute(node, atoms.intern('src')) != null;
+      if (deferred) return true;
+    }
+    return false;
+  }
 
   /// Adds the next nodes to the page on screen, up to a script the parser
   /// waits for, which the script engine runs and brings the parser back
@@ -164,6 +189,7 @@ final class InPlaceParse {
           _added = false;
           _styled = false;
           _readied = false;
+          _laidAhead = false;
           continue;
         }
         session.grew(document, first: first, scripts: scripts, sheets: sheets);
@@ -219,6 +245,24 @@ final class InPlaceParse {
         _worked = true;
         return false;
       }
+    }
+    // The end of a page with deferred scripts waits until the page below
+    // the view is laid out too, a slice at a time: those scripts may read
+    // the height of the whole page, which would lay it out in their task
+    // (jvns' analytics script reads body.scrollHeight: 57 to 150 ms). Only
+    // the end: laying the page out before every piece with scripts paid it
+    // once a piece. A page without them keeps its estimates: its handlers'
+    // changes and reads then lay out what the view needs, not the whole
+    // page again (fontawesome's DOMContentLoaded handlers, 90 ms more).
+    if (parse.isComplete && !_laidAhead && _defersScripts()) {
+      var laying = false;
+      while (!hooks.layOutAhead(_left)) {
+        laying = true;
+        _worked = true;
+        if (_spent) return false;
+      }
+      _laidAhead = true;
+      if (laying) return false;
     }
     _held = false;
     session.grew(document, first: _first, scripts: _scripts, sheets: const []);

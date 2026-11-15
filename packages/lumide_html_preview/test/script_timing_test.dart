@@ -320,6 +320,39 @@ void main() {
     expect(probe.clean, [true]);
   });
 
+  test('a host that styles in slices lays the page below the view out '
+      'before the deferred scripts run, over turns', () async {
+    final probe = _LayoutAtConsole();
+    final session = PreviewSession(
+      sources: FileSystemSources(),
+      host: probe,
+      entryPath: '/tmp/ahead.html',
+      fonts: fonts,
+      styleSlice: Duration.zero,
+      scriptSlice: Duration.zero,
+    );
+    addTearDown(session.dispose);
+    probe.laidOut = () => !session.document.hasEstimates;
+    session.document.pump(400, 300);
+    final blocks = [
+      for (var index = 0; index < 200; index++)
+        '<div style="height: 50px">$index</div>',
+    ].join();
+    session.reload(
+      '<!doctype html><html><head><script>var seed = 1;</script>'
+      '<script type="module">console.log("loaded");</script></head>'
+      '<body>$blocks</body></html>',
+    );
+    var turns = 0;
+    while (probe.consoleLines.isEmpty && turns < 2000) {
+      await Future<void>.delayed(Duration.zero);
+      turns++;
+    }
+    expect(probe.consoleLines, ['loaded']);
+    // The 10,000px page was laid out before its module ran.
+    expect(probe.clean, [true]);
+  });
+
   test('the sheets of declarative shadow roots below a script apply', () async {
     final session = PreviewSession(
       sources: FileSystemSources(),

@@ -634,6 +634,22 @@ class PreviewSession extends ChangeNotifier {
     return document.arena.pipelineDirtyMask & DirtyFlags.layout != 0;
   }
 
+  /// Lays [document] out further down past what was laid out, a screen at
+  /// a time until [budget] is used and at least once, as idle layout does.
+  /// Returns whether nothing is left to lay out now: all is laid out, or a
+  /// change waits for a frame.
+  bool _layOutAhead(FluffyDocument document, Duration budget) {
+    if (!identical(document, _document) || !_created) return true;
+    final screen = document.layout.viewportHeight;
+    if (screen <= 0) return true;
+    final clock = Stopwatch()..start();
+    while (true) {
+      if (document.layoutAhead(screen) == null) return true;
+      if (!document.hasEstimates) return true;
+      if (clock.elapsed >= budget) return false;
+    }
+  }
+
   /// Lays [document] out down to a little past the view, as a frame does.
   void _layOutView(FluffyDocument document) {
     final environment = document.styles.environment;
@@ -850,6 +866,7 @@ class PreviewSession extends ChangeNotifier {
             restyle: (budget) => _styleGrowth(document, budget),
             layoutOwed: () => _layoutOwed(document),
             layOut: () => _layOutView(document),
+            layOutAhead: (budget) => _layOutAhead(document, budget),
           ),
         },
       );
