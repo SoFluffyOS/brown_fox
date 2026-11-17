@@ -1415,6 +1415,10 @@ class RenderHtmlDocument extends RenderBox
     final engine = document.layout;
     final current = engine.scrollOf(node);
     if (!engine.setScroll(node, current.dx + dx, current.dy)) return false;
+    // The bands the box crosses are drawn again; ink reaches a little past
+    // it, as an outline does.
+    final box = engine.borderBoxInDocument(node);
+    _noteChangedBetween(box.top - 8, box.bottom + 8);
     _placeSlots();
     _readText(force: true);
     _pictureStale = true;

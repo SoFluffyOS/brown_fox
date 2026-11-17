@@ -1,5 +1,6 @@
 import 'package:fluffy_render/fluffy_render.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -82,6 +83,50 @@ void main() {
     await tester.pump();
 
     expect(_scrollOf(render), 60);
+  });
+
+  testWidgets('the table draws again where it scrolled to', (tester) async {
+    final render = await _pump(tester);
+    final at = _tableAt(render);
+    await tester.pump();
+    final recorded = render.bandsRecorded;
+
+    final pointer = TestPointer(1, PointerDeviceKind.mouse);
+    await tester.sendEventToBinding(pointer.hover(at));
+    await tester.sendEventToBinding(pointer.scroll(const Offset(60, 0)));
+    await tester.pump();
+
+    expect(render.bandsRecorded, greaterThan(recorded));
+  });
+
+  testWidgets('what the table shows moves with its scroll', (tester) async {
+    final render = await _pump(
+      tester,
+      around: (page) => RepaintBoundary(child: page),
+    );
+    final at = _tableAt(render);
+    Future<List<int>> pixels() async {
+      final boundary = tester.renderObject<RenderRepaintBoundary>(
+        find.byType(RepaintBoundary).last,
+      );
+      final image = await tester.runAsync(() async {
+        final image = boundary.toImageSync();
+        final bytes = await image.toByteData();
+        image.dispose();
+        return bytes;
+      });
+      return image?.buffer.asUint8List().toList() ?? const [];
+    }
+
+    final before = await pixels();
+    final pointer = TestPointer(1, PointerDeviceKind.mouse);
+    await tester.sendEventToBinding(pointer.hover(at));
+    await tester.sendEventToBinding(pointer.scroll(const Offset(200, 0)));
+    await tester.pump();
+    final after = await pixels();
+
+    expect(before, isNotEmpty);
+    expect(after, isNot(equals(before)));
   });
 
   testWidgets('a wheel turned down over the table scrolls the page', (
