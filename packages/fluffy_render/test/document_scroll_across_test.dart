@@ -129,6 +129,21 @@ void main() {
     expect(after, isNot(equals(before)));
   });
 
+  testWidgets('the table keeps its scroll when the view lets its page go '
+      'at rest and makes it again', (tester) async {
+    final render = await _pump(tester);
+    final at = _tableAt(render);
+
+    final pointer = TestPointer(1, PointerDeviceKind.mouse);
+    await tester.sendEventToBinding(pointer.hover(at));
+    await tester.sendEventToBinding(pointer.scroll(const Offset(60, 0)));
+    await tester.pump();
+    await tester.pump(RenderHtmlDocument.settleTime);
+    expect(render.source.isLoaded, isFalse, reason: 'let go at rest');
+
+    expect(_scrollOf(render), 60);
+  });
+
   testWidgets('a wheel turned down over the table scrolls the page', (
     tester,
   ) async {

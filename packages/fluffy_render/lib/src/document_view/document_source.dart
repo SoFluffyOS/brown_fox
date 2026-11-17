@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_html/fluffy_html.dart';
@@ -95,6 +97,7 @@ final class DocumentSource extends ChangeNotifier {
         document.parse(StringSourceText(_standards(html)));
     }
     _restoreDetails(document);
+    _restoreScrolls(document);
     document
       ..applyStyles()
       ..addListener(notifyListeners)
@@ -107,6 +110,28 @@ final class DocumentSource extends ChangeNotifier {
   /// let go of at rest, and from the first change on when the markup
   /// changes, and each keeps what the reader chose.
   final Set<int> _toggledDetails = {};
+
+  /// Where the reader scrolled boxes to, by their node: the page made again
+  /// after it was let go of at rest shows them where they were, as do the
+  /// nodes before the first an update changes.
+  final Map<int, ui.Offset> _scrolls = {};
+
+  /// Keeps the scroll the reader gave the box [node].
+  void noteScroll(int node, ui.Offset offset) {
+    if (offset == ui.Offset.zero) {
+      _scrolls.remove(node);
+      return;
+    }
+
+    _scrolls[node] = offset;
+  }
+
+  void _restoreScrolls(FluffyDocument document) {
+    final scrolls = document.layout.scrollOffsets;
+    for (final MapEntry(key: node, value: offset) in _scrolls.entries) {
+      if (node < document.arena.length) scrolls[node] = offset;
+    }
+  }
 
   bool? _mentionsDetails;
 
@@ -217,6 +242,7 @@ final class DocumentSource extends ChangeNotifier {
     _streaming = true;
     final document = _document;
     if (document == null) {
+      _scrolls.clear();
       notifyListeners();
       return 0;
     }
@@ -225,10 +251,12 @@ final class DocumentSource extends ChangeNotifier {
       null => document.reparseTail(StringSourceText(_standards(html))),
     };
     if (cut == DocumentArena.noNode) {
+      _scrolls.clear();
       _dropDocument(document);
       notifyListeners();
       return 0;
     }
+    _scrolls.removeWhere((node, _) => node >= cut);
     _restoreDetails(document, from: cut);
     _changedFrom = cut;
     _patchedNodes = document.lastPatch;
