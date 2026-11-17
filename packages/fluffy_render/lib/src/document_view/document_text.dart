@@ -92,16 +92,20 @@ final class DocumentText {
       (_) => <PieceRun>[],
     );
     final slotPlaces = List<TextPlace?>.filled(slots.length, null);
+    final clientRects = ClientRects(engine);
     for (final block in _blocksInOrder(document)) {
       final blockRuns = engine.store.runs[block];
       if (blockRuns == null) continue;
-      final box = engine.borderBoxInDocument(block);
+      final laidOut = engine.borderBoxInDocument(block);
+      // Text is drawn where transforms such as `translate` move its box, so
+      // the selection and caret are found and drawn there too.
+      final drawnAt = clientRects.movedPoint(block, laidOut.topLeft);
       for (final run in blockRuns) {
         final emptyLine =
             emptyLines && (run.atomics.isEmpty || _picturesAlone(arena, run));
         if (run.spans.isEmpty && !emptyLine) continue;
         final index = runs.length;
-        final origin = ui.Offset(box.left + run.x, box.top + run.y);
+        final origin = ui.Offset(drawnAt.dx + run.x, drawnAt.dy + run.y);
         runs.add(switch (kept[run]) {
           final same? when same.origin == origin => same,
           _ => TextRun(run, origin, _runText(run)),

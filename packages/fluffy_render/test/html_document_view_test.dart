@@ -494,6 +494,47 @@ void main() {
       expect(copied, ['line\ncode\nla']);
     }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
+    testWidgets('a drag over text moved by translate selects what is drawn '
+        'there, and paints the selection over it', (tester) async {
+      await tester.pumpWidget(
+        selectable(
+          const HtmlDocumentView(
+            html: '<p>first line</p><p class="moved">moved line</p>',
+            styleSheet: '$_style .moved { translate: 200px 0; }',
+          ),
+        ),
+      );
+      await tester.pump();
+      final gesture = await tester.startGesture(
+        const Offset(201, 30),
+        kind: PointerDeviceKind.mouse,
+      );
+      addTearDown(gesture.removePointer);
+      await tester.pump();
+      await gesture.moveTo(const Offset(251, 30));
+      await tester.pump();
+      await gesture.up();
+      await tester.pump();
+      await copy(tester);
+
+      expect(copied, ['moved']);
+      final render = tester.renderObject<RenderHtmlDocument>(
+        find.byType(HtmlDocumentView),
+      );
+      final selected = <Rect>[];
+      expect(
+        render,
+        paints..everything((method, arguments) {
+          if (method == #drawRect) {
+            selected.add(arguments[0] as Rect);
+          }
+          return true;
+        }),
+      );
+      expect(selected, isNotEmpty);
+      expect(selected.first.left, greaterThanOrEqualTo(200));
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
     testWidgets('the selection is painted under the selected text', (
       tester,
     ) async {

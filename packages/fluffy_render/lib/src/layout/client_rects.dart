@@ -2918,6 +2918,13 @@ final class ClientRects {
   ({double ascent, double descent}) _contentArea(int node) =>
       engine.text.freshBoxes.contentArea(engine.style(node));
 
+  /// Where [point], in document coordinates inside [node]'s box, is drawn
+  /// once the transforms of [node] and of every ancestor move it.
+  ui.Offset movedPoint(int node, ui.Offset point) {
+    final [(x, y)] = _movedCorners([(point.dx, point.dy)], node);
+    return ui.Offset(x, y);
+  }
+
   /// [rect] of [node] mapped through the transforms of [node] and of every
   /// ancestor, as the bounds of the quad they make of it: through the
   /// perspective each parent gives, flattened into each plane that does not
