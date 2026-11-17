@@ -126,23 +126,26 @@ final class MovingBoxes {
 /// the visible rectangle are skipped using the overflow extents recorded at
 /// layout time, and long child lists are searched rather than walked.
 final class HtmlPainter {
-  HtmlPainter(this.document, {this.showScrollbars = true})
-    : _controls = ControlPainter(document.layout),
-      _backgrounds = BackgroundPainter(
-        document.arena.atoms,
-        zeroAdvance: document.layout.text.zeroAdvance,
-        rootFontSize: () => document.layout.rootFontSize,
-      ),
-      _shadows = BoxShadowPainter(
-        document.arena.atoms,
-        () => (
-          rootFontSize: document.layout.rootFontSize,
-          viewportWidth: document.layout.viewportWidth,
-          viewportHeight: document.layout.viewportHeight,
-        ),
-      ),
-      _borderImages = BorderImagePainter(document.arena.atoms),
-      _svgEmbeds = _PageSvgEmbeds(document.layout) {
+  HtmlPainter(
+    this.document, {
+    this.showScrollbars = true,
+    this.scrollbarColor = const ui.Color(0x66000000),
+  }) : _controls = ControlPainter(document.layout),
+       _backgrounds = BackgroundPainter(
+         document.arena.atoms,
+         zeroAdvance: document.layout.text.zeroAdvance,
+         rootFontSize: () => document.layout.rootFontSize,
+       ),
+       _shadows = BoxShadowPainter(
+         document.arena.atoms,
+         () => (
+           rootFontSize: document.layout.rootFontSize,
+           viewportWidth: document.layout.viewportWidth,
+           viewportHeight: document.layout.viewportHeight,
+         ),
+       ),
+       _borderImages = BorderImagePainter(document.arena.atoms),
+       _svgEmbeds = _PageSvgEmbeds(document.layout) {
     _backgrounds.viewport = _fixedBackgroundArea;
     _backgrounds.containerBasis = _engine.styles.containerUnitBasis;
   }
@@ -164,6 +167,9 @@ final class HtmlPainter {
 
   /// Whether scroll containers draw their overlay scrollbars.
   final bool showScrollbars;
+
+  /// The color of the scrollbars of boxes that scroll.
+  final ui.Color scrollbarColor;
 
   /// Whether the text of each paragraph is recorded once and played back
   /// after, for a page drawn again frame after frame; a page drawn once
@@ -2144,7 +2150,7 @@ final class HtmlPainter {
     const thickness = 6.0;
     const margin = 2.0;
     const minimum = 24.0;
-    _layerPaint.color = const ui.Color(0x66000000);
+    _layerPaint.color = scrollbarColor;
     if (showY && range.height > 0 && clientHeight > 0) {
       final total = clientHeight + range.height;
       final length = math.max(minimum, clientHeight * clientHeight / total);

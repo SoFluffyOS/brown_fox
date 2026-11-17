@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_html/fluffy_html.dart';
 import 'package:fluffy_render/src/document/document.dart';
 import 'package:fluffy_render/src/document_view/document_highlight.dart';
@@ -75,12 +76,25 @@ class RenderHtmlDocument extends RenderBox
     selectionDelegate?.order = this;
     _selectionPaint.color = selectionColor;
     _tap = TapGestureRecognizer(debugOwner: this)..onTap = _tapped;
+    _across =
+        HorizontalDragGestureRecognizer(
+            debugOwner: this,
+            supportedDevices: const {PointerDeviceKind.trackpad},
+          )
+          ..onUpdate = _draggedAcross
+          ..onEnd = (_) => _acrossNode = null;
   }
 
   DocumentSource _source;
   HtmlPainter? _painter;
   var _painterGeneration = -1;
   late final TapGestureRecognizer _tap;
+
+  /// Takes a trackpad's swipe across a box that scrolls across.
+  late final HorizontalDragGestureRecognizer _across;
+
+  /// The box a trackpad swipe scrolls, while it lasts.
+  int? _acrossNode;
 
   DocumentSource get source => _source;
 
@@ -108,7 +122,7 @@ class RenderHtmlDocument extends RenderBox
     final document = _source.document;
     if (_painterGeneration != _source.generation) {
       _painter?.dispose();
-      _painter = HtmlPainter(document, showScrollbars: false);
+      _painter = _newPainter(document);
       _painterGeneration = _source.generation;
     }
     return document;
@@ -116,8 +130,13 @@ class RenderHtmlDocument extends RenderBox
 
   HtmlPainter get _livePainter {
     document;
-    return _painter ?? HtmlPainter(document, showScrollbars: false);
+    return _painter ?? _newPainter(document);
   }
+
+  /// A painter that draws the thin bar of a box that scrolls across, such
+  /// as a table too wide for the page, in a gray any background shows.
+  static HtmlPainter _newPainter(FluffyDocument document) =>
+      HtmlPainter(document, scrollbarColor: const Color(0x80888888));
 
   void _dropPainter() {
     _painter?.dispose();
@@ -201,6 +220,7 @@ class RenderHtmlDocument extends RenderBox
       _selectionDelegate?.order = null;
     }
     _tap.dispose();
+    _across.dispose();
     _dropPainter();
     _dropBands();
     _cancelRelease();
@@ -1316,6 +1336,15 @@ class RenderHtmlDocument extends RenderBox
 
   @override
   void handleEvent(PointerEvent event, BoxHitTestEntry entry) {
+    if (event is PointerScrollEvent) {
+      _wheeled(event, entry.localPosition);
+      return;
+    }
+    if (event is PointerPanZoomStartEvent) {
+      _acrossNode = scrollerAcrossAt(entry.localPosition);
+      if (_acrossNode != null) _across.addPointerPanZoom(event);
+      return;
+    }
     if (event is! PointerDownEvent) return;
     final href = switch (onLinkTap) {
       null => null,
@@ -1333,6 +1362,67 @@ class RenderHtmlDocument extends RenderBox
     if (!onSummary) return;
     _pressedSummaryAt = entry.localPosition;
     _tap.addPointer(event);
+  }
+
+  /// A wheel turned across, or turned with Shift held, over a box that
+  /// scrolls across takes the turn; any other goes to what holds the page.
+  void _wheeled(PointerScrollEvent event, Offset position) {
+    final delta = event.scrollDelta;
+    final across = switch (delta.dx) {
+      0 when HardwareKeyboard.instance.isShiftPressed => delta.dy,
+      final dx => dx,
+    };
+    final isAcross = across != 0 && across.abs() >= delta.dy.abs();
+    final isShifted = across != 0 && delta.dx == 0;
+    if (!isAcross && !isShifted) return;
+    final node = scrollerAcrossAt(position);
+    if (node == null) return;
+    GestureBinding.instance.pointerSignalResolver.register(event, (_) {
+      scrollAcross(node, across);
+    });
+  }
+
+  void _draggedAcross(DragUpdateDetails details) {
+    final node = _acrossNode;
+    if (node == null) return;
+    scrollAcross(node, -details.delta.dx);
+  }
+
+  /// The innermost box at [position] that scrolls across, such as a table
+  /// too wide for the page, or `null`.
+  int? scrollerAcrossAt(Offset position) {
+    final document = _laidOutDocument();
+    if (document == null) return null;
+    final engine = document.layout;
+    final arena = document.arena;
+    var node = HitTester(engine).hitTest(position.dx, position.dy);
+    while (node != DocumentArena.noNode && arena.isElement(node)) {
+      final tag = arena.tagAtom[node];
+      if (tag == Atoms.html || tag == Atoms.body) return null;
+      final overflow = engine.style(node).overflowX;
+      final scrolls = overflow == Kw.auto || overflow == Kw.scroll;
+      if (scrolls && engine.scrollRange(node).width > 0) return node;
+      node = arena.flatParent(node);
+    }
+    return null;
+  }
+
+  /// Scrolls the box [node] across by [dx]: whether it moved. Its text and
+  /// widgets are found where they now show.
+  bool scrollAcross(int node, double dx) {
+    final document = _laidOutDocument();
+    if (document == null || node >= document.arena.length) return false;
+    final engine = document.layout;
+    final current = engine.scrollOf(node);
+    if (!engine.setScroll(node, current.dx + dx, current.dy)) return false;
+    _placeSlots();
+    _readText(force: true);
+    _pictureStale = true;
+    _highlightBoxes = null;
+    _highlightMeasured = false;
+    markNeedsPaint();
+    onLaidOut?.call();
+    return true;
   }
 
   (Offset, String?)? _cursorAt;
