@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_render/src/document/document.dart';
 import 'package:fluffy_render/src/interaction/interaction.dart';
+import 'package:fluffy_render/src/layout/layout.dart';
 
 /// A table of a page: its element and its border box in the view's
 /// coordinates, for a host to anchor a control to or to read the table of.
@@ -31,12 +32,11 @@ abstract final class DocumentTables {
   /// before the tables inside it.
   static List<DocumentTable> read(FluffyDocument document) {
     final arena = document.arena;
-    final engine = document.layout;
+    final rects = ClientRects(document.layout);
     return [
       for (var node = 0; node < arena.length; node++)
         if (arena.tagAtom[node] == Atoms.table)
-          if (engine.borderBoxInDocument(node) case final rect
-              when !rect.isEmpty)
+          if (_drawnBox(rects, node) case final rect when !rect.isEmpty)
             DocumentTable(node: node, rect: rect),
     ];
   }
@@ -49,7 +49,7 @@ abstract final class DocumentTables {
     ).hitTest(position.dx, position.dy);
     while (node > 0) {
       if (arena.tagAtom[node] == Atoms.table) {
-        final rect = document.layout.borderBoxInDocument(node);
+        final rect = _drawnBox(ClientRects(document.layout), node);
         return switch (rect.contains(position)) {
           true => DocumentTable(node: node, rect: rect),
           false => null,
@@ -67,4 +67,15 @@ abstract final class DocumentTables {
     }
     return null;
   }
+
+  /// The box [node] is drawn in, its transforms and those of the boxes it
+  /// stands in applied, as a table moved by `translate` shows.
+  static Rect _drawnBox(ClientRects rects, int node) => switch (rects.of(
+    node,
+  )) {
+    [] => Rect.zero,
+    [final first, ...final rest] => rest.fold(first, (box, next) {
+      return box.expandToInclude(next);
+    }),
+  };
 }

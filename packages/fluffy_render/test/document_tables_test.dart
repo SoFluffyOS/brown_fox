@@ -12,6 +12,7 @@ Widget _page(
   HtmlDocumentController controller, {
   String markdown = _markdown,
   HtmlSlotBuilder? slotBuilder,
+  String styleSheet = '',
 }) => Directionality(
   textDirection: TextDirection.ltr,
   child: MediaQuery(
@@ -27,6 +28,7 @@ Widget _page(
             format: const MarkdownFormat(),
             controller: controller,
             slotBuilder: slotBuilder,
+            styleSheet: styleSheet,
           ),
         ),
       ),
@@ -136,6 +138,24 @@ void main() {
     );
 
     expect(_firstTable(controller, tester).rect.height, greaterThan(10));
+  });
+
+  testWidgets('a table moved by translate is found where it is drawn', (
+    tester,
+  ) async {
+    final controller = HtmlDocumentController();
+    await tester.pumpWidget(
+      _page(controller, styleSheet: 'table { translate: 100px 0; }'),
+    );
+
+    DocumentTable? found;
+    for (var y = 5.0; y < 300 && found == null; y += 4) {
+      found = controller.tableAt(Offset(110, y));
+    }
+
+    expect(found, isNotNull);
+    expect(found?.rect.left, 100);
+    expect(controller.tableAt(Offset(5, found?.rect.center.dy ?? 0)), isNull);
   });
 }
 
