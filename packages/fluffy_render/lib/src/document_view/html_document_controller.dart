@@ -26,6 +26,10 @@ class HtmlDocumentController {
   /// `null` when it outlines nothing.
   Rect? get highlightRect => _render?.highlightRect;
 
+  /// The border box of the element [node] in the view's coordinates, or
+  /// `null` when it is not rendered or the view is not laid out yet.
+  Rect? rectOf(int node) => _render?.rectOf(node);
+
   /// The innermost table at [position] in the view's coordinates, or
   /// `null`.
   DocumentTable? tableAt(Offset position) => _render?.tableAt(position);

@@ -952,6 +952,21 @@ class RenderHtmlDocument extends RenderBox
     return _highlightBoxes?.border;
   }
 
+  /// The border box of the element [node] in this box's coordinates, or
+  /// `null` before the first layout and when [node] is no element or is not
+  /// rendered: where a host finds a block, as to keep its source in step.
+  Rect? rectOf(int node) {
+    final document = _laidOutDocument();
+    if (document == null) return null;
+    final isElement =
+        node >= 0 &&
+        node < document.arena.length &&
+        document.arena.isElement(node);
+    if (!isElement) return null;
+    if (document.layout.style(node).isDisplayNone) return null;
+    return document.layout.borderBoxInDocument(node);
+  }
+
   /// Scrolls what holds this box until the outlined element shows, when it
   /// does not already; the element's margin and label are shown with it
   /// when they fit.

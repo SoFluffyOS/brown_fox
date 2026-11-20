@@ -327,4 +327,33 @@ void main() {
       expect(render, isNot(paints..rrect(color: tint)));
     });
   });
+
+  testWidgets('finds where any block of the page is', (tester) async {
+    final controller = HtmlDocumentController();
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    await tester.pumpWidget(
+      _host(markdown: _markdown, controller: controller, scroll: scroll),
+    );
+    final builder = controller.builder;
+    final map = switch (builder) {
+      final MarkdownDocument markdown => markdown.sourceMap,
+      _ => null,
+    };
+    if (map == null) {
+      fail('the page has no source map');
+    }
+
+    final second = controller.rectOf(
+      map.blockAt(_markdown.indexOf('Paragraph 2.')),
+    );
+    final last = controller.rectOf(
+      map.blockAt(_markdown.indexOf('Paragraph 59.')),
+    );
+
+    expect(second, isNotNull);
+    expect(last?.top, greaterThan(300), reason: 'below the window, laid out');
+    expect(last?.top, greaterThan(second?.bottom ?? double.infinity));
+    expect(controller.rectOf(DocumentArena.noNode), isNull);
+  });
 }
