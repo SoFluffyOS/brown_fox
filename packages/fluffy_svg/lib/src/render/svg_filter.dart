@@ -115,6 +115,11 @@ final class SvgFilterEffect {
   /// drawn at a lower resolution.
   static const int maxPixels = 4096 * 4096;
 
+  /// The longest side a filter region is drawn with, which every GPU and
+  /// the software rasterizer can hold as one image; a longer region is
+  /// drawn at a lower resolution.
+  static const int maxSide = 8192;
+
   /// Whether [filter] has primitives; one without draws nothing.
   bool hasPrimitives(int filter) {
     // Chrome reads no primitives through a filter's `href`.
@@ -347,7 +352,8 @@ final class SvgFilterEffect {
       ..restore();
   }
 
-  /// The pixels [region] covers on [canvas], at most [maxPixels].
+  /// The pixels [region] covers on [canvas], at most [maxPixels] and
+  /// [maxSide] on a side.
   _FilterSpace? _space(
     ui.Canvas canvas,
     ui.Rect region,
@@ -375,6 +381,12 @@ final class SvgFilterEffect {
     if (width <= 0 || height <= 0) return null;
     if (width * height > maxPixels) {
       final shrink = math.sqrt(maxPixels / (width * height));
+      width = math.max(1, (width * shrink).floor());
+      height = math.max(1, (height * shrink).floor());
+    }
+    final longest = math.max(width, height);
+    if (longest > maxSide) {
+      final shrink = maxSide / longest;
       width = math.max(1, (width * shrink).floor());
       height = math.max(1, (height * shrink).floor());
     }

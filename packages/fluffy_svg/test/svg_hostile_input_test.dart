@@ -128,6 +128,18 @@ void main() {
     expect(px.at(25, 25), green);
   });
 
+  test('a filter region far longer than it is wide is drawn at a resolution '
+      'an image can hold, instead of failing to draw', () async {
+    final px = await renderSvg(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">'
+      '<filter id="f" x="0" y="0" width="200">'
+      '<feDropShadow dx="10%" dy="20%" stdDeviation="6"/></filter>'
+      '<rect width="100" height="100" fill="#00ff00" filter="url(#f)"/>'
+      '</svg>',
+    );
+    expect(px.at(25, 25), green);
+  });
+
   test('text sized or spaced past any number leaves the text engine able to '
       'let its paragraphs go, instead of freezing a hundred-odd paragraphs '
       'later', () async {
