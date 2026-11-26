@@ -42,7 +42,7 @@ final class SvgXmlParser {
 
   /// Parses [text] and returns the document node.
   int parse(String text) {
-    final expanded = XmlEntities.expand(text);
+    final expanded = _wellFormed(XmlEntities.expand(text));
     _source = StringSourceText(expanded);
     _chars = expanded;
     _buffer = arena.registerSource(_source);
@@ -66,6 +66,51 @@ final class SvgXmlParser {
       _pop();
     }
     return root;
+  }
+
+  /// [text] with each half of a surrogate pair standing alone replaced by
+  /// U+FFFD, as decoding bytes leaves it: the text engine takes no other.
+  static String _wellFormed(String text) {
+    final length = text.length;
+    for (var index = 0; index < length; index++) {
+      final unit = text.codeUnitAt(index);
+      if (unit < 0xD800 || unit > 0xDFFF) continue;
+      final paired =
+          unit < 0xDC00 &&
+          index + 1 < length &&
+          (text.codeUnitAt(index + 1) & 0xFC00) == 0xDC00;
+      if (paired) {
+        index++;
+        continue;
+      }
+      return _replaceLoneHalves(text);
+    }
+    return text;
+  }
+
+  static String _replaceLoneHalves(String text) {
+    final out = StringBuffer();
+    final length = text.length;
+    for (var index = 0; index < length; index++) {
+      final unit = text.codeUnitAt(index);
+      if (unit < 0xD800 || unit > 0xDFFF) {
+        out.writeCharCode(unit);
+        continue;
+      }
+      final paired =
+          unit < 0xDC00 &&
+          index + 1 < length &&
+          (text.codeUnitAt(index + 1) & 0xFC00) == 0xDC00;
+      if (!paired) {
+        out.writeCharCode(0xFFFD);
+        continue;
+      }
+      out
+        ..writeCharCode(unit)
+        ..writeCharCode(text.codeUnitAt(index + 1));
+      index++;
+    }
+    return out.toString();
   }
 
   static const int _lt = 0x3C;

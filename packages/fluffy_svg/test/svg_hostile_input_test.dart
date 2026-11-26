@@ -58,4 +58,17 @@ void main() {
       lessThan(const Duration(seconds: 5)),
     );
   });
+
+  test(
+    'text holding half of a surrogate pair is drawn, not thrown on',
+    () async {
+      final image = SvgImage.parse(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">'
+        '<text y="50">a\uD800b</text></svg>',
+      );
+      final recorder = ui.PictureRecorder();
+      image?.paint(ui.Canvas(recorder), const ui.Rect.fromLTWH(0, 0, 100, 100));
+      recorder.endRecording().dispose();
+    },
+  );
 }
