@@ -1,9 +1,47 @@
 # fluffy_svg
 
-SVG for Flutter, drawn as Chrome draws it. The same code draws the `<svg>`
-elements, `<img src="x.svg">` and CSS backgrounds of brown_fox pages; this
-package also shows standalone pictures in any Flutter app, with no WebView and
-nothing from `material`.
+SVG for Flutter, drawn as Chrome draws it: the CSS cascade, filters, text,
+masks, gradients and patterns, with no WebView and nothing from `material`.
+The same code draws the `<svg>` elements, `<img src="x.svg">` and CSS
+backgrounds of the pages of brown_fox, a pure-Dart HTML, CSS and JavaScript
+engine; this package shows standalone pictures in any Flutter app.
+
+Accuracy against headless Chrome, as the share of pixels that differ, over
+the resvg test suite (1,762 cases), real badges, icons and illustrations:
+
+| | fluffy_svg | flutter_svg | jovial_svg |
+|---|---:|---:|---:|
+| Mean share of differing pixels | 0.18% | 20.66% | 16.53% |
+| Cases under 1% (of 1,928) | 1,842 | 712 | 774 |
+
+The method, the per-area results and what drawing costs with each renderer
+are in [BENCHMARKS.md](BENCHMARKS.md). The comparison tools themselves live
+in the source repository, not in this package.
+
+## Install
+
+```yaml
+dependencies:
+  fluffy_svg: ^0.1.0
+```
+
+Flutter 3.38 or later. The package uses fragment shaders for the filters that
+work pixel by pixel (they ship with the package and load on first use).
+
+## Minimal use
+
+```dart
+import 'package:fluffy_svg/fluffy_svg.dart';
+
+FluffySvg.string(
+  '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></svg>',
+  width: 24,
+  height: 24,
+)
+```
+
+`example/` is a small app showing a picture from a string, an asset and
+bytes.
 
 ## Showing a picture
 
@@ -105,17 +143,16 @@ their styles without a style engine, and so do the copies its `<use>`
 elements show (`SvgStyleMemo`). A hundred icons styled alike are styled
 by the cascade once.
 
-`tool/icon_bench.sh` times a frame of a list of 200 file icons: 2.2 ms from
-the raster cache, 5.4 ms as vectors, 5.5 ms with flutter_svg and 1.5 ms as
-font glyphs (flutter_tester, CPU raster); see [BENCHMARKS.md](BENCHMARKS.md).
+A frame of a list of 200 file icons costs 2.2 ms from the raster cache, 5.4 ms
+as vectors, 5.5 ms with flutter_svg and 1.5 ms as font glyphs
+(flutter_tester, CPU raster); see [BENCHMARKS.md](BENCHMARKS.md).
 
 ## Fonts
 
 `<text>` is set in the fonts its `font-family` names, by those names, through
 the platform's text engine (`SvgFonts.platform`). A host that picks fonts as
 Chrome does, as brown_fox's page renderer does from fontconfig, sets
-`FluffySvg.defaultFonts` (or passes `fonts:`), with `FontResolver.svg` from
-`fluffy_render`.
+`FluffySvg.defaultFonts` (or passes `fonts:`) to an `SvgFonts` of its own.
 
 ## Drawing without a widget
 
@@ -159,8 +196,9 @@ namespace prefixes are understood.
 
 ## Accuracy
 
-`tool/svg_compare.sh` draws the resvg test suite, a set of real badges and
-Lumide's icons with fluffy_svg, flutter_svg and jovial_svg, and reports the
-share of pixels each differs from headless Chrome by, per feature area.
-[BENCHMARKS.md](BENCHMARKS.md) gives the latest results, and what drawing
-costs with each renderer (`tool/svg_bench.sh`).
+`tool/svg_compare.sh` in the source repository draws the resvg test suite, a
+set of real badges and Lumide's icons with fluffy_svg, flutter_svg and
+jovial_svg, and reports the share of pixels each differs from headless
+Chrome by, per feature area. [BENCHMARKS.md](BENCHMARKS.md) gives the latest
+results, and what drawing costs with each renderer. What differs most is
+text, whose glyphs Chrome draws with subpixel antialiasing.
