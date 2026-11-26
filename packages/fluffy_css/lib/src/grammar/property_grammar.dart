@@ -11,21 +11,63 @@ import 'package:fluffy_css/src/grammar/value_types.dart';
 /// a definition are checked; the others are the business of the parsers that
 /// read them.
 abstract final class PropertyGrammar {
-  static final Map<String, SyntaxNode> _nodes = {};
-  static final Map<String, bool> _verdicts = {};
-
   /// Properties this checks but the engine draws nothing for: their values
   /// are valid and have no effect. None at present.
   static const Set<String> checkedOnly = {};
 
   /// Whether [property] has a definition.
-  static bool covers(String property) => propertySyntaxes.containsKey(property);
+  static bool covers(String property) => PropertyChecks.all.covers(property);
 
   /// Whether [value] is a value of [property]: `true` also for a property
   /// with no definition, and for a value whose words wait for a lookup.
-  static bool accepts(String property, String value) {
-    if (!propertySyntaxes.containsKey(property)) return true;
+  static bool accepts(String property, String value) =>
+      PropertyChecks.all.accepts(property, value);
+
+  /// What is wrong with the definitions: one that does not read, or a name
+  /// in one that has no definition. Empty when they are sound.
+  static List<String> verifyDefinitions() =>
+      PropertyChecks.all.verifyDefinitions();
+}
+
+/// The checks of one set of property definitions.
+final class PropertyChecks {
+  const PropertyChecks._(this._properties, this._macros, this._further);
+
+  /// Every property with a definition.
+  static const PropertyChecks all = PropertyChecks._(
+    propertySyntaxes,
+    macroSyntaxes,
+    _gridAreas,
+  );
+
+  /// The properties SVG drawing and text read, which an SVG document's
+  /// parser checks: the others go unchecked there, and an app that checks
+  /// only these leaves the rest of the definitions out.
+  static const PropertyChecks drawing = PropertyChecks._(
+    drawingPropertySyntaxes,
+    drawingMacroSyntaxes,
+    null,
+  );
+
+  final Map<String, String> _properties;
+  final Map<String, String> _macros;
+
+  /// What a property's value must be past its grammar.
+  final bool Function(String property, List<CssToken> tokens)? _further;
+
+  static final Map<String, SyntaxNode> _nodes = {};
+  static final Map<String, bool> _verdicts = {};
+
+  /// Whether [property] has a definition.
+  bool covers(String property) => _properties.containsKey(property);
+
+  /// Whether [value] is a value of [property]: `true` also for a property
+  /// with no definition, and for a value whose words wait for a lookup.
+  bool accepts(String property, String value) {
+    if (!_properties.containsKey(property)) return true;
     if (_waits.hasMatch(value)) return true;
+    // A property's definition is the same in every set that has it, so
+    // the sets share their verdicts.
     final key = '$property\u0000$value';
     final known = _verdicts[key];
     if (known != null) return known;
@@ -40,17 +82,16 @@ abstract final class PropertyGrammar {
 
   /// What is wrong with the definitions: one that does not read, or a name
   /// in one that has no definition. Empty when they are sound.
-  static List<String> verifyDefinitions() {
+  List<String> verifyDefinitions() {
     final problems = <String>[];
     void visit(String owner, SyntaxNode node) {
       switch (node) {
         case TypeNode(:final name) when !ValueTypes.isLeaf(name):
-          if (!macroSyntaxes.containsKey(name) &&
-              !propertySyntaxes.containsKey(name)) {
+          if (!_macros.containsKey(name) && !_properties.containsKey(name)) {
             problems.add('$owner: no definition for <$name>');
           }
         case PropertyNode(:final name):
-          if (!propertySyntaxes.containsKey(name)) {
+          if (!_properties.containsKey(name)) {
             problems.add("$owner: no definition for <'$name'>");
           }
         case FunctionNode(:final inner):
@@ -69,7 +110,7 @@ abstract final class PropertyGrammar {
       }
     }
 
-    final definitions = {...macroSyntaxes, ...propertySyntaxes};
+    final definitions = {..._macros, ..._properties};
     for (final MapEntry(:key, :value) in definitions.entries) {
       try {
         visit(key, SyntaxParser.parse(value));
@@ -80,26 +121,29 @@ abstract final class PropertyGrammar {
     return problems;
   }
 
-  static bool _check(String property, String value) {
+  bool _check(String property, String value) {
     final tokens = CssTokenizer.tokenize(value);
     if (tokens == null || tokens.isEmpty) return false;
     final root = _property(property);
     if (!SyntaxMatcher(tokens, _macro).matches(root)) return false;
-    return switch (property) {
-      'grid-template-areas' => GridAreas.wellFormed(tokens),
-      _ => true,
-    };
+    return _further?.call(property, tokens) ?? true;
   }
 
-  static SyntaxNode _property(String name) => _nodes.putIfAbsent(
+  static bool _gridAreas(String property, List<CssToken> tokens) =>
+      switch (property) {
+        'grid-template-areas' => GridAreas.wellFormed(tokens),
+        _ => true,
+      };
+
+  SyntaxNode _property(String name) => _nodes.putIfAbsent(
     'property:$name',
-    () => SyntaxParser.parse(propertySyntaxes[name] ?? ''),
+    () => SyntaxParser.parse(_properties[name] ?? ''),
   );
 
-  static SyntaxNode _macro(String name) {
+  SyntaxNode _macro(String name) {
     final cached = _nodes['macro:$name'];
     if (cached != null) return cached;
-    final text = macroSyntaxes[name] ?? propertySyntaxes[name];
+    final text = _macros[name] ?? _properties[name];
     if (text == null) {
       throw StateError('No definition for <$name>');
     }

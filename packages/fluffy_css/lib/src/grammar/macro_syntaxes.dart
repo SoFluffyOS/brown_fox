@@ -1,6 +1,14 @@
 /// The named pieces the property definitions are built from, as the
 /// specifications write them.
+///
+/// They are kept as two tables, as the property definitions are.
 const Map<String, String> macroSyntaxes = {
+  ...drawingMacroSyntaxes,
+  ...layoutMacroSyntaxes,
+};
+
+/// The pieces of [macroSyntaxes] [drawingPropertySyntaxes] are built from.
+const Map<String, String> drawingMacroSyntaxes = {
   'number-percentage': '<number> | <percentage>',
   'nonneg-number-percentage': '<number [0,inf]> | <percentage [0,inf]>',
   'position':
@@ -9,11 +17,6 @@ const Map<String, String> macroSyntaxes = {
       '[ top | center | bottom | <length-percentage> ] | '
       '[ center | [ left | right ] <length-percentage>? ] && '
       '[ center | [ top | bottom ] <length-percentage>? ]',
-  'position-3d':
-      '[ left | center | right | top | bottom | <length-percentage> ] | '
-      '[ left | center | right | <length-percentage> ] '
-      '[ top | center | bottom | <length-percentage> ] <length>? | '
-      '[ [ center | left | right ] && [ center | top | bottom ] ] <length>?',
   'visual-box': 'border-box | padding-box | content-box',
   'shape-box': 'margin-box | border-box | padding-box | content-box',
   'geometry-box': '<shape-box> | fill-box | stroke-box | view-box',
@@ -65,13 +68,6 @@ const Map<String, String> macroSyntaxes = {
       '<interpolation> ] , ]? <angular-color-stop> [ , [ [ <angle> | '
       '<percentage> | <zero> ] , ]? <angular-color-stop> ]* )',
   'bg-image': 'none | <image>',
-  'easing-function':
-      'linear | ease | ease-in | ease-out | ease-in-out | step-start | '
-      'step-end | cubic-bezier( <number [0,1]> , <number> , <number [0,1]> , '
-      '<number> ) | steps( <integer [1,inf]> [ , [ jump-start | jump-end | '
-      'jump-both | start | end ] ]? ) | steps( <integer [2,inf]> , jump-none ) | linear( [ <number> && '
-      '<percentage>{0,2} ]# )',
-  'keyframes-name': '<custom-ident> | <string>',
   'transform-function':
       'matrix( <number>#{6} ) | matrix3d( <number>#{16} ) | '
       'translate( <length-percentage> [ , <length-percentage> ]? ) | '
@@ -108,6 +104,54 @@ const Map<String, String> macroSyntaxes = {
       'saturate( <nonneg-number-percentage>? ) | '
       'sepia( <nonneg-number-percentage>? )',
   'filter-value': '<filter-function> | <url>',
+  'text-shadow-item': '<color>? && [ <length>{2} <length [0,inf]>? ]',
+  'mask-reference': 'none | <image>',
+  'font-size-value':
+      'xx-small | x-small | small | medium | large | x-large | xx-large | '
+      'xxx-large | larger | smaller | math | <length-percentage [0,inf]>',
+  'line-height-value':
+      'normal | <number [0,inf]> | <length-percentage [0,inf]>',
+  'font-families': '[ <string> | <custom-ident>+ ]#',
+  'webkit-mask-layer':
+      '<mask-reference> || <position> [ / <bg-size> ]? || <repeat-style> || '
+      '[ <visual-box> | border | padding | content | text ] || '
+      '[ <visual-box> | border | padding | content | text | no-clip ] || '
+      '[ add | subtract | intersect | exclude ] || '
+      '[ alpha | luminance | match-source ]',
+  'paint':
+      'none | <color> | <url> [ none | <color> ]? | context-fill | context-stroke',
+  'coord-box': '<visual-box> | fill-box | stroke-box | view-box',
+  'mask-layer':
+      '<mask-reference> || <position> [ / <bg-size> ]? || <repeat-style> || '
+      '<coord-box> || [ <coord-box> | no-clip ] || '
+      '[ add | subtract | intersect | exclude ] || [ alpha | luminance | match-source ]',
+  'bg-layer':
+      '<bg-image> || <position> [ / <bg-size> ]? || <repeat-style> || '
+      '<attachment> || <visual-box> || <bg-clip>',
+  'final-bg-layer':
+      '<bg-image> || <position> [ / <bg-size> ]? || <repeat-style> || '
+      '<attachment> || <visual-box> || <bg-clip> || <color>',
+  'dash-item': '<length-percentage [0,inf]> | <number [0,inf]>',
+  'decoration-line':
+      'none | [ underline || overline || line-through || blink ] | '
+      'spelling-error | grammar-error',
+  'position-3d':
+      '[ left | center | right | top | bottom | <length-percentage> ] | '
+      '[ left | center | right | <length-percentage> ] '
+      '[ top | center | bottom | <length-percentage> ] <length>? | '
+      '[ [ center | left | right ] && [ center | top | bottom ] ] <length>?',
+};
+
+/// The pieces of [macroSyntaxes] only [layoutPropertySyntaxes] are built
+/// from.
+const Map<String, String> layoutMacroSyntaxes = {
+  'easing-function':
+      'linear | ease | ease-in | ease-out | ease-in-out | step-start | '
+      'step-end | cubic-bezier( <number [0,1]> , <number> , <number [0,1]> , '
+      '<number> ) | steps( <integer [1,inf]> [ , [ jump-start | jump-end | '
+      'jump-both | start | end ] ]? ) | steps( <integer [2,inf]> , jump-none ) | linear( [ <number> && '
+      '<percentage>{0,2} ]# )',
+  'keyframes-name': '<custom-ident> | <string>',
   'track-breadth':
       '<length-percentage [0,inf]> | <flex [0,inf]> | min-content | max-content | auto',
   'inflexible-breadth':
@@ -130,7 +174,6 @@ const Map<String, String> macroSyntaxes = {
       '[ span && [ <integer [1,inf]> || <grid-ident> ] ]',
   'shadow-length': '<length>{2} [ <length [0,inf]> <length>? ]?',
   'shadow': '<color>? && [ <shadow-length> ] && inset?',
-  'text-shadow-item': '<color>? && [ <length>{2} <length [0,inf]>? ]',
   'border-image-slice':
       '[ <number [0,inf]> | <percentage [0,inf]> ]{1,4} && fill?',
   'border-image-width':
@@ -141,35 +184,9 @@ const Map<String, String> macroSyntaxes = {
       '[ none | <image> ] || <border-image-slice> '
       '[ / <border-image-width> | / <border-image-width>? / <border-image-outset> ]? '
       '|| <border-image-repeat>',
-  'mask-reference': 'none | <image>',
-  'font-size-value':
-      'xx-small | x-small | small | medium | large | x-large | xx-large | '
-      'xxx-large | larger | smaller | math | <length-percentage [0,inf]>',
-  'line-height-value':
-      'normal | <number [0,inf]> | <length-percentage [0,inf]>',
-  'font-families': '[ <string> | <custom-ident>+ ]#',
-  'webkit-mask-layer':
-      '<mask-reference> || <position> [ / <bg-size> ]? || <repeat-style> || '
-      '[ <visual-box> | border | padding | content | text ] || '
-      '[ <visual-box> | border | padding | content | text | no-clip ] || '
-      '[ add | subtract | intersect | exclude ] || '
-      '[ alpha | luminance | match-source ]',
   'line-width': 'thin | medium | thick | <length [0,inf]>',
   'line-style':
       'dotted | dashed | solid | double | groove | ridge | inset | outset',
-  'paint':
-      'none | <color> | <url> [ none | <color> ]? | context-fill | context-stroke',
-  'coord-box': '<visual-box> | fill-box | stroke-box | view-box',
-  'mask-layer':
-      '<mask-reference> || <position> [ / <bg-size> ]? || <repeat-style> || '
-      '<coord-box> || [ <coord-box> | no-clip ] || '
-      '[ add | subtract | intersect | exclude ] || [ alpha | luminance | match-source ]',
-  'bg-layer':
-      '<bg-image> || <position> [ / <bg-size> ]? || <repeat-style> || '
-      '<attachment> || <visual-box> || <bg-clip>',
-  'final-bg-layer':
-      '<bg-image> || <position> [ / <bg-size> ]? || <repeat-style> || '
-      '<attachment> || <visual-box> || <bg-clip> || <color>',
   'single-animation':
       '[ auto | <time [0,inf]> ] || <easing-function> || <time> || '
       '[ infinite | <number [0,inf]> ] || '
@@ -205,12 +222,8 @@ const Map<String, String> macroSyntaxes = {
       'span-all ] | [ start | center | end | span-start | span-end | span-all ]'
       '{1,2} | [ self-start | center | self-end | span-self-start | '
       'span-self-end | span-all ]{1,2} ]',
-  'dash-item': '<length-percentage [0,inf]> | <number [0,inf]>',
   'list-style-type-value':
       'none | <custom-ident> | <string> | symbols( <any>+ )',
-  'decoration-line':
-      'none | [ underline || overline || line-through || blink ] | '
-      'spelling-error | grammar-error',
   'family-name': '<string> | <custom-ident>+',
   'generic-family': 'serif',
 };

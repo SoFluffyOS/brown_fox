@@ -9,17 +9,24 @@ typedef LonghandValue = ({int prop, CssValue value});
 /// shorthands (`margin`, `border`, `flex`, `font`, ...) into longhands.
 final class DeclarationParser {
   /// A parser for HTML pages, which reads every property the engine knows.
-  DeclarationParser(this.atoms) : _layout = const _LayoutGrammar();
+  DeclarationParser(this.atoms)
+    : _layout = const _LayoutGrammar(),
+      _checks = PropertyChecks.all;
 
   /// A parser for SVG documents shown on their own. It reads what SVG
   /// drawing and text read and leaves out the shorthands and value forms
   /// only box layout, scrolling and animation read (`margin`, `border`,
   /// `grid`, `flex`, `animation`, `list-style`, ...): their declarations are
   /// dropped, and an app that styles only such documents leaves their code
-  /// out.
-  DeclarationParser.svg(this.atoms) : _layout = null;
+  /// out. The values of the longhands only those read go unchecked.
+  DeclarationParser.svg(this.atoms)
+    : _layout = null,
+      _checks = PropertyChecks.drawing;
 
   final AtomTable atoms;
+
+  /// The definitions values are checked against.
+  final PropertyChecks _checks;
 
   /// The layout grammar; `null` for [DeclarationParser.svg].
   final _LayoutGrammar? _layout;
@@ -217,11 +224,11 @@ final class DeclarationParser {
       return _layoutGrammar?.positionAxis(this, axis, value);
     }
     if (property == _whiteSpaceCollapse) return _collapse(value);
-    final checked = switch (PropertyGrammar.covers(written)) {
+    final checked = switch (_checks.covers(written)) {
       true => written,
       false => property,
     };
-    if (!PropertyGrammar.accepts(checked, value)) return null;
+    if (!_checks.accepts(checked, value)) return null;
     // A property that is checked but drawn as nothing has no longhands.
     if (PropertyGrammar.checkedOnly.contains(property)) return const [];
     if (property == 'white-space') return _whiteSpace(value);

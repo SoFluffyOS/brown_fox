@@ -1,5 +1,6 @@
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_css/src/grammar/grammar.dart';
 import 'package:fluffy_html/fluffy_html.dart';
 import 'package:test/test.dart';
 
@@ -128,5 +129,17 @@ void main() {
       // No page rule reaches an element of an SVG document.
       expect(engine.styleOf(byId('p')).display, Kw.inline);
     });
+  });
+
+  test('the definitions an SVG document checks name only one another', () {
+    expect(PropertyChecks.drawing.verifyDefinitions(), isEmpty);
+    expect(PropertyChecks.drawing.covers('fill'), isTrue);
+    expect(PropertyChecks.drawing.covers('grid-template-areas'), isFalse);
+    expect(
+      PropertyChecks.drawing.accepts('filter', 'blur(2px) nonsense'),
+      isFalse,
+    );
+    expect(PropertyChecks.all.accepts('filter', 'blur(2px) nonsense'), isFalse);
+    expect(PropertyChecks.drawing.accepts('mask', 'url(#m) luminance'), isTrue);
   });
 }
