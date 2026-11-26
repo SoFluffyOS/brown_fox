@@ -24,6 +24,7 @@ cd packages/fluffy_js && tool/dom_sweep.sh [--failures] [--update] [--no-extensi
 cd packages/fluffy_js && tool/dom_sweep_chrome.sh   # re-record Chrome's answers (holds the bench lock shared, as a suite)
 packages/lumide_html_preview/tool/compare.sh SITE_DIR [W] [H]   # one page against Chrome's screenshot (holds the bench lock)
 packages/fluffy_svg/tool/svg_compare.sh [--update] [FILTER]   # fluffy_svg, flutter_svg and jovial_svg against Chrome over the resvg suite, badges and Lumide icons (holds the bench lock)
+packages/fluffy_svg/tool/svg_fuzz.sh [SEED] [COUNT]   # draws COUNT random mutations of the SVG corpus one after another in one process and reports the ones that throw or are slow, and the one a run stopped in (memory-capped, time-bounded, not part of the suite)
 packages/lumide_html_preview/tool/line_probe.sh [--chrome] [--scale=2] [page ...]   # line and box geometry of the probe pages against Chrome's, value by value (--chrome re-records Chrome, --scale=2 at device scale 2)
 packages/lumide_html_preview/tool/geometry.sh [--chrome] SITE_DIR...   # every element's border box against Chrome's, layout apart from text rasterization (holds the bench lock)
 packages/lumide_html_preview/tool/stall_probe.sh SITE_DIR...   # the longest stretch loading each saved page with the default loader holds the main isolate, and the stage it fell in (holds the bench lock)
