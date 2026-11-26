@@ -4711,6 +4711,11 @@ final class StyleEngine implements StyleInvalidation {
       _kinds[Prop.backgroundColor] = ValueKind.color;
       _first[Prop.backgroundColor] = color;
     }
+    // What follows sets out boxes: borders, form controls, floats, the top
+    // layer and blockification. The elements of a standalone SVG draw by
+    // their own geometry, so its engine stops here and an app that shows
+    // only pictures leaves that code out.
+    if (_html == null) return;
     const sides = [
       (Prop.borderTopColor, Prop.borderTopStyle, Prop.borderTopWidth),
       (Prop.borderRightColor, Prop.borderRightStyle, Prop.borderRightWidth),

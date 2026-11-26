@@ -38,15 +38,30 @@ const _picture = '''
 
 void main() {
   test('an SVG engine styles an SVG document as the HTML engine does, '
-      'less the box layout shorthands its parser leaves out', () {
+      'less the box layout shorthands its parser leaves out and the borders '
+      'only boxes read', () {
     final atoms = AtomTable();
     final (htmlArena, html) = _styled(atoms, StyleEngine.new);
     final (svgArena, svg) = _styled(atoms, StyleEngine.svg);
     // The HTML engine's generated boxes come after the parsed nodes.
     expect(htmlArena.length, greaterThanOrEqualTo(svgArena.length));
     final root = svgArena.elementById(atoms.intern('root'));
-    // `svg:not(:root) { overflow: hidden }` of the page sheet, a shorthand.
-    const leftOut = {Prop.overflowX, Prop.overflowY};
+    // `svg:not(:root) { overflow: hidden }` of the page sheet, a shorthand;
+    // and the borders, which the SVG engine leaves as cascaded: no border
+    // of a style of none taken to no width, no colour of `currentcolor`
+    // worked out.
+    const leftOut = {
+      Prop.overflowX,
+      Prop.overflowY,
+      Prop.borderTopWidth,
+      Prop.borderRightWidth,
+      Prop.borderBottomWidth,
+      Prop.borderLeftWidth,
+      Prop.borderTopColor,
+      Prop.borderRightColor,
+      Prop.borderBottomColor,
+      Prop.borderLeftColor,
+    };
     var elements = 0;
     for (var node = root; node < svgArena.length; node++) {
       if (!svgArena.isElement(node)) continue;
