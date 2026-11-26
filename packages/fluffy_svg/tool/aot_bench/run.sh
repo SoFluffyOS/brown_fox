@@ -7,7 +7,9 @@
 # gpu: Mesa's radeonsi on the render node; sw: llvmpipe and sway's pixman.
 # Takes the machine-wide bench lock exclusively and a memory cap per run.
 # BENCH_ONLY=costs, frames or crossover (fluffy_svg parsed in place and on
-# its parse isolate, file by file) runs one part of the app.
+# its parse isolate, file by file) runs one part of the app. BENCH_CPUS (a
+# taskset list, such as 0-7,16-23 for one CCD of a Ryzen) pins the app to
+# those CPUs: a thread placed on the other die makes its runs bimodal.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../../../.." && pwd)"
@@ -35,6 +37,8 @@ chmod 700 "$runtime"
 cleanup() { rm -rf "$runtime"; }
 trap cleanup EXIT
 
+pin=""
+[ -n "${BENCH_CPUS:-}" ] && pin="taskset -c $BENCH_CPUS"
 driver="$runtime/driver.sh"
 {
   echo '#!/bin/bash'
@@ -49,7 +53,7 @@ driver="$runtime/driver.sh"
   echo "for rep in \$(seq 1 $reps); do"
   echo "  for r in $(printf '%s ' "${renderers[@]}"); do"
   echo "    echo \"-- run \$r rep \$rep \$(date +%T)\" >> $out/session.log"
-  echo "    BENCH_RENDERER=\$r BENCH_REP=\$rep timeout 600 $repo/tool/mem_cap.sh --cap 6G $bin > $out/\${r}_\${rep}.log 2>&1"
+  echo "    BENCH_RENDERER=\$r BENCH_REP=\$rep timeout 600 $repo/tool/mem_cap.sh --cap 6G $pin $bin > $out/\${r}_\${rep}.log 2>&1"
   echo "    echo \"   exit \$?\" >> $out/session.log"
   echo "  done"
   echo "done"

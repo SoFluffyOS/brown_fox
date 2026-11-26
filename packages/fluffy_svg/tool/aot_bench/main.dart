@@ -376,10 +376,8 @@ Future<Map<String, Object?>> measureCosts(Corpus corpus) async {
       }
     }
     warm[key] = fold(perFile);
-    if (key == 'illustrations') {
-      perFileMain[key] = names;
-      perFileWall[key] = walls;
-    }
+    perFileMain[key] = names;
+    perFileWall[key] = walls;
     log('COST $key $renderer ${warm[key]}');
   }
   out['warm'] = warm;
