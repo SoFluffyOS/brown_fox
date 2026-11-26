@@ -1,4 +1,3 @@
-import 'dart:collection';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -1867,7 +1866,7 @@ final class SvgRenderer
   /// The root `<svg>`, whose font sizes `rem` and `rlh` read.
   int _root = DocumentArena.noNode;
 
-  final Map<ComputedStyle, double> _zeroWidths = HashMap.identity();
+  final Map<ComputedStyle, double> _zeroWidths = {};
 
   /// The advance of `0` in [style], which `ch` reads.
   double _zeroWidth(ComputedStyle style) {

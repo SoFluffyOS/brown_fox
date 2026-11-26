@@ -17,8 +17,8 @@ final class SheetRebinder {
   final int orderShift;
   final Map<int, int> layers;
 
-  final Map<DeclarationBlock, DeclarationBlock> _blocks = Map.identity();
-  final Map<ScopeRule, ScopeRule> _scopes = Map.identity();
+  final Map<DeclarationBlock, DeclarationBlock> _blocks = {};
+  final Map<ScopeRule, ScopeRule> _scopes = {};
 
   StyleSheet sheet(StyleSheet source) {
     final rules = [for (final rule in source.rules) _rule(rule)];

@@ -295,7 +295,7 @@ final class StyleEngine implements StyleInvalidation {
 
   /// This engine's copies of the shared user-agent entries that change as
   /// they are matched; see [IndexedRule.changesInUse].
-  final Map<IndexedRule, IndexedRule> _ownEntries = Map.identity();
+  final Map<IndexedRule, IndexedRule> _ownEntries = {};
 
   _IndexBuild _userAgentIndex() {
     final cache = switch (_sharesUserAgent) {
@@ -2517,8 +2517,8 @@ final class StyleEngine implements StyleInvalidation {
     _invalidationBorrowed = true;
     return _KeptInvalidation(
       _invalidation,
-      Set.identity()..addAll(_invalidatedSheets),
-      Set.identity()..addAll(_invalidatedScoped),
+      {..._invalidatedSheets},
+      {..._invalidatedScoped},
       _invalidatedRules,
       _invalidatedQuirks,
     );
@@ -3204,8 +3204,8 @@ final class StyleEngine implements StyleInvalidation {
   /// read as a shadow tree's. A sheet that leaves keeps its names there:
   /// the sets only ever reach too far, never too short, so a page adding a
   /// sheet reads that sheet's rules and not every rule again.
-  final Set<StyleSheet> _invalidatedSheets = Set.identity();
-  final Set<StyleSheet> _invalidatedScoped = Set.identity();
+  final Set<StyleSheet> _invalidatedSheets = {};
+  final Set<StyleSheet> _invalidatedScoped = {};
 
   /// Rules in [_invalidation], and whether the quirks sheet's are.
   var _invalidatedRules = 0;
