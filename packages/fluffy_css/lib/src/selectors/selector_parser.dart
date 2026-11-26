@@ -377,6 +377,48 @@ final class _Cursor {
     return 0;
   }
 
+  /// The pseudo-classes that take no argument and need no reading, by
+  /// name: one lookup in place of a case each.
+  static const Map<String, PseudoSelector> _plainPseudos = {
+    'hover': PseudoSelector(PseudoKind.hover),
+    'active': PseudoSelector(PseudoKind.active),
+    'focus': PseudoSelector(PseudoKind.focus),
+    'focus-within': PseudoSelector(PseudoKind.focusWithin),
+    'focus-visible': PseudoSelector(PseudoKind.focusVisible),
+    'fullscreen': PseudoSelector(PseudoKind.fullscreen),
+    '-webkit-full-screen': PseudoSelector(PseudoKind.fullscreen),
+    'modal': PseudoSelector(PseudoKind.modal),
+    'popover-open': PseudoSelector(PseudoKind.popoverOpen),
+    'valid': PseudoSelector(PseudoKind.valid),
+    'invalid': PseudoSelector(PseudoKind.invalid),
+    'in-range': PseudoSelector(PseudoKind.inRange),
+    'out-of-range': PseudoSelector(PseudoKind.outOfRange),
+    'default': PseudoSelector(PseudoKind.defaultState),
+    'indeterminate': PseudoSelector(PseudoKind.indeterminate),
+    'user-valid': PseudoSelector(PseudoKind.userValid),
+    'user-invalid': PseudoSelector(PseudoKind.userInvalid),
+    'first-child': PseudoSelector(PseudoKind.firstChild),
+    'last-child': PseudoSelector(PseudoKind.lastChild),
+    'only-child': PseudoSelector(PseudoKind.onlyChild),
+    'first-of-type': PseudoSelector(PseudoKind.firstOfType),
+    'last-of-type': PseudoSelector(PseudoKind.lastOfType),
+    'only-of-type': PseudoSelector(PseudoKind.onlyOfType),
+    'root': PseudoSelector(PseudoKind.root),
+    'empty': PseudoSelector(PseudoKind.empty),
+    'disabled': PseudoSelector(PseudoKind.disabled),
+    'enabled': PseudoSelector(PseudoKind.enabled),
+    'checked': PseudoSelector(PseudoKind.checked),
+    'link': PseudoSelector(PseudoKind.link),
+    'any-link': PseudoSelector(PseudoKind.link),
+    'scope': PseudoSelector(PseudoKind.scope),
+    'read-only': PseudoSelector(PseudoKind.readOnly),
+    'read-write': PseudoSelector(PseudoKind.readWrite),
+    'required': PseudoSelector(PseudoKind.required),
+    'optional': PseudoSelector(PseudoKind.optional),
+    'placeholder-shown': PseudoSelector(PseudoKind.placeholderShown),
+    'defined': PseudoSelector(PseudoKind.defined),
+  };
+
   PseudoSelector? _pseudo() {
     _index++;
     if (_index < _text.length && _text[_index] == ':') return null;
@@ -389,81 +431,12 @@ final class _Cursor {
       _index = close + 1;
     }
     _specificityClasses++;
+    if (_plainPseudos[name] case final plain?) return plain;
     switch (name) {
-      case 'hover':
-        return const PseudoSelector(PseudoKind.hover);
-      case 'active':
-        return const PseudoSelector(PseudoKind.active);
-      case 'focus':
-        return const PseudoSelector(PseudoKind.focus);
-      case 'focus-within':
-        return const PseudoSelector(PseudoKind.focusWithin);
-      case 'focus-visible':
-        return const PseudoSelector(PseudoKind.focusVisible);
-      case 'fullscreen' || '-webkit-full-screen':
-        return const PseudoSelector(PseudoKind.fullscreen);
-      case 'modal':
-        return const PseudoSelector(PseudoKind.modal);
       case 'active-view-transition' when argument == null:
         return const PseudoSelector(PseudoKind.activeViewTransition);
-      case 'popover-open':
-        return const PseudoSelector(PseudoKind.popoverOpen);
       case 'open' when argument == null:
         return const PseudoSelector(PseudoKind.open);
-      case 'valid':
-        return const PseudoSelector(PseudoKind.valid);
-      case 'invalid':
-        return const PseudoSelector(PseudoKind.invalid);
-      case 'in-range':
-        return const PseudoSelector(PseudoKind.inRange);
-      case 'out-of-range':
-        return const PseudoSelector(PseudoKind.outOfRange);
-      case 'default':
-        return const PseudoSelector(PseudoKind.defaultState);
-      case 'indeterminate':
-        return const PseudoSelector(PseudoKind.indeterminate);
-      case 'user-valid':
-        return const PseudoSelector(PseudoKind.userValid);
-      case 'user-invalid':
-        return const PseudoSelector(PseudoKind.userInvalid);
-      case 'first-child':
-        return const PseudoSelector(PseudoKind.firstChild);
-      case 'last-child':
-        return const PseudoSelector(PseudoKind.lastChild);
-      case 'only-child':
-        return const PseudoSelector(PseudoKind.onlyChild);
-      case 'first-of-type':
-        return const PseudoSelector(PseudoKind.firstOfType);
-      case 'last-of-type':
-        return const PseudoSelector(PseudoKind.lastOfType);
-      case 'only-of-type':
-        return const PseudoSelector(PseudoKind.onlyOfType);
-      case 'root':
-        return const PseudoSelector(PseudoKind.root);
-      case 'empty':
-        return const PseudoSelector(PseudoKind.empty);
-      case 'disabled':
-        return const PseudoSelector(PseudoKind.disabled);
-      case 'enabled':
-        return const PseudoSelector(PseudoKind.enabled);
-      case 'checked':
-        return const PseudoSelector(PseudoKind.checked);
-      case 'link' || 'any-link':
-        return const PseudoSelector(PseudoKind.link);
-      case 'scope':
-        return const PseudoSelector(PseudoKind.scope);
-      case 'read-only':
-        return const PseudoSelector(PseudoKind.readOnly);
-      case 'read-write':
-        return const PseudoSelector(PseudoKind.readWrite);
-      case 'required':
-        return const PseudoSelector(PseudoKind.required);
-      case 'optional':
-        return const PseudoSelector(PseudoKind.optional);
-      case 'placeholder-shown':
-        return const PseudoSelector(PseudoKind.placeholderShown);
-      case 'defined':
-        return const PseudoSelector(PseudoKind.defined);
       case 'lang':
         if (argument == null) return null;
         final ranges = [
