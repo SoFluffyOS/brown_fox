@@ -151,8 +151,7 @@ Future<bool> finishes(String text, int which) async {
   return done == true;
 }
 
-String readSvg(String path) =>
-    utf8.decode(File(path).readAsBytesSync(), allowMalformed: true);
+String readSvg(String path) => decodeSvgBytes(File(path).readAsBytesSync());
 
 Future<void> savePng(ui.Image image, String path) async {
   final data = await image.toByteData(format: ui.ImageByteFormat.png);

@@ -1,15 +1,18 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:fluffy_svg/src/parser/svg_utf16.dart';
 import 'package:fluffy_svg/src/widgets/svg_io.dart';
 
 /// The text of SVG [bytes]: UTF-8, a byte order mark dropped, gzip (an
-/// `.svgz`) unpacked.
+/// `.svgz`) unpacked; UTF-16 after its byte order mark, as Chrome reads
+/// it.
 String decodeSvgBytes(Uint8List bytes) {
   final unpacked = switch (isGzip(bytes)) {
     true => gunzipSvg(bytes),
     false => bytes,
   };
+  if (decodeUtf16Bytes(unpacked) case final text?) return text;
   final text = utf8.decode(unpacked, allowMalformed: true);
   return switch (text.startsWith('﻿')) {
     true => text.substring(1),
