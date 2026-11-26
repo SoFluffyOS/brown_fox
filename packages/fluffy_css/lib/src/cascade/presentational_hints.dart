@@ -131,6 +131,7 @@ final class PresentationalHints {
           'color-interpolation-filters',
           'image-rendering',
           'text-rendering',
+          'shape-rendering',
           'filter',
           'transform-origin',
           'writing-mode',

@@ -167,6 +167,18 @@ void main() {
       expect(raw('u'), 'optimizeSpeed');
     });
 
+    test('shape-rendering is an inherited style of SVG elements', () {
+      final doc = StyledDocument(
+        '<svg><g shape-rendering="crispEdges"><rect id="r"/></g>'
+        '<rect id="s" style="shape-rendering: optimizeSpeed"/></svg>',
+      );
+      String raw(String id) => doc.arena.atoms.resolve(
+        doc.styleOfId(id).rawAtom(Prop.shapeRendering),
+      );
+      expect(raw('r'), 'crispEdges');
+      expect(raw('s'), 'optimizeSpeed');
+    });
+
     test('image-rendering is an inherited style of SVG elements', () {
       final doc = StyledDocument(
         '<svg><g image-rendering="pixelated"><image id="i"/></g>'

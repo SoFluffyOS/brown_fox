@@ -52,6 +52,7 @@ final class ComputedText {
     'image-rendering': 'auto',
     'object-position': '50% 50%',
     'scroll-timeline-name': 'none',
+    'shape-rendering': 'auto',
     'text-rendering': 'auto',
     'scroll-timeline-axis': 'block',
     'timeline-scope': 'none',

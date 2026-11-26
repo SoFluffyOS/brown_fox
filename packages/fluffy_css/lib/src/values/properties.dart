@@ -630,7 +630,11 @@ abstract final class Prop {
   /// exact outlines, unhinted.
   static const int textRendering = 282;
 
-  static const int count = 283;
+  /// How SVG shapes are drawn: `crispEdges` and `optimizeSpeed` without
+  /// anti-aliasing.
+  static const int shapeRendering = 283;
+
+  static const int count = 284;
 }
 
 abstract final class PropertyTable {
@@ -3210,6 +3214,14 @@ abstract final class PropertyTable {
     ),
     PropertyInfo(
       'text-rendering',
+      Grammar.raw,
+      inherited: true,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'shape-rendering',
       Grammar.raw,
       inherited: true,
       affectsLayout: false,

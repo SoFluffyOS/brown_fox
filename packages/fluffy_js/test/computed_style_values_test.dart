@@ -91,13 +91,14 @@ void main() {
         'text-align-last',
         'text-decoration-style',
         'text-rendering',
+        'shape-rendering',
         'text-underline-offset',
         'transform-style',
         'accent-color',
         'border-image-source',
         'border-image-slice',
       ],
-      '["normal","normal","normal","normal","auto","auto","0s","normal","0s","none","1","running","ease","auto","border-box","0% 0%","repeat","auto","normal","auto","row","auto","auto","auto","auto","auto","50% 50%","0s","0s","all","ease","none","2","2","none","auto","top","show","manual","auto","1","none","visible","scroll","padding-box","auto","100%","auto","none","auto","auto","solid","auto","auto","flat","auto","none","100%"]',
+      '["normal","normal","normal","normal","auto","auto","0s","normal","0s","none","1","running","ease","auto","border-box","0% 0%","repeat","auto","normal","auto","row","auto","auto","auto","auto","auto","50% 50%","0s","0s","all","ease","none","2","2","none","auto","top","show","manual","auto","1","none","visible","scroll","padding-box","auto","100%","auto","none","auto","auto","solid","auto","auto","auto","flat","auto","none","100%"]',
     ),
   ]);
 
