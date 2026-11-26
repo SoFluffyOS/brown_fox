@@ -25,10 +25,12 @@ between two and three times what flutter_svg adds
 ([Size](BENCHMARKS.md#size)).
 
 In profile and release Linux builds on a GPU it makes an icon's picture in
-about 34 microseconds of main-thread time (flutter_svg 77, jovial_svg 95;
-flutter_svg's picture arrives 1.3 ms later, parsed on another isolate), and
-scrolling a page of icons, badges and illustrations takes a sixth of the
-raster time with its raster cache
+about 31 microseconds of main-thread time (flutter_svg 50, jovial_svg 81;
+flutter_svg's picture arrives 1.2 ms later, parsed on another isolate).
+Files of 32K characters or more are parsed on its own parse isolate, so a
+scrolled page of icons, badges and large flags keeps its p99 UI time at
+0.29 ms (flutter_svg 0.28), and its raster cache takes a sixth of that
+page's raster time
 ([Release build timings](BENCHMARKS.md#release-build-timings)).
 
 ## Install

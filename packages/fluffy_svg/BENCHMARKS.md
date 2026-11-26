@@ -534,28 +534,38 @@ cache held at the end.
 
 What the renderers cost in a Linux app compiled ahead of time and drawing on
 a GPU, which the tables above, taken in JIT mode on the CPU, are not
-(27 November 2026, fluffy_svg at commit `8fea6e0f`, Flutter 3.50.0, Dart
-3.14.0, the machine above with Mesa 26.0.8 and sway 1.11).
+(27 November 2026, fluffy_svg with its parse isolate, on `4db52520`;
+the software runs at `8fea6e0f`; Flutter 3.50.0, Dart 3.14.0, the machine
+above with Mesa 26.0.8 and sway 1.11).
 
 ### Method
 
 One Flutter app, built with `flutter build linux --profile` and with
 `--release`, shows the same 101 icons, 14 badges and 8 illustrations as the
 tables above, from assets, at the same sizes and device pixel ratio 2. A
-process runs one renderer; the three renderers alternate, five runs each
-(three for the release build), and every figure below is the median over the
+process runs one renderer; the three renderers alternate, three runs each
+(five for the software runs), and every figure below is the median over the
 runs. Under the lock, in a memory-capped scope, with nothing else of the
 benchmarks running.
 
 - Costs per file are timed on the main isolate. The main-thread time is the
   thread's own CPU time (`CLOCK_THREAD_CPUTIME_ID`) from the text to a
   recorded picture, and the wall time is the same stretch on the clock. They
-  differ for flutter_svg: its loader parses on another isolate in an AOT app
-  (`flutter_test` runs that inline, which is how the tables above ran it), so
-  its main thread only decodes the result. Warm is 7 loads of each file after
-  two passes over the corpus, the first dropped, the median over the files of
-  each file's median; cold is the first load of each file in a fresh
-  process, in name order, so it holds the first use of fonts and caches.
+  differ where a renderer parses on another isolate: flutter_svg's loader
+  always does in an AOT app (`flutter_test` runs that inline, which is how
+  the tables above ran it), and fluffy_svg does for a file of 32K
+  characters or more (`FluffySvg.backgroundParseThreshold`), the three
+  large flags here; the main thread then only takes the result and
+  records the picture. Warm is 7 loads of each file after two passes over
+  the corpus, the first dropped, the median over the files of each file's
+  median; cold is the first load of each file in a fresh process, in name
+  order, so it holds the first use of fonts and caches. A picture's size
+  is read from its text with a pattern, so no renderer has met the file
+  before it is timed. (The first version of these tables parsed each file
+  with fluffy_svg for its size, and that parse's recording, scheduled for
+  later, ran inside the other renderers' timings: flutter_svg's and
+  jovial_svg's costs there were too high by fluffy_svg's recording, and
+  fluffy_svg's cold ones too low.)
 - Frames are the two scrolled views of the Frames section (200 icons, and
   60 rows of an icon, a badge and an illustration) as widgets in a 600 by
   600 window, 30 warm-up frames and 300 frames each scrolled by 13.7 pixels.
@@ -581,48 +591,64 @@ first recording, on the main thread, median over the files of a set.
 
 | Renderer | Icons | Badges | Illustrations |
 |---|---:|---:|---:|
-| fluffy_svg | 34 | 154 | 468 |
-| flutter_svg | 77 | 201 | 557 |
-| jovial_svg | 95 | 252 | 1159 |
+| fluffy_svg | 31 | 114 | 284 |
+| flutter_svg | 50 | 96 | 257 |
+| jovial_svg | 81 | 178 | 927 |
 
-The release build gives the same order: fluffy_svg 33, 144 and 443,
-flutter_svg 59, 167 and 530, jovial_svg 93, 243 and 1118. The first load of
-each file in a process (cold) takes:
+The release build gives the same order: fluffy_svg 29, 106 and 269,
+flutter_svg 37, 88 and 252, jovial_svg 83, 176 and 914. fluffy_svg takes
+the least main thread for an icon; flutter_svg, whose main thread only
+decodes what its isolate compiled, takes a sixth less for a badge and a
+tenth less for the median illustration. The first load of each file in a
+process (cold) takes:
 
 | Renderer | Icons | Badges | Illustrations | First file of the process |
 |---|---:|---:|---:|---:|
-| fluffy_svg | 41 | 498 | 550 | 145 |
-| flutter_svg | 87 | 447 | 632 | 661 |
-| jovial_svg | 120 | 471 | 1484 | 891 |
+| fluffy_svg | 39 | 457 | 562 | 944 |
+| flutter_svg | 66 | 165 | 282 | 155 |
+| jovial_svg | 104 | 347 | 1043 | 463 |
 
-Badges are level cold: the first text a process sets pays for loading fonts
-and shaping, whichever renderer sets it. The picture's wall time, from the
-text to a recorded picture, is where flutter_svg's isolate shows:
+fluffy_svg's first file pays once for parsing its user-agent sheet (about
+0.5 ms) and filing its rules (0.3 ms); it was 3.2 ms before the SVG engine
+had a sheet of its own. Its cold badges are slow on five of the fourteen,
+by about 50 ms each: the first text a process sets in a list of font
+families it has not met, with fallbacks, costs that long in Flutter's text
+engine on Linux (a paragraph in Verdana with the badges' fallbacks takes
+51 ms the first time, Verdana alone 1.4 ms), and fluffy_svg passes the
+whole `font-family` list as Chrome reads it. The picture's wall time, from
+the text to a recorded picture, is where a parse isolate shows:
 
 | Renderer | Icons | Badges | Illustrations |
 |---|---:|---:|---:|
-| fluffy_svg | 33 | 153 | 466 |
-| flutter_svg | 1273 | 1471 | 2936 |
-| jovial_svg | 94 | 250 | 1157 |
+| fluffy_svg | 30 | 113 | 282 |
+| flutter_svg | 1251 | 1397 | 3010 |
+| jovial_svg | 80 | 176 | 925 |
 
-Its main thread is freed for the parse, and the picture arrives about
-1.3 ms later for an icon. fluffy_svg parses on the main thread, and a large
-file shows it; the eight illustrations one by one, main-thread time and
-wall time:
+flutter_svg's main thread is freed for the parse, and its picture arrives
+about 1.2 ms later for an icon. fluffy_svg parses a small file in place,
+and a large one on its parse isolate (kept for the process while there
+is work, so a parse pays no isolate start); the eight illustrations one
+by one, main-thread time and wall time:
 
 | File | fluffy_svg | flutter_svg | jovial_svg |
 |---|---:|---:|---:|
-| flag_brazil | 468 / 466 | 557 / 2936 | 1159 / 1157 |
-| flag_ecuador | 6939 / 7543 | 6003 / 19433 | 28956 / 29057 |
-| flag_mexico | 4341 / 4339 | 3297 / 11214 | 15901 / 16084 |
-| flag_spain | 3602 / 3600 | 2561 / 10174 | 14861 / 15062 |
-| flag_united_states | 209 / 208 | 202 / 1490 | 271 / 269 |
-| twemoji_ferris_wheel | 137 / 135 | 147 / 1532 | 511 / 509 |
-| twemoji_globe | 47 / 46 | 85 / 1259 | 151 / 150 |
-| twemoji_lion | 115 / 113 | 128 / 1374 | 354 / 352 |
+| flag_brazil | 284 / 282 | 257 / 3010 | 927 / 925 |
+| flag_ecuador | 2296 / 9008 | 1992 / 17357 | 25491 / 25694 |
+| flag_mexico | 820 / 4283 | 979 / 10707 | 14064 / 14171 |
+| flag_spain | 1013 / 5613 | 585 / 8349 | 13334 / 13369 |
+| flag_united_states | 122 / 120 | 82 / 1444 | 157 / 156 |
+| twemoji_ferris_wheel | 93 / 92 | 66 / 1406 | 445 / 444 |
+| twemoji_globe | 37 / 35 | 49 / 1259 | 123 / 122 |
+| twemoji_lion | 74 / 73 | 65 / 1508 | 298 / 297 |
 
-On the three large flags flutter_svg keeps the main thread 1 to 1.4 ms
-shorter than fluffy_svg, and has its picture 2.6 to 3 times later.
+On the three large flags (117 to 279K characters) fluffy_svg's main thread
+records a picture from paths its isolate already read: 0.8 to 2.3 ms,
+where parsing them in place took 2.0 to 4.3 ms (base run alternating with
+it), level with flutter_svg's 0.6 to 2.0, and the picture is there in
+about half of flutter_svg's wall time. Parsing on the isolate costs the
+main thread less than parsing in place from about 8K characters for files
+of paths, and about 1.2 ms more wall time; 32K keeps every icon and badge
+in place, drawn in the frame that shows it.
 
 ### Frames
 
@@ -634,19 +660,19 @@ tell them apart; raster and frame time do.
 
 | Renderer | GPU: raster median | GPU: raster p99 | GPU: frame median | Software: raster median | Software: raster p99 | Software: frame median |
 |---|---:|---:|---:|---:|---:|---:|
-| fluffy_svg raster cache | 0.90 | 1.39 | 2.83 | 6.1 | 7.2 | 8.5 |
-| fluffy_svg vector | 1.47 | 1.97 | 3.37 | 10.4 | 12.3 | 12.8 |
-| flutter_svg | 1.46 | 1.98 | 3.30 | 9.3 | 10.7 | 11.7 |
-| jovial_svg | 1.46 | 2.36 | 3.37 | 11.7 | 14.4 | 14.0 |
+| fluffy_svg raster cache | 0.96 | 1.45 | 2.83 | 6.1 | 7.2 | 8.5 |
+| fluffy_svg vector | 1.63 | 2.06 | 3.49 | 10.4 | 12.3 | 12.8 |
+| flutter_svg | 1.54 | 1.93 | 3.36 | 9.3 | 10.7 | 11.7 |
+| jovial_svg | 1.62 | 2.40 | 3.50 | 11.7 | 14.4 | 14.0 |
 
 Mixed page:
 
 | Renderer | GPU: raster median | GPU: raster p99 | GPU: frame median | Software: raster median | Software: raster p99 | Software: frame median |
 |---|---:|---:|---:|---:|---:|---:|
-| fluffy_svg raster cache | 0.58 | 0.95 | 2.41 | 4.6 | 5.5 | 6.7 |
-| fluffy_svg vector | 3.58 | 7.42 | 5.40 | 25.2 | 46.3 | 43.6 |
-| flutter_svg | 3.63 | 7.14 | 5.40 | 36.6 | 65.0 | 66.5 |
-| jovial_svg | 3.57 | 7.62 | 5.32 | 28.3 | 48.0 | 49.8 |
+| fluffy_svg raster cache | 0.61 | 0.94 | 2.41 | 4.6 | 5.5 | 6.7 |
+| fluffy_svg vector | 3.42 | 6.73 | 5.14 | 25.2 | 46.3 | 43.6 |
+| flutter_svg | 3.56 | 7.49 | 5.28 | 36.6 | 65.0 | 66.5 |
+| jovial_svg | 3.64 | 6.79 | 5.39 | 28.3 | 48.0 | 49.8 |
 
 On the GPU the three vector renderers rasterize alike (the same paths and
 fills reach Impeller), and the raster cache, one bitmap per picture, takes
@@ -657,9 +683,11 @@ flutter_svg the fastest on the icons (9.3 against 10.4 and 11.7); the cache
 is 1.5 to 1.9 times faster than the others on the icons and 5 to 8 times on
 the mixed page. The frames that bring a picture
 into view are the slow ones for every renderer (the frame median is
-2.4 ms with the cache and the p99 over 8 ms), and fluffy_svg's p99 UI time
-on the mixed page (1.3 ms) is above flutter_svg's (0.29 ms), whose parse
-runs on another isolate; jovial_svg's is 1.7 ms.
+2.4 ms with the cache and the p99 over 8 ms). The p99 UI time of the
+mixed page is 0.29 ms for fluffy_svg's raster cache and 0.27 ms for its
+vectors, against flutter_svg's 0.28 and jovial_svg's 1.72 (release build:
+0.30, 0.26, 0.25 and 1.75); it was 1.5 ms for fluffy_svg when the large
+flags were parsed in the frames that showed them.
 
 ### Caveats
 
@@ -673,15 +701,16 @@ runs on another isolate; jovial_svg's is 1.7 ms.
   Impeller backend (OpenGL ES) and Linux only: Android, macOS, Windows, the
   Vulkan and Metal backends and the Skia backend were not measured.
 - The profile build is AOT code with timeline events; the release build
-  (three runs) agrees with it to within 7% for fluffy_svg's and jovial_svg's
-  costs and for every raster time, and flutter_svg's costs for icons and
-  badges are 23% and 17% lower in it. Between the five runs of the profile
-  build, the median of a warm cost moves by up to 13% for fluffy_svg and
-  jovial_svg and up to 63% for flutter_svg, whose decode competes with its
-  parse isolate's work; cold costs move more (up to 68% for flutter_svg, and
-  120% for jovial_svg's badges); the medians of raster and frame times move
-  by up to 22% on the GPU and 5% in software. The minimum and maximum of
-  every figure are in the harness's output.
+  (three runs) agrees with it to within 8% for fluffy_svg's costs and
+  jovial_svg's warm ones, and flutter_svg's costs are up to 25% lower in it
+  (icons); jovial_svg's cold illustrations moved by 96% between runs.
+  Between the three runs of the profile build, the median of a warm cost
+  moves by up to 6% for fluffy_svg, 12% for jovial_svg and 66% for
+  flutter_svg, whose decode competes with its parse isolate's work; cold
+  costs move up to 16% for fluffy_svg and 22% for flutter_svg; the medians
+  of raster and frame times move by up to 22% on the GPU and 5% in
+  software. The minimum and maximum of every figure are in the harness's
+  output.
 - The costs are the main thread's own CPU time over one picture, not a
   frame: a page that loads many pictures at once adds the parses, and a
   renderer that parses elsewhere hides them from the main thread but not from
