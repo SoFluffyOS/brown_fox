@@ -87,19 +87,82 @@ Every constructor takes:
 
 Text and bytes (`string`, `memory`, `data:` URLs) are drawn in the first
 frame; assets, files and URLs load once and are kept, so a picture shown again
-is drawn at once. A file of 32K characters or more (a detailed flag, a map)
-is parsed and styled on another isolate, so its parse holds up no frame,
-and is shown once ready, as an asset is; only drawing it into a picture
-stays on the main thread. `FluffySvg.backgroundParseThreshold` sets the
-size (`null` parses everything in place).
-In a browser, URLs are fetched with the browser's `fetch` and files cannot be
-read.
+is drawn at once, and a hundred widgets showing the same asset load it once.
+A hot reload reads assets and files again. A file of 32K characters or more
+(a detailed flag, a map) is parsed and styled on another isolate, so its
+parse holds up no frame, and is shown once ready, as an asset is; only
+drawing it into a picture stays on the main thread. In a browser, URLs are
+fetched with the browser's `fetch` and files cannot be read.
+
+A picture that fails to load, or whose text holds no `<svg>`, shows
+`errorBuilder`'s widget; without one it is reported to
+`FlutterError.onError`, as `Image` reports a bitmap it cannot load.
+
+### Defaults for a subtree
+
+`DefaultSvgSettings` gives the widgets below it the fonts, the color
+`currentColor` reads (for a dark theme, say) and the size from which
+pictures are parsed on another isolate. A widget's own `fonts` and
+`currentColor` win over them.
+
+```dart
+DefaultSvgSettings(
+  settings: SvgSettings(
+    currentColor: switch (isDark) {
+      true => const Color(0xFFE0E0E0),
+      false => const Color(0xFF202020),
+    },
+    backgroundParseThreshold: 32 * 1024, // null parses everything in place
+  ),
+  child: app,
+)
+```
+
+### Precaching
+
+`precacheSvg` loads and parses a picture ahead of time, as `precacheImage`
+readies a bitmap, so the widget that shows it later draws it in its first
+frame:
+
+```dart
+await precacheSvg(const SvgAssetLoader('icons/dart.svg'), context);
+```
+
+### Loading from elsewhere
+
+`FluffySvg.network` uses `dart:io`'s `HttpClient` (the browser's `fetch` on
+the web) and needs no other package. For your own client, a cache on disk
+or authentication, extend `SvgLoader`:
+
+```dart
+final class MyLoader extends SvgLoader {
+  const MyLoader(this.url);
+
+  final String url;
+
+  @override
+  Object get cacheKey => ('my', url);
+
+  @override
+  Future<String> load(AssetBundle bundle) async =>
+      decodeSvgBytes(await myClient.get(url)); // UTF-8, UTF-16 or gzip
+
+  @override
+  String toString() => 'MyLoader($url)';
+}
+
+FluffySvg(MyLoader('https://example.com/logo.svg'))
+```
 
 The mapping from `flutter_svg` is one to one: `SvgPicture.asset` is
 `FluffySvg.asset`, `SvgPicture.file(File(p))` is `FluffySvg.file(p)`,
 `SvgPicture.network`, `.memory` and `.string` keep their names, and
-`placeholderBuilder`, `errorBuilder`, `colorFilter`, `fit` and `alignment`
-keep their meaning.
+`placeholderBuilder`, `errorBuilder`, `colorFilter`, `fit`, `alignment`,
+`matchTextDirection`, `semanticsLabel` and `excludeFromSemantics` keep
+their meaning. `theme: SvgTheme(currentColor: c)` is `currentColor: c`,
+or `DefaultSvgSettings` for a subtree, and `svg.cache` is
+`FluffySvg.clearCaches()`. The loader classes share flutter_svg's names, so
+a file that imports both packages hides one set.
 
 ## Embedded pictures
 
@@ -124,6 +187,10 @@ widget draws again as they do.
 
 ## Caches
 
+The names in this section are in `package:fluffy_svg/engine.dart`, the
+renderer's internals for embedding it, which may change in any release;
+an app needs only `FluffySvg.clearCaches()`.
+
 Parsed documents live in `SvgCache.shared` (by text, bounded by count and
 characters). A document that does not depend on the size it is drawn at
 (one with a `viewBox` or a size of its own, and no pattern, SVG picture
@@ -144,7 +211,7 @@ bitmap is drawn, so hover and theme colors never rasterize again. The cache
 is bounded by bytes (32 MB), empties itself under memory pressure, and
 pictures larger than 512 by 512 device pixels, or drawn rotated, are drawn
 as vectors from `SvgPictureCache.shared` (by document and size, at most 512
-pictures). `FluffySvg.clearCaches()` empties all three.
+pictures). `FluffySvg.clearCaches()` empties them, and the text loaded.
 
 Text set in fonts that do not change (`SvgFonts.platform`) is shaped once
 for every picture that sets the same string in the same style, and the
@@ -170,13 +237,15 @@ as vectors, 5.3 ms with flutter_svg and 1.5 ms as font glyphs
 
 `<text>` is set in the fonts its `font-family` names, by those names, through
 the platform's text engine (`SvgFonts.platform`). A host that picks fonts as
-Chrome does, as brown_fox's page renderer does from fontconfig, sets
-`FluffySvg.defaultFonts` (or passes `fonts:`) to an `SvgFonts` of its own.
+Chrome does, as brown_fox's page renderer does from fontconfig, gives an
+`SvgFonts` of its own to `fonts:` or to `SvgSettings.fonts`.
+`PlatformSvgFonts(sansSerif: 'Roboto')` maps the generic families to
+fonts of your choice.
 
 ## Drawing without a widget
 
 ```dart
-final image = SvgImage.parse(source); // null when there is no <svg>
+final image = SvgImage.parse(source, currentColor: color); // null without <svg>
 image?.paint(canvas, Offset.zero & const Size(64, 64));
 ```
 

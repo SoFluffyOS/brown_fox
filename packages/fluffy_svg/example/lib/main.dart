@@ -27,27 +27,39 @@ class ExampleApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return Directionality(
       textDirection: TextDirection.ltr,
-      child: ColoredBox(
-        color: const Color(0xFFFFFFFF),
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 16,
-            children: [
-              // From a string; `currentColor` reads the color given.
-              FluffySvg.string(
-                _circle,
-                width: 64,
-                height: 64,
-                currentColor: const Color(0xFF0B5FA5),
-              ),
-              // From an asset declared in pubspec.yaml.
-              FluffySvg.asset('assets/dart.svg', width: 64, height: 64),
-              // From bytes, such as a response body.
-              FluffySvg.memory(Uint8List.fromList(utf8.encode(_badge))),
-              // FluffySvg.file(path) reads a file the same way where there are
-              // files to read, and FluffySvg.network(url) fetches one.
-            ],
+      // The color `currentColor` reads in every picture below, unless a
+      // picture gives its own.
+      child: DefaultSvgSettings(
+        settings: const SvgSettings(currentColor: Color(0xFF202020)),
+        child: ColoredBox(
+          color: const Color(0xFFFFFFFF),
+          child: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 16,
+              children: [
+                // From a string; `currentColor` reads the color given.
+                FluffySvg.string(
+                  _circle,
+                  width: 64,
+                  height: 64,
+                  currentColor: const Color(0xFF0B5FA5),
+                ),
+                // From an asset declared in pubspec.yaml.
+                FluffySvg.asset(
+                  'assets/dart.svg',
+                  width: 64,
+                  height: 64,
+                  semanticsLabel: 'Dart logo',
+                  errorBuilder: (context, error, stackTrace) =>
+                      const SizedBox.square(dimension: 64),
+                ),
+                // From bytes, such as a response body.
+                FluffySvg.memory(Uint8List.fromList(utf8.encode(_badge))),
+                // FluffySvg.file(path) reads a file the same way where there are
+                // files to read, and FluffySvg.network(url) fetches one.
+              ],
+            ),
           ),
         ),
       ),

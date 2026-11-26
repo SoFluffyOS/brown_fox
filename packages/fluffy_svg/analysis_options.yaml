@@ -54,3 +54,4 @@ analyzer:
   exclude:
     - "**/build/**"
     - "**/.dart_tool/**"
+    - build/**

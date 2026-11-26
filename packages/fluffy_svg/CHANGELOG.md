@@ -1,8 +1,21 @@
 ## 0.1.0
 
 First release. Parses standalone SVG files and the `<svg>` of a page, styles
-them with the CSS cascade of `fluffy_css` and draws them as Chrome does, with
-a `FluffySvg` widget (asset, file, network, memory and string constructors),
-a raster cache for icons and fragment shaders for the pixel-by-pixel filters.
+them with the CSS cascade of `fluffy_css` and draws them as Chrome does.
 Not drawn yet: SMIL animation. Accuracy against headless Chrome is in
 `BENCHMARKS.md`.
+
+- `FluffySvg` widget with `asset`, `file`, `network`, `memory` and `string`
+  constructors, or any `SvgLoader`; `width`, `height`, `fit`, `alignment`,
+  `matchTextDirection`, `colorFilter`, `currentColor`, `semanticsLabel`,
+  `excludeFromSemantics`, `placeholderBuilder`, `errorBuilder`, `fonts`,
+  `rasterize` and `externalImages`.
+- `DefaultSvgSettings` and `SvgSettings` give a subtree its fonts, the color
+  `currentColor` reads and the size from which pictures are parsed on
+  another isolate.
+- `precacheSvg` loads and parses a picture ahead of time.
+- `SvgImage` parses a picture and draws it on any canvas.
+- A raster cache for icons and fragment shaders for the pixel-by-pixel
+  filters.
+- `package:fluffy_svg/engine.dart` holds the renderer's internals for
+  embedding it in an HTML engine; it is not covered by semantic versioning.
