@@ -359,21 +359,57 @@ Future<Map<String, Object?>> measureCosts(Corpus corpus) async {
   final warm = <String, Object?>{};
   final perFileMain = <String, Object?>{};
   final perFileWall = <String, Object?>{};
+  // Two passes, the files in name order and then in the reverse order, and
+  // of each file the pass with the lower median: while the collector marks
+  // the old generation, tens of milliseconds after a scavenge promoted
+  // enough, everything the main thread runs takes about 30% longer, and
+  // which files that falls on changed from process to process.
+  final passes = <String, List<List<Run>>>{
+    for (final MapEntry(:key, :value) in corpus.sets.entries)
+      for (final (name, _) in value) '$key/$name': [],
+  };
+  for (final reversed in [false, true]) {
+    final sets = corpus.sets.entries.toList();
+    for (final MapEntry(:key, :value) in switch (reversed) {
+      true => sets.reversed,
+      false => sets,
+    }) {
+      for (final (name, text) in switch (reversed) {
+        true => value.reversed,
+        false => value,
+      }) {
+        final runs = <Run>[];
+        for (var i = 0; i < runsPerFile; i++) {
+          final run = await tryRun(text, key);
+          if (run != null && i > 0) runs.add(run);
+        }
+        passes['$key/$name']?.add(runs);
+      }
+    }
+  }
   for (final MapEntry(:key, :value) in corpus.sets.entries) {
     final perFile = <List<Run>>[];
     final names = <String, double>{};
     final walls = <String, double>{};
-    for (final (name, text) in value) {
-      final runs = <Run>[];
-      for (var i = 0; i < runsPerFile; i++) {
-        final run = await tryRun(text, key);
-        if (run != null && i > 0) runs.add(run);
+    for (final (name, _) in value) {
+      final candidates = [
+        for (final runs in passes['$key/$name'] ?? <List<Run>>[])
+          if (runs.isNotEmpty) runs,
+      ];
+      if (candidates.isEmpty) {
+        perFile.add([]);
+        continue;
       }
+      final runs = candidates.reduce(
+        (a, b) => switch (median([for (final r in a) r.main]) <=
+            median([for (final r in b) r.main])) {
+          true => a,
+          false => b,
+        },
+      );
       perFile.add(runs);
-      if (runs.isNotEmpty) {
-        names[name] = median([for (final r in runs) r.main]);
-        walls[name] = median([for (final r in runs) r.wall]);
-      }
+      names[name] = median([for (final r in runs) r.main]);
+      walls[name] = median([for (final r in runs) r.wall]);
     }
     warm[key] = fold(perFile);
     perFileMain[key] = names;
