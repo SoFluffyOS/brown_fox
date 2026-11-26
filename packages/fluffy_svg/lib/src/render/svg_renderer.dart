@@ -1906,7 +1906,8 @@ final class SvgRenderer
     final match = _lengthPattern.firstMatch(raw);
     if (match == null) return fallback;
     final number = double.tryParse(match.group(1) ?? '');
-    if (number == null) return fallback;
+    // A number past the range of a float is an error, as Chrome reads it.
+    if (number == null || !(number.abs() <= _floatMax)) return fallback;
     final (viewportWidth, viewportHeight) =
         cssViewport ?? (_outerWidth, _outerHeight);
     return switch ((match.group(2) ?? '').toLowerCase()) {
@@ -1935,6 +1936,8 @@ final class SvgRenderer
       _ => fallback,
     };
   }
+
+  static const double _floatMax = 3.4028234663852886e38;
 
   static final RegExp _lengthPattern = RegExp(
     r'^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*([a-zA-Z%]*)\s*$',

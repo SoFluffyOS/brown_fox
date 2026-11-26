@@ -71,4 +71,15 @@ void main() {
       recorder.endRecording().dispose();
     },
   );
+
+  test('a filter region past the range of numbers is an error, as Chrome '
+      'reads it, not a region of no number', () async {
+    final px = await renderSvg(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">'
+      '<filter id="f" filterUnits="userSpaceOnUse" x="0" y="0" width="100" '
+      'height="100"><feFlood flood-color="#00ff00" x="1e3840"/></filter>'
+      '<rect width="100" height="100" filter="url(#f)"/></svg>',
+    );
+    expect(px.at(25, 25), green);
+  });
 }
