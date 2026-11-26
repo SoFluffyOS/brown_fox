@@ -6,5 +6,4 @@ benchmarks/
 example/android/
 example/ios/
 example/web/
-analysis_options.yaml
 dart_test.yaml

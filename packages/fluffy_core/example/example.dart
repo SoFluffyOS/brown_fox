@@ -1,3 +1,5 @@
+// ignore_for_file: avoid_print
+
 import 'package:fluffy_core/fluffy_core.dart';
 
 /// Builds a small tree in a [DocumentArena] and reads it back: a node is an
