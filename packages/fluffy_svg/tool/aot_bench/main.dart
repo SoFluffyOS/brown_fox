@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi' as ffi;
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -124,10 +125,57 @@ final class Run {
 
 final jovialImages = <String, jovial.ScalableImage>{};
 
-Future<Run?> runOnce(String text, String set) async {
-  final natural = SvgImage.parse(text);
-  if (natural == null) return null;
-  final size = sizeFor(set, natural.width, natural.height);
+/// The root's own `width` and `height`, or its `viewBox`'s, read from the
+/// text without any renderer, so no renderer is warmed before it is timed.
+(double, double) naturalSize(String text) {
+  final tag = RegExp(r'<svg\b[^>]*>').firstMatch(text)?.group(0) ?? '';
+  double? number(String name) {
+    final match = RegExp(
+      '\\s$name\\s*=\\s*["\']\\s*([0-9.]+)\\s*(%?)',
+    ).firstMatch(tag);
+    if (match == null || match.group(2) == '%') return null;
+    return double.tryParse(match.group(1) ?? '');
+  }
+
+  final box = RegExp(
+    r'''viewBox\s*=\s*["']([^"']*)["']''',
+  ).firstMatch(tag);
+  final parts = [
+    for (final part in (box?.group(1) ?? '').trim().split(RegExp(r'[\s,]+')))
+      ?double.tryParse(part),
+  ];
+  final (boxWidth, boxHeight) = switch (parts) {
+    [_, _, final w, final h] when w > 0 && h > 0 => (w, h),
+    _ => (0.0, 0.0),
+  };
+  final width = number('width');
+  final height = number('height');
+  return switch ((width, height)) {
+    (final w?, final h?) => (w, h),
+    (final w?, null) when boxWidth > 0 => (w, w * boxHeight / boxWidth),
+    (null, final h?) when boxHeight > 0 => (h * boxWidth / boxHeight, h),
+    (null, null) when boxWidth > 0 => (boxWidth, boxHeight),
+    _ => (width ?? 300, height ?? 150),
+  };
+}
+
+// fluffy-parse-begin
+/// fluffy_svg's picture as an app gets it: text past the widget's threshold
+/// is parsed on another isolate.
+Future<SvgImage?> fluffyParse(String text, {bool? background}) {
+  final threshold = FluffySvg.backgroundParseThreshold;
+  final inBackground =
+      background ?? (threshold != null && text.length >= threshold);
+  return switch (inBackground) {
+    true => SvgImage.parseInBackground(text),
+    false => Future.value(SvgImage.parse(text)),
+  };
+}
+// fluffy-parse-end
+
+Future<Run?> runOnce(String text, String set, {bool? background}) async {
+  final (naturalWidth, naturalHeight) = naturalSize(text);
+  final size = sizeFor(set, naturalWidth, naturalHeight);
   final box = ui.Offset.zero & size;
   final run = Run();
   final threadStart = threadMicros();
@@ -136,7 +184,7 @@ Future<Run?> runOnce(String text, String set) async {
   switch (renderer) {
     case 'fluffy':
       final parseClock = Stopwatch()..start();
-      final image = SvgImage.parse(text);
+      final image = await fluffyParse(text, background: background);
       parseClock.stop();
       if (image == null) return null;
       run.parse = parseClock.elapsedMicroseconds.toDouble();
@@ -211,9 +259,9 @@ Future<Run?> runOnce(String text, String set) async {
   return run;
 }
 
-Future<Run?> tryRun(String text, String set) async {
+Future<Run?> tryRun(String text, String set, {bool? background}) async {
   try {
-    return await runOnce(text, set);
+    return await runOnce(text, set, background: background);
   } on Object {
     return null;
   }
@@ -333,6 +381,61 @@ Future<Map<String, Object?>> measureCosts(Corpus corpus) async {
   out['warm'] = warm;
   out['warm_per_file_main_us'] = perFileMain;
   out['warm_per_file_wall_us'] = perFileWall;
+  return out;
+}
+
+/// fluffy_svg alone: each file parsed in place and on another isolate,
+/// alternately, warm, to find the size past which the isolate costs the
+/// main thread less.
+Future<Map<String, Object?>> measureCrossover(Corpus corpus) async {
+  for (final background in [false, true]) {
+    for (final MapEntry(:key, :value) in corpus.sets.entries) {
+      for (final (_, text) in value) {
+        await tryRun(text, key, background: background);
+      }
+    }
+  }
+  final out = <String, Object?>{};
+  // What an isolate costs before any parse: one that does nothing, and one
+  // that parses a small icon, styled from nothing as a new isolate is.
+  final icon = corpus.sets['icons']?.first.$2 ?? '<svg/>';
+  Future<double> wallOf(Future<Object?> Function() work) async {
+    final clock = Stopwatch()..start();
+    await work();
+    return clock.elapsedMicroseconds.toDouble();
+  }
+
+  final noop = <double>[];
+  final iconInIsolate = <double>[];
+  for (var i = 0; i < runsPerFile; i++) {
+    noop.add(await wallOf(() => Isolate.run(() => 0)));
+    iconInIsolate.add(
+      await wallOf(() => Isolate.run(() => SvgImage.parse(icon)?.width)),
+    );
+  }
+  out['isolate_noop_wall_us'] = median(noop);
+  out['isolate_icon_parse_wall_us'] = median(iconInIsolate);
+  for (final MapEntry(:key, :value) in corpus.sets.entries) {
+    for (final (name, text) in value) {
+      final inPlace = <Run>[];
+      final isolate = <Run>[];
+      for (var i = 0; i < runsPerFile; i++) {
+        final a = await tryRun(text, key, background: false);
+        final b = await tryRun(text, key, background: true);
+        if (i == 0) continue;
+        if (a != null) inPlace.add(a);
+        if (b != null) isolate.add(b);
+      }
+      out['$key/$name'] = {
+        'chars': text.length,
+        'in_place_main_us': median([for (final r in inPlace) r.main]),
+        'in_place_wall_us': median([for (final r in inPlace) r.wall]),
+        'isolate_main_us': median([for (final r in isolate) r.main]),
+        'isolate_wall_us': median([for (final r in isolate) r.wall]),
+      };
+    }
+  }
+  log('CROSSOVER $out');
   return out;
 }
 
@@ -475,8 +578,13 @@ Future<Map<String, double>> runScene(
   final ui = [for (final t in mine) t.buildDuration.inMicroseconds / 1000];
   final raster = [for (final t in mine) t.rasterDuration.inMicroseconds / 1000];
   final spans = [for (final t in mine) t.totalSpan.inMicroseconds / 1000];
+  final slowest = [for (var i = 0; i < ui.length; i++) i]
+    ..sort((a, b) => ui[b].compareTo(ui[a]));
   return {
     'frames': mine.length.toDouble(),
+    // The five frames with the longest UI time, by index: which frames of
+    // the scroll the long ones are.
+    for (final i in slowest.take(5)) 'ui_slow_frame_$i': ui[i],
     for (final (name, values) in [
       ('ui', ui),
       ('raster', raster),
@@ -589,8 +697,17 @@ Future<void> run() async {
   log('META $meta');
   final corpus = await loadCorpus();
   final result = <String, Object?>{'meta': meta};
-  result['costs'] = await measureCosts(corpus);
-  result['frames'] = await measureFrames(corpus);
+  // BENCH_ONLY=costs, frames or crossover (fluffy_svg alone) runs one part.
+  final only = env['BENCH_ONLY'] ?? '';
+  if (only.isEmpty || only == 'costs') {
+    result['costs'] = await measureCosts(corpus);
+  }
+  if (only == 'crossover') {
+    result['crossover'] = await measureCrossover(corpus);
+  }
+  if (only.isEmpty || only == 'frames') {
+    result['frames'] = await measureFrames(corpus);
+  }
   result['rss_mb'] = ProcessInfo.maxRss / (1024 * 1024);
   Directory(outDir).createSync(recursive: true);
   File(

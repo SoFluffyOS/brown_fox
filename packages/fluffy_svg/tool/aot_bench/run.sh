@@ -6,6 +6,8 @@
 #
 # gpu: Mesa's radeonsi on the render node; sw: llvmpipe and sway's pixman.
 # Takes the machine-wide bench lock exclusively and a memory cap per run.
+# BENCH_ONLY=costs, frames or crossover (fluffy_svg parsed in place and on
+# its parse isolate, file by file) runs one part of the app.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../../../.." && pwd)"
@@ -37,7 +39,7 @@ driver="$runtime/driver.sh"
 {
   echo '#!/bin/bash'
   echo "export WAYLAND_DISPLAY=$runtime/\$WAYLAND_DISPLAY XDG_RUNTIME_DIR=$real_runtime"
-  echo "export GDK_BACKEND=$gdk BENCH_BACKEND=$backend BENCH_OUT=$out BENCH_QUICK=$quick"
+  echo "export GDK_BACKEND=$gdk BENCH_BACKEND=$backend BENCH_OUT=$out BENCH_QUICK=$quick BENCH_ONLY=${BENCH_ONLY:-}"
   [ $gdk = x11 ] && echo "export GDK_SCALE=$scale"
   [ $backend = sw ] && echo 'export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe'
   echo "echo \"== session \$(date) backend=$backend gdk=$gdk mode=$mode scale=$scale\" > $out/session.log"
