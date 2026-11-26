@@ -94,6 +94,27 @@ void main() {
     expect(px.at(25, 25), green);
   });
 
+  test('a data URL whose percent escapes name bytes that are no UTF-8 is '
+      'read as those bytes, as Chrome reads it, without an error', () async {
+    expect(parseDataUri('data:text/plain,a%C3%20b%zz')?.bytes, [
+      0x61, 0xC3, 0x20, 0x62, 0x25, 0x7A, 0x7A, //
+    ]);
+    expect(parseDataUri('data:,%e2%82%ac€')?.bytes, [
+      0xE2, 0x82, 0xAC, 0xE2, 0x82, 0xAC, //
+    ]);
+    expect(parseDataUri('data:image/png;base64,iVBO%c3RA==')?.bytes, isNull);
+    expect(parseDataUri('data:;base64,%51%51%3D%3D')?.bytes, [0x41]);
+    final px = await renderSvg(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">'
+      '<rect width="100" height="100" fill="#00ff00"/>'
+      '<image width="100" height="100" '
+      'href="data:image/svg+xml;base64,PHN2ZyBpZD0i%c3ZnMSIg"/>'
+      '<image width="100" height="100" '
+      'href="data:image/svg+xml,%3Csvg%20xmlns=%22a%22%3E%e9"/></svg>',
+    );
+    expect(px.at(25, 25), green);
+  });
+
   test('a filtered text path along a path with no length shows nothing, '
       'without a box of no number', () async {
     final px = await renderSvg(
