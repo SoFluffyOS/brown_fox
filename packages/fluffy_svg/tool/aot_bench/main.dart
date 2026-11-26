@@ -1,0 +1,601 @@
+// Release-build timings of fluffy_svg, flutter_svg and jovial_svg: one
+// renderer per process (BENCH_RENDERER=fluffy|flutter_svg|jovial), run under
+// a headless compositor by ../run.sh. Writes BENCH_OUT/<renderer>_<rep>.json
+// and exits by itself.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:ffi' as ffi;
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:fluffy_svg/fluffy_svg.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_svg/flutter_svg.dart' as fsvg;
+import 'package:jovial_svg/jovial_svg.dart' as jovial;
+
+const double ratio = 2;
+const int costRuns = 7;
+const int warmPasses = 2;
+const int warmupFrames = 30;
+const int sceneFrames = 300;
+
+final env = Platform.environment;
+final renderer = env['BENCH_RENDERER'] ?? 'fluffy';
+final outDir = env['BENCH_OUT'] ?? '/tmp/aotbench_out';
+final rep = env['BENCH_REP'] ?? '0';
+final quick = env['BENCH_QUICK'] == '1';
+final int runsPerFile = switch (quick) {
+  true => 2,
+  false => costRuns,
+};
+
+void log(String line) => stdout.writeln('BENCH $line');
+
+double median(List<double> values) {
+  if (values.isEmpty) return double.nan;
+  final sorted = [...values]..sort();
+  return sorted[sorted.length ~/ 2];
+}
+
+double percentile(List<double> values, double share) {
+  if (values.isEmpty) return double.nan;
+  final sorted = [...values]..sort();
+  return sorted[((sorted.length - 1) * share).round()];
+}
+
+/// CPU time the calling thread has run, in microseconds
+/// (`clock_gettime(CLOCK_THREAD_CPUTIME_ID)`): what the main thread
+/// spends, without the time it waits for another isolate or the raster
+/// thread.
+final double Function() threadMicros = () {
+  try {
+    final libc = ffi.DynamicLibrary.process();
+    final malloc = libc
+        .lookupFunction<
+          ffi.Pointer<ffi.Int64> Function(ffi.IntPtr),
+          ffi.Pointer<ffi.Int64> Function(int)
+        >('malloc');
+    final clockGettime = libc
+        .lookupFunction<
+          ffi.Int32 Function(ffi.Int32, ffi.Pointer<ffi.Int64>),
+          int Function(int, ffi.Pointer<ffi.Int64>)
+        >('clock_gettime');
+    final spec = malloc(16);
+    return () {
+      clockGettime(3, spec);
+      return spec[0] * 1e6 + spec[1] / 1000;
+    };
+  } on Object {
+    return () => double.nan;
+  }
+}();
+
+ui.Size sizeFor(String set, double width, double height) {
+  if (set == 'icons') return const ui.Size(24, 24);
+  final scale = switch (set) {
+    'badges' => 1.0,
+    _ => math.min(1, 400 / math.max(width, height)),
+  };
+  return ui.Size(
+    math.max(1, (width * scale).roundToDouble()),
+    math.max(1, (height * scale).roundToDouble()),
+  );
+}
+
+(double, ui.Picture) record(void Function(ui.Canvas canvas) draw) {
+  final clock = Stopwatch()..start();
+  final recorder = ui.PictureRecorder();
+  final canvas = ui.Canvas(recorder)..scale(ratio);
+  draw(canvas);
+  final picture = recorder.endRecording();
+  clock.stop();
+  return (clock.elapsedMicroseconds.toDouble(), picture);
+}
+
+Future<double> rasterMicros(ui.Picture picture, ui.Size size) async {
+  final clock = Stopwatch()..start();
+  final image = await picture.toImage(
+    (size.width * ratio).ceil(),
+    (size.height * ratio).ceil(),
+  );
+  clock.stop();
+  image.dispose();
+  return clock.elapsedMicroseconds.toDouble();
+}
+
+/// One load of one file: every figure in microseconds.
+final class Run {
+  double parse = 0;
+  double after = 0;
+  double record = 0;
+  double raster = 0;
+  double rasterOnce = double.nan;
+
+  /// Wall time from the text to a recorded picture.
+  double wall = 0;
+
+  /// The main thread's own CPU time over the same stretch.
+  double main = 0;
+}
+
+final jovialImages = <String, jovial.ScalableImage>{};
+
+Future<Run?> runOnce(String text, String set) async {
+  final natural = SvgImage.parse(text);
+  if (natural == null) return null;
+  final size = sizeFor(set, natural.width, natural.height);
+  final box = ui.Offset.zero & size;
+  final run = Run();
+  final threadStart = threadMicros();
+  final wall = Stopwatch()..start();
+  ui.Picture picture;
+  switch (renderer) {
+    case 'fluffy':
+      final parseClock = Stopwatch()..start();
+      final image = SvgImage.parse(text);
+      parseClock.stop();
+      if (image == null) return null;
+      run.parse = parseClock.elapsedMicroseconds.toDouble();
+      final afterClock = Stopwatch()..start();
+      await Future<void>.microtask(() {});
+      if (image.hasImages) await image.loadImages();
+      afterClock.stop();
+      run.after = afterClock.elapsedMicroseconds.toDouble();
+      final (micros, shot) = record((canvas) => image.paint(canvas, box));
+      run.record = micros;
+      picture = shot;
+      wall.stop();
+      run.main = threadMicros() - threadStart;
+      run.wall = wall.elapsedMicroseconds.toDouble();
+      run.raster = await rasterMicros(picture, size);
+      picture.dispose();
+      final rasters = SvgRasterCache();
+      final w = (size.width * ratio).round();
+      final h = (size.height * ratio).round();
+      final once = Stopwatch()..start();
+      if (rasters.rasterOf(image, w, h) != null) await rasters.settled;
+      once.stop();
+      if (rasters.rasterOf(image, w, h) != null) {
+        run.rasterOnce = once.elapsedMicroseconds.toDouble();
+      }
+      rasters.clear();
+    case 'flutter_svg':
+      fsvg.svg.cache.clear();
+      final parseClock = Stopwatch()..start();
+      final info = await fsvg.vg.loadPicture(fsvg.SvgStringLoader(text), null);
+      parseClock.stop();
+      run.parse = parseClock.elapsedMicroseconds.toDouble();
+      final (micros, shot) = record((canvas) {
+        if (info.size.width > 0 && info.size.height > 0) {
+          canvas.scale(
+            size.width / info.size.width,
+            size.height / info.size.height,
+          );
+        }
+        canvas.drawPicture(info.picture);
+      });
+      run.record = micros;
+      wall.stop();
+      run.main = threadMicros() - threadStart;
+      run.wall = wall.elapsedMicroseconds.toDouble();
+      run.raster = await rasterMicros(shot, size);
+      shot.dispose();
+      info.picture.dispose();
+    default:
+      final parseClock = Stopwatch()..start();
+      final si = jovial.ScalableImage.fromSvgString(text, warnF: (_) {});
+      parseClock.stop();
+      run.parse = parseClock.elapsedMicroseconds.toDouble();
+      await si.prepareImages();
+      final (micros, shot) = record((canvas) {
+        final viewport = si.viewport;
+        if (viewport.width > 0 && viewport.height > 0) {
+          canvas
+            ..scale(size.width / viewport.width, size.height / viewport.height)
+            ..translate(-viewport.left, -viewport.top);
+        }
+        si.paint(canvas);
+      });
+      run.record = micros;
+      wall.stop();
+      run.main = threadMicros() - threadStart;
+      run.wall = wall.elapsedMicroseconds.toDouble();
+      run.raster = await rasterMicros(shot, size);
+      shot.dispose();
+      si.unprepareImages();
+  }
+  return run;
+}
+
+Future<Run?> tryRun(String text, String set) async {
+  try {
+    return await runOnce(text, set);
+  } on Object {
+    return null;
+  }
+}
+
+Map<String, double> summarize(List<Run> runs) => {
+  'parse_us': median([for (final r in runs) r.parse]),
+  'after_parse_us': median([for (final r in runs) r.after]),
+  'record_us': median([for (final r in runs) r.record]),
+  'raster_toimage_us': median([for (final r in runs) r.raster]),
+  'main_thread_cpu_us': median([for (final r in runs) r.main]),
+  'wall_us': median([for (final r in runs) r.wall]),
+  'rasterize_once_us': median([
+    for (final r in runs)
+      if (!r.rasterOnce.isNaN) r.rasterOnce,
+  ]),
+};
+
+/// Per-file medians of [runs] runs folded into a median over the files.
+Map<String, Object> fold(List<List<Run>> perFile) => {
+  ...summarize([
+    for (final runs in perFile)
+      if (runs.isNotEmpty)
+        Run()
+          ..parse = median([for (final r in runs) r.parse])
+          ..after = median([for (final r in runs) r.after])
+          ..record = median([for (final r in runs) r.record])
+          ..raster = median([for (final r in runs) r.raster])
+          ..rasterOnce = median([
+            for (final r in runs)
+              if (!r.rasterOnce.isNaN) r.rasterOnce,
+          ])
+          ..main = median([for (final r in runs) r.main])
+          ..wall = median([for (final r in runs) r.wall]),
+  ]),
+  'files': perFile.where((runs) => runs.isNotEmpty).length,
+};
+
+final class Corpus {
+  Corpus(this.sets);
+  final Map<String, List<(String, String)>> sets;
+}
+
+Future<Corpus> loadCorpus() async {
+  final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
+  final assets = manifest.listAssets().toList()..sort();
+  final sets = <String, List<(String, String)>>{};
+  for (final set in ['icons', 'badges', 'illustrations']) {
+    sets[set] = [
+      for (final path in assets)
+        if (path.startsWith('assets/$set/'))
+          (path.split('/').last, await rootBundle.loadString(path)),
+    ];
+  }
+  return Corpus(sets);
+}
+
+Future<Map<String, Object?>> measureCosts(Corpus corpus) async {
+  final out = <String, Object?>{};
+  final cold = <String, Object?>{};
+  final coldFirst = <String, Object?>{};
+  // Cold: the first load of each file in this process, files in name order,
+  // sets in the order icons, badges, illustrations.
+  final coldRuns = <String, List<List<Run>>>{};
+  var first = true;
+  for (final MapEntry(:key, :value) in corpus.sets.entries) {
+    final perFile = <List<Run>>[];
+    for (final (name, text) in value) {
+      final run = await tryRun(text, key);
+      perFile.add([?run]);
+      if (first && run != null) {
+        first = false;
+        coldFirst['file'] = '$key/$name';
+        coldFirst.addAll(summarize([run]));
+      }
+    }
+    coldRuns[key] = perFile;
+    cold[key] = fold(perFile);
+  }
+  out['cold'] = cold;
+  out['cold_first_file'] = coldFirst;
+  // Warm: after passes over every file, [costRuns] loads of each, the first
+  // dropped.
+  for (var pass = 0; pass < warmPasses; pass++) {
+    for (final MapEntry(:key, :value) in corpus.sets.entries) {
+      for (final (_, text) in value) {
+        await tryRun(text, key);
+      }
+    }
+  }
+  final warm = <String, Object?>{};
+  final perFileMain = <String, Object?>{};
+  final perFileWall = <String, Object?>{};
+  for (final MapEntry(:key, :value) in corpus.sets.entries) {
+    final perFile = <List<Run>>[];
+    final names = <String, double>{};
+    final walls = <String, double>{};
+    for (final (name, text) in value) {
+      final runs = <Run>[];
+      for (var i = 0; i < runsPerFile; i++) {
+        final run = await tryRun(text, key);
+        if (run != null && i > 0) runs.add(run);
+      }
+      perFile.add(runs);
+      if (runs.isNotEmpty) {
+        names[name] = median([for (final r in runs) r.main]);
+        walls[name] = median([for (final r in runs) r.wall]);
+      }
+    }
+    warm[key] = fold(perFile);
+    if (key == 'illustrations') {
+      perFileMain[key] = names;
+      perFileWall[key] = walls;
+    }
+    log('COST $key $renderer ${warm[key]}');
+  }
+  out['warm'] = warm;
+  out['warm_per_file_main_us'] = perFileMain;
+  out['warm_per_file_wall_us'] = perFileWall;
+  return out;
+}
+
+// Frames -------------------------------------------------------------------
+
+final root = ValueNotifier<Widget>(const SizedBox());
+final timings = <ui.FrameTiming>[];
+
+typedef PictureWidget = Widget Function(String text, double width);
+
+Map<String, PictureWidget> variants() => switch (renderer) {
+  'fluffy' => {
+    'raster cache': (text, width) =>
+        FluffySvg.string(text, width: width, height: width),
+    'vector': (text, width) =>
+        FluffySvg.string(text, width: width, height: width, rasterize: false),
+  },
+  'flutter_svg' => {
+    'default': (text, width) => SizedBox(
+      width: width,
+      height: width,
+      child: fsvg.SvgPicture.string(text, width: width, height: width),
+    ),
+  },
+  _ => {
+    'default': (text, width) => SizedBox(
+      width: width,
+      height: width,
+      child: switch (jovialImages[text]) {
+        final image? => jovial.ScalableImageWidget(si: image),
+        null => const SizedBox(),
+      },
+    ),
+  },
+};
+
+Widget frame(double width, double height, Widget child) => Directionality(
+  textDirection: TextDirection.ltr,
+  child: Align(
+    alignment: Alignment.topLeft,
+    child: SizedBox(
+      width: width,
+      height: height,
+      child: ColoredBox(color: const Color(0xFFFFFFFF), child: child),
+    ),
+  ),
+);
+
+Widget iconGrid(List<String> icons, PictureWidget w, ScrollController c) =>
+    frame(
+      400,
+      600,
+      GridView.builder(
+        controller: c,
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 10,
+        ),
+        itemCount: 200,
+        itemBuilder: (context, index) =>
+            Center(child: w(icons[index % icons.length], 24)),
+      ),
+    );
+
+Widget mixedPage(
+  List<String> icons,
+  List<String> badges,
+  List<String> illustrations,
+  PictureWidget w,
+  ScrollController c,
+) => frame(
+  600,
+  600,
+  ListView.builder(
+    controller: c,
+    itemCount: 60,
+    itemExtent: 140,
+    itemBuilder: (context, index) => Row(
+      children: [
+        w(icons[index % icons.length], 32),
+        const SizedBox(width: 8),
+        w(badges[index % badges.length], 120),
+        const SizedBox(width: 8),
+        w(illustrations[index % illustrations.length], 128),
+      ],
+    ),
+  ),
+);
+
+Future<void> sleep(int millis) =>
+    Future<void>.delayed(Duration(milliseconds: millis));
+
+/// Scrolls [controller] one step a frame for [total] frames, each step
+/// made after the frame before it was drawn.
+Future<void> scrollFrames(ScrollController controller, int total) {
+  final done = Completer<void>();
+  var frame = 0;
+  void step(Duration _) {
+    if (frame >= total) {
+      done.complete();
+      return;
+    }
+    final extent = controller.position.maxScrollExtent;
+    controller.jumpTo((frame * 13.7) % math.max(1, extent));
+    frame++;
+    SchedulerBinding.instance
+      ..addPostFrameCallback(step)
+      ..scheduleFrame();
+  }
+
+  SchedulerBinding.instance
+    ..addPostFrameCallback(step)
+    ..scheduleFrame();
+  return done.future;
+}
+
+Future<Map<String, double>> runScene(
+  Widget Function(ScrollController) build,
+) async {
+  FluffySvg.clearCaches();
+  final controller = ScrollController();
+  root.value = build(controller);
+  // Pictures load (flutter_svg parses in another isolate), caches settle.
+  await sleep(1500);
+  await scrollFrames(controller, warmupFrames);
+  await sleep(1500);
+  timings.clear();
+  final total = switch (quick) {
+    true => 60,
+    false => sceneFrames,
+  };
+  await scrollFrames(controller, total);
+  await sleep(2000);
+  final mine = switch (timings.length > total) {
+    true => timings.sublist(timings.length - total),
+    false => [...timings],
+  };
+  root.value = const SizedBox();
+  await sleep(300);
+  controller.dispose();
+  final ui = [for (final t in mine) t.buildDuration.inMicroseconds / 1000];
+  final raster = [for (final t in mine) t.rasterDuration.inMicroseconds / 1000];
+  final spans = [for (final t in mine) t.totalSpan.inMicroseconds / 1000];
+  return {
+    'frames': mine.length.toDouble(),
+    for (final (name, values) in [
+      ('ui', ui),
+      ('raster', raster),
+      ('total', spans),
+    ]) ...{
+      '${name}_median_ms': median(values),
+      '${name}_p90_ms': percentile(values, 0.9),
+      '${name}_p99_ms': percentile(values, 0.99),
+      '${name}_max_ms': values.fold(0.0, math.max),
+    },
+  };
+}
+
+Future<Map<String, Object?>> measureFrames(Corpus corpus) async {
+  List<String> texts(String set) => [
+    for (final (_, text) in corpus.sets[set] ?? const <(String, String)>[])
+      text,
+  ];
+  final icons = texts('icons');
+  final badges = texts('badges');
+  final illustrations = texts('illustrations');
+  for (final text in {...icons, ...badges, ...illustrations}) {
+    try {
+      final si = jovial.ScalableImage.fromSvgString(text, warnF: (_) {});
+      await si.prepareImages();
+      jovialImages[text] = si;
+    } on Object {
+      // Left blank: jovial_svg cannot read it.
+    }
+  }
+  final out = <String, Object?>{};
+  var ways = variants().entries.toList();
+  if (int.tryParse(rep) case final n? when n.isOdd) {
+    ways = ways.reversed.toList();
+  }
+  // A scene drawn and dropped first: the first scenes a process draws run
+  // slower, whichever they are.
+  final spare = variants().values.first;
+  await runScene((c) => iconGrid(icons, spare, c));
+  for (final scene in ['icons', 'mixed']) {
+    final sceneOut = <String, Object?>{};
+    for (final MapEntry(:key, :value) in ways) {
+      final stats = await runScene(
+        (c) => switch (scene) {
+          'icons' => iconGrid(icons, value, c),
+          _ => mixedPage(icons, badges, illustrations, value, c),
+        },
+      );
+      sceneOut[key] = stats;
+      log('FRAME $scene $renderer $key $stats');
+    }
+    out[scene] = sceneOut;
+  }
+  return out;
+}
+
+Object? clean(Object? value) => switch (value) {
+  final double number when number.isNaN || number.isInfinite => null,
+  final Map<Object?, Object?> map => {
+    for (final MapEntry(:key, value: inner) in map.entries)
+      '$key': clean(inner),
+  },
+  final List<Object?> list => [for (final inner in list) clean(inner)],
+  _ => value,
+};
+
+Future<void> main() async {
+  unawaited(
+    runZonedGuarded(run, (error, stack) {
+      stderr.writeln('BENCH FAILED $error\n$stack');
+      exit(1);
+    }),
+  );
+}
+
+Future<void> run() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(
+    ValueListenableBuilder<Widget>(
+      valueListenable: root,
+      builder: (context, widget, _) => widget,
+    ),
+  );
+  SchedulerBinding.instance.addTimingsCallback(timings.addAll);
+  await sleep(1000);
+  final view = ui.PlatformDispatcher.instance.views.first;
+  final meta = {
+    'renderer': renderer,
+    'rep': rep,
+    'mode': switch ((kReleaseMode, kProfileMode)) {
+      (true, _) => 'release',
+      (_, true) => 'profile',
+      _ => 'debug',
+    },
+    'dpr': view.devicePixelRatio,
+    'physical_size': '${view.physicalSize.width}x${view.physicalSize.height}',
+    'thread_clock': !threadMicros().isNaN,
+    'dart': Platform.version,
+    'env': {
+      for (final key in [
+        'GDK_SCALE',
+        'LIBGL_ALWAYS_SOFTWARE',
+        'GDK_BACKEND',
+        'WLR_RENDERER',
+        'BENCH_BACKEND',
+      ])
+        key: env[key],
+    },
+  };
+  log('META $meta');
+  final corpus = await loadCorpus();
+  final result = <String, Object?>{'meta': meta};
+  result['costs'] = await measureCosts(corpus);
+  result['frames'] = await measureFrames(corpus);
+  result['rss_mb'] = ProcessInfo.maxRss / (1024 * 1024);
+  Directory(outDir).createSync(recursive: true);
+  File(
+    '$outDir/${renderer}_$rep.json',
+  ).writeAsStringSync(const JsonEncoder.withIndent(' ').convert(clean(result)));
+  log('DONE');
+  exit(0);
+}
