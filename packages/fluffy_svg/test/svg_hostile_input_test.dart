@@ -82,4 +82,15 @@ void main() {
     );
     expect(px.at(25, 25), green);
   });
+
+  test('a data URL whose percent escapes are broken shows no picture, '
+      'without an error', () async {
+    final px = await renderSvg(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">'
+      '<rect width="100" height="100" fill="#00ff00"/>'
+      '<image width="100" height="100" '
+      'href="data:image/png;base64,iVBO%zz"/></svg>',
+    );
+    expect(px.at(25, 25), green);
+  });
 }
