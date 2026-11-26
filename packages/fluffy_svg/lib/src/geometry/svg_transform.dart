@@ -160,6 +160,9 @@ final class Affine {
         if (end < 0) return null;
         final number = double.tryParse(text.substring(at, end));
         if (number == null) return null;
+        // A number past the range of a float makes the list an error, which
+        // Chrome draws as no transform.
+        if (!(number.abs() <= _floatMax)) return identity;
         arguments.add(number);
         at = end;
       }
@@ -175,6 +178,9 @@ final class Affine {
       result = result.multiply(step(name, value, plainLength, 0, 0));
     }
   }
+
+  /// The largest single-precision float, past which Chrome reads no number.
+  static const double _floatMax = 3.4028234663852886e38;
 
   static const Set<String> _plainFunctions = {
     'translate',

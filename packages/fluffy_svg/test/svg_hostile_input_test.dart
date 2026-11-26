@@ -140,6 +140,24 @@ void main() {
     expect(px.at(25, 25), green);
   });
 
+  test('a number past the range of a float ends path data and voids a '
+      'gradientTransform, as Chrome reads them', () async {
+    const gradient =
+        '<linearGradient id="g" gradientTransform="translate(27.1e999 7)">'
+        '<stop offset="0" stop-color="#00ff00"/>'
+        '<stop offset="1" stop-color="#00ff00"/></linearGradient>'
+        '<linearGradient id="r"><stop offset="0" stop-color="#ff0000"/>'
+        '<stop offset="1" stop-color="#ff0000"/></linearGradient>';
+    final px = await renderSvg(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">'
+      '$gradient<rect width="100" height="100" fill="url(#g)"/>'
+      '<path d="M 0 0 L 100 0 L 100 1e99960 L 0 100 Z" fill="url(#r)"/>'
+      '</svg>',
+    );
+    expect(px.at(25, 75), green);
+    expect(px.at(75, 25), green);
+  });
+
   test('text sized or spaced past any number leaves the text engine able to '
       'let its paragraphs go, instead of freezing a hundred-odd paragraphs '
       'later', () async {

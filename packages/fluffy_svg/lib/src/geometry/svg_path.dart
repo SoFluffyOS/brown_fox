@@ -330,6 +330,9 @@ abstract final class SvgPathParser {
 }
 
 final class _Reader {
+  /// The largest single-precision float, past which Chrome reads no number.
+  static const double _floatMax = 3.4028234663852886e38;
+
   _Reader(this.text, this.index, this.length);
 
   final String text;
@@ -486,7 +489,12 @@ final class _Reader {
     final scale = exponent - fraction;
     final exact = significant <= 15 && scale.abs() <= 22 && !hasExponent;
     if (!exact) {
-      return double.tryParse(text.substring(start, at)) ?? double.nan;
+      final value = double.tryParse(text.substring(start, at)) ?? double.nan;
+      // A number past the range of a float is an error, as Chrome reads it.
+      return switch (value.abs() <= _floatMax) {
+        true => value,
+        false => double.nan,
+      };
     }
     final whole = mantissa.toDouble();
     final magnitude = switch (scale < 0) {
