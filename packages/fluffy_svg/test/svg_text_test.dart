@@ -165,6 +165,42 @@ void main() {
       expect(SvgTextLayout.shaped - shapedLined, 6);
     });
 
+    test('a stream of new strings keeps the text it shaped bounded, the '
+        'string drawn last still kept', () async {
+      SvgTextLayout.forgetShapes();
+      String source(int index) =>
+          '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="20">'
+          '<text x="2" y="14" font-size="10" fill="#123">v$index</text>'
+          '<text x="40" y="14" font-size="10">n$index</text></svg>';
+      for (var index = 0; index < 3 * SvgShapeCache.maxParagraphs; index++) {
+        SvgImage.parse(source(index))?.paint(
+          ui.Canvas(ui.PictureRecorder()),
+          const ui.Rect.fromLTWH(0, 0, 80, 20),
+        );
+        expect(
+          SvgShapeCache.keptParagraphs,
+          lessThanOrEqualTo(SvgShapeCache.maxParagraphs),
+        );
+      }
+      expect(
+        SvgShapeCache.keptParagraphs,
+        greaterThan(SvgShapeCache.maxParagraphs ~/ 2),
+      );
+      final last = source(3 * SvgShapeCache.maxParagraphs - 1);
+      final shaped = SvgTextLayout.shaped;
+      final built = SvgTextLayout.paragraphsBuilt;
+      final first = await renderSvg(last, width: 80, height: 20);
+      expect(SvgTextLayout.shaped, shaped);
+      expect(SvgTextLayout.paragraphsBuilt, built);
+      SvgTextLayout.forgetShapes();
+      final again = await renderSvg(last, width: 80, height: 20);
+      for (var y = 0; y < 20; y++) {
+        for (var x = 0; x < 80; x++) {
+          expect(again.at(x, y), first.at(x, y));
+        }
+      }
+    });
+
     test('a text is laid out once a drawing, though its gradient and its '
         'filter read its box', () async {
       final before = SvgTextLayout.laidOut;

@@ -2389,52 +2389,46 @@ final class _PlainKey {
 /// Least recently used first out.
 final class _PlainLayouts {
   final Map<String, List<_PlainLayout>> _byText = {};
-  var _count = 0;
-  var _clock = 0;
+
+  /// The layouts, least recently used first, each hashed by its identity.
+  final LinkedHashSet<_PlainLayout> _byUse = LinkedHashSet();
 
   List<_Glyph>? find(_PlainKey key) {
     final kept = _byText[key.characters];
     if (kept == null) return null;
     for (final layout in kept) {
       if (!layout.key.sameAs(key)) continue;
-      layout.used = ++_clock;
+      _byUse
+        ..remove(layout)
+        ..add(layout);
       return layout.glyphs;
     }
     return null;
   }
 
   void keep(_PlainKey key, List<_Glyph> glyphs, int most) {
-    (_byText[key.characters] ??= []).add(_PlainLayout(key, glyphs, ++_clock));
-    _count++;
-    if (_count > most) _forgetOldest();
-  }
-
-  void _forgetOldest() {
-    _PlainLayout? oldest;
-    for (final kept in _byText.values) {
-      for (final layout in kept) {
-        if (oldest == null || layout.used < oldest.used) oldest = layout;
-      }
-    }
-    if (oldest == null) return;
+    final layout = _PlainLayout(key, glyphs);
+    (_byText[key.characters] ??= []).add(layout);
+    _byUse.add(layout);
+    if (_byUse.length <= most) return;
+    final oldest = _byUse.first;
+    _byUse.remove(oldest);
     final characters = oldest.key.characters;
     final kept = _byText[characters];
     kept?.remove(oldest);
     if (kept != null && kept.isEmpty) _byText.remove(characters);
-    _count--;
   }
 
   void clear() {
     _byText.clear();
-    _count = 0;
+    _byUse.clear();
   }
 }
 
-/// A layout [_PlainLayouts] keeps, and when it was last used.
+/// A layout [_PlainLayouts] keeps.
 final class _PlainLayout {
-  _PlainLayout(this.key, this.glyphs, this.used);
+  _PlainLayout(this.key, this.glyphs);
 
   final _PlainKey key;
   final List<_Glyph> glyphs;
-  int used;
 }

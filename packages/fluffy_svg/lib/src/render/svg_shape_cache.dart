@@ -32,11 +32,10 @@ final class SvgShapeCache {
   /// keeps, and compares the rest, where a key of all three would be
   /// hashed whole at every look-up.
   static final Map<String, List<_KeptParagraph>> _paragraphs = {};
-  static int _paragraphCount = 0;
 
-  /// Counts look-ups, so the least recently used paragraph is the one with
-  /// the lowest [_KeptParagraph.used].
-  static int _clock = 0;
+  /// The kept paragraphs, least recently used first, each hashed by its
+  /// identity.
+  static final LinkedHashSet<_KeptParagraph> _byUse = LinkedHashSet();
 
   /// A number for each text style, alike styles alike: kept on the style
   /// object, so a style a styler keeps is hashed once, not at every look-up.
@@ -50,7 +49,7 @@ final class SvgShapeCache {
       _ids[style] ??= _idsByStyle.putIfAbsent(style, () => _idsByStyle.length);
 
   /// How many paragraphs are kept, for tests.
-  static int get keptParagraphs => _paragraphCount;
+  static int get keptParagraphs => _byUse.length;
 
   /// The shape of [text] in [style], if kept.
   static SvgShape? shapeOf(String text, ui.TextStyle style) {
@@ -76,10 +75,11 @@ final class SvgShapeCache {
     if (kept == null) return null;
     final id = _idOf(style);
     for (final entry in kept) {
-      if (entry.matches(id, ink)) {
-        entry.used = ++_clock;
-        return entry.paragraph;
-      }
+      if (!entry.matches(id, ink)) continue;
+      _byUse
+        ..remove(entry)
+        ..add(entry);
+      return entry.paragraph;
     }
     return null;
   }
@@ -90,37 +90,15 @@ final class SvgShapeCache {
     SvgInkKey ink,
     ui.Paragraph paragraph,
   ) {
-    final id = _idOf(style);
-    final kept = _paragraphs[text] ??= [];
-    for (final entry in kept) {
-      if (!entry.matches(id, ink)) continue;
-      entry.paragraph.dispose();
-      entry
-        ..paragraph = paragraph
-        ..used = ++_clock;
-      return;
-    }
-    kept.add(_KeptParagraph(id, ink, paragraph, ++_clock));
-    _paragraphCount++;
-    if (_paragraphCount > maxParagraphs) _forgetOldestParagraph();
-  }
-
-  static void _forgetOldestParagraph() {
-    String? oldestText;
-    _KeptParagraph? oldest;
-    for (final MapEntry(key: text, value: kept) in _paragraphs.entries) {
-      for (final entry in kept) {
-        if (oldest == null || entry.used < oldest.used) {
-          oldest = entry;
-          oldestText = text;
-        }
-      }
-    }
-    if (oldest == null || oldestText == null) return;
-    final kept = _paragraphs[oldestText];
+    final entry = _KeptParagraph(text, _idOf(style), ink, paragraph);
+    (_paragraphs[text] ??= []).add(entry);
+    _byUse.add(entry);
+    if (_byUse.length <= maxParagraphs) return;
+    final oldest = _byUse.first;
+    _byUse.remove(oldest);
+    final kept = _paragraphs[oldest.text];
     kept?.remove(oldest);
-    if (kept != null && kept.isEmpty) _paragraphs.remove(oldestText);
-    _paragraphCount--;
+    if (kept != null && kept.isEmpty) _paragraphs.remove(oldest.text);
     oldest.paragraph.dispose();
   }
 
@@ -128,25 +106,23 @@ final class SvgShapeCache {
   /// changed.
   static void clear() {
     _shapes.clear();
-    for (final kept in _paragraphs.values) {
-      for (final entry in kept) {
-        entry.paragraph.dispose();
-      }
+    for (final entry in _byUse) {
+      entry.paragraph.dispose();
     }
     _paragraphs.clear();
-    _paragraphCount = 0;
+    _byUse.clear();
   }
 }
 
 /// A paragraph [SvgShapeCache] keeps: its text's style, by number, and the
 /// ink it is drawn in.
 final class _KeptParagraph {
-  _KeptParagraph(this.styleId, this.ink, this.paragraph, this.used);
+  _KeptParagraph(this.text, this.styleId, this.ink, this.paragraph);
 
+  final String text;
   final int styleId;
   final SvgInkKey ink;
-  ui.Paragraph paragraph;
-  int used;
+  final ui.Paragraph paragraph;
 
   bool matches(int styleId, SvgInkKey ink) =>
       styleId == this.styleId &&
