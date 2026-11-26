@@ -13,14 +13,10 @@ final class ShadowTree {
   ShadowTree(this._arena);
 
   final DocumentArena _arena;
-  final Map<int, int> _rootOf = {};
-  final Map<int, int> _hostOf = {};
-  final Set<int> _closed = {};
-  final Set<int> _delegatingFocus = {};
-  final Map<int, List<int>> _assigned = {};
-  final Map<int, int> _slotOf = {};
-  final Map<int, int> _nextAssigned = {};
-  var _assignedVersion = -1;
+
+  /// The roots and slots, made when the first root is attached: a document
+  /// that never has one, as a standalone SVG, never reaches their code.
+  _Shadows? _shadows;
 
   late final int rootTag = _arena.atoms.intern('#shadow-root');
   late final int slotAtom = _arena.atoms.intern('slot');
@@ -31,50 +27,39 @@ final class ShadowTree {
   );
 
   /// Whether the page has no shadow roots at all.
-  bool get isEmpty => _rootOf.isEmpty;
+  bool get isEmpty => _shadows?._rootOf.isEmpty ?? true;
 
   /// The shadow root of [host], or [DocumentArena.noNode].
-  int rootOf(int host) => _rootOf[host] ?? DocumentArena.noNode;
+  int rootOf(int host) => _shadows?._rootOf[host] ?? DocumentArena.noNode;
 
   /// The host of the shadow [root], or [DocumentArena.noNode].
-  int hostOf(int root) => _hostOf[root] ?? DocumentArena.noNode;
+  int hostOf(int root) => _shadows?._hostOf[root] ?? DocumentArena.noNode;
 
-  bool isRoot(int node) => _hostOf.containsKey(node);
+  bool isRoot(int node) => _shadows?._hostOf.containsKey(node) ?? false;
 
   /// Whether the shadow [root] was attached in `closed` mode.
-  bool isClosed(int root) => _closed.contains(root);
+  bool isClosed(int root) => _shadows?._closed.contains(root) ?? false;
 
   /// Whether the shadow [root] was attached with `delegatesFocus`: focus on
   /// its host, or on a part of the tree that cannot take it, goes to the
   /// first focusable element inside.
-  bool delegatesFocus(int root) => _delegatingFocus.contains(root);
+  bool delegatesFocus(int root) =>
+      _shadows?._delegatingFocus.contains(root) ?? false;
 
   /// Every shadow root, with its host, in the order they were attached.
-  Iterable<MapEntry<int, int>> get roots => _rootOf.entries;
+  Iterable<MapEntry<int, int>> get roots =>
+      _shadows?._rootOf.entries ?? const [];
 
-  void clear() {
-    _closed.clear();
-    _delegatingFocus.clear();
-    _rootOf.clear();
-    _hostOf.clear();
-    _assigned.clear();
-    _slotOf.clear();
-    _nextAssigned.clear();
-    _assignedVersion = -1;
-  }
+  void clear() => _shadows?.clear();
 
   /// Gives [host] a shadow root and returns it. The root is a detached node
   /// of its own tag whose children are the shadow tree.
-  int attach(int host, {bool closed = false, bool delegatesFocus = false}) {
-    final root = _arena.createElement(rootTag);
-    _rootOf[host] = root;
-    _hostOf[root] = host;
-    if (closed) _closed.add(root);
-    if (delegatesFocus) _delegatingFocus.add(root);
-    _arena.structureVersion++;
-    _arena.markDirty(host, DirtyFlags.all);
-    return root;
-  }
+  int attach(int host, {bool closed = false, bool delegatesFocus = false}) =>
+      (_shadows ??= _Shadows(this, _arena)).attach(
+        host,
+        closed: closed,
+        delegatesFocus: delegatesFocus,
+      );
 
   /// The top of the tree [node] lives in: the document node, a shadow root,
   /// or the root of a detached tree.
@@ -95,8 +80,8 @@ final class ShadowTree {
     while (true) {
       final tree = scopeOf(cursor);
       if (tree == scope) return cursor;
-      final host = _hostOf[tree];
-      if (host == null) return DocumentArena.noNode;
+      final host = hostOf(tree);
+      if (host == DocumentArena.noNode) return DocumentArena.noNode;
       cursor = host;
     }
   }
@@ -106,8 +91,8 @@ final class ShadowTree {
   int shadowIncludingRoot(int node) {
     var cursor = scopeOf(node);
     while (true) {
-      final host = _hostOf[cursor];
-      if (host == null) return cursor;
+      final host = hostOf(cursor);
+      if (host == DocumentArena.noNode) return cursor;
       cursor = scopeOf(host);
     }
   }
@@ -135,7 +120,7 @@ final class ShadowTree {
       final mode = (_arena.attribute(template, modeAtom) ?? '').toLowerCase();
       if (host == DocumentArena.noNode ||
           !_arena.isElement(host) ||
-          _rootOf.containsKey(host) ||
+          rootOf(host) != DocumentArena.noNode ||
           (mode != 'open' && mode != 'closed')) {
         continue;
       }
@@ -155,6 +140,84 @@ final class ShadowTree {
   }
 
   // ───────────── slots ─────────────
+
+  /// The slot [node] is assigned to, or [DocumentArena.noNode].
+  int slotOf(int node) => _shadows?.slotOf(node) ?? DocumentArena.noNode;
+
+  /// The nodes assigned to [slot], in light tree order, or `null`.
+  List<int>? assignedTo(int slot) => _shadows?.assignedTo(slot);
+
+  /// A slot or slot name changed, so assignment must be redone.
+  void attributeChanged(int node, int name) =>
+      _shadows?.attributeChanged(node, name);
+
+  // ───────────── flat tree ─────────────
+
+  /// The first child of [node] in the flat tree.
+  int firstChild(int node) =>
+      _shadows?.firstChild(node) ?? _arena.firstChildIdx[node];
+
+  /// The next sibling of [node] in the flat tree.
+  int nextSibling(int node) =>
+      _shadows?.nextSibling(node) ?? _arena.nextSiblingIdx[node];
+
+  /// The parent of [node] in the flat tree. A shadow root's parent is its
+  /// host, a slotted node's parent is its slot, and a node nothing is
+  /// assigned to has none.
+  int parent(int node) => _shadows?.parent(node) ?? _arena.parentIdx[node];
+
+  /// The next node up an event's path from [node]: a shadow root is a step
+  /// between its top child and its host, and a slotted node goes through its
+  /// slot. A [composed] event leaves any shadow tree. Other events stop at
+  /// the root of the tree they began in, [targetRoot], and no further.
+  int eventParent(
+    int node, {
+    bool composed = true,
+    int targetRoot = DocumentArena.noNode,
+  }) =>
+      _shadows?.eventParent(node, composed: composed, targetRoot: targetRoot) ??
+      _arena.parentIdx[node];
+}
+
+/// The shadow roots and slot assignments of a document that has any.
+final class _Shadows {
+  _Shadows(this._tree, this._arena);
+
+  final ShadowTree _tree;
+  final DocumentArena _arena;
+  final Map<int, int> _rootOf = {};
+  final Map<int, int> _hostOf = {};
+  final Set<int> _closed = {};
+  final Set<int> _delegatingFocus = {};
+  final Map<int, List<int>> _assigned = {};
+  final Map<int, int> _slotOf = {};
+  final Map<int, int> _nextAssigned = {};
+  var _assignedVersion = -1;
+
+  int get slotAtom => _tree.slotAtom;
+  int get nameAtom => _tree.nameAtom;
+
+  void clear() {
+    _closed.clear();
+    _delegatingFocus.clear();
+    _rootOf.clear();
+    _hostOf.clear();
+    _assigned.clear();
+    _slotOf.clear();
+    _nextAssigned.clear();
+    _assignedVersion = -1;
+  }
+
+  int attach(int host, {bool closed = false, bool delegatesFocus = false}) {
+    final root = _arena.createElement(_tree.rootTag);
+    _rootOf[host] = root;
+    _hostOf[root] = host;
+    if (closed) _closed.add(root);
+    if (delegatesFocus) _delegatingFocus.add(root);
+    _arena.structureVersion++;
+    _arena.markDirty(host, DirtyFlags.all);
+    return root;
+  }
 
   /// The slot [node] is assigned to, or [DocumentArena.noNode].
   int slotOf(int node) {
@@ -185,7 +248,7 @@ final class ShadowTree {
         host = parent;
       }
     } else {
-      host = _hostOf[scopeOf(node)] ?? DocumentArena.noNode;
+      host = _hostOf[_tree.scopeOf(node)] ?? DocumentArena.noNode;
     }
     if (host != DocumentArena.noNode) _arena.markDirty(host, DirtyFlags.all);
   }
@@ -242,8 +305,6 @@ final class ShadowTree {
       child = _arena.nextSiblingIdx[child];
     }
   }
-
-  // ───────────── flat tree ─────────────
 
   /// The first child of [node] in the flat tree.
   int firstChild(int node) {
