@@ -19,6 +19,21 @@ void main() {
       expect(px.at(50, 50), 0xFF00FF00);
     });
 
+    test('a standalone picture, which cannot lay out HTML, passes over a '
+        'foreignObject in a switch and draws the fallback after it, as '
+        'draw.io exports its labels', () async {
+      final px = await renderSvg(
+        svg(
+          '<switch><foreignObject width="100" height="100" '
+          'requiredFeatures="http://www.w3.org/TR/SVG11/feature#Extensibility">'
+          '<div xmlns="http://www.w3.org/1999/xhtml">label</div>'
+          '</foreignObject>'
+          '<rect width="100" height="100" fill="#00ff00"/></switch>',
+        ),
+      );
+      expect(px.at(50, 50), 0xFF00FF00);
+    });
+
     test(
       'a first child that is not displayed leaves the switch empty',
       () async {

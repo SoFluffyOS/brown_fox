@@ -1501,9 +1501,14 @@ final class SvgRenderer
         _children(canvas, node);
       case 'switch':
         // Only the first child whose conditions pass, even one not shown.
+        // A standalone picture cannot lay out HTML, so a foreignObject is
+        // passed over for the fallback after it, as draw.io's labels have.
         var child = arena.firstChildIdx[node];
         while (child != DocumentArena.noNode) {
-          if (arena.isElement(child) && _passes(child)) {
+          final drawable =
+              foreignContent != null ||
+              _atoms.resolve(arena.tagAtom[child]) != 'foreignobject';
+          if (arena.isElement(child) && drawable && _passes(child)) {
             _element(canvas, child);
             break;
           }
