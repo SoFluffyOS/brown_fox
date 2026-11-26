@@ -533,12 +533,6 @@ final class StyleEngine implements StyleInvalidation {
   /// none while they are not worked out yet.
   var _ownNode = DocumentArena.noNode;
   var _hasSiblingCombinators = false;
-  late final RelationContexts _contexts = RelationContexts(arena, matcher);
-  late final CandidateFilter _hasCandidates = CandidateFilter(arena, matcher);
-  late final CandidateFilter _siblingCandidates = CandidateFilter(
-    arena,
-    matcher,
-  );
   var _stateMask = 0;
   MediaEnvironment _environment;
   var _rootFontSize = _defaultRootFontSize;
@@ -1253,7 +1247,7 @@ final class StyleEngine implements StyleInvalidation {
       mayCreate: !holdNewBoxes && !_visiting,
     );
     _html?.noteCounts(node, styleId);
-    if (!_contexts.isEmpty) _contexts.update(node, _bloomWords, 0);
+    _html?.contextChanged(node, _bloomWords, 0);
     if (_hasElementChild(node)) {
       final childBloom = _extendBloom(0, node);
       _keepFrontier(
@@ -2182,7 +2176,7 @@ final class StyleEngine implements StyleInvalidation {
       _unstyledCount--;
     }
     _html?.containers.forgetFrom(first);
-    _contexts.forgetFrom(first);
+    _html?.contexts.forgetFrom(first);
     styleAttributes.forgetFrom(first);
     _ownNode = DocumentArena.noNode;
   }
@@ -2780,9 +2774,7 @@ final class StyleEngine implements StyleInvalidation {
     _thumbIndex = thumbIndex;
     _notePseudoSets();
     _hasSiblingCombinators = siblings;
-    _contexts.reset(contexts);
-    _hasCandidates.reset(hasBases);
-    _siblingCandidates.reset(siblingBases);
+    _html?.resetRelations(contexts, hasBases, siblingBases);
     arena.relationalInvalidation = switch ((relational, relationalSiblings)) {
       (false, _) => 0,
       (true, false) => 1,
@@ -2852,9 +2844,9 @@ final class StyleEngine implements StyleInvalidation {
     final selfOnly =
         flags & DirtyFlags.ownStyle != 0 ||
         (flags & DirtyFlags.selfStyle != 0 &&
-            _siblingCandidates.mightMatch(node)) ||
+            (_html?.siblingCandidates.mightMatch(node) ?? false)) ||
         (flags & DirtyFlags.relationStyle != 0 &&
-            _hasCandidates.mightMatch(node));
+            (_html?.hasCandidates.mightMatch(node) ?? false));
     if (!isElement) {
       final chain = switch (node) {
         0 => parentChain,
@@ -2910,7 +2902,7 @@ final class StyleEngine implements StyleInvalidation {
       }
       _html?.syncBoxes(node, styleId, bloom, chain);
       final contextChanged =
-          !_contexts.isEmpty && _contexts.update(node, _bloomWords, bloom);
+          _html?.contextChanged(node, _bloomWords, bloom) ?? false;
       final reachesDown =
           explicit || contextChanged || _containerChanged(oldId, styleId);
       // Custom properties live outside the computed values, so a new scope
@@ -6527,6 +6519,38 @@ final class _HtmlParts {
     marker: _engine._countMarker,
   );
   late final PartMatcher parts = PartMatcher(_engine.arena, _engine.matcher);
+
+  /// The `:has()` and sibling prefixes elements matched, whose answers
+  /// flipping restyles what is below or after them, and the bases of the
+  /// rules a change to an element itself or to what it holds can reach: a
+  /// page changes as scripts run, a standalone picture never does.
+  late final RelationContexts contexts = RelationContexts(
+    _engine.arena,
+    _engine.matcher,
+  );
+  late final CandidateFilter hasCandidates = CandidateFilter(
+    _engine.arena,
+    _engine.matcher,
+  );
+  late final CandidateFilter siblingCandidates = CandidateFilter(
+    _engine.arena,
+    _engine.matcher,
+  );
+
+  /// Tracks [prefixes], and the bases [hasBases] and [siblingBases].
+  void resetRelations(
+    List<ComplexSelector> prefixes,
+    List<CompoundSelector> hasBases,
+    List<CompoundSelector> siblingBases,
+  ) {
+    contexts.reset(prefixes);
+    hasCandidates.reset(hasBases);
+    siblingCandidates.reset(siblingBases);
+  }
+
+  /// Records the prefixes [node] matches; whether they changed.
+  bool contextChanged(int node, Int32List words, int bloom) =>
+      !contexts.isEmpty && contexts.update(node, words, bloom);
 
   /// Takes the container queries of the author sheets; returns whether any
   /// of their rules uses counters.
