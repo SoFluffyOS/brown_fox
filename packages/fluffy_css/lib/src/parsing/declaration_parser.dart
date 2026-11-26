@@ -8,9 +8,40 @@ typedef LonghandValue = ({int prop, CssValue value});
 /// Validates declaration values against each property's grammar and expands
 /// shorthands (`margin`, `border`, `flex`, `font`, ...) into longhands.
 final class DeclarationParser {
-  DeclarationParser(this.atoms);
+  /// A parser for HTML pages, which reads every property the engine knows.
+  DeclarationParser(this.atoms) : _layout = const _LayoutGrammar();
+
+  /// A parser for SVG documents shown on their own. It reads what SVG
+  /// drawing and text read and leaves out the shorthands and value forms
+  /// only box layout, scrolling and animation read (`margin`, `border`,
+  /// `grid`, `flex`, `animation`, `list-style`, ...): their declarations are
+  /// dropped, and an app that styles only such documents leaves their code
+  /// out.
+  DeclarationParser.svg(this.atoms) : _layout = null;
 
   final AtomTable atoms;
+
+  /// The layout grammar; `null` for [DeclarationParser.svg].
+  final _LayoutGrammar? _layout;
+
+  /// Whether the last [expand] reached a form [DeclarationParser.svg]
+  /// leaves out.
+  var _leftOut = false;
+
+  /// The layout grammar, noting when there is none.
+  _LayoutGrammar? get _layoutGrammar {
+    if (_layout == null) _leftOut = true;
+    return _layout;
+  }
+
+  /// Whether `@supports` holds for `name: raw`: the declaration parses, or
+  /// it is one of the forms [DeclarationParser.svg] leaves out, which an
+  /// SVG document's `@supports` takes as supported, as the HTML parser
+  /// supports what it reads.
+  bool supports(String name, String raw) {
+    _leftOut = false;
+    return expand(name, raw) != null || _leftOut;
+  }
 
   static const Set<String> _globals = {
     'inherit',
@@ -182,10 +213,8 @@ final class DeclarationParser {
       if (PropertyGrammar.checkedOnly.contains(property)) return const [];
       return _global(property, global);
     }
-    if (_positionAxes[property] case (final prop, final axis)?) {
-      final marked = PositionValue.partial(axis, value);
-      if (marked == null) return null;
-      return [(prop: prop, value: _rawValue(marked))];
+    if (_positionAxes[property] case final axis?) {
+      return _layoutGrammar?.positionAxis(this, axis, value);
     }
     if (property == _whiteSpaceCollapse) return _collapse(value);
     final checked = switch (PropertyGrammar.covers(written)) {
@@ -196,13 +225,15 @@ final class DeclarationParser {
     // A property that is checked but drawn as nothing has no longhands.
     if (PropertyGrammar.checkedOnly.contains(property)) return const [];
     if (property == 'white-space') return _whiteSpace(value);
-    if (property == 'text-indent') return _textIndent(value);
     final direct = PropertyTable.idOf(property);
-    if (_verticalRadii[direct] case final vertical?) {
-      return _cornerRadiusPair(direct, vertical, value);
+    if (_layout case final box?) {
+      if (property == 'text-indent') return box.textIndent(this, value);
+      if (_verticalRadii[direct] case final vertical?) {
+        return box.cornerRadiusPair(this, direct, vertical, value);
+      }
+      if (direct == Prop.borderSpacing) return box.borderSpacing(this, value);
+      if (direct == Prop.borderImage) return box.borderImage(this, value);
     }
-    if (direct == Prop.borderSpacing) return _borderSpacing(value);
-    if (direct == Prop.borderImage) return _borderImage(value);
     if (direct >= 0) {
       final parsed = _longhand(direct, value);
       if (parsed == null) return null;
@@ -704,13 +735,7 @@ final class DeclarationParser {
     final safe =
         _safeAlignments.contains(prop) &&
         source.toLowerCase().startsWith('safe ');
-    if (safe) {
-      final position = _longhand(prop, source.substring(5));
-      if (position == null || position.kind != ValueKind.keyword) {
-        return position;
-      }
-      return CssValue(ValueKind.keyword, number: position.number, px: 1);
-    }
+    if (safe) return _layoutGrammar?.safeAlignment(this, prop, source);
     final text = _alias(info.name, source.toLowerCase()) ?? source;
     final lower = text.toLowerCase();
     // Insets and sizes placed against an anchor are worked out by layout,
@@ -721,21 +746,20 @@ final class DeclarationParser {
       return _fontVariationSettings(text);
     }
     if (prop == Prop.fontFeatureSettings) return _fontFeatureSettings(text);
-    if (prop == Prop.touchAction) return _touchAction(lower);
-    if (_cornerRadii.contains(prop)) return _cornerRadius(text);
+    if (prop == Prop.touchAction) {
+      return _layoutGrammar?.touchAction(this, lower);
+    }
+    if (_cornerRadii.contains(prop)) {
+      return _layoutGrammar?.cornerRadius(this, text);
+    }
     final individualTransform =
         prop == Prop.translate || prop == Prop.rotate || prop == Prop.scale;
     if (individualTransform && lower == 'none') return CssValue.none;
-    final isStringMarker = prop == Prop.listStyleType && _isString(text);
-    if (isStringMarker) return _stringValue(text);
-    final namesCounterStyle =
-        prop == Prop.listStyleType &&
-        _counterStyleName.hasMatch(lower) &&
-        lower != 'default' &&
-        !(info.keywords?.contains(Kw.byName[lower]) ?? false);
-    // A counter style the engine has no glyphs for is drawn as decimal, as
-    // Chrome draws one that is not defined.
-    if (namesCounterStyle) return const CssValue.keyword(Kw.decimal);
+    if (prop == Prop.listStyleType) {
+      if (_layout?.listMarker(this, info, text, lower) case final marker?) {
+        return marker;
+      }
+    }
     // A height of these sizes to its content, as `auto` does, but is not
     // stretched between insets.
     if (prop == Prop.width || prop == Prop.height) {
@@ -869,12 +893,9 @@ final class DeclarationParser {
       case Grammar.colorScheme:
         return _colorScheme(text);
       case Grammar.flexBasis:
-        return _flexBasis(lower);
+        return _layoutGrammar?.flexBasis(this, lower);
       case Grammar.raw when _timelineProps.contains(prop):
-        return switch (TimelineValues.canonical(info.name, source)) {
-          final written? => _rawValue(written),
-          null => null,
-        };
+        return _layoutGrammar?.timeline(this, info.name, source);
       case Grammar.raw:
         return _rawValue(text);
       case Grammar.paint:
@@ -1060,7 +1081,7 @@ final class DeclarationParser {
           _ => null,
         };
       case 'container-type':
-        return _containerType(lower);
+        return _layout?.containerType(lower);
       case '-webkit-box-orient':
         return switch (lower) {
           'inline-axis' => 'horizontal',
@@ -1562,6 +1583,33 @@ final class DeclarationParser {
   List<LonghandValue>? _shorthand(String property, String value) {
     final tokens = ValueParser.tokens(value);
     switch (property) {
+      case 'background':
+        return _background(tokens);
+      case 'mask':
+        return _mask(tokens);
+      case 'text-wrap':
+        return _textWrap(tokens);
+      case 'text-decoration':
+        return _textDecoration(tokens);
+      case 'font':
+        return _font(tokens);
+      case 'font-variant':
+        return _fontVariant(tokens);
+    }
+    final layout = _layout;
+    if (layout == null) {
+      _leftOut = property != 'all' && _longhandIds.containsKey(property);
+      return null;
+    }
+    return layout.shorthand(this, property, value, tokens);
+  }
+
+  List<LonghandValue>? _boxShorthand(
+    String property,
+    String value,
+    List<String> tokens,
+  ) {
+    switch (property) {
       case 'position-try':
         final first = tokens.firstOrNull?.toLowerCase() ?? '';
         final hasOrder = _tryOrders.contains(first);
@@ -1613,10 +1661,6 @@ final class DeclarationParser {
         return _border([property.substring(7)], tokens);
       case 'border-radius':
         return _radius(tokens);
-      case 'background':
-        return _background(tokens);
-      case 'mask':
-        return _mask(tokens);
       case 'animation':
         return _animation(tokens);
       case 'animation-range' || 'scroll-timeline' || 'view-timeline':
@@ -1633,10 +1677,6 @@ final class DeclarationParser {
         return _columns(tokens);
       case 'overflow':
         return _overflow(tokens);
-      case 'text-wrap':
-        return _textWrap(tokens);
-      case 'text-decoration':
-        return _textDecoration(tokens);
       case 'outline':
         return _outline(tokens);
       case 'grid-column' || 'grid-row':
@@ -1653,10 +1693,6 @@ final class DeclarationParser {
         return _place(property, tokens);
       case 'list-style':
         return _listStyle(tokens);
-      case 'font':
-        return _font(tokens);
-      case 'font-variant':
-        return _fontVariant(tokens);
       case 'contain-intrinsic-size':
         return _containIntrinsicSize(tokens);
     }
@@ -3010,6 +3046,94 @@ final class DeclarationParser {
     'ordinal',
     'slashed-zero',
   };
+}
+
+/// What only box layout, scrolling and animation read: the shorthands that
+/// set nothing else and the value forms of their longhands that need more
+/// than their grammar. [DeclarationParser.svg] has none, so an app that
+/// parses only SVG documents' sheets leaves this code out.
+final class _LayoutGrammar {
+  const _LayoutGrammar();
+
+  List<LonghandValue>? shorthand(
+    DeclarationParser parser,
+    String property,
+    String value,
+    List<String> tokens,
+  ) => parser._boxShorthand(property, value, tokens);
+
+  List<LonghandValue>? positionAxis(
+    DeclarationParser parser,
+    (int, String) axis,
+    String value,
+  ) {
+    final (prop, side) = axis;
+    final marked = PositionValue.partial(side, value);
+    if (marked == null) return null;
+    return [(prop: prop, value: parser._rawValue(marked))];
+  }
+
+  List<LonghandValue>? textIndent(DeclarationParser parser, String value) =>
+      parser._textIndent(value);
+
+  List<LonghandValue>? cornerRadiusPair(
+    DeclarationParser parser,
+    int prop,
+    int vertical,
+    String value,
+  ) => parser._cornerRadiusPair(prop, vertical, value);
+
+  List<LonghandValue>? borderSpacing(DeclarationParser parser, String value) =>
+      parser._borderSpacing(value);
+
+  List<LonghandValue>? borderImage(DeclarationParser parser, String value) =>
+      parser._borderImage(value);
+
+  /// `safe` before a position, kept as a flag beside its keyword.
+  CssValue? safeAlignment(DeclarationParser parser, int prop, String source) {
+    final position = parser._longhand(prop, source.substring(5));
+    if (position == null || position.kind != ValueKind.keyword) {
+      return position;
+    }
+    return CssValue(ValueKind.keyword, number: position.number, px: 1);
+  }
+
+  CssValue? touchAction(DeclarationParser parser, String lower) =>
+      parser._touchAction(lower);
+
+  CssValue? cornerRadius(DeclarationParser parser, String text) =>
+      parser._cornerRadius(text);
+
+  /// A `list-style-type` that is a string or names a counter style;
+  /// `null` for a keyword of its grammar.
+  CssValue? listMarker(
+    DeclarationParser parser,
+    PropertyInfo info,
+    String text,
+    String lower,
+  ) {
+    if (DeclarationParser._isString(text)) return parser._stringValue(text);
+    final namesCounterStyle =
+        DeclarationParser._counterStyleName.hasMatch(lower) &&
+        lower != 'default' &&
+        !(info.keywords?.contains(Kw.byName[lower]) ?? false);
+    // A counter style the engine has no glyphs for is drawn as decimal, as
+    // Chrome draws one that is not defined.
+    if (namesCounterStyle) return const CssValue.keyword(Kw.decimal);
+    return null;
+  }
+
+  CssValue? flexBasis(DeclarationParser parser, String lower) =>
+      parser._flexBasis(lower);
+
+  CssValue? timeline(DeclarationParser parser, String name, String source) =>
+      switch (TimelineValues.canonical(name, source)) {
+        final written? => parser._rawValue(written),
+        null => null,
+      };
+
+  String? containerType(String lower) =>
+      DeclarationParser._containerType(lower);
 }
 
 /// Bit flags of `text-decoration-line`.

@@ -77,7 +77,7 @@ final class SvgImage {
     if (_sharedMemo case final memo? when memo.atoms.length < _maxSharedAtoms) {
       return memo;
     }
-    return _sharedMemo = SvgStyleMemo(documentAtoms(), StylePool());
+    return _sharedMemo = SvgStyleMemo(svgDocumentAtoms(), StylePool());
   }
 
   static SvgStyleMemo? _sharedMemo;

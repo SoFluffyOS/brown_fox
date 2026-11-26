@@ -7,22 +7,61 @@ import 'package:fluffy_css/src/parsing/parsing.dart';
 /// afterwards uses them as they are instead of parsing a few hundred rules
 /// again.
 final class SharedUserAgent {
-  SharedUserAgent._(this.userAgent, this.quirks, this.atomCount);
+  SharedUserAgent._(
+    this.parser,
+    this.userAgentText,
+    this.quirksText,
+    this.userAgent,
+    this.quirks,
+    this.atomCount,
+  );
 
   static SharedUserAgent? _instance;
+  static SharedUserAgent? _svg;
 
-  /// Parses the sheets on first use.
-  static SharedUserAgent get instance => _instance ??= _parse();
+  /// The sheets of HTML pages, parsed on first use.
+  static SharedUserAgent get instance => _instance ??= _parse(
+    StyleSheetParser.new,
+    userAgentCss,
+    quirksCss,
+  );
 
-  static SharedUserAgent _parse() {
-    final parser = StyleSheetParser(AtomTable.shared);
-    final userAgent = parser.parse(userAgentCss);
-    final quirks = parser.parse(quirksCss, firstOrder: userAgent.rules.length);
+  /// The sheet of SVG documents shown on their own, [svgUserAgentCss] read
+  /// by [StyleSheetParser.svg], parsed on first use. It has no quirks.
+  static SharedUserAgent get svg =>
+      _svg ??= _parse(StyleSheetParser.svg, svgUserAgentCss, '');
+
+  static SharedUserAgent _parse(
+    StyleSheetParser Function(AtomTable atoms) parser,
+    String userAgentText,
+    String quirksText,
+  ) {
+    final reader = parser(AtomTable.shared);
+    final userAgent = reader.parse(userAgentText);
+    final quirks = reader.parse(
+      quirksText,
+      firstOrder: userAgent.rules.length,
+    );
     // The index of the user-agent rules files `:disabled` under this tag,
     // so every document names it alike and shares one index.
     AtomTable.shared.intern('optgroup');
-    return SharedUserAgent._(userAgent, quirks, AtomTable.shared.length);
+    return SharedUserAgent._(
+      parser,
+      userAgentText,
+      quirksText,
+      userAgent,
+      quirks,
+      AtomTable.shared.length,
+    );
   }
+
+  /// Makes the parser these sheets were read with, for other atoms.
+  final StyleSheetParser Function(AtomTable atoms) parser;
+
+  /// The text of [userAgent] and [quirks], for a document whose atoms
+  /// cannot use them as they are.
+  final String userAgentText;
+  final String quirksText;
 
   final StyleSheet userAgent;
   final StyleSheet quirks;
@@ -39,5 +78,12 @@ final class SharedUserAgent {
 /// holds what the user-agent sheet names.
 AtomTable documentAtoms() {
   SharedUserAgent.instance;
+  return AtomTable.fromShared();
+}
+
+/// An atom table for a new SVG document shown on its own: a copy of the
+/// shared one that already holds what the SVG user-agent sheet names.
+AtomTable svgDocumentAtoms() {
+  SharedUserAgent.svg;
   return AtomTable.fromShared();
 }

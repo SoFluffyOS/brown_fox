@@ -37,17 +37,28 @@ const _picture = '''
 }
 
 void main() {
-  test('an SVG engine styles an SVG document as the HTML engine does', () {
+  test('an SVG engine styles an SVG document as the HTML engine does, '
+      'less the box layout shorthands its parser leaves out', () {
     final atoms = AtomTable();
     final (htmlArena, html) = _styled(atoms, StyleEngine.new);
     final (svgArena, svg) = _styled(atoms, StyleEngine.svg);
     // The HTML engine's generated boxes come after the parsed nodes.
     expect(htmlArena.length, greaterThanOrEqualTo(svgArena.length));
+    final root = svgArena.elementById(atoms.intern('root'));
+    // `svg:not(:root) { overflow: hidden }` of the page sheet, a shorthand.
+    const leftOut = {Prop.overflowX, Prop.overflowY};
     var elements = 0;
-    for (var node = 0; node < svgArena.length; node++) {
+    for (var node = root; node < svgArena.length; node++) {
       if (!svgArena.isElement(node)) continue;
       elements++;
-      expect(svg.styleOf(node), html.styleOf(node), reason: 'node $node');
+      for (var prop = 0; prop < Prop.count; prop++) {
+        if (leftOut.contains(prop)) continue;
+        final (ours, theirs) = (svg.styleOf(node), html.styleOf(node));
+        final reason = 'node $node, ${PropertyTable.infos[prop].name}';
+        expect(ours.kindOf(prop), theirs.kindOf(prop), reason: reason);
+        expect(ours.numberOf(prop), theirs.numberOf(prop), reason: reason);
+        expect(ours.pxOf(prop), theirs.pxOf(prop), reason: reason);
+      }
     }
     expect(elements, greaterThan(8));
     final dot = svgArena.elementById(atoms.intern('dot'));

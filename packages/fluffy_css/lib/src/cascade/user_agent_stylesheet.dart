@@ -142,3 +142,21 @@ const String quirksCss = '''
 table { font-weight: initial; font-style: initial; font-size: initial; line-height: initial; white-space: initial; text-align: initial; }
 form { margin-bottom: 1em; }
 ''';
+
+/// The rules of [userAgentCss] that can reach an element of an SVG document
+/// shown on its own, in the same order: the hidden elements, links, the
+/// `svg` element, popovers, disabled and fullscreen elements. An SVG
+/// document's engine is styled by this sheet alone, so an app that styles
+/// only such documents leaves the page sheet out.
+const String svgUserAgentCss = '''
+head, link, meta, script, style, title, base, template, noscript, area,
+datalist, param, [hidden] { display: none; }
+a:link { color: linktext; text-decoration-line: underline; cursor: pointer; }
+svg a:link { color: inherit; text-decoration-line: none; }
+[popover] { position: fixed; inset: 0; width: fit-content; height: fit-content; margin: auto; border: solid; padding: 0.25em; overflow: auto; color: canvastext; background-color: canvas; }
+[popover]:not(:popover-open):not(dialog[open]) { display: none; }
+svg, canvas, video, audio, iframe { display: inline-block; }
+svg:not(:root) { overflow: hidden; }
+[disabled] { color: light-dark(#6d6d6d, #8b8b8b); cursor: default; }
+:fullscreen { position: fixed !important; top: 0 !important; right: 0 !important; bottom: 0 !important; left: 0 !important; margin: 0 !important; box-sizing: border-box !important; min-width: 0 !important; max-width: none !important; min-height: 0 !important; max-height: none !important; width: 100% !important; height: 100% !important; z-index: 2147483647 !important; transform: none !important; background-color: black; }
+''';

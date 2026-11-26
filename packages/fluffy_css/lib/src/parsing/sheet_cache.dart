@@ -66,6 +66,11 @@ final class SheetCache {
   /// The cache the documents of this process share.
   static final SheetCache shared = SheetCache();
 
+  /// The cache the SVG documents shown on their own share: their sheets
+  /// are read by [StyleSheetParser.svg], so they are kept apart from
+  /// pages'.
+  static final SheetCache svg = SheetCache();
+
   /// Characters of sheet text kept at most.
   final int maxChars;
 

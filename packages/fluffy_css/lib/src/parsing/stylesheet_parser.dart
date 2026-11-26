@@ -10,11 +10,26 @@ import 'package:fluffy_css/src/values/values.dart';
 /// Parses CSS text. Invalid rules and declarations are skipped, as a
 /// browser does, so one typo never loses the rest of a sheet.
 final class StyleSheetParser {
+  /// A parser for HTML pages' sheets.
   StyleSheetParser(this.atoms)
     : _declarations = DeclarationParser(atoms),
-      _selectors = SelectorParser(atoms);
+      _selectors = SelectorParser(atoms),
+      _pageRules = const _PageRules();
+
+  /// A parser for the sheets of SVG documents shown on their own, with
+  /// [DeclarationParser.svg]. It skips `@import`, `@keyframes`,
+  /// `@position-try`, `@font-face` and `@font-feature-values`, which such a
+  /// document does not draw with, so an app that parses only their sheets
+  /// leaves that code out.
+  StyleSheetParser.svg(this.atoms)
+    : _declarations = DeclarationParser.svg(atoms),
+      _selectors = SelectorParser(atoms),
+      _pageRules = null;
 
   final AtomTable atoms;
+
+  /// The at-rules only pages read; `null` for [StyleSheetParser.svg].
+  final _PageRules? _pageRules;
   final DeclarationParser _declarations;
   final SelectorParser _selectors;
 
@@ -207,7 +222,7 @@ final class StyleSheetParser {
       false => _text.length,
     };
     if (terminator == ';') {
-      if (name == 'import') _recordImport(prelude);
+      if (name == 'import') _pageRules?.recordImport(this, prelude);
       if (name == 'layer') {
         for (final part in prelude.split(',')) {
           final layerName = part.trim();
@@ -240,62 +255,44 @@ final class StyleSheetParser {
       case 'document':
         _rulesUntil(media, endOfBlock: true);
       case 'keyframes' || '-webkit-keyframes':
-        final bodyStart = _index;
-        _skipBlock();
-        final bodyEnd = switch (_index > bodyStart &&
-            _text[_index - 1] == '}') {
-          true => _index - 1,
-          false => _index,
-        };
-        _recordKeyframes(prelude, _text.substring(bodyStart, bodyEnd));
+        final body = _blockBody();
+        _pageRules?.recordKeyframes(this, prelude, body);
       case 'property':
-        final bodyStart = _index;
-        _skipBlock();
-        final bodyEnd = switch (_index > bodyStart &&
-            _text[_index - 1] == '}') {
-          true => _index - 1,
-          false => _index,
-        };
-        _recordProperty(prelude, _text.substring(bodyStart, bodyEnd));
+        _recordProperty(prelude, _blockBody());
       case 'position-try':
-        final bodyStart = _index;
-        _skipBlock();
-        final bodyEnd = switch (_index > bodyStart &&
-            _text[_index - 1] == '}') {
-          true => _index - 1,
-          false => _index,
-        };
-        final name = prelude.trim();
-        // `!important` is not allowed there, so such declarations drop.
-        if (name.startsWith('--')) {
-          _positionTry[name] = [
-            for (final declaration in _declarationList(
-              _text.substring(bodyStart, bodyEnd),
-            ))
-              if (!declaration.important) declaration,
-          ];
-        }
+        final body = _blockBody();
+        _pageRules?.recordPositionTry(this, prelude, body);
       case 'font-feature-values':
-        final bodyStart = _index;
-        _skipBlock();
-        final bodyEnd = switch (_index > bodyStart &&
-            _text[_index - 1] == '}') {
-          true => _index - 1,
-          false => _index,
-        };
-        _recordFeatureValues(prelude, _text.substring(bodyStart, bodyEnd));
+        final body = _blockBody();
+        _pageRules?.recordFeatureValues(this, prelude, body);
       case 'font-face':
-        final bodyStart = _index;
-        _skipBlock();
-        final bodyEnd = switch (_index > bodyStart &&
-            _text[_index - 1] == '}') {
-          true => _index - 1,
-          false => _index,
-        };
-        _recordFontFace(_text.substring(bodyStart, bodyEnd));
+        final body = _blockBody();
+        _pageRules?.recordFontFace(this, body);
       default:
         _skipBlock();
     }
+  }
+
+  /// Skips the block the reader stands at the start of, and gives the text
+  /// inside its braces.
+  String _blockBody() {
+    final bodyStart = _index;
+    _skipBlock();
+    final bodyEnd = switch (_index > bodyStart && _text[_index - 1] == '}') {
+      true => _index - 1,
+      false => _index,
+    };
+    return _text.substring(bodyStart, bodyEnd);
+  }
+
+  void _recordPositionTry(String prelude, String body) {
+    final name = prelude.trim();
+    // `!important` is not allowed there, so such declarations drop.
+    if (!name.startsWith('--')) return;
+    _positionTry[name] = [
+      for (final declaration in _declarationList(body))
+        if (!declaration.important) declaration,
+    ];
   }
 
   static final RegExp _featureBlock = RegExp(
@@ -1059,7 +1056,7 @@ final class _SupportsReader {
     final value = inner.substring(colon + 1).trim();
     if (name.startsWith('--')) return true;
     if (value.isEmpty) return false;
-    return _declarations.expand(name, value) != null;
+    return _declarations.supports(name, value);
   }
 
   int _matching(int open) {
@@ -1092,4 +1089,30 @@ final class _SupportsReader {
       _index++;
     }
   }
+}
+
+/// What only pages' sheets record: `@import`, `@keyframes`,
+/// `@position-try`, `@font-face` and `@font-feature-values`.
+/// [StyleSheetParser.svg] has none, so an app that parses only SVG
+/// documents' sheets leaves this code out.
+final class _PageRules {
+  const _PageRules();
+
+  void recordImport(StyleSheetParser parser, String prelude) =>
+      parser._recordImport(prelude);
+
+  void recordKeyframes(StyleSheetParser parser, String name, String body) =>
+      parser._recordKeyframes(name, body);
+
+  void recordPositionTry(StyleSheetParser parser, String name, String body) =>
+      parser._recordPositionTry(name, body);
+
+  void recordFeatureValues(
+    StyleSheetParser parser,
+    String prelude,
+    String body,
+  ) => parser._recordFeatureValues(prelude, body);
+
+  void recordFontFace(StyleSheetParser parser, String body) =>
+      parser._recordFontFace(body);
 }

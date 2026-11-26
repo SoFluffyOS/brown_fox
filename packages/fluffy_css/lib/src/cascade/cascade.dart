@@ -5,7 +5,7 @@ export 'package:fluffy_css/src/cascade/first_letter.dart';
 export 'package:fluffy_css/src/cascade/picture_source.dart';
 export 'package:fluffy_css/src/cascade/rule_index.dart';
 export 'package:fluffy_css/src/cascade/shared_user_agent.dart'
-    show documentAtoms;
+    show documentAtoms, svgDocumentAtoms;
 export 'package:fluffy_css/src/cascade/style_attribute_gate.dart';
 export 'package:fluffy_css/src/cascade/style_engine.dart';
 export 'package:fluffy_css/src/cascade/style_pool.dart';

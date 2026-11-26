@@ -180,6 +180,8 @@ final class StyleEngine implements StyleInvalidation {
     final engine = StyleEngine._(
       arena,
       SelectorMatcher(arena),
+      SharedUserAgent.instance,
+      SheetCache.shared,
       environment: environment,
       pool: pool,
       sharedAtoms: sharedAtoms,
@@ -191,8 +193,10 @@ final class StyleEngine implements StyleInvalidation {
   /// An engine for an SVG document shown on its own. It styles as the HTML
   /// one does, less what only HTML pages have: generated boxes, first
   /// letters, counters, line clamps, anchor fallbacks, container queries
-  /// and shadow parts. An app that styles only such documents leaves that
-  /// code out.
+  /// and shadow parts. Its sheets are read by [StyleSheetParser.svg] and
+  /// its user-agent sheet is [svgUserAgentCss], so the properties only box
+  /// layout reads are left out. An app that styles only such documents
+  /// leaves that code out.
   StyleEngine.svg(
     DocumentArena arena, {
     MediaEnvironment environment = const MediaEnvironment(),
@@ -201,6 +205,8 @@ final class StyleEngine implements StyleInvalidation {
   }) : this._(
          arena,
          SelectorMatcher.svg(arena),
+         SharedUserAgent.svg,
+         SheetCache.svg,
          environment: environment,
          pool: pool,
          sharedAtoms: sharedAtoms,
@@ -208,21 +214,26 @@ final class StyleEngine implements StyleInvalidation {
 
   StyleEngine._(
     this.arena,
-    this.matcher, {
+    this.matcher,
+    this._shared,
+    this._sheetCache, {
     required MediaEnvironment environment,
     required StylePool? pool,
     required this.sharedAtoms,
   }) : pool = pool ?? StylePool(),
        _environment = environment,
-       parser = StyleSheetParser(arena.atoms) {
-    final shared = SharedUserAgent.instance;
+       parser = _shared.parser(arena.atoms) {
+    final shared = _shared;
     _sharesUserAgent = shared.fits(arena.atoms);
     if (_sharesUserAgent) {
       _userAgent = shared.userAgent;
       _quirks = shared.quirks;
     } else {
-      _userAgent = parser.parse(userAgentCss);
-      _quirks = parser.parse(quirksCss, firstOrder: _userAgent.rules.length);
+      _userAgent = parser.parse(shared.userAgentText);
+      _quirks = parser.parse(
+        shared.quirksText,
+        firstOrder: _userAgent.rules.length,
+      );
     }
     _nextOrder = _userAgent.rules.length + _quirks.rules.length;
     arena.styleInvalidation = this;
@@ -235,6 +246,12 @@ final class StyleEngine implements StyleInvalidation {
   }
 
   final DocumentArena arena;
+
+  /// The process's user-agent sheets of this kind of document.
+  final SharedUserAgent _shared;
+
+  /// The parsed sheets this kind of document shares across the process.
+  final SheetCache _sheetCache;
 
   /// What only HTML pages are styled with; `null` for [StyleEngine.svg].
   _HtmlParts? _html;
@@ -265,7 +282,8 @@ final class StyleEngine implements StyleInvalidation {
   /// atom of `optgroup`: built once for the process and copied into each
   /// index a document builds, in place of filing a few hundred rules again
   /// for each document and each time its sheets change.
-  static final Map<(bool, int), _IndexBuild> _sharedUserAgentIndex = {};
+  static final Expando<Map<(bool, int), _IndexBuild>> _sharedUserAgentIndex =
+      Expando();
 
   /// This engine's own, for user-agent sheets parsed against its atoms.
   final Map<(bool, int), _IndexBuild> _ownUserAgentIndex = {};
@@ -276,7 +294,7 @@ final class StyleEngine implements StyleInvalidation {
 
   _IndexBuild _userAgentIndex() {
     final cache = switch (_sharesUserAgent) {
-      true => _sharedUserAgentIndex,
+      true => _sharedUserAgentIndex[_shared] ??= {},
       false => _ownUserAgentIndex,
     };
     return cache.putIfAbsent((_quirksMode, _optgroupAtom), () {
@@ -602,10 +620,15 @@ final class StyleEngine implements StyleInvalidation {
 
   /// The styles shared across the documents of each pool (see
   /// [sharesStylesAcrossDocuments]).
-  static final Expando<Map<int, _SharedStyle>> _sharesByPool = Expando();
+  static final Expando<Expando<Map<int, _SharedStyle>>> _sharesByPool =
+      Expando();
+
+  /// [_sharesByPool] of this kind of document.
+  late final Expando<Map<int, _SharedStyle>> _sharesOfKind =
+      _sharesByPool[_shared] ??= Expando();
 
   Map<int, _SharedStyle> get _shareCache => switch (_sharesAcross) {
-    true => _sharesByPool[pool] ??= {},
+    true => _sharesOfKind[pool] ??= {},
     false => _ownShares,
   };
 
@@ -1675,7 +1698,7 @@ final class StyleEngine implements StyleInvalidation {
   /// Parses [css] as [StyleSheetParser.parse] does, through the sheets of
   /// the process already parsed, without adding it.
   StyleSheet parseSheet(String css, {int firstOrder = 0}) =>
-      SheetCache.shared.parse(parser, css, firstOrder: firstOrder);
+      _sheetCache.parse(parser, css, firstOrder: firstOrder);
 
   /// After [clearAuthorSheets] and the author sheets added again, keeps the
   /// rule index when it still holds for them, and returns true; the
@@ -2420,7 +2443,7 @@ final class StyleEngine implements StyleInvalidation {
 
   _SharedIndexKey? _sharedKeyOf(List<_AuthorSheet> sheets) =>
       switch (_sharesUserAgent && sheets.isNotEmpty) {
-        true => _SharedIndexKey(_quirksMode, _optgroupAtom, [
+        true => _SharedIndexKey(_shared, _quirksMode, _optgroupAtom, [
           for (final scoped in sheets) (scoped.sheet, scoped.scope),
         ]),
         false => null,
@@ -2632,6 +2655,7 @@ final class StyleEngine implements StyleInvalidation {
   ChainFootprint _footprintOf(List<RuleSet> sets, List<_AuthorSheet> sheets) {
     final key = switch (_sharesUserAgent && sharedAtoms) {
       true => _FootprintKey(
+        _shared,
         arena.atoms,
         arena.atoms.length,
         _quirksMode,
@@ -5916,7 +5940,7 @@ final class StyleEngine implements StyleInvalidation {
 
   DeclarationBlock _hintBlock(String css) {
     final cache = switch (sharedAtoms) {
-      true => _sharedHints[arena.atoms] ??= {},
+      true => _hintsOfKind[arena.atoms] ??= {},
       false => _hintCache,
     };
     if (cache[css] case final cached?) return cached;
@@ -5927,7 +5951,12 @@ final class StyleEngine implements StyleInvalidation {
   /// The hint blocks of the engines whose documents share an atom table,
   /// as the icons of an app do: each icon's `fill` and `stroke` were parsed
   /// again for each, a tenth of parsing one.
-  static final Expando<Map<String, DeclarationBlock>> _sharedHints = Expando();
+  static final Expando<Expando<Map<String, DeclarationBlock>>> _sharedHints =
+      Expando();
+
+  /// [_sharedHints] of this kind of document.
+  late final Expando<Map<String, DeclarationBlock>> _hintsOfKind =
+      _sharedHints[_shared] ??= Expando();
   static const int _maxSharedHints = 4096;
 
   /// `:host` rules of the shadow tree [node] hosts, and `::slotted()` rules
@@ -6188,6 +6217,7 @@ final class StyleEngine implements StyleInvalidation {
 /// the process's.
 final class _FootprintKey {
   _FootprintKey(
+    this.userAgent,
     this.atoms,
     this.atomCount,
     this.quirks,
@@ -6195,6 +6225,7 @@ final class _FootprintKey {
     this.sheets,
   );
 
+  final SharedUserAgent userAgent;
   final AtomTable atoms;
   final int atomCount;
   final bool quirks;
@@ -6204,7 +6235,8 @@ final class _FootprintKey {
   @override
   bool operator ==(Object other) {
     if (other is! _FootprintKey) return false;
-    if (!identical(atoms, other.atoms) ||
+    if (!identical(userAgent, other.userAgent) ||
+        !identical(atoms, other.atoms) ||
         atomCount != other.atomCount ||
         quirks != other.quirks ||
         optgroup != other.optgroup ||
@@ -6272,8 +6304,9 @@ final class _KeptInvalidation {
 /// The parsed sheets an index was built from, by identity, with what else
 /// it was built for.
 final class _SharedIndexKey {
-  _SharedIndexKey(this.quirks, this.optgroup, this.sheets);
+  _SharedIndexKey(this.userAgent, this.quirks, this.optgroup, this.sheets);
 
+  final SharedUserAgent userAgent;
   final bool quirks;
   final int optgroup;
   final List<(StyleSheet, int)> sheets;
@@ -6281,7 +6314,8 @@ final class _SharedIndexKey {
   @override
   bool operator ==(Object other) {
     if (other is! _SharedIndexKey) return false;
-    if (quirks != other.quirks ||
+    if (!identical(userAgent, other.userAgent) ||
+        quirks != other.quirks ||
         optgroup != other.optgroup ||
         sheets.length != other.sheets.length) {
       return false;
