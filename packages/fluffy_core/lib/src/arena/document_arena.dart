@@ -1684,6 +1684,9 @@ final class DocumentArena {
     _attrCapacity = next;
   }
 
+  // Inlined into each lane's growth, the copy came to kilobytes of code;
+  // lanes grow a handful of times a document.
+  @pragma('vm:never-inline')
   static Int32List _grown32(Int32List lane, int capacity) =>
       Int32List(capacity)..setRange(0, lane.length, lane);
 }
