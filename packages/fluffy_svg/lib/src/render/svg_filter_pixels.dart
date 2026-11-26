@@ -133,7 +133,7 @@ extension _PixelPrimitives on SvgFilterEffect {
     }
     final octaves = (_number(primitive, atoms.numOctaves, 1)).truncate();
     final fractal =
-        (_attribute(primitive, _type) ?? '').trim() == 'fractalNoise';
+        (_attribute(primitive, _names.type) ?? '').trim() == 'fractalNoise';
     final seed = _number(primitive, atoms.seed, 0);
     final stitch =
         (_attribute(primitive, atoms.stitchTiles) ?? '').trim() == 'stitch';
@@ -258,7 +258,7 @@ extension _PixelPrimitives on SvgFilterEffect {
       return _transparent(space, region, linear);
     }
     final input = _inSpace(
-      resolve((_attribute(primitive, _in) ?? '').trim()),
+      resolve((_attribute(primitive, _names.input) ?? '').trim()),
       linear: linear,
       space: space,
     );
@@ -285,8 +285,8 @@ extension _PixelPrimitives on SvgFilterEffect {
     } else {
       position = _lightPoint(
         space,
-        _number(light, _x, 0),
-        _number(light, _y, 0),
+        _number(light, _names.x, 0),
+        _number(light, _names.y, 0),
         _number(light, atoms.z, 0),
       );
       type = 0;
@@ -374,13 +374,14 @@ extension _PixelPrimitives on SvgFilterEffect {
     _Result Function(String name) resolve,
   ) {
     final atoms = _pixelAtoms;
-    final passed = resolve((_attribute(primitive, _in) ?? '').trim());
+    final passed = resolve((_attribute(primitive, _names.input) ?? '').trim());
     final (radiusX, radiusY) = _pair(primitive, atoms.radius, space);
     // A negative radius leaves the input as it is, as in Chrome.
     final negative = radiusX < 0 || radiusY < 0;
     final pixelsX = math.min(256, (radiusX * space.scaleX).round()).abs();
     final pixelsY = math.min(256, (radiusY * space.scaleY).round()).abs();
-    final dilate = (_attribute(primitive, _operator) ?? '').trim() == 'dilate';
+    final dilate =
+        (_attribute(primitive, _names.operator) ?? '').trim() == 'dilate';
     var image = _inSpace(passed, linear: linear, space: space);
     if (negative || (pixelsX == 0 && pixelsY == 0)) {
       return (image: image, linear: linear, region: region);
@@ -480,7 +481,7 @@ extension _PixelPrimitives on SvgFilterEffect {
     };
     final preserve =
         (_attribute(primitive, atoms.preserveAlpha) ?? '').trim() == 'true';
-    final passed = resolve((_attribute(primitive, _in) ?? '').trim());
+    final passed = resolve((_attribute(primitive, _names.input) ?? '').trim());
     final shader = SvgFilterShaders.shader('convolve');
     if (shader == null) return _waitForShaders(passed, linear, space);
     final image = _inSpace(passed, linear: linear, space: space);
@@ -516,8 +517,8 @@ extension _PixelPrimitives on SvgFilterEffect {
     _Result Function(String name) resolve,
   ) {
     final atoms = _pixelAtoms;
-    final passed = resolve((_attribute(primitive, _in) ?? '').trim());
-    final map = resolve((_attribute(primitive, _in2) ?? '').trim());
+    final passed = resolve((_attribute(primitive, _names.input) ?? '').trim());
+    final map = resolve((_attribute(primitive, _names.in2) ?? '').trim());
     final scale = _number(primitive, atoms.scale, 0);
     final (scaleX, scaleY) = switch (space.boxUnits) {
       true => (scale * space.bounds.width, scale * space.bounds.height),
@@ -569,11 +570,11 @@ extension _TransferTables on SvgFilterEffect {
     }
     if (function == DocumentArena.noNode) return values;
     int clamped(double value) => value.clamp(0.0, 255.0).truncate();
-    switch ((_attribute(function, _type) ?? '').trim()) {
+    switch ((_attribute(function, _names.type) ?? '').trim()) {
       case 'table' || 'discrete':
         final discrete =
-            (_attribute(function, _type) ?? '').trim() == 'discrete';
-        final table = _numbers(function, _tableValues) ?? const [];
+            (_attribute(function, _names.type) ?? '').trim() == 'discrete';
+        final table = _numbers(function, _names.tableValues) ?? const [];
         final count = table.length;
         if (count < 1) return values;
         for (var index = 0; index < 256; index++) {
@@ -591,15 +592,15 @@ extension _TransferTables on SvgFilterEffect {
           );
         }
       case 'linear':
-        final slope = _number(function, _slope, 1);
-        final intercept = _number(function, _intercept, 0);
+        final slope = _number(function, _names.slope, 1);
+        final intercept = _number(function, _names.intercept, 0);
         for (var index = 0; index < 256; index++) {
           values[index] = clamped(slope * index + 255 * intercept);
         }
       case 'gamma':
-        final amplitude = _number(function, _amplitude, 1);
-        final exponent = _number(function, _exponent, 1);
-        final offset = _number(function, _offsetAttr, 0);
+        final amplitude = _number(function, _names.amplitude, 1);
+        final exponent = _number(function, _names.exponent, 1);
+        final offset = _number(function, _names.offset, 0);
         for (var index = 0; index < 256; index++) {
           final c = index / 255;
           values[index] = clamped(

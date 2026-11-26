@@ -8,6 +8,7 @@ import 'package:fluffy_svg/src/geometry/geometry.dart';
 import 'package:fluffy_svg/src/render/svg_color_matrix.dart';
 import 'package:fluffy_svg/src/render/svg_embedded.dart';
 import 'package:fluffy_svg/src/render/svg_filter_shaders.dart';
+import 'package:fluffy_svg/src/render/svg_names.dart';
 import 'package:fluffy_svg/src/render/svg_turbulence_tables.dart';
 
 part 'svg_filter_pixels.dart';
@@ -81,34 +82,7 @@ final class SvgFilterEffect {
 
   DocumentArena get _arena => host.arena;
   late final AtomTable _atoms = _arena.atoms;
-  late final int _x = _atoms.intern('x');
-  late final int _y = _atoms.intern('y');
-  late final int _width = _atoms.intern('width');
-  late final int _height = _atoms.intern('height');
-  late final int _filterUnits = _atoms.intern('filterunits');
-  late final int _primitiveUnits = _atoms.intern('primitiveunits');
-  late final int _in = _atoms.intern('in');
-  late final int _in2 = _atoms.intern('in2');
-  late final int _result = _atoms.intern('result');
-  late final int _stdDeviation = _atoms.intern('stddeviation');
-  late final int _dx = _atoms.intern('dx');
-  late final int _dy = _atoms.intern('dy');
-  late final int _operator = _atoms.intern('operator');
-  late final int _k1 = _atoms.intern('k1');
-  late final int _k2 = _atoms.intern('k2');
-  late final int _k3 = _atoms.intern('k3');
-  late final int _k4 = _atoms.intern('k4');
-  late final int _type = _atoms.intern('type');
-  late final int _values = _atoms.intern('values');
-  late final int _mode = _atoms.intern('mode');
-  late final int _slope = _atoms.intern('slope');
-  late final int _intercept = _atoms.intern('intercept');
-  late final int _tableValues = _atoms.intern('tablevalues');
-  late final int _amplitude = _atoms.intern('amplitude');
-  late final int _exponent = _atoms.intern('exponent');
-  late final int _offsetAttr = _atoms.intern('offset');
-  late final int _href = _atoms.intern('href');
-  late final int _xlinkHref = _atoms.intern('xlink:href');
+  late final SvgNames _names = SvgNames.of(_atoms);
   late final _PixelAtoms _pixelAtoms = _PixelAtoms(_atoms);
 
   /// The most pixels a filter region is drawn with; larger regions are
@@ -139,11 +113,11 @@ final class SvgFilterEffect {
   /// filter region's corner twice, once with the same region written out).
   int reentries(int filter) {
     final writesRegion =
-        _attribute(filter, _x) != null ||
-        _attribute(filter, _y) != null ||
-        _attribute(filter, _width) != null ||
-        _attribute(filter, _height) != null ||
-        _attribute(filter, _filterUnits) != null;
+        _attribute(filter, _names.x) != null ||
+        _attribute(filter, _names.y) != null ||
+        _attribute(filter, _names.width) != null ||
+        _attribute(filter, _names.height) != null ||
+        _attribute(filter, _names.filterUnits) != null;
     return switch (writesRegion) {
       true => 1,
       false => 2,
@@ -174,7 +148,8 @@ final class SvgFilterEffect {
     }
     final bounds = box ?? host.localBounds(node);
     final userUnits =
-        (_attribute(filter, _filterUnits) ?? '').trim() == 'userSpaceOnUse';
+        (_attribute(filter, _names.filterUnits) ?? '').trim() ==
+        'userSpaceOnUse';
     if (!userUnits && (bounds == null || bounds.isEmpty)) return;
     final region = _region(filter, bounds, userUnits: userUnits);
     if (region.isEmpty) return;
@@ -183,7 +158,7 @@ final class SvgFilterEffect {
       _onPixels(canvas, region),
       bounds ?? region,
       boxUnits:
-          (_attribute(filter, _primitiveUnits) ?? '').trim() ==
+          (_attribute(filter, _names.primitiveUnits) ?? '').trim() ==
           'objectBoundingBox',
       filterRegion: region,
     );
@@ -219,20 +194,20 @@ final class SvgFilterEffect {
       primitives++;
       // A blur comes last; one offset may come before it.
       if (blur != null) return null;
-      final input = (_attribute(child, _in) ?? '').trim();
+      final input = (_attribute(child, _names.input) ?? '').trim();
       final readsPrevious = input.isEmpty || input == previous;
       if (!readsPrevious) return null;
       final hasSubregion =
-          _attribute(child, _x) != null ||
-          _attribute(child, _y) != null ||
-          _attribute(child, _width) != null ||
-          _attribute(child, _height) != null;
+          _attribute(child, _names.x) != null ||
+          _attribute(child, _names.y) != null ||
+          _attribute(child, _names.width) != null ||
+          _attribute(child, _names.height) != null;
       if (hasSubregion) return null;
       switch (_atoms.resolve(_arena.tagAtom[child])) {
         case 'feoffset' when offsets == 0:
           offsets++;
-          offsetX = _number(child, _dx, 0);
-          offsetY = _number(child, _dy, 0);
+          offsetX = _number(child, _names.dx, 0);
+          offsetY = _number(child, _names.dy, 0);
         // Chrome draws no edge mode for a blur.
         case 'fegaussianblur':
           final (deviationX, deviationY) = _deviations(child);
@@ -240,7 +215,7 @@ final class SvgFilterEffect {
         default:
           return null;
       }
-      final name = (_attribute(child, _result) ?? '').trim();
+      final name = (_attribute(child, _names.result) ?? '').trim();
       if (name.isNotEmpty) previous = name;
       child = _arena.nextSiblingIdx[child];
     }
@@ -252,7 +227,7 @@ final class SvgFilterEffect {
   /// value that is not one or two numbers is 0, and so is a negative one,
   /// which leaves that direction unblurred.
   (double, double) _deviations(int primitive) {
-    final raw = (_attribute(primitive, _stdDeviation) ?? '').trim();
+    final raw = (_attribute(primitive, _names.stdDeviation) ?? '').trim();
     if (raw.isEmpty) return (0, 0);
     final words = raw.split(RegExp(r'[\s,]+'));
     final parts = [for (final word in words) ?double.tryParse(word)];
@@ -314,12 +289,13 @@ final class SvgFilterEffect {
   }) {
     final bounds = box ?? host.localBounds(node);
     final userUnits =
-        (_attribute(filter, _filterUnits) ?? '').trim() == 'userSpaceOnUse';
+        (_attribute(filter, _names.filterUnits) ?? '').trim() ==
+        'userSpaceOnUse';
     if (!userUnits && (bounds == null || bounds.isEmpty)) return;
     final region = _region(filter, bounds, userUnits: userUnits);
     if (region.isEmpty) return;
     final boxUnits =
-        (_attribute(filter, _primitiveUnits) ?? '').trim() ==
+        (_attribute(filter, _names.primitiveUnits) ?? '').trim() ==
         'objectBoundingBox';
     final unitX = switch (boxUnits) {
       true => (bounds ?? region).width,
@@ -491,7 +467,8 @@ final class SvgFilterEffect {
   ui.Rect? regionFor(int node, int filter) {
     final bounds = host.localBounds(node);
     final userUnits =
-        (_attribute(filter, _filterUnits) ?? '').trim() == 'userSpaceOnUse';
+        (_attribute(filter, _names.filterUnits) ?? '').trim() ==
+        'userSpaceOnUse';
     if (!userUnits && (bounds == null || bounds.isEmpty)) return null;
     final region = _region(filter, bounds, userUnits: userUnits);
     if (region.isEmpty) return null;
@@ -708,21 +685,21 @@ final class SvgFilterEffect {
       final box = bounds ?? ui.Rect.zero;
       final vw = host.viewportWidth;
       final vh = host.viewportHeight;
-      final x = read(_x, box.left - box.width * 0.1, vw, 0);
-      final y = read(_y, box.top - box.height * 0.1, vh, 0);
-      final w = read(_width, box.width * 1.2, vw, 0);
-      final h = read(_height, box.height * 1.2, vh, 0);
-      if (_attribute(filter, _x) == null && bounds == null) {
+      final x = read(_names.x, box.left - box.width * 0.1, vw, 0);
+      final y = read(_names.y, box.top - box.height * 0.1, vh, 0);
+      final w = read(_names.width, box.width * 1.2, vw, 0);
+      final h = read(_names.height, box.height * 1.2, vh, 0);
+      if (_attribute(filter, _names.x) == null && bounds == null) {
         return ui.Rect.fromLTWH(-0.1 * vw, -0.1 * vh, 1.2 * vw, 1.2 * vh);
       }
       return ui.Rect.fromLTWH(x, y, w, h);
     }
     final box = bounds ?? ui.Rect.zero;
     return ui.Rect.fromLTWH(
-      read(_x, -0.1, box.width, box.left),
-      read(_y, -0.1, box.height, box.top),
-      read(_width, 1.2, box.width, 0),
-      read(_height, 1.2, box.height, 0),
+      read(_names.x, -0.1, box.width, box.left),
+      read(_names.y, -0.1, box.height, box.top),
+      read(_names.width, 1.2, box.width, 0),
+      read(_names.height, 1.2, box.height, 0),
     );
   }
 
@@ -767,7 +744,7 @@ final class SvgFilterEffect {
         final region = _subregion(child, space, fallback);
         final made = _primitive(child, space, region, linear, resolve);
         last = made;
-        final name = (_attribute(child, _result) ?? '').trim();
+        final name = (_attribute(child, _names.result) ?? '').trim();
         if (name.isNotEmpty) named[name] = made;
       }
       child = _arena.nextSiblingIdx[child];
@@ -816,13 +793,13 @@ final class SvgFilterEffect {
         )
           if (_arena.isElement(node) &&
               _atoms.resolve(_arena.tagAtom[node]) == 'femergenode')
-            (_attribute(node, _in) ?? '').trim(),
+            (_attribute(node, _names.input) ?? '').trim(),
       ],
       'fecomposite' || 'feblend' || 'fedisplacementmap' => [
-        (_attribute(primitive, _in) ?? '').trim(),
-        (_attribute(primitive, _in2) ?? '').trim(),
+        (_attribute(primitive, _names.input) ?? '').trim(),
+        (_attribute(primitive, _names.in2) ?? '').trim(),
       ],
-      _ => [(_attribute(primitive, _in) ?? '').trim()],
+      _ => [(_attribute(primitive, _names.input) ?? '').trim()],
     };
     if (names == null || names.isEmpty) return whole;
     ui.Rect? union;
@@ -869,10 +846,10 @@ final class SvgFilterEffect {
       true => box.top,
       false => 0.0,
     };
-    final x = read(_x, vw, originX);
-    final y = read(_y, vh, originY);
-    final width = read(_width, vw, 0);
-    final height = read(_height, vh, 0);
+    final x = read(_names.x, vw, originX);
+    final y = read(_names.y, vh, originY);
+    final width = read(_names.width, vw, 0);
+    final height = read(_names.height, vh, 0);
     final left = switch (x) {
       final value? => space.toPixelX(value),
       null => fallback.left,
@@ -937,7 +914,11 @@ final class SvgFilterEffect {
           canvas.drawRect(region, ui.Paint()..color = color);
         });
       case 'fegaussianblur':
-        final source = _inSpace(input(_in), linear: linear, space: space);
+        final source = _inSpace(
+          input(_names.input),
+          linear: linear,
+          space: space,
+        );
         final (writtenX, writtenY) = _deviations(primitive);
         final (deviationX, deviationY) = switch (space.boxUnits) {
           true => (
@@ -955,14 +936,18 @@ final class SvgFilterEffect {
           );
         });
       case 'feoffset':
-        final source = _inSpace(input(_in), linear: linear, space: space);
+        final source = _inSpace(
+          input(_names.input),
+          linear: linear,
+          space: space,
+        );
         final offsetY = switch (space.boxUnits) {
-          true => _number(primitive, _dy, 0) * space.bounds.height,
-          false => _number(primitive, _dy, 0),
+          true => _number(primitive, _names.dy, 0) * space.bounds.height,
+          false => _number(primitive, _names.dy, 0),
         };
         final offsetX = switch (space.boxUnits) {
-          true => _number(primitive, _dx, 0) * space.bounds.width,
-          false => _number(primitive, _dx, 0),
+          true => _number(primitive, _names.dx, 0) * space.bounds.width,
+          false => _number(primitive, _names.dx, 0),
         };
         return _make(space, region, linear, (canvas) {
           canvas.drawImage(
@@ -977,7 +962,9 @@ final class SvgFilterEffect {
         while (node != DocumentArena.noNode) {
           if (_arena.isElement(node) &&
               _atoms.resolve(_arena.tagAtom[node]) == 'femergenode') {
-            final chosen = resolve((_attribute(node, _in) ?? '').trim());
+            final chosen = resolve(
+              (_attribute(node, _names.input) ?? '').trim(),
+            );
             layers.add(_inSpace(chosen, linear: linear, space: space));
           }
           node = _arena.nextSiblingIdx[node];
@@ -993,14 +980,18 @@ final class SvgFilterEffect {
           space,
           region,
           linear,
-          input(_in),
-          input(_in2),
+          input(_names.input),
+          input(_names.in2),
         );
       case 'feblend':
-        final top = _inSpace(input(_in), linear: linear, space: space);
-        final bottom = _inSpace(input(_in2), linear: linear, space: space);
+        final top = _inSpace(input(_names.input), linear: linear, space: space);
+        final bottom = _inSpace(
+          input(_names.in2),
+          linear: linear,
+          space: space,
+        );
         final mode = _blendMode(
-          (_attribute(primitive, _mode) ?? 'normal').trim(),
+          (_attribute(primitive, _names.mode) ?? 'normal').trim(),
         );
         return _make(space, region, linear, (canvas) {
           canvas
@@ -1008,10 +999,14 @@ final class SvgFilterEffect {
             ..drawImage(top, ui.Offset.zero, ui.Paint()..blendMode = mode);
         });
       case 'fecolormatrix':
-        final source = _inSpace(input(_in), linear: linear, space: space);
+        final source = _inSpace(
+          input(_names.input),
+          linear: linear,
+          space: space,
+        );
         final matrix = SvgColorMatrix.forPrimitive(
-          (_attribute(primitive, _type) ?? 'matrix').trim(),
-          _attribute(primitive, _values),
+          (_attribute(primitive, _names.type) ?? 'matrix').trim(),
+          _attribute(primitive, _names.values),
         );
         return _make(space, region, linear, (canvas) {
           canvas.drawImage(
@@ -1021,7 +1016,11 @@ final class SvgFilterEffect {
           );
         });
       case 'fecomponenttransfer':
-        final source = _inSpace(input(_in), linear: linear, space: space);
+        final source = _inSpace(
+          input(_names.input),
+          linear: linear,
+          space: space,
+        );
         if (_transfer(primitive, space, region, linear, source)
             case final tabled?) {
           return tabled;
@@ -1035,21 +1034,25 @@ final class SvgFilterEffect {
           );
         });
       case 'fedropshadow':
-        final source = _inSpace(input(_in), linear: linear, space: space);
+        final source = _inSpace(
+          input(_names.input),
+          linear: linear,
+          space: space,
+        );
         final (deviationX, deviationY) = _pair(
           primitive,
-          _stdDeviation,
+          _names.stdDeviation,
           space,
           fallback: 2,
         );
         final offsetX =
-            _number(primitive, _dx, 2) *
+            _number(primitive, _names.dx, 2) *
             switch (space.boxUnits) {
               true => space.bounds.width,
               false => 1.0,
             };
         final offsetY =
-            _number(primitive, _dy, 2) *
+            _number(primitive, _names.dy, 2) *
             switch (space.boxUnits) {
               true => space.bounds.height,
               false => 1.0,
@@ -1073,7 +1076,7 @@ final class SvgFilterEffect {
             ..drawImage(source, ui.Offset.zero, ui.Paint());
         });
       case 'fetile':
-        final from = input(_in);
+        final from = input(_names.input);
         final source = _inSpace(from, linear: linear, space: space);
         final tile = from.region;
         if (tile.width < 1 || tile.height < 1) {
@@ -1136,7 +1139,7 @@ final class SvgFilterEffect {
           _image(canvas, primitive, space, region);
         });
       default:
-        final passed = input(_in);
+        final passed = input(_names.input);
         return (
           image: _inSpace(passed, linear: linear, space: space),
           linear: linear,
@@ -1156,8 +1159,8 @@ final class SvgFilterEffect {
     ui.Rect region,
   ) {
     final href =
-        (_attribute(primitive, _href) ??
-                _attribute(primitive, _xlinkHref) ??
+        (_attribute(primitive, _names.href) ??
+                _attribute(primitive, _names.xlinkHref) ??
                 '')
             .trim();
     if (href.isEmpty) return;
@@ -1213,12 +1216,12 @@ final class SvgFilterEffect {
   ) {
     final top = _inSpace(first, linear: linear, space: space);
     final bottom = _inSpace(second, linear: linear, space: space);
-    final operator = (_attribute(primitive, _operator) ?? 'over').trim();
+    final operator = (_attribute(primitive, _names.operator) ?? 'over').trim();
     if (operator == 'arithmetic') {
-      final k1 = _number(primitive, _k1, 0);
-      final k2 = _number(primitive, _k2, 0);
-      final k3 = _number(primitive, _k3, 0);
-      final k4 = _number(primitive, _k4, 0);
+      final k1 = _number(primitive, _names.k1, 0);
+      final k2 = _number(primitive, _names.k2, 0);
+      final k3 = _number(primitive, _names.k3, 0);
+      final k4 = _number(primitive, _names.k4, 0);
       if (SvgFilterShaders.shader('arithmetic') case final shader?) {
         shader
           ..setFloat(0, space.width.toDouble())
@@ -1399,14 +1402,17 @@ final class SvgFilterEffect {
   }
 
   (double, double) _transferFunction(int node) {
-    final type = (_attribute(node, _type) ?? '').trim();
+    final type = (_attribute(node, _names.type) ?? '').trim();
     switch (type) {
       case 'linear':
-        return (_number(node, _slope, 1), _number(node, _intercept, 0));
+        return (
+          _number(node, _names.slope, 1),
+          _number(node, _names.intercept, 0),
+        );
       case 'table':
         final values = [
           for (final part
-              in (_attribute(node, _tableValues) ?? '').trim().split(
+              in (_attribute(node, _names.tableValues) ?? '').trim().split(
                 RegExp(r'[\s,]+'),
               ))
             ?double.tryParse(part),
@@ -1415,9 +1421,9 @@ final class SvgFilterEffect {
         if (values.length == 1) return (0, values[0]);
         return (1, 0);
       case 'gamma':
-        final amplitude = _number(node, _amplitude, 1);
-        final exponent = _number(node, _exponent, 1);
-        final offset = _number(node, _offsetAttr, 0);
+        final amplitude = _number(node, _names.amplitude, 1);
+        final exponent = _number(node, _names.exponent, 1);
+        final offset = _number(node, _names.offset, 0);
         if (exponent == 1) return (amplitude, offset);
         return (1, 0);
       default:

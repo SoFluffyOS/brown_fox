@@ -13,6 +13,7 @@ import 'package:fluffy_svg/src/render/svg_gradients.dart';
 import 'package:fluffy_svg/src/render/svg_instance_styles.dart';
 import 'package:fluffy_svg/src/render/svg_markers.dart';
 import 'package:fluffy_svg/src/render/svg_masking.dart';
+import 'package:fluffy_svg/src/render/svg_names.dart';
 import 'package:fluffy_svg/src/render/svg_patterns.dart';
 import 'package:fluffy_svg/src/render/svg_text_layout.dart';
 import 'package:fluffy_svg/src/text/text.dart';
@@ -109,18 +110,18 @@ final class SvgRenderer
     final sink = SvgVertexSink();
     switch (_atoms.resolve(arena.tagAtom[node])) {
       case 'path':
-        SvgPathParser.parseInto(arena.attribute(node, _d) ?? '', sink);
+        SvgPathParser.parseInto(arena.attribute(node, _names.d) ?? '', sink);
       case 'line':
         sink
           ..command()
           ..moveTo(
-            _length(node, _x1, _viewportWidth),
-            _length(node, _y1, _viewportHeight),
+            _length(node, _names.x1, _viewportWidth),
+            _length(node, _names.y1, _viewportHeight),
           )
           ..command()
           ..lineTo(
-            _length(node, _x2, _viewportWidth),
-            _length(node, _y2, _viewportHeight),
+            _length(node, _names.x2, _viewportWidth),
+            _length(node, _names.y2, _viewportHeight),
           );
       case 'polyline' || 'polygon':
         final numbers = _pointsOf(node);
@@ -309,7 +310,7 @@ final class SvgRenderer
   ui.Path? textPathOf(int textPath) {
     // Its own `path`, as far as it is valid, comes before the one it
     // names.
-    if (arena.attribute(textPath, _pathTag) case final data?) {
+    if (arena.attribute(textPath, _names.path) case final data?) {
       final own = SvgPathParser.parse(data);
       if (own.computeMetrics().any((segment) => segment.length > 0)) {
         return own;
@@ -317,7 +318,8 @@ final class SvgRenderer
     }
     final target = _referenced(textPath);
     // Chrome lays text along a <path> alone.
-    if (target == DocumentArena.noNode || arena.tagAtom[target] != _pathTag) {
+    if (target == DocumentArena.noNode ||
+        arena.tagAtom[target] != _names.path) {
       return null;
     }
     final shape = _pathOf(target);
@@ -332,7 +334,7 @@ final class SvgRenderer
   double? authorLengthOf(int textPath) {
     final target = _referenced(textPath);
     if (target == DocumentArena.noNode) return null;
-    final raw = arena.attribute(target, _pathLength);
+    final raw = arena.attribute(target, _names.pathLength);
     final length = double.tryParse(raw?.trim() ?? '');
     if (length == null || length <= 0) return null;
     return length;
@@ -376,30 +378,7 @@ final class SvgRenderer
   static const int maxNesting = SvgXmlParser.maxDepth;
 
   late final AtomTable _atoms = arena.atoms;
-  late final int _viewBox = _atoms.intern('viewbox');
-  late final int _preserve = _atoms.intern('preserveaspectratio');
-  late final int _x = _atoms.intern('x');
-  late final int _y = _atoms.intern('y');
-  late final int _width = _atoms.intern('width');
-  late final int _height = _atoms.intern('height');
-  late final int _cx = _atoms.intern('cx');
-  late final int _cy = _atoms.intern('cy');
-  late final int _r = _atoms.intern('r');
-  late final int _rx = _atoms.intern('rx');
-  late final int _ry = _atoms.intern('ry');
-  late final int _x1 = _atoms.intern('x1');
-  late final int _y1 = _atoms.intern('y1');
-  late final int _x2 = _atoms.intern('x2');
-  late final int _y2 = _atoms.intern('y2');
-  late final int _points = _atoms.intern('points');
-  late final int _d = _atoms.intern('d');
-  late final int _transform = _atoms.intern('transform');
-  late final int _href = _atoms.intern('href');
-  late final int _pathLength = _atoms.intern('pathlength');
-
-  /// The atom of `path`, the element and the `<textPath>` attribute.
-  late final int _pathTag = _atoms.intern('path');
-  late final int _xlinkHref = _atoms.intern('xlink:href');
+  late final SvgNames _names = SvgNames.of(_atoms);
 
   /// Paints the `<svg>` element [svg] into [dest].
   ///
@@ -708,12 +687,12 @@ final class SvgRenderer
   /// user space, `null` when it is empty: its `x`, `y`, `width` and
   /// `height`, percentages of the viewport.
   ui.Rect? _foreignBox(int node) {
-    final width = _length(node, _width, _viewportWidth);
-    final height = _length(node, _height, _viewportHeight);
+    final width = _length(node, _names.width, _viewportWidth);
+    final height = _length(node, _names.height, _viewportHeight);
     if (width <= 0 || height <= 0) return null;
     return ui.Rect.fromLTWH(
-      _length(node, _x, _viewportWidth),
-      _length(node, _y, _viewportHeight),
+      _length(node, _names.x, _viewportWidth),
+      _length(node, _names.y, _viewportHeight),
       width,
       height,
     );
@@ -724,12 +703,17 @@ final class SvgRenderer
   Affine _enter(Affine outer, int node) {
     var matrix = outer.multiply(_matrixOf(node, styleOf(node)));
     if (_atoms.resolve(arena.tagAtom[node]) != 'svg') return matrix;
-    final width = _length(node, _width, _viewportWidth, _viewportWidth);
-    final height = _length(node, _height, _viewportHeight, _viewportHeight);
+    final width = _length(node, _names.width, _viewportWidth, _viewportWidth);
+    final height = _length(
+      node,
+      _names.height,
+      _viewportHeight,
+      _viewportHeight,
+    );
     matrix = matrix.multiply(
       Affine.translate(
-        _length(node, _x, _viewportWidth),
-        _length(node, _y, _viewportHeight),
+        _length(node, _names.x, _viewportWidth),
+        _length(node, _names.y, _viewportHeight),
       ),
     );
     if (_box(node) case final box?) {
@@ -763,8 +747,13 @@ final class SvgRenderer
   /// viewport where it sets none, as it is drawn.
   ui.Rect? _symbolExtent(int use, int symbol, Affine placed) {
     if (styleOf(symbol).isDisplayNone) return null;
-    final width = _length(use, _width, _viewportWidth, _viewportWidth);
-    final height = _length(use, _height, _viewportHeight, _viewportHeight);
+    final width = _length(use, _names.width, _viewportWidth, _viewportWidth);
+    final height = _length(
+      use,
+      _names.height,
+      _viewportHeight,
+      _viewportHeight,
+    );
     final savedWidth = _viewportWidth;
     final savedHeight = _viewportHeight;
     var matrix = placed.multiply(_matrixOf(symbol, styleOf(symbol)));
@@ -793,13 +782,11 @@ final class SvgRenderer
   int _enclosingText(int node) {
     var cursor = arena.parentIdx[node];
     while (cursor != DocumentArena.noNode) {
-      if (arena.tagAtom[cursor] == _textTag) return cursor;
+      if (arena.tagAtom[cursor] == _names.text) return cursor;
       cursor = arena.parentIdx[cursor];
     }
     return DocumentArena.noNode;
   }
-
-  late final int _textTag = _atoms.intern('text');
 
   /// The matrix from the user space of the element whose box [placeOf] is
   /// working out to the page, or `null` outside it: the boxes of what it
@@ -867,8 +854,8 @@ final class SvgRenderer
       if (target == DocumentArena.noNode || _depth > 24) return null;
       _depth++;
       final placed = Affine.translate(
-        _length(node, _x, _viewportWidth),
-        _length(node, _y, _viewportHeight),
+        _length(node, _names.x, _viewportWidth),
+        _length(node, _names.y, _viewportHeight),
       );
       final isSymbol = _atoms.resolve(arena.tagAtom[target]) == 'symbol';
       final box = switch (isSymbol) {
@@ -885,7 +872,7 @@ final class SvgRenderer
       // A path is boxed by the extremes its curves reach, not by their
       // control points.
       if (name == 'path') {
-        final data = arena.attribute(node, _d) ?? '';
+        final data = arena.attribute(node, _names.d) ?? '';
         return switch (SvgPathBounds.of(data)) {
           final box? => _mapped(box, matrix),
           null => _mapped(ui.Rect.zero, matrix),
@@ -1029,7 +1016,7 @@ final class SvgRenderer
 
   (double, double, double, double)? _readBox(int svg) {
     viewBoxesRead++;
-    final raw = arena.attribute(svg, _viewBox);
+    final raw = arena.attribute(svg, _names.viewBox);
     if (raw == null) return null;
     final parts = svgListParts(raw).map(double.tryParse).toList();
     if (parts.length != 4) return null;
@@ -1055,7 +1042,8 @@ final class SvgRenderer
     _ => _kept.aspect(
       svg,
       () => _readAspect(
-        (arena.attribute(svg, _preserve) ?? 'xMidYMid meet').trim(),
+        (arena.attribute(svg, _names.preserveAspectRatio) ?? 'xMidYMid meet')
+            .trim(),
       ),
     ),
   };
@@ -1158,15 +1146,12 @@ final class SvgRenderer
   /// The language `systemLanguage` is matched against.
   String language = 'en-US';
 
-  late final int _requiredExtensions = _atoms.intern('requiredextensions');
-  late final int _systemLanguage = _atoms.intern('systemlanguage');
-
   /// Whether the conditional attributes of [node] let it be drawn: no
   /// `requiredExtensions` (none are supported) and a `systemLanguage` that
   /// names the user's language or another form of it.
   bool _passes(int node) {
-    if (arena.hasAttribute(node, _requiredExtensions)) return false;
-    final languages = arena.attribute(node, _systemLanguage);
+    if (arena.hasAttribute(node, _names.requiredExtensions)) return false;
+    final languages = arena.attribute(node, _names.systemLanguage);
     if (languages == null) return true;
     final own = language.toLowerCase();
     final ownPrimary = own.split('-').first;
@@ -1617,14 +1602,11 @@ final class SvgRenderer
     canvas.restore();
   }
 
-  late final int _imageAtom = _atoms.intern('image');
-  late final int _feImageAtom = _atoms.intern('feimage');
-
   /// The `href`s of the `<image>` and `<feImage>` elements under [root].
   List<String> imageHrefs(int root) => [
     for (final node in arena.descendants(root))
-      if (arena.tagAtom[node] == _imageAtom ||
-          arena.tagAtom[node] == _feImageAtom)
+      if (arena.tagAtom[node] == _names.image ||
+          arena.tagAtom[node] == _names.feImage)
         ?_hrefOf(node),
   ];
 
@@ -1645,8 +1627,8 @@ final class SvgRenderer
     if (picture == null || picture.width <= 0 || picture.height <= 0) {
       return null;
     }
-    final declaredWidth = _length(node, _width, _viewportWidth, -1);
-    final declaredHeight = _length(node, _height, _viewportHeight, -1);
+    final declaredWidth = _length(node, _names.width, _viewportWidth, -1);
+    final declaredHeight = _length(node, _names.height, _viewportHeight, -1);
     final ratio = picture.width / picture.height;
     final (width, height) = switch ((declaredWidth >= 0, declaredHeight >= 0)) {
       (true, true) => (declaredWidth, declaredHeight),
@@ -1655,8 +1637,8 @@ final class SvgRenderer
       (false, false) => (picture.width, picture.height),
     };
     final viewport = ui.Rect.fromLTWH(
-      _length(node, _x, _viewportWidth),
-      _length(node, _y, _viewportHeight),
+      _length(node, _names.x, _viewportWidth),
+      _length(node, _names.y, _viewportHeight),
       width,
       height,
     );
@@ -1740,9 +1722,9 @@ final class SvgRenderer
   /// properties, then its `transform` (the attribute, or the property).
   Affine _ownTransform(int node, ComputedStyle style) {
     final individual = _individualTransform(style);
-    if (arena.hasAttribute(node, _transform)) {
+    if (arena.hasAttribute(node, _names.transform)) {
       final own = _kept.transform(node, () {
-        final attribute = arena.attribute(node, _transform) ?? '';
+        final attribute = arena.attribute(node, _names.transform) ?? '';
         return switch (attribute.trim().isEmpty) {
           true => null,
           false => Affine.parseAttribute(attribute),
@@ -1976,7 +1958,7 @@ final class SvgRenderer
       if (read.bounds case final bounds?) _knownBounds[path] = bounds;
       return path;
     }
-    final slot = arena.findAttribute(node, _d);
+    final slot = arena.findAttribute(node, _names.d);
     if (slot == DocumentArena.noNode) return ui.Path();
     final source = arena.sourceOf(arena.attrBuffer[slot]);
     if (source is StringSourceText && !arena.attrOverrides.containsKey(slot)) {
@@ -1990,13 +1972,19 @@ final class SvgRenderer
   }
 
   ui.Path _rect(int node) {
-    final x = _length(node, _x, _viewportWidth);
-    final y = _length(node, _y, _viewportHeight);
+    final x = _length(node, _names.x, _viewportWidth);
+    final y = _length(node, _names.y, _viewportHeight);
     final style = styleOf(node);
-    final width = _sized(node, style, Prop.width, _width, _viewportWidth);
-    final height = _sized(node, style, Prop.height, _height, _viewportHeight);
-    var rx = _length(node, _rx, _viewportWidth, -1);
-    var ry = _length(node, _ry, _viewportHeight, -1);
+    final width = _sized(node, style, Prop.width, _names.width, _viewportWidth);
+    final height = _sized(
+      node,
+      style,
+      Prop.height,
+      _names.height,
+      _viewportHeight,
+    );
+    var rx = _length(node, _names.rx, _viewportWidth, -1);
+    var ry = _length(node, _names.ry, _viewportHeight, -1);
     if (rx < 0 && ry < 0) {
       rx = 0;
       ry = 0;
@@ -2036,7 +2024,7 @@ final class SvgRenderer
   ui.Path _circle(int node) {
     final radius = _length(
       node,
-      _r,
+      _names.r,
       math.sqrt(
         (_viewportWidth * _viewportWidth + _viewportHeight * _viewportHeight) /
             2,
@@ -2047,8 +2035,8 @@ final class SvgRenderer
     return ui.Path()..addOval(
       ui.Rect.fromCircle(
         center: ui.Offset(
-          _length(node, _cx, _viewportWidth),
-          _length(node, _cy, _viewportHeight),
+          _length(node, _names.cx, _viewportWidth),
+          _length(node, _names.cy, _viewportHeight),
         ),
         radius: radius,
       ),
@@ -2056,15 +2044,15 @@ final class SvgRenderer
   }
 
   ui.Path _ellipse(int node) {
-    var rx = _length(node, _rx, _viewportWidth, -1);
-    var ry = _length(node, _ry, _viewportHeight, -1);
+    var rx = _length(node, _names.rx, _viewportWidth, -1);
+    var ry = _length(node, _names.ry, _viewportHeight, -1);
     if (rx < 0) rx = ry;
     if (ry < 0) ry = rx;
     return ui.Path()..addOval(
       ui.Rect.fromCenter(
         center: ui.Offset(
-          _length(node, _cx, _viewportWidth),
-          _length(node, _cy, _viewportHeight),
+          _length(node, _names.cx, _viewportWidth),
+          _length(node, _names.cy, _viewportHeight),
         ),
         width: math.max(0, rx) * 2,
         height: math.max(0, ry) * 2,
@@ -2074,18 +2062,18 @@ final class SvgRenderer
 
   ui.Path _line(int node) => ui.Path()
     ..moveTo(
-      _length(node, _x1, _viewportWidth),
-      _length(node, _y1, _viewportHeight),
+      _length(node, _names.x1, _viewportWidth),
+      _length(node, _names.y1, _viewportHeight),
     )
     ..lineTo(
-      _length(node, _x2, _viewportWidth),
-      _length(node, _y2, _viewportHeight),
+      _length(node, _names.x2, _viewportWidth),
+      _length(node, _names.y2, _viewportHeight),
     );
 
   /// The numbers of [node]'s `points`; none when something else is among
   /// them, as Chrome takes the whole list for an error then.
   List<double> _pointsOf(int node) {
-    final raw = arena.attribute(node, _points) ?? '';
+    final raw = arena.attribute(node, _names.points) ?? '';
     final rest = raw.replaceAll(_pointNumber, '').replaceAll(_separators, '');
     if (rest.isNotEmpty) return const [];
     return [
@@ -2396,15 +2384,13 @@ final class SvgRenderer
     }
   }
 
-  late final int _patternAtom = _atoms.intern('pattern');
-
   /// Whether [node] is a gradient or pattern a paint can use: one that is
   /// rendered, as Chrome uses no paint server inside `display: none` or
   /// under conditions that fail.
   bool _isPaintServer(int node) {
     if (node == DocumentArena.noNode) return false;
     final isServer =
-        arena.tagAtom[node] == _patternAtom || _gradients.isGradient(node);
+        arena.tagAtom[node] == _names.pattern || _gradients.isGradient(node);
     if (!isServer) return false;
     for (
       var current = node;
@@ -2477,7 +2463,7 @@ final class SvgRenderer
         ui.Paint? fallback() =>
             _fallbackPaint(paint, style, match.group(2) ?? '', opacity);
         if (!_isPaintServer(target)) return fallback();
-        final isPattern = arena.tagAtom[target] == _patternAtom;
+        final isPattern = arena.tagAtom[target] == _names.pattern;
         final unusable = switch (isPattern) {
           true => _patterns.needsFallback(target, bounds),
           false => _gradients.needsFallback(target, bounds),
@@ -2502,7 +2488,8 @@ final class SvgRenderer
   }
 
   String? _hrefOf(int node) =>
-      arena.attribute(node, _href) ?? arena.attribute(node, _xlinkHref);
+      arena.attribute(node, _names.href) ??
+      arena.attribute(node, _names.xlinkHref);
 
   int _referenced(int node) => _kept.reference(node, () {
     final href = _hrefOf(node);
@@ -2561,17 +2548,14 @@ final class SvgRenderer
   /// viewport; an inner `<svg>`, a `<symbol>` and a `<marker>` clip by
   /// default.
   bool _overflows(int node) {
-    final raw = (arena.attribute(node, _overflowAttr) ?? '').trim();
+    final raw = (arena.attribute(node, _names.overflow) ?? '').trim();
     if (raw == 'visible' || raw == 'auto') return true;
-    final inline = arena.attribute(node, _styleAttr) ?? '';
+    final inline = arena.attribute(node, _names.style) ?? '';
     return RegExp(r'overflow\s*:\s*(visible|auto)').hasMatch(inline);
   }
 
-  late final int _overflowAttr = _atoms.intern('overflow');
-
   /// The size a `<use>` gives the `<svg>` it is about to draw.
   (int, double?, double?)? _useSize;
-  late final int _styleAttr = _atoms.intern('style');
 
   /// Draws the inner `<svg>` [node]; a `<use>` that shows it gives its
   /// size as [useWidth] and [useHeight].
@@ -2581,14 +2565,15 @@ final class SvgRenderer
     double? useWidth,
     double? useHeight,
   }) {
-    final x = _length(node, _x, _viewportWidth);
-    final y = _length(node, _y, _viewportHeight);
+    final x = _length(node, _names.x, _viewportWidth);
+    final y = _length(node, _names.y, _viewportHeight);
     final box = _box(node);
     // Without a size an inner `<svg>` fills its parent's viewport.
     final width =
-        useWidth ?? _length(node, _width, _viewportWidth, _viewportWidth);
+        useWidth ?? _length(node, _names.width, _viewportWidth, _viewportWidth);
     final height =
-        useHeight ?? _length(node, _height, _viewportHeight, _viewportHeight);
+        useHeight ??
+        _length(node, _names.height, _viewportHeight, _viewportHeight);
     if (width <= 0 || height <= 0) return;
     final savedWidth = _viewportWidth;
     final savedHeight = _viewportHeight;
@@ -2611,8 +2596,6 @@ final class SvgRenderer
     _viewportHeight = savedHeight;
   }
 
-  late final int _useAtom = _atoms.intern('use');
-
   /// Whether the `<use>` [node] leads back to itself, through the element
   /// it references, the uses inside that, and so on.
   bool _useCycles(int node) => _kept.cycles(node, () => _findsCycle(node));
@@ -2627,12 +2610,12 @@ final class SvgRenderer
       if (target == DocumentArena.noNode) return false;
       path.add(use);
       for (final inner in arena.descendants(target)) {
-        if (!arena.isElement(inner) || arena.tagAtom[inner] != _useAtom) {
+        if (!arena.isElement(inner) || arena.tagAtom[inner] != _names.use) {
           continue;
         }
         if (visit(inner)) return true;
       }
-      if (arena.tagAtom[target] == _useAtom && visit(target)) return true;
+      if (arena.tagAtom[target] == _names.use && visit(target)) return true;
       path.remove(use);
       acyclic.add(use);
       return false;
@@ -2657,16 +2640,21 @@ final class SvgRenderer
     final outer = _copyParent;
     _copyParent =
         copy ?? (styleId: arena.styleId[node], scope: _customScopeOf(node));
-    final x = _length(node, _x, _viewportWidth);
-    final y = _length(node, _y, _viewportHeight);
+    final x = _length(node, _names.x, _viewportWidth);
+    final y = _length(node, _names.y, _viewportHeight);
     canvas.save();
     canvas.translate(x, y);
     final name = _atoms.resolve(arena.tagAtom[target]);
     if (name == 'symbol') {
       final box = _box(target);
       // `width` and `height` of the `<use>` default to the whole viewport.
-      final width = _length(node, _width, _viewportWidth, _viewportWidth);
-      final height = _length(node, _height, _viewportHeight, _viewportHeight);
+      final width = _length(node, _names.width, _viewportWidth, _viewportWidth);
+      final height = _length(
+        node,
+        _names.height,
+        _viewportHeight,
+        _viewportHeight,
+      );
       final savedWidth = _viewportWidth;
       final savedHeight = _viewportHeight;
       final (symbolStyle, _) = _styleHere(target);
@@ -2695,14 +2683,14 @@ final class SvgRenderer
       _viewportHeight = savedHeight;
     } else if (name == 'svg') {
       // The size of the `<use>` replaces the size of an `<svg>` it shows.
-      final hasWidth = arena.hasAttribute(node, _width);
-      final hasHeight = arena.hasAttribute(node, _height);
+      final hasWidth = arena.hasAttribute(node, _names.width);
+      final hasHeight = arena.hasAttribute(node, _names.height);
       final useWidth = switch (hasWidth) {
-        true => _length(node, _width, _viewportWidth),
+        true => _length(node, _names.width, _viewportWidth),
         false => null,
       };
       final useHeight = switch (hasHeight) {
-        true => _length(node, _height, _viewportHeight),
+        true => _length(node, _names.height, _viewportHeight),
         false => null,
       };
       _useSize = (target, useWidth, useHeight);

@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_svg/src/geometry/geometry.dart';
+import 'package:fluffy_svg/src/render/svg_names.dart';
 
 /// What markers need from the renderer drawing them.
 abstract interface class SvgMarkerHost {
@@ -161,12 +162,7 @@ final class SvgMarkers {
 
   DocumentArena get _arena => host.arena;
   late final AtomTable _atoms = _arena.atoms;
-  late final int _refX = _atoms.intern('refx');
-  late final int _refY = _atoms.intern('refy');
-  late final int _markerWidth = _atoms.intern('markerwidth');
-  late final int _markerHeight = _atoms.intern('markerheight');
-  late final int _markerUnits = _atoms.intern('markerunits');
-  late final int _orient = _atoms.intern('orient');
+  late final SvgNames _names = SvgNames.of(_atoms);
 
   int _depth = 0;
 
@@ -238,10 +234,10 @@ final class SvgMarkers {
     double strokeWidth, {
     required bool isStart,
   }) {
-    final width = _number(marker, _markerWidth, 3, host.viewportWidth);
-    final height = _number(marker, _markerHeight, 3, host.viewportHeight);
+    final width = _number(marker, _names.markerWidth, 3, host.viewportWidth);
+    final height = _number(marker, _names.markerHeight, 3, host.viewportHeight);
     if (width <= 0 || height <= 0) return;
-    final orient = (_arena.attribute(marker, _orient) ?? '0').trim();
+    final orient = (_arena.attribute(marker, _names.orient) ?? '0').trim();
     final angle = switch (orient) {
       'auto' => _bisector(vertex),
       'auto-start-reverse' => switch (isStart) {
@@ -256,7 +252,7 @@ final class SvgMarkers {
             math.pi /
             180,
     };
-    final scale = switch ((_arena.attribute(marker, _markerUnits) ?? '')
+    final scale = switch ((_arena.attribute(marker, _names.markerUnits) ?? '')
         .trim()) {
       'userSpaceOnUse' => 1.0,
       _ => strokeWidth,
@@ -266,8 +262,8 @@ final class SvgMarkers {
       final viewBox? => host.fitViewBox(marker, viewBox, width, height),
       null => Affine.identity,
     };
-    final refX = _number(marker, _refX, 0, box?.$3 ?? width);
-    final refY = _number(marker, _refY, 0, box?.$4 ?? height);
+    final refX = _number(marker, _names.refX, 0, box?.$3 ?? width);
+    final refY = _number(marker, _names.refY, 0, box?.$4 ?? height);
     final (anchorX, anchorY) = fit.apply(refX, refY);
     canvas.save();
     canvas

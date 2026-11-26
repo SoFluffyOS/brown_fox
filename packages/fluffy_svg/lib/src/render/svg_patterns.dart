@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_svg/src/geometry/geometry.dart';
+import 'package:fluffy_svg/src/render/svg_names.dart';
 
 /// What patterns need from the renderer drawing them.
 abstract interface class SvgPatternHost {
@@ -49,17 +50,7 @@ final class SvgPatterns {
 
   DocumentArena get _arena => host.arena;
   late final AtomTable _atoms = _arena.atoms;
-  late final int _x = _atoms.intern('x');
-  late final int _y = _atoms.intern('y');
-  late final int _width = _atoms.intern('width');
-  late final int _height = _atoms.intern('height');
-  late final int _units = _atoms.intern('patternunits');
-  late final int _contentUnits = _atoms.intern('patterncontentunits');
-  late final int _patternTransform = _atoms.intern('patterntransform');
-  late final int _viewBox = _atoms.intern('viewbox');
-  late final int _preserve = _atoms.intern('preserveaspectratio');
-  late final int _href = _atoms.intern('href');
-  late final int _xlinkHref = _atoms.intern('xlink:href');
+  late final SvgNames _names = SvgNames.of(_atoms);
 
   /// The patterns whose tiles are being drawn: one used inside its own
   /// tile paints nothing, as in Chrome.
@@ -70,7 +61,8 @@ final class SvgPatterns {
 
   int _referenced(int node) {
     final href =
-        _arena.attribute(node, _href) ?? _arena.attribute(node, _xlinkHref);
+        _arena.attribute(node, _names.href) ??
+        _arena.attribute(node, _names.xlinkHref);
     if (href == null || !href.startsWith('#')) return DocumentArena.noNode;
     final target = _arena.elementById(_atoms.intern(href.substring(1)));
     if (target == DocumentArena.noNode) return target;
@@ -117,7 +109,8 @@ final class SvgPatterns {
       _boxUnits(pattern) && (bounds.width <= 0 || bounds.height <= 0);
 
   bool _boxUnits(int pattern) =>
-      (_attribute(pattern, _units) ?? 'objectBoundingBox').trim() !=
+      (_attribute(pattern, _names.patternUnits) ?? 'objectBoundingBox')
+          .trim() !=
       'userSpaceOnUse';
 
   /// [turn] about the `transform-origin` of [pattern], in user space.
@@ -158,23 +151,23 @@ final class SvgPatterns {
 
     final tile = switch (boxUnits) {
       true => ui.Rect.fromLTWH(
-        length(_x, bounds.width, bounds.left),
-        length(_y, bounds.height, bounds.top),
-        length(_width, bounds.width, 0),
-        length(_height, bounds.height, 0),
+        length(_names.x, bounds.width, bounds.left),
+        length(_names.y, bounds.height, bounds.top),
+        length(_names.width, bounds.width, 0),
+        length(_names.height, bounds.height, 0),
       ),
       false => ui.Rect.fromLTWH(
-        length(_x, host.viewportWidth, 0),
-        length(_y, host.viewportHeight, 0),
-        length(_width, host.viewportWidth, 0),
-        length(_height, host.viewportHeight, 0),
+        length(_names.x, host.viewportWidth, 0),
+        length(_names.y, host.viewportHeight, 0),
+        length(_names.width, host.viewportWidth, 0),
+        length(_names.height, host.viewportHeight, 0),
       ),
     };
     if (tile.width <= 0 || tile.height <= 0) return null;
     final content = _content(pattern);
     if (content == DocumentArena.noNode) return null;
     final transform = space.multiply(
-      switch (_attribute(pattern, _patternTransform)) {
+      switch (_attribute(pattern, _names.patternTransform)) {
         final raw? => _aboutOrigin(pattern, Affine.parseAttribute(raw)),
         null => Affine.identity,
       },
@@ -188,20 +181,20 @@ final class SvgPatterns {
     final recorder = ui.PictureRecorder();
     final canvas = ui.Canvas(recorder)
       ..scale(pixelsWide / tile.width, pixelsHigh / tile.height);
-    final viewBoxOwner = _with(pattern, _viewBox);
+    final viewBoxOwner = _with(pattern, _names.viewBox);
     final box = switch (viewBoxOwner) {
       DocumentArena.noNode => null,
       final owner => host.viewBoxOf(owner),
     };
     if (box != null) {
-      final aspectOwner = switch (_with(pattern, _preserve)) {
+      final aspectOwner = switch (_with(pattern, _names.preserveAspectRatio)) {
         DocumentArena.noNode => viewBoxOwner,
         final owner => owner,
       };
       canvas.transform(
         host.fitViewBox(aspectOwner, box, tile.width, tile.height).toMatrix4(),
       );
-    } else if ((_attribute(pattern, _contentUnits) ?? '').trim() ==
+    } else if ((_attribute(pattern, _names.patternContentUnits) ?? '').trim() ==
         'objectBoundingBox') {
       canvas.scale(bounds.width, bounds.height);
     }

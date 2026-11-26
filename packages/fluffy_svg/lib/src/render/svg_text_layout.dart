@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_svg/src/geometry/geometry.dart';
+import 'package:fluffy_svg/src/render/svg_names.dart';
 import 'package:fluffy_svg/src/render/svg_shape_cache.dart';
 import 'package:fluffy_svg/src/render/svg_text_decorations.dart';
 import 'package:fluffy_svg/src/text/text.dart';
@@ -248,19 +249,7 @@ final class SvgTextLayout {
 
   DocumentArena get _arena => host.arena;
   late final AtomTable _atoms = _arena.atoms;
-  late final int _x = _atoms.intern('x');
-  late final int _y = _atoms.intern('y');
-  late final int _dx = _atoms.intern('dx');
-  late final int _dy = _atoms.intern('dy');
-  late final int _rotate = _atoms.intern('rotate');
-  late final int _textLength = _atoms.intern('textlength');
-  late final int _lengthAdjust = _atoms.intern('lengthadjust');
-  late final int _xmlSpace = _atoms.intern('xml:space');
-  late final int _tspan = _atoms.intern('tspan');
-  late final int _a = _atoms.intern('a');
-  late final int _textPathAtom = _atoms.intern('textpath');
-  late final int _startOffset = _atoms.intern('startoffset');
-  late final int _svg = _atoms.intern('svg');
+  late final SvgNames _names = SvgNames.of(_atoms);
 
   static final RegExp _breaksAndTabs = RegExp('[\n\r\t]');
   static final RegExp _breaks = RegExp('[\n\r]');
@@ -479,13 +468,13 @@ final class SvgTextLayout {
     String? attribute(int name) => _arena.attribute(node, name);
     return _PlainKey(
       characters,
-      attribute(_x),
-      attribute(_y),
-      attribute(_dx),
-      attribute(_dy),
-      attribute(_rotate),
-      attribute(_textLength),
-      attribute(_lengthAdjust),
+      attribute(_names.x),
+      attribute(_names.y),
+      attribute(_names.dx),
+      attribute(_names.dy),
+      attribute(_names.rotate),
+      attribute(_names.textLength),
+      attribute(_names.lengthAdjust),
       preserves: _preserves(node),
       style: style,
       textStyle: SvgShapeCache.idOf(styler.textStyle(style, color: 0xFF000000)),
@@ -1060,7 +1049,7 @@ final class SvgTextLayout {
   bool _preserves(int node) {
     var cursor = node;
     while (cursor != DocumentArena.noNode) {
-      if (_arena.attribute(cursor, _xmlSpace) case final value?) {
+      if (_arena.attribute(cursor, _names.xmlSpace) case final value?) {
         return value.trim() == 'preserve';
       }
       cursor = _arena.parentIdx[cursor];
@@ -1087,7 +1076,7 @@ final class SvgTextLayout {
           _arena.isElement(child) &&
           !host.styleOf(child).isDisplayNone &&
           _vertical(child) == _vertical(node);
-      final keeps = switch (_arena.attribute(child, _xmlSpace)) {
+      final keeps = switch (_arena.attribute(child, _names.xmlSpace)) {
         final value? => value.trim() == 'preserve',
         null => preserve,
       };
@@ -1096,7 +1085,7 @@ final class SvgTextLayout {
       // does a `<text>` inside another.
       final alongPath =
           shown &&
-          tag == _textPathAtom &&
+          tag == _names.textPath &&
           path == DocumentArena.noNode &&
           host.textPathOf(child) != null;
       if (tag == Atoms.text) {
@@ -1107,7 +1096,7 @@ final class SvgTextLayout {
           preserve: preserve,
           path: path,
         );
-      } else if (shown && (tag == _tspan || tag == _a)) {
+      } else if (shown && (tag == _names.tspan || tag == _names.a)) {
         _collect(child, glyphs, owners, preserve: keeps, path: path);
       } else if (alongPath) {
         _collect(child, glyphs, owners, preserve: keeps, path: child);
@@ -1151,7 +1140,7 @@ final class SvgTextLayout {
   /// The angles of [element]'s `rotate`, a list of plain numbers: one that
   /// is not makes the whole list invalid, as in Chrome.
   List<double>? _angles(int element) {
-    final raw = _arena.attribute(element, _rotate);
+    final raw = _arena.attribute(element, _names.rotate);
     if (raw == null) return null;
     final values = <double>[];
     for (final part in svgListParts(raw)) {
@@ -1190,11 +1179,11 @@ final class SvgTextLayout {
     // lists win.
     for (final (element, start, end) in owners.reversed) {
       // A `<textPath>` takes no positions of its own.
-      if (_arena.tagAtom[element] == _textPathAtom) continue;
-      final xs = _list(element, _x, host.viewportWidth);
-      final ys = _list(element, _y, host.viewportHeight);
-      final dxs = _list(element, _dx, host.viewportWidth);
-      final dys = _list(element, _dy, host.viewportHeight);
+      if (_arena.tagAtom[element] == _names.textPath) continue;
+      final xs = _list(element, _names.x, host.viewportWidth);
+      final ys = _list(element, _names.y, host.viewportHeight);
+      final dxs = _list(element, _names.dx, host.viewportWidth);
+      final dys = _list(element, _names.dy, host.viewportHeight);
       final rotations = _angles(element);
       for (var index = start; index < end; index++) {
         final local = index - start;
@@ -1654,7 +1643,7 @@ final class SvgTextLayout {
   /// start: its `startOffset`, a length in the path's own `pathLength`
   /// units when it has one, or a percentage of the path.
   double _offsetOf(int textPath, double total) {
-    final raw = _arena.attribute(textPath, _startOffset)?.trim();
+    final raw = _arena.attribute(textPath, _names.startOffset)?.trim();
     if (raw == null || raw.isEmpty) return 0;
     if (raw.endsWith('%')) {
       final percent = double.tryParse(raw.substring(0, raw.length - 1));
@@ -1697,7 +1686,7 @@ final class SvgTextLayout {
     // descendant of the next range that holds it.
     final spread = <(int, int)>[];
     for (final (element, start, end) in owners) {
-      final raw = _arena.attribute(element, _textLength);
+      final raw = _arena.attribute(element, _names.textLength);
       if (raw == null || end <= start) continue;
       final length = host.lengthIn(raw, host.viewportWidth, element);
       // Chrome lays out a text of no length as it would be without.
@@ -1725,7 +1714,7 @@ final class SvgTextLayout {
       if (natural <= 0) continue;
       final delta = length - natural;
       final glyphsToo =
-          (_arena.attribute(element, _lengthAdjust) ?? '').trim() ==
+          (_arena.attribute(element, _names.lengthAdjust) ?? '').trim() ==
           'spacingAndGlyphs';
       if (glyphsToo) {
         final scale = length / natural;
@@ -2170,7 +2159,7 @@ final class SvgTextLayout {
       cursor != DocumentArena.noNode;
       cursor = _arena.parentIdx[cursor]
     ) {
-      if (_arena.tagAtom[cursor] == _svg) outermost = cursor;
+      if (_arena.tagAtom[cursor] == _names.svg) outermost = cursor;
     }
     var box = DocumentArena.noNode;
     var lines = 0;

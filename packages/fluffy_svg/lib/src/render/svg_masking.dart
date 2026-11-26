@@ -5,6 +5,7 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_svg/src/geometry/geometry.dart';
 import 'package:fluffy_svg/src/render/svg_basic_shapes.dart';
+import 'package:fluffy_svg/src/render/svg_names.dart';
 
 /// What clip paths and masks need from the renderer drawing them.
 abstract interface class SvgMaskingHost {
@@ -79,16 +80,7 @@ final class SvgMasking {
 
   DocumentArena get _arena => host.arena;
   late final AtomTable _atoms = _arena.atoms;
-  late final int _clipPathUnits = _atoms.intern('clippathunits');
-  late final int _maskUnits = _atoms.intern('maskunits');
-  late final int _maskContentUnits = _atoms.intern('maskcontentunits');
-  late final int _maskType = _atoms.intern('mask-type');
-  late final int _styleAttr = _atoms.intern('style');
-  late final int _x = _atoms.intern('x');
-  late final int _y = _atoms.intern('y');
-  late final int _width = _atoms.intern('width');
-  late final int _height = _atoms.intern('height');
-  late final int _maskAttr = _atoms.intern('mask');
+  late final SvgNames _names = SvgNames.of(_atoms);
 
   static final RegExp _url = RegExp(r'''url\(\s*["']?#([^"')\s]+)["']?\s*\)''');
 
@@ -211,7 +203,7 @@ final class SvgMasking {
   Affine? _contentMatrix(int clipPath, int element) {
     var matrix = host.transformOf(clipPath);
     final boxUnits =
-        (_arena.attribute(clipPath, _clipPathUnits) ?? '').trim() ==
+        (_arena.attribute(clipPath, _names.clipPathUnits) ?? '').trim() ==
         'objectBoundingBox';
     if (!boxUnits) return matrix;
     final box = host.localBounds(element);
@@ -288,11 +280,11 @@ final class SvgMasking {
       final kind = _tag(target);
       if (kind != 'text' && host.shapeOutline(target) == null) return;
       final x = host.parseLength(
-        _arena.attribute(child, _x) ?? '0',
+        _arena.attribute(child, _names.x) ?? '0',
         host.viewportWidth,
       );
       final y = host.parseLength(
-        _arena.attribute(child, _y) ?? '0',
+        _arena.attribute(child, _names.y) ?? '0',
         host.viewportHeight,
       );
       matrix = matrix
@@ -315,7 +307,7 @@ final class SvgMasking {
 
   /// The `<mask>` the `mask` attribute or style of [node] names.
   int maskOf(int node, ComputedStyle style) {
-    final attribute = _arena.attribute(node, _maskAttr);
+    final attribute = _arena.attribute(node, _names.mask);
     if (attribute != null) return _target(attribute, 'mask');
     final atom = style.rawAtom(Prop.maskImage);
     if (atom < 0) return DocumentArena.noNode;
@@ -324,8 +316,8 @@ final class SvgMasking {
 
   bool _alphaMask(int mask) {
     final declared =
-        '${_arena.attribute(mask, _maskType) ?? ''} '
-                '${_arena.attribute(mask, _styleAttr) ?? ''}'
+        '${_arena.attribute(mask, _names.maskType) ?? ''} '
+                '${_arena.attribute(mask, _names.style) ?? ''}'
             .toLowerCase();
     return RegExp(r'mask-type\s*:?\s*alpha').hasMatch(declared) ||
         declared.trim() == 'alpha';
@@ -334,7 +326,8 @@ final class SvgMasking {
   /// The region of [mask] for [element] in its user space.
   ui.Rect? _maskRegion(int mask, int element) {
     final userUnits =
-        (_arena.attribute(mask, _maskUnits) ?? '').trim() == 'userSpaceOnUse';
+        (_arena.attribute(mask, _names.maskUnits) ?? '').trim() ==
+        'userSpaceOnUse';
     if (userUnits) {
       final vw = host.viewportWidth;
       final vh = host.viewportHeight;
@@ -344,10 +337,10 @@ final class SvgMasking {
             null => fallback,
           };
       return ui.Rect.fromLTWH(
-        read(_x, -0.1 * vw, vw),
-        read(_y, -0.1 * vh, vh),
-        read(_width, 1.2 * vw, vw),
-        read(_height, 1.2 * vh, vh),
+        read(_names.x, -0.1 * vw, vw),
+        read(_names.y, -0.1 * vh, vh),
+        read(_names.width, 1.2 * vw, vw),
+        read(_names.height, 1.2 * vh, vh),
       );
     }
     final box = host.localBounds(element);
@@ -360,10 +353,10 @@ final class SvgMasking {
     }
 
     return ui.Rect.fromLTWH(
-      box.left + fraction(_x, -0.1) * box.width,
-      box.top + fraction(_y, -0.1) * box.height,
-      fraction(_width, 1.2) * box.width,
-      fraction(_height, 1.2) * box.height,
+      box.left + fraction(_names.x, -0.1) * box.width,
+      box.top + fraction(_names.y, -0.1) * box.height,
+      fraction(_names.width, 1.2) * box.width,
+      fraction(_names.height, 1.2) * box.height,
     );
   }
 
@@ -392,7 +385,7 @@ final class SvgMasking {
       }
       canvas.save();
       final boxContent =
-          (_arena.attribute(mask, _maskContentUnits) ?? '').trim() ==
+          (_arena.attribute(mask, _names.maskContentUnits) ?? '').trim() ==
           'objectBoundingBox';
       final box = host.localBounds(element);
       final drawable = !boxContent || (box != null && !box.isEmpty);
