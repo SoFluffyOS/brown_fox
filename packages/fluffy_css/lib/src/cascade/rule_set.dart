@@ -16,8 +16,18 @@ final class ChainMatches {
 final class RuleSet {
   RuleSet({int optgroupTag = -1})
     : _optgroupTag = optgroupTag,
-      _stable = RuleIndex(optgroupTag: optgroupTag),
-      _volatile = RuleIndex(optgroupTag: optgroupTag),
+      _halves = (
+        stable: RuleIndex(optgroupTag: optgroupTag),
+        volatile: RuleIndex(optgroupTag: optgroupTag),
+      ),
+      _everything = RuleIndex(optgroupTag: optgroupTag);
+
+  /// A set whose rules are all matched for each element on its own, as an
+  /// engine that does not match by chain reads them: filed once, into
+  /// [everything], with no stable half.
+  RuleSet.flat({int optgroupTag = -1})
+    : _optgroupTag = optgroupTag,
+      _halves = null,
       _everything = RuleIndex(optgroupTag: optgroupTag);
 
   /// A set that reads [other]'s indexes as they are, the user-agent rules
@@ -27,22 +37,27 @@ final class RuleSet {
   /// own, as most standalone pictures, never copies them.
   RuleSet.borrowing(RuleSet other, IndexedRule Function(IndexedRule) own)
     : _optgroupTag = other._optgroupTag,
-      _stable = other._stable,
-      _volatile = other._volatile,
+      _halves = other._halves,
       _everything = other._everything,
       _own = own;
 
   final int _optgroupTag;
-  RuleIndex _stable;
-  RuleIndex _volatile;
+
+  /// The stable and volatile halves; `null` for a [RuleSet.flat] set.
+  ({RuleIndex stable, RuleIndex volatile})? _halves;
   RuleIndex _everything;
 
   /// How entries are copied when the borrowed indexes are, while they are
   /// borrowed; `null` once the indexes are this set's own.
   IndexedRule Function(IndexedRule)? _own;
 
-  RuleIndex get stable => _stable;
-  RuleIndex get volatile => _volatile;
+  /// The rules matched once per chain; none in a [RuleSet.flat] set.
+  RuleIndex get stable => _halves?.stable ?? _noRules;
+
+  /// The rules matched for every element; all of a [RuleSet.flat] set's.
+  RuleIndex get volatile => _halves?.volatile ?? _everything;
+
+  static final RuleIndex _noRules = RuleIndex();
 
   /// Every rule, for elements matched on their own. It shares its entries with
   /// the two halves, so one set of lookups serves where two would.
@@ -50,7 +65,7 @@ final class RuleSet {
   final List<ChainMatches?> _byChain = [];
 
   /// Rules in the set.
-  int get length => _stable.length + _volatile.length;
+  int get length => _everything.length;
 
   /// Lets go of how borrowed indexes would be copied, for a set nothing
   /// changes any more and others borrow from: the copier is the engine's
@@ -62,25 +77,32 @@ final class RuleSet {
     final own = _own;
     if (own == null) return;
     _own = null;
-    final borrowed = (_stable, _volatile, _everything);
-    _stable = RuleIndex(optgroupTag: _optgroupTag)..seedFrom(borrowed.$1, own);
-    _volatile = RuleIndex(optgroupTag: _optgroupTag)
-      ..seedFrom(borrowed.$2, own);
+    if (_halves case final halves?) {
+      _halves = (
+        stable: RuleIndex(optgroupTag: _optgroupTag)
+          ..seedFrom(halves.stable, own),
+        volatile: RuleIndex(optgroupTag: _optgroupTag)
+          ..seedFrom(halves.volatile, own),
+      );
+    }
+    final everything = _everything;
     _everything = RuleIndex(optgroupTag: _optgroupTag)
-      ..seedFrom(borrowed.$3, own);
+      ..seedFrom(everything, own);
   }
 
   /// Files [rule] of [origin] and tree [scope], its sheet's rules starting
   /// at [base] in source order.
   void add(StyleRule rule, int origin, [int scope = 0, int base = 0]) {
     _ownIndexes();
-    final isStable = scope == 0 && isPathStable(rule);
-    final target = switch (isStable) {
-      true => _stable,
-      false => _volatile,
-    };
     final entry = IndexedRule(rule, origin, scope, base);
-    target.addEntry(entry);
+    if (_halves case final halves?) {
+      final isStable = scope == 0 && isPathStable(rule);
+      final target = switch (isStable) {
+        true => halves.stable,
+        false => halves.volatile,
+      };
+      target.addEntry(entry);
+    }
     _everything.addEntry(entry);
   }
 
@@ -101,7 +123,7 @@ final class RuleSet {
         (condition) => condition.matches(environment),
       );
     }
-    _volatile.addEntry(entry);
+    _halves?.volatile.addEntry(entry);
     _everything.addEntry(entry);
   }
 
@@ -112,19 +134,22 @@ final class RuleSet {
     List<IndexedRule>? switched,
   }) {
     final borrowed = _own != null;
-    final switches =
-        _stable.wouldSwitch(environment) || _volatile.wouldSwitch(environment);
+    final indexes = switch (_halves) {
+      final halves? => [halves.stable, halves.volatile],
+      null => [_everything],
+    };
+    final switches = indexes.any((index) => index.wouldSwitch(environment));
     if (borrowed && !switches) return false;
     _ownIndexes();
-    final stableChanged = _stable.applyEnvironment(
-      environment,
-      switched: switched,
-    );
-    final volatileChanged = _volatile.applyEnvironment(
-      environment,
-      switched: switched,
-    );
-    if (!stableChanged && !volatileChanged) return false;
+    var changed = false;
+    for (final index in switch (_halves) {
+      final halves? => [halves.stable, halves.volatile],
+      null => [_everything],
+    }) {
+      changed =
+          index.applyEnvironment(environment, switched: switched) || changed;
+    }
+    if (!changed) return false;
     forgetChains();
     return true;
   }
@@ -138,7 +163,7 @@ final class RuleSet {
   /// Whether no rule of the set can match an element of [chain]: the stable
   /// ones are known to match nothing and there are no others.
   bool knownEmpty(int chain) {
-    if (_volatile.length != 0) return false;
+    if (volatile.length != 0) return false;
     final known = matchesOf(chain);
     return known != null && known.keys.isEmpty;
   }

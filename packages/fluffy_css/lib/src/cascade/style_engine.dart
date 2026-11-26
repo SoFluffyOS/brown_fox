@@ -186,7 +186,9 @@ final class StyleEngine implements StyleInvalidation {
       pool: pool,
       sharedAtoms: sharedAtoms,
     );
-    engine._html = _HtmlParts(engine);
+    engine
+      .._html = _HtmlParts(engine)
+      .._chains = _Chains(arena, engine.matcher);
     return engine;
   }
 
@@ -256,6 +258,9 @@ final class StyleEngine implements StyleInvalidation {
   /// What only HTML pages are styled with; `null` for [StyleEngine.svg].
   _HtmlParts? _html;
 
+  /// What matching by chain keeps; `null` for [StyleEngine.svg].
+  _Chains? _chains;
+
   /// Whether the arena's atom table is shared with other documents, whose
   /// engines then share what they work out of the same sheets.
   final bool sharedAtoms;
@@ -320,20 +325,27 @@ final class StyleEngine implements StyleInvalidation {
   _IndexBuild _emptyBuild({List<_AuthorSheet>? sheets}) => _IndexBuild(
     _sheetsVersion,
     sheets ?? List.of(_authorSheets),
-    RuleSet(optgroupTag: _optgroupAtom),
-    RuleSet(optgroupTag: _optgroupAtom),
-    RuleSet(optgroupTag: _optgroupAtom),
-    RuleSet(optgroupTag: _optgroupAtom),
-    RuleSet(optgroupTag: _optgroupAtom),
-    RuleSet(optgroupTag: _optgroupAtom),
-    RuleSet(optgroupTag: _optgroupAtom),
-    RuleSet(optgroupTag: _optgroupAtom),
-    RuleSet(optgroupTag: _optgroupAtom),
-    RuleSet(optgroupTag: _optgroupAtom),
-    RuleSet(optgroupTag: _optgroupAtom),
-    RuleSet(optgroupTag: _optgroupAtom),
-    RuleSet(optgroupTag: _optgroupAtom),
+    _newSet(),
+    _newSet(),
+    _newSet(),
+    _newSet(),
+    _newSet(),
+    _newSet(),
+    _newSet(),
+    _newSet(),
+    _newSet(),
+    _newSet(),
+    _newSet(),
+    _newSet(),
+    _newSet(),
   );
+
+  /// A new rule set: one split for matching by chain, or a flat one for an
+  /// engine that matches each element on its own.
+  RuleSet _newSet() =>
+      _chains?.ruleSet(_optgroupAtom) ??
+      RuleSet.flat(optgroupTag: _optgroupAtom);
+
   _IndexBuild _borrowingBuild(_IndexBuild from) => _IndexBuild(
     _sheetsVersion,
     List.of(_authorSheets),
@@ -380,8 +392,12 @@ final class StyleEngine implements StyleInvalidation {
   /// Whether rules that read only an element's names, its ancestors' names
   /// and a few of their answers are matched once per distinct chain of such
   /// elements. Off, every element is matched on its own; the two give the
-  /// same styles, which tests check.
+  /// same styles, which tests check. [StyleEngine.svg] matches each element
+  /// on its own, which styles a picture faster.
   bool matchByChain = true;
+
+  /// Whether this engine matches by chain now.
+  bool get _byChain => matchByChain && _chains != null;
 
   /// Whether the page is laid out with the old compatibility rules.
   bool get quirksMode => _quirksMode;
@@ -405,7 +421,7 @@ final class StyleEngine implements StyleInvalidation {
   var _indexStale = true;
 
   /// No rules, which every set reads until the first index is built.
-  static final RuleSet _noRules = RuleSet();
+  static final RuleSet _noRules = RuleSet.flat();
   static IndexedRule _sameEntry(IndexedRule entry) => entry;
   var _index = RuleSet.borrowing(_noRules, _sameEntry);
   var _beforeIndex = RuleSet.borrowing(_noRules, _sameEntry);
@@ -506,10 +522,6 @@ final class StyleEngine implements StyleInvalidation {
   late final int _placeholderAtom = arena.atoms.intern('::placeholder');
   late final int _optgroupAtom = arena.atoms.intern('optgroup');
   late final int _openAtom = arena.atoms.intern('open');
-  late final ElementSignals _signals = ElementSignals(arena, matcher);
-  late final PathTrie _trie = PathTrie(arena, _signals);
-  var _ownAtomMask = Uint8List(0);
-  var _ancestorAtomMask = Uint8List(0);
 
   /// Distinct chains kept before the lot is dropped, so a page that makes
   /// endless new classes cannot grow the caches without bound.
@@ -690,7 +702,7 @@ final class StyleEngine implements StyleInvalidation {
         'byAttribute=${volatile.byAttribute.length} '
         'byState=${volatile.byState.length} '
         'byParent=${!volatile.byParent.isEmpty} '
-        'chains=${_trie.length} '
+        'chains=${_chains?.trie.length ?? 0} '
         'topTags=${top(tags)} topClasses=${top(classes)}';
   }
 
@@ -1220,10 +1232,7 @@ final class StyleEngine implements StyleInvalidation {
     const words = AncestorBloom.words;
     final frontier = _frontierOf(parent);
     _bloomWords = _demandWords..setRange(0, words, frontier.words);
-    final chain = switch (_isOnChain(node)) {
-      true => _trie.child(frontier.chain, node, _bloomWords, 0),
-      false => PathTrie.none,
-    };
+    final chain = _childChain(frontier.chain, node, 0);
     final oldId = arena.styleId[node];
     final styleId = _compute(node, parentStyleId, 0, chain);
     arena.styleId[node] = styleId;
@@ -1251,7 +1260,7 @@ final class StyleEngine implements StyleInvalidation {
         node,
         _Frontier(
           Int32List(words * 2)..setRange(0, words, _bloomWords, childBloom),
-          _trie.descent(chain),
+          _descent(chain),
           _epoch,
           _pass,
           _restyles,
@@ -1289,7 +1298,7 @@ final class StyleEngine implements StyleInvalidation {
     final saved = _bloomWords;
     _bloomWords = Int32List((ancestors.length + 2) * words);
     var bloom = 0;
-    var chain = switch (matchByChain) {
+    var chain = switch (_byChain) {
       true => PathTrie.root,
       false => PathTrie.none,
     };
@@ -1299,12 +1308,9 @@ final class StyleEngine implements StyleInvalidation {
         if (ancestor != 0) chain = PathTrie.none;
         continue;
       }
-      final own = switch (_isOnChain(ancestor)) {
-        true => _trie.child(chain, ancestor, _bloomWords, bloom),
-        false => PathTrie.none,
-      };
+      final own = _childChain(chain, ancestor, bloom);
       bloom = _extendBloom(bloom, ancestor);
-      chain = _trie.descent(own);
+      chain = _descent(own);
     }
     final frontier = _Frontier(
       Int32List(words * 2)..setRange(0, words, _bloomWords, bloom),
@@ -1350,10 +1356,7 @@ final class StyleEngine implements StyleInvalidation {
         const words = AncestorBloom.words;
         final frontier = _frontierOf(parent);
         _bloomWords = _demandWords..setRange(0, words, frontier.words);
-        final chain = switch (_isOnChain(element)) {
-          true => _trie.child(frontier.chain, element, _bloomWords, 0),
-          false => PathTrie.none,
-        };
+        final chain = _childChain(frontier.chain, element, 0);
         final before = arena.pseudoOf(element, before: true);
         final after = arena.pseudoOf(element, before: false);
         _syncPseudo(element, arena.styleId[element], 0, chain);
@@ -1543,10 +1546,7 @@ final class StyleEngine implements StyleInvalidation {
     final frontier = _frontierOf(_styleParent(node));
     final savedWords = _bloomWords;
     _bloomWords = Int32List(words * 2)..setRange(0, words, frontier.words);
-    final chain = switch (_isOnChain(node)) {
-      true => _trie.child(frontier.chain, node, _bloomWords, 0),
-      false => PathTrie.none,
-    };
+    final chain = _childChain(frontier.chain, node, 0);
     final ownScope = _customScopeOf(node);
     final styleId = _compute(
       node,
@@ -2363,7 +2363,7 @@ final class StyleEngine implements StyleInvalidation {
     _pass++;
     _visiting = true;
     matcher.beginPass();
-    final chain = switch (matchByChain) {
+    final chain = switch (_byChain) {
       true => PathTrie.root,
       false => PathTrie.none,
     };
@@ -2382,7 +2382,9 @@ final class StyleEngine implements StyleInvalidation {
       final root = _rootNode();
       if (root != DocumentArena.noNode) arena.markDirty(root, DirtyFlags.style);
     }
-    if (_trie.length > _maxChains) _forgetChains();
+    if (_chains case final chains? when chains.trie.length > _maxChains) {
+      _forgetChains(chains);
+    }
     while (_scopes.length < arena.length) {
       _scopes.add(null);
     }
@@ -2541,10 +2543,6 @@ final class StyleEngine implements StyleInvalidation {
   _IndexBuild? _builtIndex;
   var _builtRules = 0;
 
-  /// The footprint of the index in use and the atoms there were then.
-  ChainFootprint? _builtFootprint;
-  var _footprintAtoms = 0;
-
   static int _rulesOf(_IndexBuild build) =>
       build.sets.fold(0, (sum, set) => sum + set.length);
 
@@ -2570,7 +2568,12 @@ final class StyleEngine implements StyleInvalidation {
     }
     _sharedIndexes.remove(key);
     _sharedIndexes[key] =
-        _SharedIndex(build, _builtRules, _builtFootprint, _footprintAtoms)
+        _SharedIndex(
+            build,
+            _builtRules,
+            _chains?.footprint,
+            _chains?.footprintAtoms ?? 0,
+          )
           ..reaches = _lentReaches()
           ..invalidation = _lentInvalidation();
     while (_sharedIndexes.length > keptIndexes || keptRules > keptIndexRules) {
@@ -2653,12 +2656,6 @@ final class StyleEngine implements StyleInvalidation {
     return true;
   }
 
-  /// Footprints of the shared user-agent sheets and the same parsed author
-  /// sheets over the same atoms, which come out alike: a chat's messages,
-  /// each a document styled by one sheet, worked each out again.
-  static final Map<_FootprintKey, ChainFootprint> _footprints = {};
-  static const _keptFootprints = 16;
-
   ChainFootprint _footprintOf(List<RuleSet> sets, List<_AuthorSheet> sheets) {
     final key = switch (_sharesUserAgent && sharedAtoms) {
       true => _FootprintKey(
@@ -2672,7 +2669,7 @@ final class StyleEngine implements StyleInvalidation {
       false => null,
     };
     if (key != null) {
-      if (_footprints[key] case final known?) return known;
+      if (_Chains.footprints[key] case final known?) return known;
     }
     final footprint = ChainFootprint(arena.atoms.length);
     for (final set in sets) {
@@ -2682,10 +2679,9 @@ final class StyleEngine implements StyleInvalidation {
     }
     footprint.predicates.freeze(arena.atoms.length);
     if (key == null) return footprint;
-    if (_footprints.length >= _keptFootprints) {
-      _footprints.remove(_footprints.keys.first);
-    }
-    return _footprints[key] = footprint;
+    final kept = _Chains.footprints;
+    if (kept.length >= _Chains.keptFootprints) kept.remove(kept.keys.first);
+    return kept[key] = footprint;
   }
 
   void _finishIndex(_IndexBuild build, {_SharedIndex? shared}) {
@@ -2738,34 +2734,37 @@ final class StyleEngine implements StyleInvalidation {
         if (rule.syntax != '*') _syntaxes[atom] = rule.syntax;
       }
     }
-    final footprint = switch (shared) {
-      _SharedIndex(footprint: final known?, :final atoms)
-          when atoms == arena.atoms.length =>
-        known,
-      _ => _footprintOf([
-        index,
-        beforeIndex,
-        afterIndex,
-        beforeContent,
-        afterContent,
-        markerIndex,
-        backdropIndex,
-        placeholderIndex,
-        selectionIndex,
-        firstLetterIndex,
-        firstLineIndex,
-        trackIndex,
-        thumbIndex,
-      ], sheets),
-    };
+    if (_chains case final chains?) {
+      final footprint = switch (shared) {
+        _SharedIndex(footprint: final known?, :final atoms)
+            when atoms == arena.atoms.length =>
+          known,
+        _ => _footprintOf([
+          index,
+          beforeIndex,
+          afterIndex,
+          beforeContent,
+          afterContent,
+          markerIndex,
+          backdropIndex,
+          placeholderIndex,
+          selectionIndex,
+          firstLetterIndex,
+          firstLineIndex,
+          trackIndex,
+          thumbIndex,
+        ], sheets),
+      };
+      chains
+        ..footprint = footprint
+        ..footprintAtoms = arena.atoms.length
+        ..signals.reset(footprint.predicates)
+        ..ownAtomMask = footprint.ownAtoms
+        ..ancestorAtomMask = footprint.ancestorAtoms
+        ..trie.reset(chains.ownAtomMask, chains.ancestorAtomMask);
+    }
     _builtIndex = build;
     _builtRules = _rulesOf(build);
-    _builtFootprint = footprint;
-    _footprintAtoms = arena.atoms.length;
-    _signals.reset(footprint.predicates);
-    _ownAtomMask = footprint.ownAtoms;
-    _ancestorAtomMask = footprint.ancestorAtoms;
-    _trie.reset(_ownAtomMask, _ancestorAtomMask);
     _index = index;
     _beforeIndex = beforeIndex;
     _afterIndex = afterIndex;
@@ -2802,10 +2801,11 @@ final class StyleEngine implements StyleInvalidation {
     _scopeMemo.clear();
   }
 
-  void _forgetChains() {
+  void _forgetChains(_Chains chains) {
     _epoch++;
-    _trie.reset(_ownAtomMask, _ancestorAtomMask);
-    _signals.forgetSets();
+    chains
+      ..trie.reset(chains.ownAtomMask, chains.ancestorAtomMask)
+      ..signals.forgetSets();
     for (final set in [
       _index,
       _beforeIndex,
@@ -2893,10 +2893,7 @@ final class StyleEngine implements StyleInvalidation {
       _restyledIn[node] = _pass;
       _restyles++;
     }
-    final chain = switch (_isOnChain(node)) {
-      true => _trie.child(parentChain, node, _bloomWords, bloom),
-      false => PathTrie.none,
-    };
+    final chain = _childChain(parentChain, node, bloom);
 
     var styleId = arena.styleId[node];
     var childMode = mode;
@@ -2950,7 +2947,7 @@ final class StyleEngine implements StyleInvalidation {
     arena.dirtyFlags[node] = arena.dirtyFlags[node] & ~_styleBits;
 
     final childBloom = _extendBloom(bloom, node);
-    _descend(node, childMode, childBloom, styleId, _trie.descent(chain));
+    _descend(node, childMode, childBloom, styleId, _descent(chain));
     // The first letter may stand in any of the children, styled now; a
     // change below a block holding one looks for it again.
     if (syncsLetter && (needsStyle || _letterBlocks.containsKey(node))) {
@@ -3029,6 +3026,17 @@ final class StyleEngine implements StyleInvalidation {
   /// Whether [node]'s ancestors in the flat tree are the ancestors its
   /// selectors see, so the chain of the flat tree describes it: not inside a
   /// shadow tree, and not assigned to a slot.
+  /// The chain [node] stands on below the chain [parent], or none when the
+  /// engine does not match by chain or [node] has no place on one.
+  int _childChain(int parent, int node, int bloom) {
+    final chains = _chains;
+    if (chains == null || !_isOnChain(node)) return PathTrie.none;
+    return chains.trie.child(parent, node, _bloomWords, bloom);
+  }
+
+  /// The chain below the element whose chain is [chain].
+  int _descent(int chain) => _chains?.trie.descent(chain) ?? PathTrie.none;
+
   bool _isOnChain(int node) {
     if (arena.shadow.isEmpty) return true;
     if (arena.shadow.scopeOf(node) != 0) return false;
@@ -5860,10 +5868,9 @@ final class StyleEngine implements StyleInvalidation {
       _ => scope,
     };
     _ownNode = DocumentArena.noNode;
-    if (chain == PathTrie.none) {
-      _scanIndex(set.everything, node, bloom, scope);
-    }
-    if (chain != PathTrie.none) {
+    final byChain = chain != PathTrie.none && _chains != null;
+    if (!byChain) _scanIndex(set.everything, node, bloom, scope);
+    if (byChain) {
       _addChainMatches(set, node, bloom, chain);
       _scanIndex(set.volatile, node, bloom, scope);
     }
@@ -6467,6 +6474,36 @@ final class _IndexBuild {
         index.add(rule, origin, scope, base);
     }
   }
+}
+
+/// What matching by chain keeps: the trie of the distinct chains of
+/// elements, the signals of their elements, and the footprint of the rules
+/// matched once per chain. [StyleEngine.svg] makes none, as each element of
+/// a picture is matched faster on its own, so an app that styles only SVG
+/// documents leaves this code out.
+final class _Chains {
+  _Chains(DocumentArena arena, SelectorMatcher matcher)
+    : signals = ElementSignals(arena, matcher) {
+    trie = PathTrie(arena, signals);
+  }
+
+  final ElementSignals signals;
+  late final PathTrie trie;
+  var ownAtomMask = Uint8List(0);
+  var ancestorAtomMask = Uint8List(0);
+
+  /// The footprint of the index in use and the atoms there were then.
+  ChainFootprint? footprint;
+  var footprintAtoms = 0;
+
+  /// Footprints of the shared user-agent sheets and the same parsed author
+  /// sheets over the same atoms, which come out alike: a chat's messages,
+  /// each a document styled by one sheet, worked each out again.
+  static final Map<_FootprintKey, ChainFootprint> footprints = {};
+  static const keptFootprints = 16;
+
+  /// A new rule set, split for matching by chain.
+  RuleSet ruleSet(int optgroup) => RuleSet(optgroupTag: optgroup);
 }
 
 /// What only an HTML page's engine does. [StyleEngine.svg] makes none, so
