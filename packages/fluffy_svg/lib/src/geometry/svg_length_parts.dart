@@ -80,3 +80,29 @@ bool _isDigit(int unit) => unit >= 0x30 && unit <= 0x39;
 
 bool _isUnitLetter(int unit) =>
     unit == 0x25 || ((unit | 0x20) >= 0x61 && (unit | 0x20) <= 0x7A);
+
+/// [raw] trimmed and split at each run of spaces and commas, as
+/// `raw.trim().split(RegExp(r'[\s,]+'))` splits it, without the match the
+/// expression makes for each separator: a `viewBox`, a list of points.
+List<String> svgListParts(String raw) {
+  final text = raw.trim();
+  final parts = <String>[];
+  var start = 0;
+  var index = 0;
+  while (index < text.length) {
+    final unit = text.codeUnitAt(index);
+    if (unit != 0x2C && !isSvgSpace(unit)) {
+      index++;
+      continue;
+    }
+    parts.add(text.substring(start, index));
+    while (index < text.length &&
+        (text.codeUnitAt(index) == 0x2C ||
+            isSvgSpace(text.codeUnitAt(index)))) {
+      index++;
+    }
+    start = index;
+  }
+  parts.add(text.substring(start));
+  return parts;
+}

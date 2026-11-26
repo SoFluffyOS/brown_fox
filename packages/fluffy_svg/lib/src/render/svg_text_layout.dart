@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_svg/src/geometry/geometry.dart';
 import 'package:fluffy_svg/src/render/svg_shape_cache.dart';
 import 'package:fluffy_svg/src/render/svg_text_decorations.dart';
 import 'package:fluffy_svg/src/text/text.dart';
@@ -263,7 +264,6 @@ final class SvgTextLayout {
 
   static final RegExp _breaksAndTabs = RegExp('[\n\r\t]');
   static final RegExp _breaks = RegExp('[\n\r]');
-  static final RegExp _listSeparator = RegExp(r'[\s,]+');
 
   /// Draws the `<text>` element [node] in [style]; with [solid], filled
   /// with it alone, as a clip path covers.
@@ -1146,7 +1146,7 @@ final class SvgTextLayout {
     final raw = _arena.attribute(element, _rotate);
     if (raw == null) return null;
     final values = <double>[];
-    for (final part in _listParts(raw)) {
+    for (final part in svgListParts(raw)) {
       if (part.isEmpty) continue;
       final value = double.tryParse(part);
       if (value == null || !value.isFinite) return null;
@@ -1158,26 +1158,11 @@ final class SvgTextLayout {
     };
   }
 
-  /// The parts of a list of numbers: most lists hold one, which splitting
-  /// on the separators would find at the cost of a match.
-  static List<String> _listParts(String raw) {
-    for (var index = 0; index < raw.length; index++) {
-      final unit = raw.codeUnitAt(index);
-      final separates =
-          unit == 0x2C ||
-          unit == 0x20 ||
-          unit > 0x7F ||
-          (unit >= 0x09 && unit <= 0x0D);
-      if (separates) return raw.trim().split(_listSeparator);
-    }
-    return [raw];
-  }
-
   List<double>? _list(int element, int attribute, double basis) {
     final raw = _arena.attribute(element, attribute);
     if (raw == null) return null;
     final values = [
-      for (final part in _listParts(raw))
+      for (final part in svgListParts(raw))
         if (part.isNotEmpty) host.lengthIn(part, basis, element),
     ];
     return switch (values.isEmpty) {

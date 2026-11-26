@@ -8,7 +8,8 @@ final RegExp _pattern = RegExp(
 );
 
 void main() {
-  test('a length splits into its number and unit as the expression does', () {
+  test('a length splits into its number and unit, and a list into its '
+      'parts, as the expressions do', () {
     const alphabet = [
       ' ',
       '\t',
@@ -83,6 +84,11 @@ void main() {
       final parts = svgLengthParts(raw);
       expect(parts?.number, match?.group(1), reason: '"$raw"');
       expect(parts?.unit, match?.group(2), reason: '"$raw"');
+      expect(
+        svgListParts(raw),
+        raw.trim().split(RegExp(r'[\s,]+')),
+        reason: '"$raw"',
+      );
     }
   });
 }

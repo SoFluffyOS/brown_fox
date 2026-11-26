@@ -1026,18 +1026,13 @@ final class SvgRenderer
   /// tests.
   static int get layerBlursMade => SvgFilterEffect.layerBlursMade;
 
-  static final RegExp _listSeparators = RegExp(r'[\s,]+');
   static final RegExp _spaces = RegExp(r'\s+');
 
   (double, double, double, double)? _readBox(int svg) {
     viewBoxesRead++;
     final raw = arena.attribute(svg, _viewBox);
     if (raw == null) return null;
-    final parts = raw
-        .trim()
-        .split(_listSeparators)
-        .map(double.tryParse)
-        .toList();
+    final parts = svgListParts(raw).map(double.tryParse).toList();
     if (parts.length != 4) return null;
     final minX = parts[0];
     final minY = parts[1];
