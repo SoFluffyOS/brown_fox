@@ -357,15 +357,19 @@ final class StyleEngine implements StyleInvalidation {
   var _usesCounters = false;
   late final ScopeMatcher _scopeRules = ScopeMatcher(arena, matcher);
   late final PresentationalHints _hints = switch (sharedAtoms) {
-    true => _sharedPresentational[arena.atoms] ??= PresentationalHints(
-      arena.atoms,
-    ),
-    false => PresentationalHints(arena.atoms),
+    true =>
+      (_sharedPresentational[_shared] ??= Expando())[arena.atoms] ??=
+          _newHints(),
+    false => _newHints(),
   };
+
+  PresentationalHints _newHints() =>
+      _html?.hints(arena.atoms) ?? PresentationalHints.svg(arena.atoms);
 
   /// The hint tables of engines whose documents share an atom table: each
   /// names the same atoms, which every engine interned again.
-  static final Expando<PresentationalHints> _sharedPresentational = Expando();
+  static final Expando<Expando<PresentationalHints>> _sharedPresentational =
+      Expando();
   final Map<String, DeclarationBlock> _hintCache = {};
   var _quirksMode = false;
   final Map<int, _ContentText> _contentTexts = {};
@@ -729,7 +733,7 @@ final class StyleEngine implements StyleInvalidation {
 
   /// The computed style of [node].
   ComputedStyle styleOf(int node) {
-    if (_unstyledCount != 0 && _isUnstyled(node)) _styleOnDemand(node);
+    if (_unstyledCount != 0 && _isUnstyled(node)) _html?.styleOnDemand(node);
     return pool[arena.styleId[node]];
   }
 
@@ -784,7 +788,7 @@ final class StyleEngine implements StyleInvalidation {
   /// Such a value stays on a `::first-line`, whatever the block's is.
   Set<int> ownFirstLineProps(int node) {
     _prepare();
-    if (_unstyledCount != 0 && _isUnstyled(node)) _styleOnDemand(node);
+    if (_unstyledCount != 0 && _isUnstyled(node)) _html?.styleOnDemand(node);
     final saved = _bloomWords;
     // Every ancestor test passes: the full match decides.
     _bloomWords = Int32List(AncestorBloom.words * 2)
@@ -909,7 +913,8 @@ final class StyleEngine implements StyleInvalidation {
   /// [onDemandBudget] elements in document order, and leaves the rest to
   /// be styled when something reads their style: layout as it reaches
   /// them, script, or idle layout ahead of the view. Off, every element is
-  /// styled at once; the two give the same styles.
+  /// styled at once; the two give the same styles. A [StyleEngine.svg]
+  /// styles every element at once.
   bool styleOnDemand = true;
 
   /// Elements the first pass styles before the rest waits for a read.
@@ -1003,7 +1008,9 @@ final class StyleEngine implements StyleInvalidation {
     while (node != DocumentArena.noNode) {
       var inside = true;
       if (arena.isElement(node)) {
-        if (_unstyledCount != 0 && _isUnstyled(node)) _styleOnDemand(node);
+        if (_unstyledCount != 0 && _isUnstyled(node)) {
+          _html?.styleOnDemand(node);
+        }
         inside = !pool[arena.styleId[node]].isDisplayNone;
       }
       node = _nextInWalk(node, inside: inside);
@@ -1508,7 +1515,7 @@ final class StyleEngine implements StyleInvalidation {
   /// [instanceStyle].
   Map<int, String> customScopeOf(int node) {
     _prepare();
-    if (_unstyledCount != 0 && _isUnstyled(node)) _styleOnDemand(node);
+    if (_unstyledCount != 0 && _isUnstyled(node)) _html?.styleOnDemand(node);
     return _customScopeOf(node);
   }
 
@@ -1525,7 +1532,7 @@ final class StyleEngine implements StyleInvalidation {
     Map<int, String> parentScope,
   ) {
     _prepare();
-    if (_unstyledCount != 0 && _isUnstyled(node)) _styleOnDemand(node);
+    if (_unstyledCount != 0 && _isUnstyled(node)) _html?.styleOnDemand(node);
     if (_instances[(node, parentStyleId)] case final known?
         when identical(known.parentScope, parentScope) &&
             known.epoch == _epoch &&
@@ -1591,7 +1598,7 @@ final class StyleEngine implements StyleInvalidation {
   /// way to these.
   Set<int> importantPropsOf(int node) {
     _prepare();
-    if (_unstyledCount != 0 && _isUnstyled(node)) _styleOnDemand(node);
+    if (_unstyledCount != 0 && _isUnstyled(node)) _html?.styleOnDemand(node);
     final saved = _bloomWords;
     // Every ancestor test passes: the full match decides.
     _bloomWords = Int32List(AncestorBloom.words * 2)
@@ -1624,7 +1631,7 @@ final class StyleEngine implements StyleInvalidation {
   /// value that does not match it gives way to the initial value.
   String? customPropertyOf(int node, String name) {
     _prepare();
-    if (_unstyledCount != 0 && _isUnstyled(node)) _styleOnDemand(node);
+    if (_unstyledCount != 0 && _isUnstyled(node)) _html?.styleOnDemand(node);
     final atom = arena.atoms.lookup(name);
     if (atom < 0) return null;
     final initial = _registered[atom];
@@ -1648,7 +1655,7 @@ final class StyleEngine implements StyleInvalidation {
   /// value.
   List<String> customPropertyNamesOf(int node) {
     _prepare();
-    if (_unstyledCount != 0 && _isUnstyled(node)) _styleOnDemand(node);
+    if (_unstyledCount != 0 && _isUnstyled(node)) _html?.styleOnDemand(node);
     final scope = _customScopeOf(node);
     return [
       for (final atom in scope.keys)
@@ -2828,7 +2835,7 @@ final class StyleEngine implements StyleInvalidation {
     final flags = arena.dirtyFlags[node];
     if (_unstyledCount != 0 && _isUnstyled(node)) {
       // Styled when read; what was added below it waits with it.
-      if (flags & _styleBits != 0) _markUnstyled(node, makeBoxes: true);
+      if (flags & _styleBits != 0) _html?.markUnstyled(node);
       return;
     }
     if (tag == Atoms.text) {
@@ -2873,22 +2880,8 @@ final class StyleEngine implements StyleInvalidation {
       }
       return;
     }
-    if (needsStyle && _defers(mode, tag, node)) {
-      final parent = arena.flatParent(node);
-      if (parent != DocumentArena.noNode && !_frontiers.containsKey(parent)) {
-        const words = AncestorBloom.words;
-        _keepFrontier(
-          parent,
-          _Frontier(
-            Int32List(words * 2)..setRange(0, words, _bloomWords, bloom),
-            parentChain,
-            _epoch,
-            _pass,
-            _restyles,
-          ),
-        );
-      }
-      _markUnstyled(node, makeBoxes: true);
+    if (needsStyle &&
+        (_html?.defer(node, mode, tag, bloom, parentChain) ?? false)) {
       return;
     }
     if (needsStyle) {
@@ -2997,6 +2990,29 @@ final class StyleEngine implements StyleInvalidation {
     Kw.flex || Kw.inlineFlex || Kw.grid || Kw.inlineGrid => true,
     _ => false,
   };
+
+  /// Leaves [node] unstyled when the first pass may, keeping the ancestor
+  /// filter and chain of its parent for when it is read; returns whether
+  /// it did.
+  bool _defer(int node, _Mode mode, int tag, int bloom, int parentChain) {
+    if (!_defers(mode, tag, node)) return false;
+    final parent = arena.flatParent(node);
+    if (parent != DocumentArena.noNode && !_frontiers.containsKey(parent)) {
+      const words = AncestorBloom.words;
+      _keepFrontier(
+        parent,
+        _Frontier(
+          Int32List(words * 2)..setRange(0, words, _bloomWords, bloom),
+          parentChain,
+          _epoch,
+          _pass,
+          _restyles,
+        ),
+      );
+    }
+    _markUnstyled(node, makeBoxes: true);
+    return true;
+  }
 
   /// Whether the first pass leaves an element it reached unstyled: it has
   /// styled its budget, and nothing needs every element styled.
@@ -3494,7 +3510,9 @@ final class StyleEngine implements StyleInvalidation {
   /// `content` gives the marker (`''` for `none`, `null` for `normal`), or
   /// `null` when no `::marker` rule reaches it.
   ({ComputedStyle style, int styleId, String? content})? markerOf(int element) {
-    if (_unstyledCount != 0 && _isUnstyled(element)) _styleOnDemand(element);
+    if (_unstyledCount != 0 && _isUnstyled(element)) {
+      _html?.styleOnDemand(element);
+    }
     final box = _markers[element];
     if (box == null) return null;
     final styleId = arena.styleId[box];
@@ -3554,7 +3572,9 @@ final class StyleEngine implements StyleInvalidation {
   /// the top layer.
   ({ComputedStyle style, int styleId})? backdropOf(int element) {
     if (_backdrops.isEmpty) return null;
-    if (_unstyledCount != 0 && _isUnstyled(element)) _styleOnDemand(element);
+    if (_unstyledCount != 0 && _isUnstyled(element)) {
+      _html?.styleOnDemand(element);
+    }
     final box = _backdrops[element];
     if (box == null) return null;
     final styleId = arena.styleId[box];
@@ -3605,7 +3625,9 @@ final class StyleEngine implements StyleInvalidation {
   /// when it is not one.
   ({ComputedStyle style, int styleId})? placeholderOf(int element) {
     if (_placeholders.isEmpty) return null;
-    if (_unstyledCount != 0 && _isUnstyled(element)) _styleOnDemand(element);
+    if (_unstyledCount != 0 && _isUnstyled(element)) {
+      _html?.styleOnDemand(element);
+    }
     final box = _placeholders[element];
     if (box == null) return null;
     final styleId = arena.styleId[box];
@@ -3616,7 +3638,9 @@ final class StyleEngine implements StyleInvalidation {
   /// when no `::selection` rule matches it.
   ComputedStyle? selectionOf(int element) {
     if (_selections.isEmpty) return null;
-    if (_unstyledCount != 0 && _isUnstyled(element)) _styleOnDemand(element);
+    if (_unstyledCount != 0 && _isUnstyled(element)) {
+      _html?.styleOnDemand(element);
+    }
     final box = _selections[element];
     if (box == null) return null;
     return pool[arena.styleId[box]];
@@ -3671,7 +3695,9 @@ final class StyleEngine implements StyleInvalidation {
   /// `::first-line` rule matches it.
   ComputedStyle? firstLineOf(int element) {
     if (!hasFirstLines) return null;
-    if (_unstyledCount != 0 && _isUnstyled(element)) _styleOnDemand(element);
+    if (_unstyledCount != 0 && _isUnstyled(element)) {
+      _html?.styleOnDemand(element);
+    }
     final box = _firstLines[element];
     if (box == null) return null;
     return pool[arena.styleId[box]];
@@ -3929,7 +3955,7 @@ final class StyleEngine implements StyleInvalidation {
   /// [_letterIn] for the child element [element].
   int _letterInElement(int element) {
     if (_unstyledCount != 0 && _isUnstyled(element)) {
-      _styleOnDemand(element);
+      _html?.styleOnDemand(element);
       _letterWalkStyled = true;
     }
     final style = pool[arena.styleId[element]];
@@ -4028,7 +4054,9 @@ final class StyleEngine implements StyleInvalidation {
   /// or `null` when it is not one.
   ({ComputedStyle track, ComputedStyle thumb})? sliderPartsOf(int element) {
     if (_tracks.isEmpty) return null;
-    if (_unstyledCount != 0 && _isUnstyled(element)) _styleOnDemand(element);
+    if (_unstyledCount != 0 && _isUnstyled(element)) {
+      _html?.styleOnDemand(element);
+    }
     final track = _tracks[element];
     final thumb = _thumbs[element];
     if (track == null || thumb == null) return null;
@@ -4380,7 +4408,7 @@ final class StyleEngine implements StyleInvalidation {
     };
     if (pseudoKind == PseudoElement.none &&
         arena.tagAtom[node] == Atoms.select) {
-      _addBaseSelect(node, inline);
+      _html?.addBaseSelect(node, inline);
     }
     final animated = switch ((pseudoKind, plain)) {
       (PseudoElement.none, false) => animationOverrides[node],
@@ -5249,7 +5277,7 @@ final class StyleEngine implements StyleInvalidation {
         _kinds[prop] = value.kind;
         _first[prop] = switch (prop == Prop.backgroundPosition ||
             prop == Prop.maskPosition) {
-          true => _mergedPosition(prop, value.number),
+          true => _html?.mergedPosition(prop, value.number) ?? value.number,
           false => value.number,
         };
         _second[prop] = 0;
@@ -5840,7 +5868,7 @@ final class StyleEngine implements StyleInvalidation {
       _scanIndex(set.volatile, node, bloom, scope);
     }
     if (!arena.shadow.isEmpty) {
-      _scanShadowRules(set.volatile, node, pseudoKind);
+      _html?.scanShadowRules(set.volatile, node, pseudoKind);
     }
     matcher.hostRoot = DocumentArena.noNode;
     if (pseudoKind == PseudoElement.none) {
@@ -6473,6 +6501,32 @@ final class _HtmlParts {
           scoped.sheet.rules.any((rule) => _engine._blockCounts(rule.block)),
     );
   }
+
+  /// Styles [node], which waits unstyled, and the ancestors that wait with
+  /// it.
+  void styleOnDemand(int node) => _engine._styleOnDemand(node);
+
+  /// The hints of an HTML page's attributes.
+  PresentationalHints hints(AtomTable atoms) => PresentationalHints(atoms);
+
+  /// Adds Chrome's base-select values for a drop-down select.
+  void addBaseSelect(int node, DeclarationBlock? inline) =>
+      _engine._addBaseSelect(node, inline);
+
+  /// The `:host`, `::slotted()` and `::part()` rules of shadow trees.
+  void scanShadowRules(RuleIndex index, int node, int pseudoKind) =>
+      _engine._scanShadowRules(index, node, pseudoKind);
+
+  /// One axis of a background or mask position laid over the other.
+  double mergedPosition(int prop, double atom) =>
+      _engine._mergedPosition(prop, atom);
+
+  /// Marks [node] and what it holds as waiting to be styled.
+  void markUnstyled(int node) => _engine._markUnstyled(node, makeBoxes: true);
+
+  /// Leaves [node] for when it is read, when the first pass may.
+  bool defer(int node, _Mode mode, int tag, int bloom, int parentChain) =>
+      _engine._defer(node, mode, tag, bloom, parentChain);
 
   /// Keeps the generated boxes of [node] in step with the rules that match
   /// it now.

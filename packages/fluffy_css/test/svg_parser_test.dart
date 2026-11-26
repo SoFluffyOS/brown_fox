@@ -129,6 +129,19 @@ void main() {
       // No page rule reaches an element of an SVG document.
       expect(engine.styleOf(byId('p')).display, Kw.inline);
     });
+
+    test('takes no hints from old HTML attributes, and those of SVG', () {
+      final (arena, engine) = styled(
+        '<svg><font id="f" color="red"><rect id="r" fill="lime"/></font>'
+        '</svg>',
+      );
+      int byId(String id) => arena.elementById(arena.atoms.intern(id));
+      final font = engine.styleOf(byId('f'));
+      expect(font.color, isNot(0xFFFF0000));
+      final rect = engine.styleOf(byId('r'));
+      expect(rect.kindOf(Prop.fill), ValueKind.color);
+      expect(rect.numberOf(Prop.fill), 0xFF00FF00);
+    });
   });
 
   test('the definitions an SVG document checks name only one another', () {

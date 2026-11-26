@@ -9,7 +9,16 @@ import 'package:fluffy_css/src/values/css_color.dart';
 /// `cellpadding`, `cellspacing`, `border`, `nowrap`, `text`, `clear` on
 /// `<br>`, `<font>`, `dir`, and `multiple` or `size` on a `<select>`.
 final class PresentationalHints {
-  PresentationalHints(AtomTable atoms)
+  /// The hints of an HTML page: its old attributes and those of the SVG in
+  /// it.
+  PresentationalHints(AtomTable atoms) : this._(atoms, const _PageHints());
+
+  /// The hints of an SVG document shown on its own: its presentation
+  /// attributes, `dir` and `lang`. An app that styles only such documents
+  /// leaves the HTML attributes' code out.
+  PresentationalHints.svg(AtomTable atoms) : this._(atoms, null);
+
+  PresentationalHints._(AtomTable atoms, this._page)
     : _bgcolor = atoms.intern('bgcolor'),
       _hspace = atoms.intern('hspace'),
       _vspace = atoms.intern('vspace'),
@@ -146,6 +155,9 @@ final class PresentationalHints {
   /// Tables made since the process started; for tests and profiling.
   static int count = 0;
 
+  /// The old HTML attributes; `null` for [PresentationalHints.svg].
+  final _PageHints? _page;
+
   final int _bgcolor;
   final int _hspace;
   final int _vspace;
@@ -262,6 +274,68 @@ final class PresentationalHints {
     final out = StringBuffer();
     _direction(arena, node, tag, out);
     _locale(arena, node, out);
+    if (_svgTags.contains(tag)) {
+      _svgCss(arena, node, tag, out);
+    } else {
+      _page?.css(this, arena, node, tag, out);
+    }
+    return switch (out.isEmpty) {
+      true => null,
+      false => out.toString(),
+    };
+  }
+
+  /// The presentation attributes of the SVG element [node], named [tag].
+  void _svgCss(DocumentArena arena, int node, int tag, StringBuffer out) {
+    if (tag == _svg) {
+      _svgLength(arena, node, Atoms.width, 'width', out);
+      _svgLength(arena, node, Atoms.height, 'height', out);
+    }
+    // One walk over the element's attributes, not one lookup for each
+    // of the dozens of presentation attributes; the declarations keep
+    // the order of [_svgAttributes].
+    var found = 0;
+    for (
+      var slot = arena.firstAttr[node];
+      slot != DocumentArena.noNode;
+      slot = arena.attrNext[slot]
+    ) {
+      final index = _svgAttributeIndex[arena.attrName[slot]];
+      if (index == null || found == _svgFoundIndex.length) continue;
+      // Kept sorted as found: an element has a handful.
+      var at = found++;
+      while (at > 0 && _svgFoundIndex[at - 1] > index) {
+        _svgFoundIndex[at] = _svgFoundIndex[at - 1];
+        _svgFoundSlot[at] = _svgFoundSlot[at - 1];
+        at--;
+      }
+      _svgFoundIndex[at] = index;
+      _svgFoundSlot[at] = slot;
+    }
+    for (var at = 0; at < found; at++) {
+      final (name, _) = _svgAttributes[_svgFoundIndex[at]];
+      final value = arena.attributeAt(_svgFoundSlot[at]);
+      if (value.isEmpty) continue;
+      final clean = switch (name) {
+        'filter' => _filterUnits(value.replaceAll(';', '')),
+        'transform-origin' => _bareNumbersInPixels(
+          value.replaceAll(';', ''),
+        ),
+        'writing-mode' => _writingMode(value),
+        _ => value.replaceAll(';', ''),
+      };
+      // SVG lengths without a unit are user units, pixels in CSS.
+      final needsUnit =
+          _unitlessLengths.contains(name) && _bareNumber.hasMatch(clean);
+      out.write(switch (needsUnit) {
+        true => '$name:${clean.trim()}px;',
+        false => '$name:$clean;',
+      });
+    }
+  }
+
+  /// The old HTML attributes of [node], named [tag].
+  void _pageCss(DocumentArena arena, int node, int tag, StringBuffer out) {
     switch (tag) {
       case Atoms.body:
         _color(arena, node, _bgcolor, 'background-color', out);
@@ -356,53 +430,7 @@ final class PresentationalHints {
         _textAlign(arena, node, out);
       default:
         if (tag == _object) _embedded(arena, node, out);
-        if (_svgTags.contains(tag)) {
-          if (tag == _svg) {
-            _svgLength(arena, node, Atoms.width, 'width', out);
-            _svgLength(arena, node, Atoms.height, 'height', out);
-          }
-          // One walk over the element's attributes, not one lookup for each
-          // of the dozens of presentation attributes; the declarations keep
-          // the order of [_svgAttributes].
-          var found = 0;
-          for (
-            var slot = arena.firstAttr[node];
-            slot != DocumentArena.noNode;
-            slot = arena.attrNext[slot]
-          ) {
-            final index = _svgAttributeIndex[arena.attrName[slot]];
-            if (index == null || found == _svgFoundIndex.length) continue;
-            // Kept sorted as found: an element has a handful.
-            var at = found++;
-            while (at > 0 && _svgFoundIndex[at - 1] > index) {
-              _svgFoundIndex[at] = _svgFoundIndex[at - 1];
-              _svgFoundSlot[at] = _svgFoundSlot[at - 1];
-              at--;
-            }
-            _svgFoundIndex[at] = index;
-            _svgFoundSlot[at] = slot;
-          }
-          for (var at = 0; at < found; at++) {
-            final (name, _) = _svgAttributes[_svgFoundIndex[at]];
-            final value = arena.attributeAt(_svgFoundSlot[at]);
-            if (value.isEmpty) continue;
-            final clean = switch (name) {
-              'filter' => _filterUnits(value.replaceAll(';', '')),
-              'transform-origin' => _bareNumbersInPixels(
-                value.replaceAll(';', ''),
-              ),
-              'writing-mode' => _writingMode(value),
-              _ => value.replaceAll(';', ''),
-            };
-            // SVG lengths without a unit are user units, pixels in CSS.
-            final needsUnit =
-                _unitlessLengths.contains(name) && _bareNumber.hasMatch(clean);
-            out.write(switch (needsUnit) {
-              true => '$name:${clean.trim()}px;',
-              false => '$name:$clean;',
-            });
-          }
-        } else if (tag == _tbody || tag == _thead || tag == _tfoot) {
+        if (tag == _tbody || tag == _thead || tag == _tfoot) {
           _length(arena, node, Atoms.height, 'height', out);
           _color(arena, node, _bgcolor, 'background-color', out);
           _textAlign(arena, node, out);
@@ -421,10 +449,6 @@ final class PresentationalHints {
           }
         }
     }
-    return switch (out.isEmpty) {
-      true => null,
-      false => out.toString(),
-    };
   }
 
   /// The `dir` attribute as Chrome's default sheet has it: the direction it
@@ -671,4 +695,18 @@ final class PresentationalHints {
       _ => 'xxx-large',
     };
   }
+}
+
+/// The hints of old HTML attributes, which [PresentationalHints.svg] has
+/// none of.
+final class _PageHints {
+  const _PageHints();
+
+  void css(
+    PresentationalHints hints,
+    DocumentArena arena,
+    int node,
+    int tag,
+    StringBuffer out,
+  ) => hints._pageCss(arena, node, tag, out);
 }
