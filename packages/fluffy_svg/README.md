@@ -236,11 +236,12 @@ as vectors, 5.3 ms with flutter_svg and 1.5 ms as font glyphs
 ## Fonts
 
 `<text>` is set in the fonts its `font-family` names, by those names, through
-the platform's text engine (`SvgFonts.platform`). A host that picks fonts as
-Chrome does, as brown_fox's page renderer does from fontconfig, gives an
-`SvgFonts` of its own to `fonts:` or to `SvgSettings.fonts`.
-`PlatformSvgFonts(sansSerif: 'Roboto')` maps the generic families to
-fonts of your choice.
+the platform's text engine (`SvgFonts.platform`).
+`PlatformSvgFonts(sansSerif: 'Roboto')`, given to `fonts:` or to
+`SvgSettings.fonts`, maps the generic families to fonts of your choice. An
+engine that picks fonts itself, as brown_fox's page renderer does from
+fontconfig, extends `SvgFonts` with the types of
+`package:fluffy_svg/engine.dart`, which semantic versioning does not cover.
 
 ## Drawing without a widget
 

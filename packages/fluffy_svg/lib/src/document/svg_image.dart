@@ -23,18 +23,16 @@ final class SvgImage {
     required bool fixedFonts,
     required bool mayShowPictures,
     required bool mayHaveText,
-    required this.blurs,
-  }) : _sized = sized,
+    required bool blurs,
+  }) : _blurs = blurs,
+       _sized = sized,
        _record = record,
        _fixedFonts = fixedFonts,
        _mayShowPictures = mayShowPictures,
        _mayHaveText = mayHaveText;
 
-  /// Whether filters blur what the document draws, as badges shadow their
-  /// text: the blur is worked out each time the vectors are rasterized,
-  /// so a widget draws such a picture from a bitmap even when asked for
-  /// vectors.
-  final bool blurs;
+  /// See [SvgImageDrawing.blurs].
+  final bool _blurs;
 
   final bool _mayShowPictures;
   final bool _mayHaveText;
@@ -43,7 +41,7 @@ final class SvgImage {
   final bool _sized;
 
   /// Whether the document may be recorded once and replayed (see
-  /// [isRecorded]).
+  /// [SvgImageDrawing.isRecorded]).
   final bool _record;
 
   /// Whether text is set in fonts the platform's text engine has, which
@@ -176,7 +174,7 @@ final class SvgImage {
   }
 
   /// What the root holds, recorded once in its own user space, so drawing
-  /// it at any size replays it (see [isRecorded]).
+  /// it at any size replays it (see [SvgImageDrawing.isRecorded]).
   ui.Picture? _recording;
 
   /// The viewport the recording was made in.
@@ -186,16 +184,6 @@ final class SvgImage {
   /// Set once a recording read the resolution it was drawn at, which
   /// replaying it at another scale would get wrong, or failed.
   var _scaleBound = false;
-
-  /// Whether the document is drawn by replaying what was recorded of it
-  /// (as flutter_svg compiles a picture) rather than from its tree each
-  /// time. It is recorded in a microtask [parse] schedules, or by its first
-  /// draw when that comes before. It is unless it lays out in the box it is shown in (no
-  /// `viewBox` and no size of its own), sets text in fonts a page may still
-  /// be loading, or draws patterns or filters other than a blur, which are
-  /// rasterized at the resolution drawn at. One that shows pictures is
-  /// recorded when [loadImages] has made them, if all are bitmaps.
-  bool get isRecorded => _recording != null;
 
   /// Whether every picture the document shows is a bitmap made by
   /// [loadImages].
@@ -427,4 +415,23 @@ Future<SvgImage?> parseSvgImageInBackground(
   );
   if (parsed == null) return null;
   return SvgImage._finish(parsed, fonts: fonts, depth: 0, record: record);
+}
+
+/// How an [SvgImage] is drawn, for an engine that draws it and for tests.
+extension SvgImageDrawing on SvgImage {
+  /// Whether filters blur what the document draws, as badges shadow their
+  /// text: the blur is worked out each time the vectors are rasterized,
+  /// so a widget draws such a picture from a bitmap even when asked for
+  /// vectors.
+  bool get blurs => _blurs;
+
+  /// Whether the document is drawn by replaying what was recorded of it
+  /// (as flutter_svg compiles a picture) rather than from its tree each
+  /// time. It is recorded in a microtask [parse] schedules, or by its first
+  /// draw when that comes before. It is unless it lays out in the box it is shown in (no
+  /// `viewBox` and no size of its own), sets text in fonts a page may still
+  /// be loading, or draws patterns or filters other than a blur, which are
+  /// rasterized at the resolution drawn at. One that shows pictures is
+  /// recorded when [loadImages] has made them, if all are bitmaps.
+  bool get isRecorded => _recording != null;
 }

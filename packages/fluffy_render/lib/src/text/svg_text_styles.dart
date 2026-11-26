@@ -92,7 +92,7 @@ final class SvgTextStyles implements SvgTextStyler {
 
 /// The fonts of a [FontResolver] for standalone SVG pictures, one per
 /// resolver so pictures parsed with it share the picture cache.
-final class ResolverSvgFonts implements SvgFonts {
+final class ResolverSvgFonts extends SvgFonts {
   ResolverSvgFonts._(this.fonts);
 
   final FontResolver fonts;

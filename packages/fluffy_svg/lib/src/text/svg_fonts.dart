@@ -43,15 +43,24 @@ abstract interface class SvgTextStyler {
 /// [style] (see [SvgTextStyler.faces]).
 typedef SvgFaceStretch = ({int start, int end, ui.TextStyle style});
 
+/// Text styles [PlatformSvgFonts] made since the process started; for tests.
+int get platformTextStylesMade => _stylesMade;
+var _stylesMade = 0;
+
 /// A styler whose fonts stay as they are for the life of the process, so
 /// text set in them is shaped once for every picture (see
 /// [SvgShapeCache]).
 abstract interface class SvgSettledStyler implements SvgTextStyler {}
 
-/// Where SVG text gets its fonts: picks the font of each family list. A
-/// page passes the fonts its HTML text uses; a standalone picture uses
-/// [SvgFonts.platform] unless the host gives others.
-abstract interface class SvgFonts {
+/// Where SVG text gets its fonts: picks the font of each family list. An
+/// app uses [PlatformSvgFonts], [SvgFonts.platform] by default. An engine
+/// that sets text in fonts it picks itself, as a page sets its HTML text,
+/// extends this class with the types of `package:fluffy_svg/engine.dart`,
+/// which semantic versioning does not cover.
+abstract base class SvgFonts {
+  /// Fonts for subclasses to make.
+  const SvgFonts();
+
   /// The styler of a document whose names are atoms of [atoms].
   SvgTextStyler stylerFor(AtomTable atoms);
 
@@ -63,7 +72,7 @@ abstract interface class SvgFonts {
 /// mapped to [sansSerif], [serif] and [monospace]. The text engine is given
 /// the families of the list it has, a generic family as the family it
 /// stands for, and finds a font for characters none of them has.
-final class PlatformSvgFonts implements SvgFonts {
+final class PlatformSvgFonts extends SvgFonts {
   /// Fonts by name, with [sansSerif], [serif] and [monospace] for the generic families.
   const PlatformSvgFonts({
     this.sansSerif = 'sans-serif',
@@ -79,9 +88,6 @@ final class PlatformSvgFonts implements SvgFonts {
 
   /// The family used for `monospace`.
   final String monospace;
-
-  /// Text styles made since the process started; for tests.
-  static int stylesMade = 0;
 
   @override
   SvgTextStyler stylerFor(AtomTable atoms) => _PlatformStyler(atoms, this);
@@ -150,7 +156,7 @@ final class _PlatformStyler implements SvgSettledStyler {
   }
 
   ui.TextStyle _made(ComputedStyle style, int color) {
-    PlatformSvgFonts.stylesMade++;
+    _stylesMade++;
     final (family, fallback) = _familiesOf(style.fontFamilyAtom);
     return ui.TextStyle(
       color: ui.Color(color),

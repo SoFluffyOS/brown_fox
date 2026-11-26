@@ -20,7 +20,7 @@ const int white = 0xFFFFFFFF;
 
 /// Fonts set as a page sets them, with a line height, which give the
 /// font's ascent and descent: the box of text spans the font alone.
-final class _LineHeightFonts implements SvgFonts {
+final class _LineHeightFonts extends SvgFonts {
   const _LineHeightFonts({this.height = 3});
 
   final double height;
@@ -67,7 +67,7 @@ final class _LineHeightStyler implements SvgTextStyler {
 
 /// Fonts that set the second character of every text in a face of its
 /// own, twice the size.
-final class _FacedFonts implements SvgFonts {
+final class _FacedFonts extends SvgFonts {
   const _FacedFonts();
 
   @override
@@ -757,9 +757,9 @@ void main() {
           '<text x="5" y="20" font-size="10">passing</text>'
           '<text x="5" y="30" font-size="10" dx="1 1">passing</text></svg>';
       await renderSvg(source);
-      final before = PlatformSvgFonts.stylesMade;
+      final before = platformTextStylesMade;
       await renderSvg(source);
-      expect(PlatformSvgFonts.stylesMade, before);
+      expect(platformTextStylesMade, before);
     });
 
     test('a plain text is laid out once for every picture that sets the same '
