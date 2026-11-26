@@ -1,6 +1,10 @@
 name: fluffy_core
-description: Data-oriented document arena, atom table, Fenwick tree and dirty flags. Pure Dart.
-publish_to: none
+description: Data-oriented document arena, atom table, Fenwick tree and dirty flags that back fluffy_css, fluffy_svg and the brown_fox engine. Pure Dart.
+version: 0.1.0
+topics:
+  - dom
+  - data-structures
+  - html
 resolution: workspace
 environment:
   sdk: ^3.10.0

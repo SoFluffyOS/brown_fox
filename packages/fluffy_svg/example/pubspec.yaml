@@ -1,0 +1,15 @@
+name: fluffy_svg_example
+description: Shows SVG pictures with fluffy_svg from a string, an asset and bytes.
+publish_to: none
+resolution: workspace
+environment:
+  sdk: ^3.10.0
+dependencies:
+  flutter:
+    sdk: flutter
+  fluffy_svg: ^0.1.0
+dev_dependencies:
+  lints: ^6.0.0
+flutter:
+  assets:
+    - assets/dart.svg

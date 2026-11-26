@@ -1,16 +1,19 @@
 name: fluffy_svg
-description: SVG documents parsed, styled and drawn as Chrome draws them, with a Flutter widget to show them.
-publish_to: none
+description: SVG for Flutter drawn as Chrome draws it, with the CSS cascade, filters, text, masks and gradients, no WebView, and a FluffySvg widget.
+version: 0.1.0
+topics:
+  - svg
+  - graphics
+  - rendering
 resolution: workspace
 environment:
   sdk: ^3.10.0
+  flutter: '>=3.38.0'
 dependencies:
   flutter:
     sdk: flutter
-  fluffy_core:
-    path: ../fluffy_core
-  fluffy_css:
-    path: ../fluffy_css
+  fluffy_core: ^0.1.0
+  fluffy_css: ^0.1.0
 dev_dependencies:
   # The comparison tool only (tool/): fonts picked as the engine picks them,
   # and the other SVG renderers it scores against.

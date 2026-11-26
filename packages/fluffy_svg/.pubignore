@@ -1,0 +1,10 @@
+# Tests, the comparison and benchmark tools and their corpora (badges fetched
+# from sites, other people's icons and flags), the raw benchmark dumps.
+test/
+tool/
+benchmarks/
+example/android/
+example/ios/
+example/web/
+analysis_options.yaml
+dart_test.yaml

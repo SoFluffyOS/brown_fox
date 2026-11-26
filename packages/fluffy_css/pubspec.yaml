@@ -1,12 +1,15 @@
 name: fluffy_css
-description: CSS tokenizer, cascade with ancestor Bloom filter and flyweight style pool.
-publish_to: none
+description: CSS tokenizer, selector matching with an ancestor Bloom filter and a cascade that resolves flyweight computed styles over a fluffy_core arena. Pure Dart.
+version: 0.1.0
+topics:
+  - css
+  - parser
+  - cascade
 resolution: workspace
 environment:
   sdk: ^3.10.0
 dependencies:
-  fluffy_core:
-    path: ../fluffy_core
+  fluffy_core: ^0.1.0
 dev_dependencies:
   fluffy_html:
     path: ../fluffy_html

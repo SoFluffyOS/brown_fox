@@ -1,0 +1,4 @@
+# Tests need fluffy_html and the unpublished test helpers.
+test/
+analysis_options.yaml
+dart_test.yaml
