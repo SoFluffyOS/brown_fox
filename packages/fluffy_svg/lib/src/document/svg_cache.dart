@@ -2,6 +2,7 @@ import 'dart:collection';
 
 import 'package:fluffy_svg/src/document/svg_image.dart';
 import 'package:fluffy_svg/src/text/text.dart';
+import 'package:flutter/foundation.dart';
 
 /// Parsed SVG pictures by their text, for every page of the process: a page
 /// loaded again, or another page of the same site, shows its icons without
@@ -49,20 +50,86 @@ final class SvgCache {
     Object? base,
   }) {
     final key = (source, currentColor, base);
-    final kept = _entries.remove(key);
-    if (kept != null && identical(kept.fonts, fonts)) {
-      _entries[key] = kept;
-      hits++;
-      return kept.image;
-    }
-    if (kept != null) _chars -= source.length;
+    if (_kept(key, fonts) case final image?) return image;
     misses++;
     final image = SvgImage.parse(
       source,
       fonts: fonts,
       currentColor: currentColor,
     );
+    return _keep(key, fonts, image);
+  }
+
+  /// Whether the picture [source] describes is kept, so [parse] returns it
+  /// at once.
+  bool holds(
+    String source, {
+    SvgFonts fonts = SvgFonts.platform,
+    int? currentColor,
+    Object? base,
+  }) => switch (_entries[(source, currentColor, base)]) {
+    final kept? => identical(kept.fonts, fonts),
+    null => false,
+  };
+
+  /// The picture [source] describes, as [parse] gives it, parsed on another
+  /// isolate when it is not kept (see [SvgImage.parseInBackground]). Asked
+  /// for again before it is ready, the same parse answers.
+  Future<SvgImage?> parseInBackground(
+    String source, {
+    SvgFonts fonts = SvgFonts.platform,
+    int? currentColor,
+    Object? base,
+  }) {
+    final key = (source, currentColor, base);
+    if (_kept(key, fonts) case final image?) {
+      return SynchronousFuture(image);
+    }
+    final pending = _pending[key];
+    if (pending != null && identical(pending.fonts, fonts)) {
+      return pending.image;
+    }
+    misses++;
+    final image =
+        SvgImage.parseInBackground(
+          source,
+          fonts: fonts,
+          currentColor: currentColor,
+        ).then((image) {
+          if (identical(_pending[key]?.fonts, fonts)) _pending.remove(key);
+          return _keep(key, fonts, image);
+        });
+    _pending[key] = (fonts: fonts, image: image);
+    // Dropped as it fails, so the next ask parses again.
+    image.ignore();
+    return image;
+  }
+
+  final Map<
+    (String, int?, Object?),
+    ({SvgFonts fonts, Future<SvgImage?> image})
+  >
+  _pending = {};
+
+  SvgImage? _kept((String, int?, Object?) key, SvgFonts fonts) {
+    final kept = _entries.remove(key);
+    if (kept != null && identical(kept.fonts, fonts)) {
+      _entries[key] = kept;
+      hits++;
+      return kept.image;
+    }
+    if (kept != null) _chars -= key.$1.length;
+    return null;
+  }
+
+  SvgImage? _keep(
+    (String, int?, Object?) key,
+    SvgFonts fonts,
+    SvgImage? image,
+  ) {
+    final source = key.$1;
     if (image == null || source.length > maxChars ~/ 4) return image;
+    if (_entries.remove(key) != null) _chars -= source.length;
     _entries[key] = (fonts: fonts, image: image);
     _chars += source.length;
     while (_chars > maxChars || _entries.length > maxEntries) {
@@ -76,6 +143,7 @@ final class SvgCache {
   /// Forgets every document.
   void clear() {
     _entries.clear();
+    _pending.clear();
     _chars = 0;
   }
 }

@@ -297,6 +297,14 @@ class FluffySvg extends StatefulWidget {
   /// browser does gives its own here.
   static SvgFonts defaultFonts = SvgFonts.platform;
 
+  /// Text of at least this many characters is parsed on another isolate
+  /// (see [SvgImage.parseInBackground]), so a large file does not hold up
+  /// the frames while it is parsed and styled; the picture shows once it
+  /// is ready, as one loaded from an asset does, and smaller pictures are
+  /// parsed in place and shown in the first frame. `null` parses every
+  /// picture in place; 0 parses every picture not yet kept elsewhere.
+  static int? backgroundParseThreshold = 32 * 1024;
+
   /// Empties the caches of parsed documents and recorded pictures.
   static void clearCaches() {
     SvgCache.shared.clear();
@@ -376,21 +384,76 @@ class _FluffySvgState extends State<FluffySvg> {
       true => widget.loader.cacheKey,
       false => null,
     };
+    final threshold = FluffySvg.backgroundParseThreshold;
+    final inBackground =
+        threshold != null &&
+        text.length >= threshold &&
+        !SvgCache.shared.holds(text, fonts: fonts, base: base);
+    if (inBackground) {
+      unawaited(_parseInBackground(text, fonts, base));
+      return;
+    }
     var image = SvgCache.shared.parse(text, fonts: fonts, base: base);
-    _tint = null;
-    if (widget.currentColor case final color? when image != null) {
-      // A picture painted only in currentColor is tinted as it is drawn:
-      // one bitmap serves every color.
-      if (image.usesOnlyCurrentColor) {
-        _tint = color;
-      } else {
-        image = SvgCache.shared.parse(
+    final color = widget.currentColor;
+    final recolored =
+        color != null && image != null && !image.usesOnlyCurrentColor;
+    if (recolored) {
+      image = SvgCache.shared.parse(
+        text,
+        fonts: fonts,
+        currentColor: color.toARGB32(),
+        base: base,
+      );
+    }
+    _show(image);
+  }
+
+  /// Parses [text] on another isolate; the picture shown before, if any,
+  /// stays until it is ready.
+  Future<void> _parseInBackground(
+    String text,
+    SvgFonts fonts,
+    Object? base,
+  ) async {
+    final generation = _generation;
+    bool current() => mounted && generation == _generation;
+    try {
+      var image = await SvgCache.shared.parseInBackground(
+        text,
+        fonts: fonts,
+        base: base,
+      );
+      if (!current()) return;
+      final color = widget.currentColor;
+      final recolored =
+          color != null && image != null && !image.usesOnlyCurrentColor;
+      if (recolored) {
+        image = await SvgCache.shared.parseInBackground(
           text,
           fonts: fonts,
           currentColor: color.toARGB32(),
           base: base,
         );
+        if (!current()) return;
       }
+      setState(() => _show(image));
+    } on Object catch (error, stackTrace) {
+      if (!current()) return;
+      setState(() {
+        _image = null;
+        _error = error;
+        _stackTrace = stackTrace;
+      });
+    }
+  }
+
+  void _show(SvgImage? image) {
+    _tint = null;
+    // A picture painted only in currentColor is tinted as it is drawn: one
+    // bitmap serves every color.
+    if (widget.currentColor case final color?
+        when image != null && image.usesOnlyCurrentColor) {
+      _tint = color;
     }
     _image = image;
     if (image != null && image.hasImages) _loadImages(image);

@@ -347,6 +347,24 @@ final class SvgRenderer
 
   late final SvgAttributeCache _kept = SvgAttributeCache(arena);
 
+  /// Path data read into numbers before drawing, by element (see
+  /// [readPaths]), each dropped as its path is made.
+  Map<int, SvgPathData>? _readPaths;
+  var _readPathsVersion = -1;
+
+  /// The boxes of paths made from [SvgPathData], so drawing does not ask
+  /// the engine for them.
+  final Expando<ui.Rect> _knownBounds = Expando();
+
+  /// Gives the path data of `<path>` elements read into numbers beforehand,
+  /// as a document parsed on another isolate brings it: drawing makes
+  /// their paths from it instead of parsing their `d` again, while the
+  /// document's attributes stay as they are.
+  void readPaths(Map<int, SvgPathData> paths) {
+    _readPaths = paths;
+    _readPathsVersion = arena.attributeVersion;
+  }
+
   /// How many references (`<use>`, a pattern's tile, a mask, a marker, an
   /// element a filter images) the element drawn now is reached through:
   /// a loop the checks for cycles miss stops after 24.
@@ -1959,6 +1977,15 @@ final class SvgRenderer
   /// The path of [node]'s `d`, read where it lies in the document's source
   /// when it can be: a flag's paths are most of its text.
   ui.Path _parsedPath(int node) {
+    final read = switch (_readPathsVersion == arena.attributeVersion) {
+      true => _readPaths?.remove(node),
+      false => null,
+    };
+    if (read != null) {
+      final path = read.toPath();
+      if (read.bounds case final bounds?) _knownBounds[path] = bounds;
+      return path;
+    }
     final slot = arena.findAttribute(node, _d);
     if (slot == DocumentArena.noNode) return ui.Path();
     final source = arena.sourceOf(arena.attrBuffer[slot]);
@@ -2173,7 +2200,7 @@ final class SvgRenderer
     bool stroke = true,
   }) {
     _activeCanvas = canvas;
-    final bounds = path.getBounds();
+    final bounds = _knownBounds[path] ?? path.getBounds();
     if (fill) _fillShape(canvas, node, style, path, bounds);
     if (stroke) _strokeShape(canvas, style, path, bounds);
   }

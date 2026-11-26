@@ -85,7 +85,11 @@ Every constructor takes:
 
 Text and bytes (`string`, `memory`, `data:` URLs) are drawn in the first
 frame; assets, files and URLs load once and are kept, so a picture shown again
-is drawn at once.
+is drawn at once. A file of 32K characters or more (a detailed flag, a map)
+is parsed and styled on another isolate, so its parse holds up no frame,
+and is shown once ready, as an asset is; only drawing it into a picture
+stays on the main thread. `FluffySvg.backgroundParseThreshold` sets the
+size (`null` parses everything in place).
 In a browser, URLs are fetched with the browser's `fetch` and files cannot be
 read.
 
@@ -175,6 +179,10 @@ image?.paint(canvas, Offset.zero & const Size(64, 64));
 ```
 
 `image.width` and `image.height` are its natural size.
+`await SvgImage.parseInBackground(source)` parses on another isolate (one
+kept for the process while it has work) and returns the same picture;
+it is worth it for large files, as an isolate's round trip costs about
+as much main-thread time as parsing a few kilobytes in place.
 
 ## What it draws
 
