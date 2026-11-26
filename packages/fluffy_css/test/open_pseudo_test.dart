@@ -1,6 +1,6 @@
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
-import 'package:fluffy_css/testing/styled_document.dart';
+import 'package:fluffy_test_support/fluffy_test_support.dart';
 import 'package:test/test.dart';
 
 // Every expectation here was recorded from Chrome 155.

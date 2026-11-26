@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
-import 'package:fluffy_css/testing/styled_document.dart';
 import 'package:fluffy_render/fluffy_render.dart';
+import 'package:fluffy_test_support/fluffy_test_support.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fontconfig_fixture.dart';

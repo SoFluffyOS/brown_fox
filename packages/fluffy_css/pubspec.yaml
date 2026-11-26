@@ -7,8 +7,10 @@ environment:
 dependencies:
   fluffy_core:
     path: ../fluffy_core
+dev_dependencies:
   fluffy_html:
     path: ../fluffy_html
-dev_dependencies:
+  fluffy_test_support:
+    path: ../fluffy_test_support
   lints: ^6.0.0
   test: ^1.25.0

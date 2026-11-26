@@ -1,4 +1,4 @@
-import 'package:fluffy_svg/testing/testing.dart';
+import 'package:fluffy_svg_test_support/fluffy_svg_test_support.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

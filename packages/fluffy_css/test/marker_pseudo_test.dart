@@ -1,5 +1,5 @@
 import 'package:fluffy_core/fluffy_core.dart';
-import 'package:fluffy_css/testing/testing.dart';
+import 'package:fluffy_test_support/fluffy_test_support.dart';
 import 'package:test/test.dart';
 
 void main() {

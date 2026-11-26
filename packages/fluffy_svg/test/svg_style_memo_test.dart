@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_svg/fluffy_svg.dart';
-import 'package:fluffy_svg/testing/testing.dart';
+import 'package:fluffy_svg_test_support/fluffy_svg_test_support.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const String _svg = '<svg xmlns="http://www.w3.org/2000/svg"';

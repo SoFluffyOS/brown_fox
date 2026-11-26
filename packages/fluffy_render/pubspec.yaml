@@ -16,6 +16,8 @@ dependencies:
   fluffy_svg:
     path: ../fluffy_svg
 dev_dependencies:
+  fluffy_test_support:
+    path: ../fluffy_test_support
   fluffy_markdown:
     path: ../fluffy_markdown
   flutter_test:

@@ -1,0 +1,15 @@
+name: fluffy_test_support
+description: Test helpers shared by the fluffy packages (a parsed and styled document).
+publish_to: none
+resolution: workspace
+environment:
+  sdk: ^3.10.0
+dependencies:
+  fluffy_core:
+    path: ../fluffy_core
+  fluffy_css:
+    path: ../fluffy_css
+  fluffy_html:
+    path: ../fluffy_html
+dev_dependencies:
+  lints: ^6.0.0

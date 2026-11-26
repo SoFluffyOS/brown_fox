@@ -16,6 +16,8 @@ dev_dependencies:
   # and the other SVG renderers it scores against.
   fluffy_render:
     path: ../fluffy_render
+  fluffy_svg_test_support:
+    path: ../fluffy_svg_test_support
   flutter_svg: ^2.2.3
   jovial_svg: ^1.1.29
   # The benchmark (tool/svg_bench_test.dart) reads the Dart heap.
