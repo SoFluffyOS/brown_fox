@@ -11,13 +11,17 @@ import 'package:fluffy_svg/src/parser/xml_entities.dart';
 /// writes the `<svg>` of a page, so one renderer reads both.
 ///
 /// It is forgiving where XML is strict: an unclosed element is closed at
-/// the end and a stray end tag is ignored.
+/// the end and a stray end tag is ignored. It stops at an element nested
+/// deeper than [maxDepth], where Chrome's parser stops with an error.
 final class SvgXmlParser {
   SvgXmlParser(this.arena);
 
   final DocumentArena arena;
 
   static const String svgNamespace = 'http://www.w3.org/2000/svg';
+
+  /// The deepest an element may be nested, as in Chrome's XML parser.
+  static const int maxDepth = 5000;
 
   late SourceText _source;
 
@@ -259,6 +263,7 @@ final class SvgXmlParser {
   int _startTag(int from) {
     final (nameStart, nameEnd) = _nameAt(from);
     if (nameEnd == nameStart) return from;
+    if (_depth > maxDepth) return _length;
     final node = arena.openNode(
       tag: Atoms.none,
       parent: _parent,

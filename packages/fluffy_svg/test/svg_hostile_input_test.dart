@@ -1,0 +1,61 @@
+import 'dart:ui' as ui;
+
+import 'package:fluffy_svg/fluffy_svg.dart';
+import 'package:fluffy_svg_test_support/fluffy_svg_test_support.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+const int green = 0xFF00FF00;
+const int white = 0xFFFFFFFF;
+
+String nested(int depth) =>
+    '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">'
+    '${'<g>' * depth}<rect width="50" height="50" fill="#00ff00"/>'
+    '${'</g>' * depth}</svg>';
+
+/// Parses and draws [source], and how long that took.
+Future<Duration> timed(String source) async {
+  final watch = Stopwatch()..start();
+  final image = SvgImage.parse(source);
+  final recorder = ui.PictureRecorder();
+  image?.paint(ui.Canvas(recorder), const ui.Rect.fromLTWH(0, 0, 100, 100));
+  final picture = recorder.endRecording();
+  final raster = await picture.toImage(100, 100);
+  raster.dispose();
+  picture.dispose();
+  return watch.elapsed;
+}
+
+void main() {
+  test(
+    'elements nested hundreds deep are drawn, as Chrome draws them',
+    () async {
+      final px = await renderSvg(nested(300));
+      expect(px.at(25, 25), green);
+    },
+  );
+
+  test('elements nested deeper than Chrome reads stop the parse instead of '
+      'running out of stack', () async {
+    final px = await renderSvg(nested(100000));
+    expect(px.at(25, 25), white);
+  });
+
+  test('copies of copies of a use that stand for millions of elements are '
+      'drawn in bounded time', () async {
+    final source = StringBuffer(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">'
+      '<defs><rect id="a0" width="1" height="1"/>',
+    );
+    for (var level = 1; level < 24; level++) {
+      source.write(
+        '<g id="a$level"><use href="#a${level - 1}"/>'
+        '<use href="#a${level - 1}" x="0.1"/></g>',
+      );
+    }
+    source.write('</defs><use href="#a23"/></svg>');
+    expect(
+      await timed(source.toString()),
+      lessThan(const Duration(seconds: 5)),
+    );
+  });
+}

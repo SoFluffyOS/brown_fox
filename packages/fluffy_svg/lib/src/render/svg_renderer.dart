@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_svg/src/geometry/geometry.dart';
+import 'package:fluffy_svg/src/parser/parser.dart';
 import 'package:fluffy_svg/src/render/svg_attribute_cache.dart';
 import 'package:fluffy_svg/src/render/svg_broken_image.dart';
 import 'package:fluffy_svg/src/render/svg_embedded.dart';
@@ -199,10 +200,13 @@ final class SvgRenderer
 
   @override
   void drawChildren(ui.Canvas canvas, int node) {
+    if (_depth > 24) return;
+    _depth++;
     final outer = _copyParent;
     final active = _activeCanvas;
     _copyParent = null;
     _children(canvas, node);
+    _depth--;
     _copyParent = outer;
     // A pattern's tile is drawn on a canvas of its own, ended once drawn:
     // the shape it paints goes on reading the canvas it is drawn on.
@@ -217,10 +221,13 @@ final class SvgRenderer
 
   @override
   void drawReferenced(ui.Canvas canvas, int node) {
+    if (_depth > 24) return;
+    _depth++;
     final outer = _copyParent;
     final active = _activeCanvas;
     _copyParent = null;
     _element(canvas, node);
+    _depth--;
     _copyParent = outer;
     _activeCanvas = active;
   }
@@ -339,7 +346,17 @@ final class SvgRenderer
   double get viewportHeight => _viewportHeight;
 
   late final SvgAttributeCache _kept = SvgAttributeCache(arena);
+
+  /// How many references (`<use>`, a pattern's tile, a mask, a marker, an
+  /// element a filter images) the element drawn now is reached through:
+  /// a loop the checks for cycles miss stops after 24.
   int _depth = 0;
+
+  /// How deep the element drawn now stands in the elements drawn.
+  int _nesting = 0;
+
+  /// The deepest elements are drawn: Chrome's XML parser reads no deeper.
+  static const int maxNesting = SvgXmlParser.maxDepth;
 
   late final AtomTable _atoms = arena.atoms;
   late final int _viewBox = _atoms.intern('viewbox');
@@ -454,8 +471,10 @@ final class SvgRenderer
     _viewportWidth = width;
     _viewportHeight = height;
     _depth = 0;
+    _nesting = 0;
     _root = svg;
     if (_painting == 0) {
+      _drawn = 0;
       _outerWidth = width;
       _outerHeight = height;
       _textLayout.keepsLayouts = true;
@@ -1153,10 +1172,11 @@ final class SvgRenderer
     if (_hidden.contains(name)) return;
     if (!_passes(node)) return;
     elementsDrawn++;
+    if (++_drawn > maxElements) return;
     final (style, copy) = _styleHere(node);
     if (style.isDisplayNone) return;
-    if (_depth > 24) return;
-    _depth++;
+    if (_nesting >= maxNesting) return;
+    _nesting++;
     final outer = _copyParent;
     _copyParent = copy;
     final matrix = _matrixOf(node, style);
@@ -1180,7 +1200,7 @@ final class SvgRenderer
     if (plain) {
       _content(canvas, node, name, style, copy);
       _copyParent = outer;
-      _depth--;
+      _nesting--;
       return;
     }
     savedElements++;
@@ -1199,7 +1219,7 @@ final class SvgRenderer
     );
     canvas.restore();
     _copyParent = outer;
-    _depth--;
+    _nesting--;
   }
 
   /// Draws what [draw] paints for [node], whose style is [style], through
@@ -2612,7 +2632,8 @@ final class SvgRenderer
     final target = _referenced(node);
     if (target == DocumentArena.noNode) return;
     // A copy that would contain itself is not drawn at all, as in Chrome.
-    if (_useCycles(node)) return;
+    if (_useCycles(node) || _depth > 24) return;
+    _depth++;
     final outer = _copyParent;
     _copyParent =
         copy ?? (styleId: arena.styleId[node], scope: _customScopeOf(node));
@@ -2672,6 +2693,7 @@ final class SvgRenderer
     }
     _copyParent = outer;
     canvas.restore();
+    _depth--;
   }
 
   /// Elements drawn since the process started; for tests.
@@ -2682,6 +2704,16 @@ final class SvgRenderer
   /// alike to one drawn before is that picture again, as the 27 stars of
   /// the flag of Brazil, each a dozen elements deep in `<use>`, are.
   final Map<(int, int, double, double), ui.Picture> _copies = {};
+
+  /// How many elements each picture of [_copies] drew.
+  final Map<(int, int, double, double), int> _copyWeights = {};
+
+  /// Elements drawn by this paint, a copy replayed counting all it drew.
+  var _drawn = 0;
+
+  /// The most elements one paint draws: copies of copies of a `<use>` can
+  /// stand for more elements than any picture could draw in time.
+  static const int maxElements = 500000;
 
   /// Copies being recorded, and whether one met something that reads
   /// where it is drawn, which a picture replayed elsewhere would get wrong.
@@ -2694,6 +2726,7 @@ final class SvgRenderer
       picture.dispose();
     }
     _copies.clear();
+    _copyWeights.clear();
     _copyPlain.clear();
   }
 
@@ -2712,9 +2745,13 @@ final class SvgRenderer
     }
     final key = (target, parent.styleId, _viewportWidth, _viewportHeight);
     if (_copies[key] case final kept?) {
+      final weight = _copyWeights[key] ?? 0;
+      if (_drawn + weight > maxElements) return;
+      _drawn += weight;
       canvas.drawPicture(kept);
       return;
     }
+    final before = _drawn;
     final recorder = ui.PictureRecorder();
     final outerReads = _copyReadsPlace;
     _copyReadsPlace = false;
@@ -2727,6 +2764,7 @@ final class SvgRenderer
       picture.dispose();
     } else {
       _copies[key] = picture;
+      _copyWeights[key] = _drawn - before;
     }
     _copyReadsPlace = outerReads || _copyReadsPlace;
   }
