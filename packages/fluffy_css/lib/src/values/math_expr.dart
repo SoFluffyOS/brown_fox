@@ -3,6 +3,10 @@ import 'dart:math' as math;
 /// A CSS math expression that is not a plain linear length: `min()`,
 /// `max()`, `clamp()` and sums or products around them. Leaves are linear
 /// lengths with a coefficient per unit.
+///
+/// The walks of the expressions that hold others are never inlined: inlined
+/// into one another they came to tens of kilobytes of code, where a call
+/// apiece costs nothing beside the math.
 sealed class MathExpr {
   const MathExpr();
 
@@ -23,19 +27,37 @@ sealed class MathExpr {
   /// The value against a percentage [basis]; leaves must be resolved.
   double evaluate(double basis);
 
+  /// Which units appear anywhere in the expression, as [MathUnits] bits:
+  /// one walk answers all four questions below.
+  int get units;
+
   /// Whether a percentage appears anywhere in the expression.
-  bool get hasPercent;
+  bool get hasPercent => units & MathUnits.percent != 0;
 
   /// Whether a container query unit appears anywhere in the expression.
-  bool get usesContainerUnits;
+  bool get usesContainerUnits => units & MathUnits.container != 0;
 
   /// Whether a `ch` appears anywhere in the expression, which the width of
   /// the element's font resolves.
-  bool get usesCh;
+  bool get usesCh => units & MathUnits.ch != 0;
 
   /// Whether an `lh` or `rlh` appears anywhere in the expression, which the
   /// line heights of the element and the root resolve.
-  bool get usesLh;
+  bool get usesLh => units & MathUnits.lh != 0;
+}
+
+/// The bits of [MathExpr.units].
+abstract final class MathUnits {
+  static const int percent = 1;
+  static const int container = 2;
+  static const int ch = 4;
+  static const int lh = 8;
+
+  /// [bit] when [present], else nothing.
+  static int of(bool present, int bit) => switch (present) {
+    true => bit,
+    false => 0,
+  };
 }
 
 /// What `1lh` is taken to be without the element's font: the normal line
@@ -109,19 +131,14 @@ final class MathLinear extends MathExpr {
   );
 
   @override
-  bool get usesContainerUnits => cqw != 0 || cqh != 0;
-
-  @override
-  bool get usesCh => ch != 0;
-
-  @override
-  bool get usesLh => lh != 0 || rlh != 0;
+  int get units =>
+      MathUnits.of(percent != 0, MathUnits.percent) |
+      MathUnits.of(cqw != 0 || cqh != 0, MathUnits.container) |
+      MathUnits.of(ch != 0, MathUnits.ch) |
+      MathUnits.of(lh != 0 || rlh != 0, MathUnits.lh);
 
   @override
   double evaluate(double basis) => percent * basis / 100 + px;
-
-  @override
-  bool get hasPercent => percent != 0;
 
   @override
   String toString() => '$percent%+${px}px+${cqw}cqw+${cqh}cqh+${ch}ch';
@@ -135,6 +152,7 @@ final class MathSum extends MathExpr {
   final MathExpr second;
   final double sign;
 
+  @pragma('vm:never-inline')
   @override
   MathExpr resolved(
     double fontSize,
@@ -172,22 +190,14 @@ final class MathSum extends MathExpr {
     sign,
   );
 
+  @pragma('vm:never-inline')
   @override
   double evaluate(double basis) =>
       first.evaluate(basis) + sign * second.evaluate(basis);
 
+  @pragma('vm:never-inline')
   @override
-  bool get hasPercent => first.hasPercent || second.hasPercent;
-
-  @override
-  bool get usesContainerUnits =>
-      first.usesContainerUnits || second.usesContainerUnits;
-
-  @override
-  bool get usesCh => first.usesCh || second.usesCh;
-
-  @override
-  bool get usesLh => first.usesLh || second.usesLh;
+  int get units => first.units | second.units;
 
   @override
   String toString() => '($first ${sign > 0 ? '+' : '-'} $second)';
@@ -200,6 +210,7 @@ final class MathScale extends MathExpr {
   final MathExpr inner;
   final double factor;
 
+  @pragma('vm:never-inline')
   @override
   MathExpr resolved(
     double fontSize,
@@ -226,20 +237,13 @@ final class MathScale extends MathExpr {
     factor,
   );
 
+  @pragma('vm:never-inline')
   @override
   double evaluate(double basis) => inner.evaluate(basis) * factor;
 
+  @pragma('vm:never-inline')
   @override
-  bool get hasPercent => inner.hasPercent;
-
-  @override
-  bool get usesContainerUnits => inner.usesContainerUnits;
-
-  @override
-  bool get usesCh => inner.usesCh;
-
-  @override
-  bool get usesLh => inner.usesLh;
+  int get units => inner.units;
 
   @override
   String toString() => '($inner * $factor)';
@@ -255,6 +259,7 @@ final class MathFunction extends MathExpr {
   final String name;
   final List<MathExpr> arguments;
 
+  @pragma('vm:never-inline')
   @override
   MathExpr resolved(
     double fontSize,
@@ -281,6 +286,7 @@ final class MathFunction extends MathExpr {
       ),
   ]);
 
+  @pragma('vm:never-inline')
   @override
   double evaluate(double basis) {
     final values = [for (final argument in arguments) argument.evaluate(basis)];
@@ -324,18 +330,15 @@ final class MathFunction extends MathExpr {
     return whole * interval;
   }
 
+  @pragma('vm:never-inline')
   @override
-  bool get hasPercent => arguments.any((argument) => argument.hasPercent);
-
-  @override
-  bool get usesContainerUnits =>
-      arguments.any((argument) => argument.usesContainerUnits);
-
-  @override
-  bool get usesCh => arguments.any((argument) => argument.usesCh);
-
-  @override
-  bool get usesLh => arguments.any((argument) => argument.usesLh);
+  int get units {
+    var all = 0;
+    for (final argument in arguments) {
+      all |= argument.units;
+    }
+    return all;
+  }
 
   @override
   String toString() => '$name(${arguments.join(', ')})';
