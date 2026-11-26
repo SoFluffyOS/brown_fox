@@ -20,8 +20,9 @@ The method, the per-area results and what drawing costs with each renderer
 are in [BENCHMARKS.md](BENCHMARKS.md). The comparison tools themselves live
 in the source repository, not in this package.
 
-In a release app it adds about 1.7 MB of Dart code and 88 KB of shaders,
-three times what flutter_svg adds ([Size](BENCHMARKS.md#size)).
+In a release app it adds about 1.5 MB of Dart code and 88 KB of shaders,
+between two and three times what flutter_svg adds
+([Size](BENCHMARKS.md#size)).
 
 In profile and release Linux builds on a GPU it makes an icon's picture in
 about 34 microseconds of main-thread time (flutter_svg 77, jovial_svg 95;

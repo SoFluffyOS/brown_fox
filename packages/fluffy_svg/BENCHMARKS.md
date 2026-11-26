@@ -705,34 +705,47 @@ APK is the whole file, assets compressed.
 
 | Renderer | APK | Dart code, Android | Dart code, Linux | Assets |
 |---|---:|---:|---:|---:|
-| fluffy_svg | 1751 KB | 1732 KB | 1985 KB | 88 KB (22 KB compressed) |
+| fluffy_svg | 1495 KB | 1466 KB | 1616 KB | 88 KB (22 KB compressed) |
+| fluffy_svg before the SVG parser | 1751 KB | 1732 KB | 1985 KB | 88 KB |
 | fluffy_svg before `StyleEngine.svg` | 1943 KB | 1910 KB | 2178 KB | 88 KB |
 | flutter_svg 2.5.1 | 512 KB | 555 KB | 627 KB | 0 |
 | jovial_svg 1.1.31 | 512 KB | 511 KB | 581 KB | 0 |
 
-fluffy_svg adds about three times what the others do. Its Dart code
-on Android is made of:
+fluffy_svg adds between two and three times what the others do. Its Dart
+code on Android is made of:
 
 | Part | Size |
 |---|---|
-| fluffy_css | 706 KB: the cascade (247 KB), value parsing, `calc()` and colors (172 KB), sheet and declaration parsing (171 KB), selectors (61 KB), property grammar (37 KB) |
-| fluffy_svg | 498 KB: drawing (383 KB, of it the renderer 111 KB, filters 97 KB and text layout 79 KB), paths and transforms (44 KB), the document and its caches (25 KB), widgets (21 KB), the XML parser (19 KB) |
-| fluffy_core | 58 KB: the arena and the atom table |
-| The rest | 470 KB: object pools and stubs, and the parts of `dart:ui`, the SDK and Flutter the code above reaches |
+| fluffy_css | 520 KB: the cascade (196 KB), sheet and declaration parsing (111 KB), value parsing, `calc()` and colors (107 KB), selectors (61 KB), property grammar (33 KB) |
+| fluffy_svg | 500 KB: drawing (386 KB, of it the renderer 113 KB, filters 97 KB and text layout 81 KB), paths and transforms (41 KB), the document and its caches (25 KB), widgets (21 KB), the XML parser (21 KB) |
+| fluffy_core | 45 KB: the arena and the atom table |
+| The rest | 400 KB: object pools, names and stubs, and the parts of `dart:ui`, the SDK and Flutter the code above reaches |
 
 The assets are the seven fragment shaders of the filter primitives, from
 5 KB (arithmetic) to 21 KB (turbulence) each.
 
+An app that only shows pictures leaves out what only HTML pages need.
 `StyleEngine.svg` styles an SVG document as the page engine does, less
-what only HTML pages have (generated boxes, first letters, counters, line
-clamps, anchor fallbacks, container queries, shadow parts and the
-pseudo-classes of form controls), so an app that only shows pictures
-leaves that code out; with the shorthand table it took 178 KB off the Dart
-code, and every svg_compare case draws as before. What remains is the
-cascade itself: CSS in `<style>` sheets, `style` attributes and
-presentation attributes is parsed, matched and computed as Chrome does it,
-where flutter_svg and jovial_svg handle a part of it, and the filters,
-text layout and masks they draw in part or not at all.
+generated boxes, first letters, counters, line clamps, anchor fallbacks,
+container queries, shadow parts and the pseudo-classes of form controls,
+which with the shorthand table took 178 KB off. It also leaves out styling
+on demand and the hints of old HTML attributes; its sheets are read by
+`StyleSheetParser.svg`, which leaves out the shorthands and value forms
+only box layout, scrolling and animation read (`margin`, `border`, `grid`,
+`flex`, `animation`, ...), the at-rules a picture does not draw with
+(`@keyframes`, `@font-face`, ...) and the definitions of those properties;
+and it is styled by the rules of the page's default sheet that can reach
+an SVG element. The document reads XML's character references rather than
+HTML's table of 2231 names. With that, and the walks of `calc()`
+expressions no longer inlined into one another, a further 266 KB came off.
+Every element's computed style over the 1958 files of the comparison
+corpus is the same but `overflow`, which the renderer reads from the
+attribute, and every svg_compare case draws as before.
+
+What remains is the cascade itself: CSS in `<style>` sheets, `style`
+attributes and presentation attributes is parsed, matched and computed as
+Chrome does it, where flutter_svg and jovial_svg handle a part of it, and
+the filters, text layout and masks they draw in part or not at all.
 
 ## Reproducing
 
