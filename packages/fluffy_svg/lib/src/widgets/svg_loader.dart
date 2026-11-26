@@ -53,6 +53,9 @@ final class SvgStringLoader extends SvgLoader {
   final String source;
 
   @override
+  String toString() => 'SvgStringLoader(${source.length} characters)';
+
+  @override
   Object get cacheKey => source;
 
   @override
@@ -71,6 +74,9 @@ final class SvgBytesLoader extends SvgLoader {
   final Uint8List bytes;
 
   late final String _text = decodeSvgBytes(bytes);
+
+  @override
+  String toString() => 'SvgBytesLoader(${bytes.length} bytes)';
 
   @override
   Object get cacheKey => _text;
@@ -101,6 +107,9 @@ final class SvgAssetLoader extends SvgLoader {
     final owner? => 'packages/$owner/$name',
     null => name,
   };
+
+  @override
+  String toString() => 'SvgAssetLoader($key)';
 
   @override
   Object get cacheKey => ('asset', key, bundle);
@@ -135,6 +144,9 @@ final class SvgFileLoader extends SvgLoader {
   final String path;
 
   @override
+  String toString() => 'SvgFileLoader($path)';
+
+  @override
   Object get cacheKey => ('file', path);
 
   @override
@@ -163,6 +175,9 @@ final class SvgNetworkLoader extends SvgLoader {
 
   /// Headers sent with the request.
   final Map<String, String>? headers;
+
+  @override
+  String toString() => 'SvgNetworkLoader($url)';
 
   @override
   Object get cacheKey => ('url', url);

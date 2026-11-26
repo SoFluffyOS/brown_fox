@@ -7,7 +7,7 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 
-import 'package:fluffy_svg/fluffy_svg.dart';
+import 'package:fluffy_svg/engine.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter_svg/flutter_svg.dart' as fsvg;
 import 'package:flutter_test/flutter_test.dart';

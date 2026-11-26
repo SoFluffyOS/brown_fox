@@ -1,6 +1,6 @@
 import 'dart:ui' as ui;
 
-import 'package:fluffy_svg/fluffy_svg.dart';
+import 'package:fluffy_svg/engine.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

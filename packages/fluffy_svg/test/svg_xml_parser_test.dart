@@ -1,5 +1,5 @@
 import 'package:fluffy_core/fluffy_core.dart';
-import 'package:fluffy_svg/fluffy_svg.dart';
+import 'package:fluffy_svg/engine.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// The tree [source] parses to, as `name[attr=value](children)` text.

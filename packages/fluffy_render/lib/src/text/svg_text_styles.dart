@@ -5,7 +5,7 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/text/font_resolver.dart';
 import 'package:fluffy_render/src/text/system_fonts/system_fonts.dart';
 import 'package:fluffy_render/src/text/text_style_builder.dart';
-import 'package:fluffy_svg/fluffy_svg.dart';
+import 'package:fluffy_svg/engine.dart';
 
 /// SVG text set as the page's own text is: the same fonts, picked as Chrome
 /// picks them.

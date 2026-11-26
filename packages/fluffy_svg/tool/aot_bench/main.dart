@@ -10,7 +10,7 @@ import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:fluffy_svg/fluffy_svg.dart';
+import 'package:fluffy_svg/engine.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -163,9 +163,8 @@ final jovialImages = <String, jovial.ScalableImage>{};
 /// fluffy_svg's picture as an app gets it: text past the widget's threshold
 /// is parsed on another isolate.
 Future<SvgImage?> fluffyParse(String text, {bool? background}) {
-  final threshold = FluffySvg.backgroundParseThreshold;
-  final inBackground =
-      background ?? (threshold != null && text.length >= threshold);
+  const threshold = SvgSettings.defaultBackgroundParseThreshold;
+  final inBackground = background ?? text.length >= threshold;
   return switch (inBackground) {
     true => SvgImage.parseInBackground(text),
     false => Future.value(SvgImage.parse(text)),

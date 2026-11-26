@@ -2,4 +2,8 @@ export 'package:fluffy_svg/src/widgets/fluffy_svg.dart';
 export 'package:fluffy_svg/src/widgets/render_svg_picture.dart';
 export 'package:fluffy_svg/src/widgets/svg_loader.dart';
 export 'package:fluffy_svg/src/widgets/svg_picture_cache.dart';
+export 'package:fluffy_svg/src/widgets/svg_precache.dart';
 export 'package:fluffy_svg/src/widgets/svg_raster_cache.dart';
+export 'package:fluffy_svg/src/widgets/svg_settings.dart';
+export 'package:fluffy_svg/src/widgets/svg_source_cache.dart';
+export 'package:fluffy_svg/src/widgets/svg_widget_parse.dart';

@@ -39,7 +39,7 @@ final class SvgCache {
   int get length => _entries.length;
 
   /// The picture [source] describes, parsed with [fonts] and
-  /// [currentColor] once (see [SvgImage.parse]), or `null` when it holds no
+  /// [currentColor] (ARGB) once (see [SvgImage.parse]), or `null` when it holds no
   /// `<svg>` element. [base] tells apart documents of the same text whose
   /// relative `<image>` references name different files, as those of a
   /// widget that loads external pictures, each against its own location.
@@ -52,7 +52,7 @@ final class SvgCache {
     final key = (source, currentColor, base);
     if (_kept(key, fonts) case final image?) return image;
     misses++;
-    final image = SvgImage.parse(
+    final image = parseSvgImage(
       source,
       fonts: fonts,
       currentColor: currentColor,
@@ -91,7 +91,7 @@ final class SvgCache {
     }
     misses++;
     final image =
-        SvgImage.parseInBackground(
+        parseSvgImageInBackground(
           source,
           fonts: fonts,
           currentColor: currentColor,

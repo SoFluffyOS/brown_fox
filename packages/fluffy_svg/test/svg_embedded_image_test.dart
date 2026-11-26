@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:fluffy_svg/fluffy_svg.dart';
+import 'package:fluffy_svg/engine.dart';
 import 'package:fluffy_svg_test_support/fluffy_svg_test_support.dart';
 import 'package:flutter_test/flutter_test.dart';
 

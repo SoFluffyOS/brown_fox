@@ -28,7 +28,7 @@ import 'package:fluffy_render/src/paint/page_layers.dart';
 import 'package:fluffy_render/src/paint/segment_canvas.dart';
 import 'package:fluffy_render/src/text/svg_text_styles.dart';
 import 'package:fluffy_render/src/text/text_shadows.dart';
-import 'package:fluffy_svg/fluffy_svg.dart';
+import 'package:fluffy_svg/engine.dart';
 
 /// Which of a context's deferred boxes a flush paints: a negative `z-index`
 /// goes under the content, found only once the rest is painted.

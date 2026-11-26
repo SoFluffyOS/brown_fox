@@ -4,7 +4,7 @@ library;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:fluffy_svg/fluffy_svg.dart';
+import 'package:fluffy_svg/engine.dart';
 
 /// The pixels of a picture, read as ARGB.
 final class SvgPixels {

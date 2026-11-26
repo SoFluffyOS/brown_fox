@@ -1,6 +1,6 @@
 import 'dart:ui' as ui;
 
-import 'package:fluffy_svg/fluffy_svg.dart';
+import 'package:fluffy_svg/engine.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -98,10 +98,7 @@ bool shows(WidgetTester tester) => pictureOf(tester) != null;
 
 void main() {
   final large = largePicture();
-  final defaultThreshold = FluffySvg.backgroundParseThreshold;
-
   setUp(FluffySvg.clearCaches);
-  tearDown(() => FluffySvg.backgroundParseThreshold = defaultThreshold);
 
   group('SvgImage.parseInBackground', () {
     test('draws the pixels parse draws', () async {
@@ -138,7 +135,7 @@ void main() {
           '<rect width="4" height="4" fill="currentColor"/></svg>';
       final image = await SvgImage.parseInBackground(
         source,
-        currentColor: 0xFF0000FF,
+        currentColor: const Color(0xFF0000FF),
       );
       expect(image, isNotNull);
       if (image == null) return;
@@ -186,8 +183,14 @@ void main() {
     testWidgets('below the threshold a picture shows in the first frame', (
       tester,
     ) async {
-      FluffySvg.backgroundParseThreshold = large.length + 1;
-      await tester.pumpWidget(host(FluffySvg.string(large)));
+      await tester.pumpWidget(
+        host(
+          DefaultSvgSettings(
+            settings: SvgSettings(backgroundParseThreshold: large.length + 1),
+            child: FluffySvg.string(large),
+          ),
+        ),
+      );
       expect(tester.getSize(find.byType(FluffySvg)), const Size(120, 120));
       expect(SvgCache.shared.holds(large), isTrue);
     });
@@ -195,8 +198,14 @@ void main() {
     testWidgets('a null threshold parses every picture in place', (
       tester,
     ) async {
-      FluffySvg.backgroundParseThreshold = null;
-      await tester.pumpWidget(host(FluffySvg.string(large)));
+      await tester.pumpWidget(
+        host(
+          DefaultSvgSettings(
+            settings: const SvgSettings(backgroundParseThreshold: null),
+            child: FluffySvg.string(large),
+          ),
+        ),
+      );
       expect(tester.getSize(find.byType(FluffySvg)), const Size(120, 120));
     });
 

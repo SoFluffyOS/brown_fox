@@ -81,30 +81,21 @@ final class SvgImage {
 
   static SvgStyleMemo? _sharedMemo;
 
-  /// Documents styled by a cascade since the process started, rather than
-  /// from the styles of documents like them; for tests and profiling.
-  static int get cascades => SvgParsedDocument.cascades;
-  static set cascades(int count) => SvgParsedDocument.cascades = count;
   static const int _maxSharedAtoms = 1 << 16;
 
   /// Parses [source], or returns `null` when it holds no `<svg>` element.
-  /// Text is set in [fonts]; [currentColor] (ARGB) is the `color` of the
-  /// root, which `currentColor` reads where the document sets none.
+  /// Text is set in [fonts]; [currentColor] is the `color` of the root,
+  /// which `currentColor` reads where the document sets none (black when
+  /// `null`).
   static SvgImage? parse(
     String source, {
     SvgFonts fonts = SvgFonts.platform,
-    int? currentColor,
-    int depth = 0,
-    bool record = true,
-  }) {
-    final parsed = SvgParsedDocument.parse(
-      source,
-      memo: _shared(),
-      currentColor: currentColor,
-    );
-    if (parsed == null) return null;
-    return _finish(parsed, fonts: fonts, depth: depth, record: record);
-  }
+    ui.Color? currentColor,
+  }) => parseSvgImage(
+    source,
+    fonts: fonts,
+    currentColor: currentColor?.toARGB32(),
+  );
 
   /// Parses [source] as [parse] does, on another isolate, so the root
   /// isolate, which runs the app's frames, only records the picture, from
@@ -117,21 +108,12 @@ final class SvgImage {
   static Future<SvgImage?> parseInBackground(
     String source, {
     SvgFonts fonts = SvgFonts.platform,
-    int? currentColor,
-    bool record = true,
-  }) async {
-    final parsed = await runInBackground(
-      () => SvgParsedDocument.parse(
-        source,
-        memo: SvgStyleMemo(svgDocumentAtoms(), StylePool()),
-        currentColor: currentColor,
-        learn: false,
-        readPaths: true,
-      ),
-    );
-    if (parsed == null) return null;
-    return _finish(parsed, fonts: fonts, depth: 0, record: record);
-  }
+    ui.Color? currentColor,
+  }) => parseSvgImageInBackground(
+    source,
+    fonts: fonts,
+    currentColor: currentColor?.toARGB32(),
+  );
 
   static SvgImage _finish(
     SvgParsedDocument parsed, {
@@ -376,9 +358,9 @@ final class SvgImage {
 
   /// Makes the pictures the document shows: bitmaps and SVG pictures in
   /// `data:` URLs, and, with [fetch], those at other URLs, which an SVG
-  /// shown as an image never loads (see [SvgImageEmbeds]). True when any
-  /// was made: pictures drawn before are then stale, and listeners added
-  /// with [addListener] are told.
+  /// shown as an image never loads. True when any was made: pictures drawn
+  /// before are then stale, and listeners added with [addListener] are
+  /// told.
   Future<bool> loadImages({SvgFetcher? fetch}) async {
     final made = await _embeds.load(_imageHrefs, fetch: fetch);
     _imagesSettled = _embeds.allBitmaps(_imageHrefs);
@@ -400,4 +382,49 @@ final class SvgImage {
 
   /// Stops [listener] being called as the picture changes.
   void removeListener(void Function() listener) => _listeners.remove(listener);
+}
+
+/// Documents styled by a cascade since the process started, rather than
+/// from the styles of documents like them; for tests and profiling.
+int get svgDocumentCascades => SvgParsedDocument.cascades;
+set svgDocumentCascades(int count) => SvgParsedDocument.cascades = count;
+
+/// [SvgImage.parse] with [currentColor] as ARGB, for an embedder: [depth]
+/// counts the documents this one is nested in by `<image>`, and [record]
+/// off keeps it from being recorded and replayed.
+SvgImage? parseSvgImage(
+  String source, {
+  SvgFonts fonts = SvgFonts.platform,
+  int? currentColor,
+  int depth = 0,
+  bool record = true,
+}) {
+  final parsed = SvgParsedDocument.parse(
+    source,
+    memo: SvgImage._shared(),
+    currentColor: currentColor,
+  );
+  if (parsed == null) return null;
+  return SvgImage._finish(parsed, fonts: fonts, depth: depth, record: record);
+}
+
+/// [SvgImage.parseInBackground] with [currentColor] as ARGB, for an
+/// embedder; [record] as for [parseSvgImage].
+Future<SvgImage?> parseSvgImageInBackground(
+  String source, {
+  SvgFonts fonts = SvgFonts.platform,
+  int? currentColor,
+  bool record = true,
+}) async {
+  final parsed = await runInBackground(
+    () => SvgParsedDocument.parse(
+      source,
+      memo: SvgStyleMemo(svgDocumentAtoms(), StylePool()),
+      currentColor: currentColor,
+      learn: false,
+      readPaths: true,
+    ),
+  );
+  if (parsed == null) return null;
+  return SvgImage._finish(parsed, fonts: fonts, depth: 0, record: record);
 }

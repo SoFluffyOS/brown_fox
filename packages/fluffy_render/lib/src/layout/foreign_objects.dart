@@ -3,7 +3,7 @@ import 'dart:ui' as ui;
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
-import 'package:fluffy_svg/fluffy_svg.dart';
+import 'package:fluffy_svg/engine.dart';
 
 /// The HTML content of the `<foreignObject>` elements of inline `<svg>`
 /// elements, laid out as Chrome lays it out: a block of the size the

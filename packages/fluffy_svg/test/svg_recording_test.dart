@@ -3,7 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:fluffy_svg/fluffy_svg.dart';
+import 'package:fluffy_svg/engine.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// The RGBA bytes of [image] drawn on white into a [width] by [height] box.
@@ -39,7 +39,7 @@ void main() {
       for (var index = 0; index < 40; index++)
         '<rect x="$index" width="1" height="1"/><path d="M0 0h1v1z"/>',
     ].join();
-    final image = SvgImage.parse(
+    final image = parseSvgImage(
       '$_svg viewBox="0 0 40 10"><g fill="red">$shapes</g>'
       '<g transform="translate(1 1)" opacity="0.5"><circle r="2"/></g></svg>',
       record: false,
@@ -74,12 +74,12 @@ void main() {
         '<g transform="scale(1.2)">$star</g></g>',
       );
     }
-    final copies = SvgImage.parse(
+    final copies = parseSvgImage(
       '$_svg viewBox="0 0 96 36"><defs><g id="s" transform="scale(1.2)">'
       '$star</g></defs>$uses</svg>',
       record: false,
     );
-    final expanded = SvgImage.parse(
+    final expanded = parseSvgImage(
       '$_svg viewBox="0 0 96 36">$inline</svg>',
       record: false,
     );
@@ -118,7 +118,7 @@ void main() {
       'its viewBox is read once while the document stays as it is',
       () async {
         final before = SvgRenderer.viewBoxesRead;
-        final image = SvgImage.parse(
+        final image = parseSvgImage(
           '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">'
           '<path d="M2 2h20v20H2z"/></svg>',
         );
@@ -194,7 +194,7 @@ void main() {
           'fill="navy"/><image x="2" y="2" width="6" height="6" '
           'href="data:image/png;base64,$png"/></svg>';
       final bitmap = await parsed(source);
-      final fromTree = SvgImage.parse(source, record: false);
+      final fromTree = parseSvgImage(source, record: false);
       if (bitmap == null || fromTree == null) fail('no picture');
       expect(bitmap.isRecorded, isFalse);
       await bitmap.loadImages();
@@ -246,7 +246,7 @@ void main() {
         ];
         for (final source in sources) {
           final recorded = await parsed(source);
-          final fromTree = SvgImage.parse(source, record: false);
+          final fromTree = parseSvgImage(source, record: false);
           if (recorded == null || fromTree == null) fail('no picture');
           expect(recorded.isRecorded, isTrue, reason: source);
           expect(fromTree.isRecorded, isFalse);

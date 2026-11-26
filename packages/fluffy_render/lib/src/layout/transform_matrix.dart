@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:fluffy_svg/fluffy_svg.dart';
+import 'package:fluffy_svg/engine.dart';
 
 /// A CSS transform as a 4x4 matrix, kept column-major as `Canvas.transform`
 /// takes it: [storage] at `column * 4 + row`. A point is a column vector,

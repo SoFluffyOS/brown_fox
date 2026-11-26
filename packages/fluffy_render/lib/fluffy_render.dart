@@ -12,4 +12,4 @@ export 'package:fluffy_render/src/layout/layout.dart';
 export 'package:fluffy_render/src/paint/paint.dart';
 export 'package:fluffy_render/src/text/text.dart';
 export 'package:fluffy_render/src/widgets/widgets.dart';
-export 'package:fluffy_svg/fluffy_svg.dart';
+export 'package:fluffy_svg/engine.dart';

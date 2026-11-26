@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:fluffy_render/src/layout/matrix_blend.dart';
 import 'package:fluffy_render/src/layout/transform_matrix.dart';
-import 'package:fluffy_svg/fluffy_svg.dart';
+import 'package:fluffy_svg/engine.dart';
 
 /// One function of a transform list with its arguments as numbers and
 /// units, such as `translateX(40px)`.

@@ -6,6 +6,10 @@ import 'package:fluffy_svg/src/widgets/render_svg_picture.dart';
 import 'package:fluffy_svg/src/widgets/svg_loader.dart';
 import 'package:fluffy_svg/src/widgets/svg_picture_cache.dart';
 import 'package:fluffy_svg/src/widgets/svg_raster_cache.dart';
+import 'package:fluffy_svg/src/widgets/svg_settings.dart';
+import 'package:fluffy_svg/src/widgets/svg_source_cache.dart';
+import 'package:fluffy_svg/src/widgets/svg_widget_parse.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -256,7 +260,8 @@ class FluffySvg extends StatefulWidget {
   /// tints an icon.
   final ColorFilter? colorFilter;
 
-  /// The `color` of the root, which `currentColor` in the document reads.
+  /// The `color` of the root, which `currentColor` in the document reads;
+  /// that of [DefaultSvgSettings] when `null`, black without one.
   final Color? currentColor;
 
   /// What the picture says to accessibility.
@@ -272,14 +277,13 @@ class FluffySvg extends StatefulWidget {
   /// of the given size otherwise.
   final SvgErrorBuilder? errorBuilder;
 
-  /// The fonts text is set in; [defaultFonts] when `null`.
+  /// The fonts text is set in; those of [DefaultSvgSettings] when `null`.
   final SvgFonts? fonts;
 
   /// Whether the picture is drawn as a bitmap rasterized once per size and
-  /// pixel ratio, as text glyphs are (see [SvgRasterCache]), instead of as
-  /// vectors each frame. A picture a filter blurs, as a badge's text
-  /// shadow, is drawn from a bitmap either way, so its blur is worked out
-  /// once.
+  /// pixel ratio, as text glyphs are, instead of as vectors each frame. A
+  /// picture a filter blurs, as a badge's text shadow, is drawn from a
+  /// bitmap either way, so its blur is worked out once.
   final bool rasterize;
 
   /// Whether `<image>` elements that name a picture by a URL other than
@@ -293,175 +297,171 @@ class FluffySvg extends StatefulWidget {
   /// way, so documents that embed each other cannot loop.
   final bool externalImages;
 
-  /// The fonts of pictures that name none. A host that sets text as a
-  /// browser does gives its own here.
-  static SvgFonts defaultFonts = SvgFonts.platform;
-
-  /// Text of at least this many characters is parsed on another isolate
-  /// (see [SvgImage.parseInBackground]), so a large file does not hold up
-  /// the frames while it is parsed and styled; the picture shows once it
-  /// is ready, as one loaded from an asset does, and smaller pictures are
-  /// parsed in place and shown in the first frame. `null` parses every
-  /// picture in place; 0 parses every picture not yet kept elsewhere.
-  static int? backgroundParseThreshold = 32 * 1024;
-
-  /// Empties the caches of parsed documents and recorded pictures.
+  /// Empties the caches of loaded text, parsed documents and the pictures
+  /// and bitmaps drawn from them.
   static void clearCaches() {
+    SvgSourceCache.shared.clear();
     SvgCache.shared.clear();
     SvgPictureCache.shared.clear();
     SvgRasterCache.shared.clear();
-    _FluffySvgState._loaded.clear();
   }
 
   @override
   State<FluffySvg> createState() => _FluffySvgState();
 }
 
-class _FluffySvgState extends State<FluffySvg> {
-  /// Text loaded by the loaders that wait, by their keys, so a picture
-  /// shown again (an icon scrolled back into a list) is drawn at once.
-  static final Map<Object, String> _loaded = {};
-  static const int _maxLoaded = 256;
+/// What a picture is loaded and parsed from: a change to any part loads it
+/// again.
+typedef _Source = (
+  Object key,
+  AssetBundle bundle,
+  SvgFonts fonts,
+  Color? currentColor,
+  bool externalImages,
+);
 
+class _FluffySvgState extends State<FluffySvg> {
   SvgImage? _image;
   Color? _tint;
   Object? _error;
   StackTrace? _stackTrace;
   int _generation = 0;
+  SvgSettings _settings = const SvgSettings();
   AssetBundle? _bundle;
+  _Source? _source;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_image == null && _error == null) _load();
+    _settings = DefaultSvgSettings.of(context);
+    _bundle = DefaultAssetBundle.of(context);
+    _loadIfChanged();
   }
 
   @override
   void didUpdateWidget(FluffySvg oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final changed =
-        oldWidget.loader.cacheKey != widget.loader.cacheKey ||
-        oldWidget.currentColor != widget.currentColor ||
-        oldWidget.externalImages != widget.externalImages ||
-        !identical(oldWidget.fonts, widget.fonts);
-    if (changed) _load();
+    _loadIfChanged();
   }
 
-  void _load() {
+  @override
+  void reassemble() {
+    super.reassemble();
+    // A hot reload may have changed the asset or file: read it again.
+    final bundle = _bundle;
+    if (bundle == null || widget.loader.immediate != null) return;
+    SvgSourceCache.shared.evict(widget.loader, bundle);
+    _load(bundle);
+  }
+
+  void _loadIfChanged() {
+    final bundle = _bundle;
+    if (bundle == null) return;
+    final source = (
+      widget.loader.cacheKey,
+      bundle,
+      widget.fonts ?? _settings.fonts,
+      widget.currentColor ?? _settings.currentColor,
+      widget.externalImages,
+    );
+    if (source == _source) return;
+    _source = source;
+    _load(bundle);
+  }
+
+  void _load(AssetBundle bundle) {
     final generation = ++_generation;
     final loader = widget.loader;
-    final bundle = DefaultAssetBundle.of(context);
-    _bundle = bundle;
-    final ready = loader.immediate ?? _loaded[loader.cacheKey];
+    final ready =
+        loader.immediate ?? SvgSourceCache.shared.textOf(loader, bundle);
     if (ready != null) {
       _parse(ready);
       return;
     }
-    loader
-        .load(bundle)
+    SvgSourceCache.shared
+        .load(loader, bundle)
         .then(
           (text) {
             if (!mounted || generation != _generation) return;
-            _loaded.remove(loader.cacheKey);
-            _loaded[loader.cacheKey] = text;
-            if (_loaded.length > _maxLoaded) _loaded.remove(_loaded.keys.first);
             setState(() => _parse(text));
           },
           onError: (Object error, StackTrace stackTrace) {
             if (!mounted || generation != _generation) return;
-            setState(() {
-              _image = null;
-              _error = error;
-              _stackTrace = stackTrace;
-            });
+            setState(() => _fail(error, stackTrace));
           },
         );
   }
 
   void _parse(String text) {
-    final fonts = widget.fonts ?? FluffySvg.defaultFonts;
-    final base = switch (widget.externalImages) {
-      true => widget.loader.cacheKey,
-      false => null,
-    };
-    final threshold = FluffySvg.backgroundParseThreshold;
-    final inBackground =
-        threshold != null &&
-        text.length >= threshold &&
-        !SvgCache.shared.holds(text, fonts: fonts, base: base);
-    if (inBackground) {
-      unawaited(_parseInBackground(text, fonts, base));
-      return;
+    final picture = svgWidgetPicture(
+      text,
+      fonts: widget.fonts ?? _settings.fonts,
+      currentColor: widget.currentColor ?? _settings.currentColor,
+      base: switch (widget.externalImages) {
+        true => widget.loader.cacheKey,
+        false => null,
+      },
+      threshold: _settings.backgroundParseThreshold,
+    );
+    switch (picture) {
+      case final Future<SvgImage?> pending:
+        unawaited(_arrive(pending));
+      case final SvgImage? image:
+        _show(image);
     }
-    var image = SvgCache.shared.parse(text, fonts: fonts, base: base);
-    final color = widget.currentColor;
-    final recolored =
-        color != null && image != null && !image.usesOnlyCurrentColor;
-    if (recolored) {
-      image = SvgCache.shared.parse(
-        text,
-        fonts: fonts,
-        currentColor: color.toARGB32(),
-        base: base,
-      );
-    }
-    _show(image);
   }
 
-  /// Parses [text] on another isolate; the picture shown before, if any,
-  /// stays until it is ready.
-  Future<void> _parseInBackground(
-    String text,
-    SvgFonts fonts,
-    Object? base,
-  ) async {
+  /// Shows the picture parsed on another isolate; the picture shown before,
+  /// if any, stays until it is ready.
+  Future<void> _arrive(Future<SvgImage?> pending) async {
     final generation = _generation;
     bool current() => mounted && generation == _generation;
     try {
-      var image = await SvgCache.shared.parseInBackground(
-        text,
-        fonts: fonts,
-        base: base,
-      );
+      final image = await pending;
       if (!current()) return;
-      final color = widget.currentColor;
-      final recolored =
-          color != null && image != null && !image.usesOnlyCurrentColor;
-      if (recolored) {
-        image = await SvgCache.shared.parseInBackground(
-          text,
-          fonts: fonts,
-          currentColor: color.toARGB32(),
-          base: base,
-        );
-        if (!current()) return;
-      }
       setState(() => _show(image));
     } on Object catch (error, stackTrace) {
       if (!current()) return;
-      setState(() {
-        _image = null;
-        _error = error;
-        _stackTrace = stackTrace;
-      });
+      setState(() => _fail(error, stackTrace));
     }
   }
 
   void _show(SvgImage? image) {
+    if (image == null) {
+      _fail(const FormatException('The text holds no <svg> element'), null);
+      return;
+    }
     _tint = null;
     // A picture painted only in currentColor is tinted as it is drawn: one
     // bitmap serves every color.
-    if (widget.currentColor case final color?
-        when image != null && image.usesOnlyCurrentColor) {
+    if (widget.currentColor ?? _settings.currentColor case final color?
+        when image.usesOnlyCurrentColor) {
       _tint = color;
     }
     _image = image;
-    if (image != null && image.hasImages) _loadImages(image);
-    _error = switch (image) {
-      null => const FormatException('The text holds no <svg> element'),
-      _ => null,
-    };
+    if (image.hasImages) _loadImages(image);
+    _error = null;
     _stackTrace = null;
+  }
+
+  /// Drops the picture for [error]; without an error builder to show it,
+  /// it is reported as `Image` reports a picture it cannot load.
+  void _fail(Object error, StackTrace? stackTrace) {
+    _image = null;
+    _error = error;
+    _stackTrace = stackTrace;
+    if (widget.errorBuilder != null) return;
+    FlutterError.reportError(
+      FlutterErrorDetails(
+        exception: error,
+        stack: stackTrace,
+        library: 'fluffy_svg',
+        context: ErrorDescription('while loading an SVG picture'),
+        informationCollector: () => [
+          DiagnosticsProperty<SvgLoader>('Loader', widget.loader),
+        ],
+      ),
+    );
   }
 
   /// Makes the pictures [image] shows; the picture redraws itself as they
@@ -478,39 +478,24 @@ class _FluffySvgState extends State<FluffySvg> {
 
   @override
   Widget build(BuildContext context) {
-    final image = _image;
-    if (image == null) {
-      final error = _error;
-      final fallback = switch ((
-        error,
-        widget.errorBuilder,
-        widget.placeholderBuilder,
-      )) {
-        (final failure?, final builder?, _) => builder(
-          context,
-          failure,
-          _stackTrace,
-        ),
-        (null, _, final builder?) => builder(context),
-        _ => null,
-      };
-      return SizedBox(
+    final picture = switch (_image) {
+      final image? => _SvgPicture(
+        image: image,
         width: widget.width,
         height: widget.height,
-        child: fallback,
-      );
-    }
-    final picture = _SvgPicture(
-      image: image,
-      width: widget.width,
-      height: widget.height,
-      fit: widget.fit,
-      alignment: widget.alignment,
-      matchTextDirection: widget.matchTextDirection,
-      colorFilter: widget.colorFilter,
-      tint: _tint,
-      rasterize: widget.rasterize,
-    );
+        fit: widget.fit,
+        alignment: widget.alignment,
+        matchTextDirection: widget.matchTextDirection,
+        colorFilter: widget.colorFilter,
+        tint: _tint,
+        rasterize: widget.rasterize,
+      ),
+      null => SizedBox(
+        width: widget.width,
+        height: widget.height,
+        child: _fallback(context),
+      ),
+    };
     if (widget.excludeFromSemantics) return picture;
     return Semantics(
       container: widget.semanticsLabel != null,
@@ -519,6 +504,17 @@ class _FluffySvgState extends State<FluffySvg> {
       child: picture,
     );
   }
+
+  Widget? _fallback(BuildContext context) =>
+      switch ((_error, widget.errorBuilder, widget.placeholderBuilder)) {
+        (final failure?, final builder?, _) => builder(
+          context,
+          failure,
+          _stackTrace,
+        ),
+        (null, _, final builder?) => builder(context),
+        _ => null,
+      };
 }
 
 class _SvgPicture extends LeafRenderObjectWidget {

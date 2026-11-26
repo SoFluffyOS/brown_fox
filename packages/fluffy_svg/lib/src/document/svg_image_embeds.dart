@@ -47,7 +47,7 @@ final class SvgImageEmbeds implements SvgEmbeds {
 
   SvgEmbedded? _vector(Uint8List bytes) {
     if (depth >= maxDepth) return null;
-    final nested = SvgImage.parse(
+    final nested = parseSvgImage(
       decodeSvgBytes(bytes),
       fonts: fonts,
       depth: depth + 1,

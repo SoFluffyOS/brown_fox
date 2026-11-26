@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
-import 'package:fluffy_svg/fluffy_svg.dart';
+import 'package:fluffy_svg/engine.dart';
 import 'package:fluffy_svg_test_support/fluffy_svg_test_support.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -83,13 +83,13 @@ void main() {
           'stroke="currentColor"><circle cx="9" cy="2" r="7" fill="red"/>'
           '<path d="M3 3v9"/><path d="M0 0z"/></svg>';
       SvgImage.parse(icon);
-      final before = SvgImage.cascades;
+      final before = svgDocumentCascades;
       expect(SvgImage.parse(icon), isNotNull);
       expect(SvgImage.parse(another), isNotNull);
-      expect(SvgImage.cascades, before);
+      expect(svgDocumentCascades, before);
       // One that sets an attribute none set before is styled by one.
       SvgImage.parse(another.replaceFirst('fill="red"', 'fill="blue"'));
-      expect(SvgImage.cascades, before + 1);
+      expect(svgDocumentCascades, before + 1);
     });
 
     test('draws the copies its <use> elements show without a cascade, in '
@@ -107,9 +107,9 @@ void main() {
       expect(first, (0xFFFF0000, 0xFF0000FF));
       // The second draw meets copies styled under the first's engine.
       expect(await colors(), first);
-      final before = SvgImage.cascades;
+      final before = svgDocumentCascades;
       expect(await colors(), first);
-      expect(SvgImage.cascades, before);
+      expect(svgDocumentCascades, before);
     });
 
     test('is given the styles the cascade gives it', () {
@@ -179,16 +179,16 @@ void main() {
           'blue}</style><a href="#x"><rect id="l" width="9" height="9"/>'
           '<rect class="k" x="9" width="9" height="9"/></a></svg>';
       SvgImage.parse(badge);
-      final before = SvgImage.cascades;
+      final before = svgDocumentCascades;
       expect(SvgImage.parse(badge), isNotNull);
       expect(
         SvgImage.parse(badge.replaceAll('width="9"', 'width="8"')),
         isNotNull,
       );
-      expect(SvgImage.cascades, before);
+      expect(svgDocumentCascades, before);
       // Another sheet is another set of styles.
       SvgImage.parse(badge.replaceFirst('fill:red', 'fill:lime'));
-      expect(SvgImage.cascades, before + 1);
+      expect(svgDocumentCascades, before + 1);
     });
 
     test('is given the styles the cascade gives it, ids and classes '
