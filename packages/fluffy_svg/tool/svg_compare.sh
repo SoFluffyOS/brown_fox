@@ -1,6 +1,6 @@
 #!/bin/bash
 # Scores fluffy_svg, flutter_svg and jovial_svg against headless Chrome over
-# the SVG corpus: the badges, Lumide icons, illustrations and embedded pictures (made by
+# the SVG corpus: the badges, Lumide icons, illustrations, exports and embedded pictures (made by
 # tool/make_image_cases.py) in tool/corpus and, when it is
 # there, the resvg test suite (RESVG_TESTS, a checkout of
 # https://github.com/linebender/resvg's crates/resvg/tests/tests, kept
@@ -31,7 +31,7 @@ for arg in "$@"; do
   esac
 done
 groups=("badges=$here/tool/corpus/badges@2" "icons=$here/tool/corpus/lumide_icons@4"
-  "illustrations=$here/tool/corpus/illustrations@1"
+  "illustrations=$here/tool/corpus/illustrations@1" "exports=$here/tool/corpus/exports@2"
   "images=$here/tool/corpus/images@2" "images-document=$here/tool/corpus/images_document@1@document")
 resvg="${RESVG_TESTS:-$HOME/.cache/brownfox_sp/svg/resvg/crates/resvg/tests/tests}"
 [ -d "$resvg" ] && groups+=("resvg=$resvg@1")
