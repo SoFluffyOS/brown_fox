@@ -98,4 +98,23 @@ void main() {
       [...List.filled(14, false), true, false],
     );
   });
+
+  test('an SVG element with a popover or disabled attribute is styled as '
+      'any other, as Chrome styles it: those rules are for HTML alone', () {
+    final atoms = AtomTable();
+    final arena = DocumentArena(atoms);
+    HtmlParser(arena).parse(
+      const StringSourceText(
+        '<svg id="root" color="navy"><g id="pop" popover><rect id="off" '
+        'disabled width="4" height="4" fill="currentColor"/></g></svg>',
+      ),
+    );
+    final engine = StyleEngine.svg(arena)..resolveAll();
+    final root = engine.styleOf(arena.elementById(atoms.intern('root')));
+    final pop = engine.styleOf(arena.elementById(atoms.intern('pop')));
+    final off = engine.styleOf(arena.elementById(atoms.intern('off')));
+    expect(pop.keywordOf(Prop.display), isNot(Kw.none));
+    expect(pop.keywordOf(Prop.position), Kw.staticPosition);
+    expect(off.color, root.color);
+  });
 }
