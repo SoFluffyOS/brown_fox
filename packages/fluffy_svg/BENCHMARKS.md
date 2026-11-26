@@ -480,6 +480,53 @@ cache held at the end.
 | flutter_svg | 3960 | 3915 | 101 | 606 | 610 | 3813 | 122 | 0 |
 | jovial_svg | 3810 | 3782 | 101 | 599 | 608 | 3810 | 113 | 0 |
 
+## Size
+
+What each renderer adds to a release app (Flutter 3.50.0, 27 November
+2026). Four apps made by `flutter create --empty` are the same but for the
+two widgets they show: two `SizedBox`es in the app without pictures, and in
+the others the same two files from assets, a 24 by 24 icon and a card with
+a `<style>` sheet, a gradient, text and a blur, through
+`FluffySvg.asset`, `SvgPicture.asset` and jovial_svg's
+`ScalableImageWidget`. None uses `material`. Each is built with
+`flutter build apk --release --target-platform android-arm64 --analyze-size`
+and `flutter build linux --release --analyze-size`; the table gives what
+each adds to the app without pictures. Dart code is the AOT snapshot as the
+size analysis counts it, not the length of `libapp.so`, whose sections are
+padded (flutter_svg's and jovial_svg's are the same length on Android); the
+APK is the whole file, assets compressed.
+
+| Renderer | APK | Dart code, Android | Dart code, Linux | Assets |
+|---|---:|---:|---:|---:|
+| fluffy_svg | 1751 KB | 1732 KB | 1985 KB | 88 KB (22 KB compressed) |
+| fluffy_svg before `StyleEngine.svg` | 1943 KB | 1910 KB | 2178 KB | 88 KB |
+| flutter_svg 2.5.1 | 512 KB | 555 KB | 627 KB | 0 |
+| jovial_svg 1.1.31 | 512 KB | 511 KB | 581 KB | 0 |
+
+fluffy_svg adds about three times what the others do. Its Dart code
+on Android is made of:
+
+| Part | Size |
+|---|---|
+| fluffy_css | 706 KB: the cascade (247 KB), value parsing, `calc()` and colors (172 KB), sheet and declaration parsing (171 KB), selectors (61 KB), property grammar (37 KB) |
+| fluffy_svg | 498 KB: drawing (383 KB, of it the renderer 111 KB, filters 97 KB and text layout 79 KB), paths and transforms (44 KB), the document and its caches (25 KB), widgets (21 KB), the XML parser (19 KB) |
+| fluffy_core | 58 KB: the arena and the atom table |
+| The rest | 470 KB: object pools and stubs, and the parts of `dart:ui`, the SDK and Flutter the code above reaches |
+
+The assets are the seven fragment shaders of the filter primitives, from
+5 KB (arithmetic) to 21 KB (turbulence) each.
+
+`StyleEngine.svg` styles an SVG document as the page engine does, less
+what only HTML pages have (generated boxes, first letters, counters, line
+clamps, anchor fallbacks, container queries, shadow parts and the
+pseudo-classes of form controls), so an app that only shows pictures
+leaves that code out; with the shorthand table it took 178 KB off the Dart
+code, and every svg_compare case draws as before. What remains is the
+cascade itself: CSS in `<style>` sheets, `style` attributes and
+presentation attributes is parsed, matched and computed as Chrome does it,
+where flutter_svg and jovial_svg handle a part of it, and the filters,
+text layout and masks they draw in part or not at all.
+
 ## Reproducing
 
 From the repository root, with Chrome installed:
