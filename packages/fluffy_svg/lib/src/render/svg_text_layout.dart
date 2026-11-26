@@ -1948,6 +1948,7 @@ final class SvgTextLayout {
         solid,
       );
     }
+    final unhinted = _unhinted(style);
     for (final (index, paint) in passes.indexed) {
       if (index > 0) (paragraph, owned) = paragraphIn(_inkOf(paint));
       // A gradient or pattern is laid over the glyphs in user space: the
@@ -1956,7 +1957,9 @@ final class SvgTextLayout {
       if (shader != null) canvas.saveLayer(null, ui.Paint());
       canvas
         ..save()
-        ..transform(placed.matrix)
+        ..transform(placed.matrix);
+      if (unhinted) canvas.transform(_outlineMatrix);
+      canvas
         ..drawParagraph(paragraph, placed.at)
         ..restore();
       if (owned) paragraph.dispose();
@@ -1981,6 +1984,14 @@ final class SvgTextLayout {
       bounds,
       solid,
     );
+  }
+
+  /// Whether glyphs are drawn at their exact outlines: Chrome sets text in
+  /// `text-rendering: geometricPrecision` unhinted.
+  bool _unhinted(ComputedStyle style) {
+    final atom = style.rawAtom(Prop.textRendering);
+    if (atom < 0) return false;
+    return _atoms.resolve(atom).trim().toLowerCase() == 'geometricprecision';
   }
 
   /// The fill and stroke of [style], in the order its `paint-order` gives.
@@ -2298,3 +2309,13 @@ final class SvgTextLayout {
     return fill < 0 || stroke < fill;
   }
 }
+
+/// A perspective too slight to move a glyph by any part of a pixel: Skia
+/// draws glyphs under perspective from their outlines, which it never
+/// hints.
+final _outlineMatrix = Float64List.fromList([
+  1, 0, 0, 1e-9, //
+  0, 1, 0, 0,
+  0, 0, 1, 0,
+  0, 0, 0, 1,
+]);

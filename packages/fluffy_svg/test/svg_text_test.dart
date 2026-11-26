@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
@@ -858,6 +859,41 @@ void main() {
       expect(SvgTextLayout.shaped - before, 1);
       expect(px.at(15, 17), black);
       expect(px.at(35, 17), 0xFFFF0000);
+    });
+
+    test('text in text-rendering geometricPrecision is drawn at its exact '
+        'outlines, unhinted, as Chrome draws it', () async {
+      const font = '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf';
+      if (!File(font).existsSync()) return;
+      final loader = FontLoader('SvgHinted')
+        ..addFont(
+          Future.value(ByteData.sublistView(File(font).readAsBytesSync())),
+        );
+      await loader.load();
+      Future<List<int>> stemTop(String rendering) async {
+        final px = await renderSvg(
+          svg(
+            '<text x="10" y="30" font-family="SvgHinted" font-size="22" '
+            'text-rendering="$rendering">l</text>',
+          ),
+          height: 40,
+        );
+        // The darkest pixel of each row across the stem, from the top.
+        return [
+          for (var y = 5; y < 20; y++)
+            [for (var x = 8; x < 18; x++) px.at(x, y) & 0xFF].reduce(math.min),
+        ];
+      }
+
+      // The stem of "l" rises 16.7 pixels: hinted, its top is moved to a
+      // whole pixel and its first row is solid; at its outline, the first
+      // row is covered 0.7.
+      final hinted = (await stemTop('auto')).firstWhere((v) => v < 250);
+      final exact = (await stemTop('geometricPrecision')).firstWhere(
+        (v) => v < 250,
+      );
+      expect(hinted, lessThan(40));
+      expect(exact, inInclusiveRange(40, 200));
     });
   });
 }
