@@ -94,6 +94,19 @@ void main() {
     expect(px.at(25, 25), green);
   });
 
+  test('a filtered text path along a path with no length shows nothing, '
+      'without a box of no number', () async {
+    final px = await renderSvg(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">'
+      '<rect width="100" height="100" fill="#00ff00"/>'
+      '<filter id="f"><feGaussianBlur stdDeviation="4"/></filter>'
+      '<path id="p" d="M x"/>'
+      '<text font-size="24"><textPath href="#p" filter="url(#f)">Some text'
+      '</textPath></text></svg>',
+    );
+    expect(px.at(25, 25), green);
+  });
+
   test('text sized or spaced past any number leaves the text engine able to '
       'let its paragraphs go, instead of freezing a hundred-odd paragraphs '
       'later', () async {

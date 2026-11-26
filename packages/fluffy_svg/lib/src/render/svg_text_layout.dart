@@ -280,6 +280,7 @@ final class SvgTextLayout {
     if (laid == null) return;
     final (glyphs, runs) = laid;
     final bounds = _bounds(glyphs, style);
+    if (bounds == null) return;
     // A clip path draws the shapes of the characters alone.
     final plain =
         solid != null ||
@@ -993,12 +994,13 @@ final class SvgTextLayout {
 
   /// The box of the whole text, which `objectBoundingBox` paints and
   /// filter regions read: from the first character's start to the last
-  /// one's end, and from the ascent to the descent of its font.
+  /// one's end, and from the ascent to the descent of its font; `null` when
+  /// no character shows, as along a path with no length.
   ///
   /// Drawn [scale] times its user units on the screen, a glyph's ascent and
   /// descent are its font's rounded at that size, as Chrome rounds the
   /// metrics of the font it scales for the screen.
-  ui.Rect _bounds(
+  ui.Rect? _bounds(
     List<_Glyph> glyphs,
     ComputedStyle style, {
     double scale = 1,
@@ -1042,6 +1044,8 @@ final class SvgTextLayout {
       top = math.min(top, baseline - ascent);
       bottom = math.max(bottom, baseline + descent);
     }
+    final noneShown = left > right;
+    if (noneShown) return null;
     return ui.Rect.fromLTRB(left, top, right, bottom);
   }
 
