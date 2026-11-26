@@ -130,6 +130,7 @@ final class PresentationalHints {
           'vector-effect',
           'color-interpolation-filters',
           'image-rendering',
+          'text-rendering',
           'filter',
           'transform-origin',
           'writing-mode',

@@ -626,7 +626,11 @@ abstract final class Prop {
   /// side: lengths, or numbers of border widths.
   static const int borderImageOutset = 281;
 
-  static const int count = 282;
+  /// How text is drawn: `geometricPrecision` asks for glyphs at their
+  /// exact outlines, unhinted.
+  static const int textRendering = 282;
+
+  static const int count = 283;
 }
 
 abstract final class PropertyTable {
@@ -3200,6 +3204,14 @@ abstract final class PropertyTable {
       'border-image-outset',
       Grammar.raw,
       inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'text-rendering',
+      Grammar.raw,
+      inherited: true,
       affectsLayout: false,
       initial: CssValue.none,
       keywords: null,

@@ -155,6 +155,18 @@ void main() {
       expect(doc.styleOfId('w').wordSpacing, closeTo(10, 1e-9));
     });
 
+    test('text-rendering is an inherited style of SVG elements', () {
+      final doc = StyledDocument(
+        '<svg><g text-rendering="geometricPrecision"><text id="t"/></g>'
+        '<text id="u" style="text-rendering: optimizeSpeed"/></svg>',
+      );
+      String raw(String id) => doc.arena.atoms.resolve(
+        doc.styleOfId(id).rawAtom(Prop.textRendering),
+      );
+      expect(raw('t'), 'geometricPrecision');
+      expect(raw('u'), 'optimizeSpeed');
+    });
+
     test('image-rendering is an inherited style of SVG elements', () {
       final doc = StyledDocument(
         '<svg><g image-rendering="pixelated"><image id="i"/></g>'

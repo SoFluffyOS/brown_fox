@@ -52,6 +52,7 @@ final class ComputedText {
     'image-rendering': 'auto',
     'object-position': '50% 50%',
     'scroll-timeline-name': 'none',
+    'text-rendering': 'auto',
     'scroll-timeline-axis': 'block',
     'timeline-scope': 'none',
     'view-timeline-name': 'none',
@@ -81,7 +82,6 @@ final class ComputedText {
     'quotes': 'auto',
     'resize': 'none',
     'text-align-last': 'auto',
-    'text-rendering': 'auto',
     'widows': '2',
     'zoom': '1',
   };
