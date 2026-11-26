@@ -19,9 +19,7 @@ import 'package:fluffy_svg/src/render/render.dart';
 /// sheet.
 final class SvgStyleMemo {
   SvgStyleMemo(this.atoms, this.pool)
-    : _ignored = {
-        for (final name in _geometry) atoms.intern(name),
-      },
+    : _ignored = {for (final name in _geometry) atoms.intern(name)},
       _width = atoms.intern('width'),
       _height = atoms.intern('height'),
       _href = atoms.intern('href'),
@@ -99,7 +97,14 @@ final class SvgStyleMemo {
   static bool remembersUnder(List<String> sheets) =>
       !sheets.any(_beyondPath.hasMatch);
 
-  final Map<String, int> _paths = {};
+  /// The places of documents' roots, by the author rules they are styled
+  /// under.
+  final Map<String, int> _roots = {};
+
+  /// The places below a root, by a hash of what [_Place] holds: found
+  /// without making a string of an element's attributes.
+  final Map<int, List<int>> _byHash = {};
+  final List<_Place?> _places = [];
   final List<int> _styles = [];
 
   /// The styles of copies `<use>` shows, by the path of the element copied
@@ -114,7 +119,7 @@ final class SvgStyleMemo {
   static const int _maxPaths = 1 << 14;
 
   /// How many places are kept; for tests.
-  int get length => _paths.length;
+  int get length => _styles.length;
 
   /// Gives every element and text of [arena], a freshly parsed document,
   /// the style an element in its place was given, under the author rules
@@ -136,8 +141,10 @@ final class SvgStyleMemo {
     String scope, {
     List<String> sheets = const [],
   }) {
-    if (_paths.length > _maxPaths) {
-      _paths.clear();
+    if (_styles.length > _maxPaths) {
+      _roots.clear();
+      _byHash.clear();
+      _places.clear();
       _styles.clear();
       _instances.clear();
       _generation++;
@@ -156,13 +163,16 @@ final class SvgStyleMemo {
     final authored = sheets.isNotEmpty;
     final length = arena.length;
     final paths = Int32List(length);
-    final root = _pathOf(switch (authored) {
+    final root = _rootOf(switch (authored) {
       true => '$scope\u0000${sheets.join('\u0000')}',
       false => scope,
     }, learn);
     if (root < 0) return null;
     paths[0] = root;
-    final key = StringBuffer();
+    final names = <int>[];
+    final texts = <String>[];
+    final starts = <int>[];
+    final ends = <int>[];
     for (var node = 1; node < length; node++) {
       final parent = arena.parentIdx[node];
       if (parent < 0 || parent >= node) return null;
@@ -179,11 +189,11 @@ final class SvgStyleMemo {
       // The root of an HTML document sets what `rem` reads for the
       // elements after it, which no path tells.
       if (tag == Atoms.html) return null;
-      key
-        ..clear()
-        ..write(paths[parent])
-        ..write('<')
-        ..write(tag);
+      names.clear();
+      texts.clear();
+      starts.clear();
+      ends.clear();
+      var hash = _mix(_mix(0x811C9DC5, paths[parent]), tag);
       for (
         var slot = arena.firstAttr[node];
         slot != DocumentArena.noNode;
@@ -191,20 +201,41 @@ final class SvgStyleMemo {
       ) {
         final name = arena.attrName[slot];
         if (!_reaches(tag, name, authored)) continue;
-        final value = arena.attributeAt(slot);
+        // The value as its span of the source where it stands there as
+        // it reads, so finding a place makes no string.
+        final start = arena.attrStart[slot];
+        final end = start + arena.attrLength[slot];
+        final plain = name != _dir && !arena.attrOverrides.containsKey(slot);
+        final (text, from, to) = switch (arena.sourceOf(
+          arena.attrBuffer[slot],
+        )) {
+          StringSourceText(:final text)
+              when plain && !_hasReference(text, start, end) =>
+            (text, start, end),
+          _ => _whole(arena.attributeAt(slot)),
+        };
         // `dir="auto"` takes its direction from the text.
-        if (name == _dir && value.trim().toLowerCase() == 'auto') {
-          return null;
+        if (name == _dir && text.trim().toLowerCase() == 'auto') return null;
+        names.add(name);
+        texts.add(text);
+        starts.add(from);
+        ends.add(to);
+        hash = _mix(hash, name);
+        for (var index = from; index < to; index++) {
+          hash = _mix(hash, text.codeUnitAt(index));
         }
-        key
-          ..write(' ')
-          ..write(name)
-          ..write('=')
-          ..write(value.length)
-          ..write(':')
-          ..write(value);
+        hash = _mix(hash, -1);
       }
-      final path = _pathOf(key.toString(), learn);
+      final path = _placeOf(
+        hash,
+        paths[parent],
+        tag,
+        names,
+        texts,
+        starts,
+        ends,
+        learn,
+      );
       if (path < 0) return null;
       paths[node] = path;
       switch (learn) {
@@ -227,12 +258,102 @@ final class SvgStyleMemo {
     return !_ignored.contains(name);
   }
 
-  /// The path [key] names, made when [learn], or -1.
-  int _pathOf(String key, bool learn) {
-    if (_paths[key] case final known?) return known;
+  /// The place of a root under the rules [key] names, made when [learn],
+  /// or -1.
+  int _rootOf(String key, bool learn) {
+    if (_roots[key] case final known?) return known;
     if (!learn) return -1;
+    final id = _styles.length;
     _styles.add(pool.initialId);
-    return _paths[key] = _styles.length - 1;
+    _places.add(null);
+    return _roots[key] = id;
+  }
+
+  /// The place of an element named [tag] under the place [parent], whose
+  /// attributes that reach its style are [names], each valued as the code
+  /// units of the same entry of [texts] from [starts] to [ends]; made when
+  /// [learn], or -1.
+  int _placeOf(
+    int hash,
+    int parent,
+    int tag,
+    List<int> names,
+    List<String> texts,
+    List<int> starts,
+    List<int> ends,
+    bool learn,
+  ) {
+    final bucket = _byHash[hash];
+    if (bucket != null) {
+      for (final candidate in bucket) {
+        final place = _places[candidate];
+        if (place != null &&
+            place.matches(parent, tag, names, texts, starts, ends)) {
+          return candidate;
+        }
+      }
+    }
+    if (!learn) return -1;
+    final id = _styles.length;
+    _styles.add(pool.initialId);
+    _places.add(
+      _Place(parent, tag, Int32List.fromList(names), [
+        for (var index = 0; index < names.length; index++)
+          texts[index].substring(starts[index], ends[index]),
+      ]),
+    );
+    (_byHash[hash] ??= []).add(id);
+    return id;
+  }
+
+  static (String, int, int) _whole(String text) => (text, 0, text.length);
+
+  /// Whether the source from [start] to [end] holds a character reference,
+  /// which the value reads decoded.
+  static bool _hasReference(String text, int start, int end) {
+    for (var index = start; index < end; index++) {
+      if (text.codeUnitAt(index) == 0x26) return true;
+    }
+    return false;
+  }
+
+  static int _mix(int hash, int value) =>
+      ((hash ^ value) * 0x01000193) & 0x3FFFFFFF;
+}
+
+/// Where an element stands: the place of its parent, its name, and the
+/// names and values of its attributes that reach its style.
+final class _Place {
+  _Place(this.parent, this.tag, this.names, this.values);
+
+  final int parent;
+  final int tag;
+  final Int32List names;
+  final List<String> values;
+
+  /// Whether an element with these attributes stands here (see
+  /// [SvgStyleMemo._placeOf]).
+  bool matches(
+    int parent,
+    int tag,
+    List<int> names,
+    List<String> texts,
+    List<int> starts,
+    List<int> ends,
+  ) {
+    if (parent != this.parent || tag != this.tag) return false;
+    if (names.length != this.names.length) return false;
+    for (var index = 0; index < names.length; index++) {
+      if (names[index] != this.names[index]) return false;
+      final value = values[index];
+      final text = texts[index];
+      final start = starts[index];
+      if (ends[index] - start != value.length) return false;
+      for (var at = 0; at < value.length; at++) {
+        if (text.codeUnitAt(start + at) != value.codeUnitAt(at)) return false;
+      }
+    }
+    return true;
   }
 }
 

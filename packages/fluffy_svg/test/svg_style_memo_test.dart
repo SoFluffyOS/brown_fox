@@ -92,6 +92,27 @@ void main() {
       expect(svgDocumentCascades, before + 1);
     });
 
+    test('tells values apart by every character, and reads a reference '
+        'in one as the character it stands for', () {
+      const plain =
+          '$_svg viewBox="0 0 4 4"><rect width="4" height="4" '
+          'fill="#ff0000"/><rect fill="red" stroke="red"/></svg>';
+      SvgImage.parse(plain);
+      final before = svgDocumentCascades;
+      // The same values, one written with a reference: no cascade.
+      SvgImage.parse(plain.replaceFirst('fill="red"', 'fill="r&#x65;d"'));
+      expect(svgDocumentCascades, before);
+      // A value as long as one met before, a character apart: a cascade.
+      SvgImage.parse(plain.replaceFirst('#ff0000', '#ff0001'));
+      expect(svgDocumentCascades, before + 1);
+      _expectSameStyles(plain, plain.replaceFirst('"red"', '"r&#x65;d"'));
+      _expectSameStyles(
+        plain,
+        plain.replaceFirst('stroke="red"', 'stroke="rod"'),
+        filled: false,
+      );
+    });
+
     test('draws the copies its <use> elements show without a cascade, in '
         'the colors they inherit there', () async {
       const source =
