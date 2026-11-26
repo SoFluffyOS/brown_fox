@@ -15,6 +15,7 @@ enum AttributeOperator {
   substring,
 }
 
+/// An attribute selector such as `[type="text" i]`.
 final class AttributeSelector {
   const AttributeSelector({
     required this.name,
@@ -23,12 +24,20 @@ final class AttributeSelector {
     this.ignoreCase = false,
   });
 
+  /// The attribute name atom.
   final int name;
+
+  /// How the attribute's value is compared.
   final AttributeOperator operator;
+
+  /// The value compared with.
   final String value;
+
+  /// Whether the comparison ignores case.
   final bool ignoreCase;
 }
 
+/// The pseudo-classes the cascade understands.
 enum PseudoKind {
   hover,
   active,
@@ -143,6 +152,7 @@ extension PseudoKindState on PseudoKind {
   };
 }
 
+/// A pseudo-class selector such as `:nth-child(2n+1)` or `:not(.a)`.
 final class PseudoSelector {
   const PseudoSelector(
     this.kind, {
@@ -153,6 +163,7 @@ final class PseudoSelector {
     this.name = '',
   });
 
+  /// Which pseudo-class this is.
   final PseudoKind kind;
 
   /// The lowercase language ranges of `:lang()`.
@@ -163,6 +174,8 @@ final class PseudoSelector {
 
   /// `an+b` of the `nth-*` pseudo-classes.
   final int stepA;
+
+  /// The `b` of `an+b`.
   final int offsetB;
 
   /// The selector list of `:not()` and `:is()`.
@@ -184,8 +197,14 @@ final class CompoundSelector {
 
   /// Id atom, or `0` for none.
   final int id;
+
+  /// The class atoms the element must have.
   final List<int> classes;
+
+  /// The attribute tests the element must pass.
   final List<AttributeSelector> attributes;
+
+  /// The pseudo-classes the element must match.
   final List<PseudoSelector> pseudos;
 
   /// The names and attributes every element matching this compound has:
@@ -338,7 +357,10 @@ final class ComplexSelector {
     return false;
   }
 
+  /// The compounds, from the leftmost to the subject.
   final List<CompoundSelector> compounds;
+
+  /// The combinator before each compound after the first.
   final List<Combinator> combinators;
 
   /// `(ids << 20) | (classes << 10) | tags`, each clamped to 10 bits.
@@ -347,6 +369,7 @@ final class ComplexSelector {
   /// The [AncestorBloom] bits every matching element's ancestors must carry.
   final List<int> ancestorSlots;
 
+  /// The rightmost compound, which the element itself must match.
   CompoundSelector get subject => compounds.last;
 
   /// Bits of the states this selector reads: 1 hover, 2 active, 4 focus, 8

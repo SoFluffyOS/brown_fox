@@ -61,14 +61,20 @@ abstract interface class SvgFonts {
 /// mapped to [sansSerif], [serif] and [monospace], left to the platform's
 /// text engine and its fallback.
 final class PlatformSvgFonts implements SvgFonts {
+  /// Fonts by name, with [sansSerif], [serif] and [monospace] for the generic families.
   const PlatformSvgFonts({
     this.sansSerif = 'sans-serif',
     this.serif = 'serif',
     this.monospace = 'monospace',
   });
 
+  /// The family used for `sans-serif`.
   final String sansSerif;
+
+  /// The family used for `serif`.
   final String serif;
+
+  /// The family used for `monospace`.
   final String monospace;
 
   /// Text styles made since the process started; for tests.

@@ -23,6 +23,7 @@ import 'package:fluffy_core/src/text/text.dart';
 /// Script edits link nodes through the child and sibling lanes instead, and
 /// clear [isLinear]; walks that must stay correct follow those links.
 final class DocumentArena {
+  /// An empty arena whose names are atoms of [atoms], with room for [capacity] nodes.
   DocumentArena(this.atoms, {int capacity = 1024}) : _capacity = capacity {
     shadow = ShadowTree(this);
     controls = ControlState(this);
@@ -30,9 +31,13 @@ final class DocumentArena {
     _allocateLanes(capacity);
   }
 
+  /// The index that stands for no node.
   static const int noNode = -1;
+
+  /// The id that stands for no source buffer.
   static const int noBuffer = -1;
 
+  /// The names (tags, attributes, classes, ids) of the document, as integers.
   final AtomTable atoms;
   final List<SourceText> _sources = [];
 
@@ -128,34 +133,82 @@ final class DocumentArena {
   /// that holds its contents. Templates are rare, so no lane is spent on it.
   final Map<int, int> templateContents = {};
 
+  /// The tag of each node, as an atom; text and comments have atoms of their own.
   late Int32List tagAtom;
+
+  /// The `id` of each node, as an atom, or `0`.
   late Int32List idAtom;
+
+  /// The parent of each node, or [noNode].
   late Int32List parentIdx;
+
+  /// The first child of each node, or [noNode].
   late Int32List firstChildIdx;
+
+  /// The last child of each node, or [noNode].
   late Int32List lastChildIdx;
+
+  /// The next sibling of each node, or [noNode].
   late Int32List nextSiblingIdx;
+
+  /// The previous sibling of each node, or [noNode].
   late Int32List prevSiblingIdx;
+
+  /// The number of nodes under each node and itself, exact while [isLinear].
   late Int32List subtreeSize;
+
+  /// The source buffer holding each node's text, or [noBuffer].
   late Int32List bufferId;
+
+  /// Where each node's source text starts in its buffer.
   late Int32List sourceStart;
+
+  /// The length of each node's source text.
   late Int32List sourceLength;
 
   /// End of the node's source text, past its closing tag for elements.
   late Int32List sourceEnd;
+
+  /// The computed style of each node, as an index into a style pool.
   late Int32List styleId;
+
+  /// The parsed `style` attribute of each node, as an index into a style pool.
   late Int32List inlineStyleId;
+
+  /// The first attribute slot of each node, or [noNode].
   late Int32List firstAttr;
+
+  /// Where each node's classes start in [classPool].
   late Int32List classStart;
+
+  /// How many classes each node has.
   late Int32List classCount;
+
+  /// The [DirtyFlags] of each node.
   late Uint8List dirtyFlags;
+
+  /// The [StateFlags] of each node, such as hover and focus.
   late Uint8List stateFlags;
+
+  /// Four floats per node for the box a renderer lays it out in.
   late Float32List layoutBoxes;
+
+  /// Two floats per node for how far its content is scrolled.
   late Float32List scrollOffsets;
 
+  /// The name of each attribute slot, as an atom.
   late Int32List attrName;
+
+  /// The next attribute slot of the same node, or [noNode].
   late Int32List attrNext;
+
+  /// The source buffer holding each attribute's value.
   late Int32List attrBuffer;
+
+  /// Where each attribute's value starts in its buffer.
   late Int32List attrStart;
+
+  /// The length of each attribute's value.
   late Int32List attrLength;
 
   /// Class atoms of every node, in runs addressed by [classStart] and
@@ -163,6 +216,7 @@ final class DocumentArena {
   Int32List classPool = Int32List(256);
   int _classPoolLength = 0;
 
+  /// The element each id atom was first given to.
   final Map<int, int> idIndex = {};
 
   /// Ids more than one element was given, whose first in tree order
@@ -173,18 +227,27 @@ final class DocumentArena {
   /// The answers for [_sharedIds], kept while the tree and attributes stay.
   final Map<int, int> _firstById = {};
   var _firstByIdKey = (-1, -1, -1);
+
+  /// The text of nodes whose text was changed, by node.
   final Map<int, String> textOverrides = {};
 
   /// How many code units at the start of a text node its element's
   /// `::first-letter` box shows in its place, by text node.
   final Map<int, int> textCuts = {};
+
+  /// The values of attributes that were changed, by slot.
   final Map<int, String> attrOverrides = {};
+
+  /// Event listeners by [listenerKey]: closure ids in the order they were added.
   final Map<int, List<int>> eventListeners = {};
 
+  /// The number of nodes.
   int get length => _length;
 
+  /// The number of nodes the lanes have room for.
   int get capacity => _capacity;
 
+  /// The number of attribute slots in use.
   int get attrCount => _attrLength;
 
   /// Class atoms in use in [classPool].
@@ -243,6 +306,7 @@ final class DocumentArena {
     return _sources.length - 1;
   }
 
+  /// The source text of buffer [id], or null if there is none.
   SourceText? sourceOf(int id) {
     if (id < 0 || id >= _sources.length) return null;
     return _sources[id];
@@ -625,6 +689,7 @@ final class DocumentArena {
     return noNode;
   }
 
+  /// Whether [node] has the attribute [name].
   bool hasAttribute(int node, int name) => findAttribute(node, name) != noNode;
 
   /// The decoded value of [node]'s attribute [name], or `null`.
@@ -634,6 +699,7 @@ final class DocumentArena {
     return attributeAt(slot);
   }
 
+  /// The decoded value of the attribute in [slot].
   String attributeAt(int slot) {
     if (attrOverrides[slot] case final override?) return override;
     final source = sourceOf(attrBuffer[slot]);
@@ -780,6 +846,7 @@ final class DocumentArena {
     _ => DirtyFlags.all,
   };
 
+  /// Removes [node]'s attribute [name], if it has one.
   void removeAttribute(int node, int name) {
     final slot = findAttribute(node, name);
     if (slot == noNode) return;
@@ -853,6 +920,7 @@ final class DocumentArena {
     return buffer.toString();
   }
 
+  /// Whether [node] is an element, not text, a comment or a document.
   bool isElement(int node) => tagAtom[node] > Atoms.doctype;
 
   /// Generated `::before` and `::after` boxes by `element * 2 + (0|1)`. They
@@ -1307,11 +1375,13 @@ final class DocumentArena {
       DirtyFlags.selfStyle |
       DirtyFlags.relationStyle;
 
+  /// Marks every node as clean.
   void clearDirty() {
     dirtyFlags.fillRange(0, _length, DirtyFlags.clean);
     pipelineDirtyMask = DirtyFlags.clean;
   }
 
+  /// Adds the closure [closureId] as a listener of [eventAtom] on [node].
   void addEventListener(int node, int eventAtom, int closureId) {
     final key = listenerKey(node, eventAtom);
     if (!pointers.listenedToAll) {
@@ -1321,6 +1391,7 @@ final class DocumentArena {
     stateFlags[node] |= StateFlags.hasListener;
   }
 
+  /// Removes the closure [closureId] from the listeners of [eventAtom] on [node].
   void removeEventListener(int node, int eventAtom, int closureId) {
     final key = listenerKey(node, eventAtom);
     final listeners = eventListeners[key];
@@ -1329,6 +1400,7 @@ final class DocumentArena {
     if (listeners.isEmpty) eventListeners.remove(key);
   }
 
+  /// The closure ids listening for [eventAtom] on [node].
   List<int> listenersOf(int node, int eventAtom) =>
       eventListeners[listenerKey(node, eventAtom)] ?? const [];
 

@@ -57,6 +57,7 @@ final class _UiPathSink implements SvgPathSink {
 /// Turns SVG path data (`M10 10 L20 20 C... A... Z`) into a `ui.Path`.
 /// Malformed data keeps what parsed before the error, as browsers do.
 abstract final class SvgPathParser {
+  /// The path of the path data [data].
   static ui.Path parse(String data) {
     final path = ui.Path();
     parseInto(data, _UiPathSink(path));

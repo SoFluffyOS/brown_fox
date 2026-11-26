@@ -5,17 +5,31 @@ import 'package:fluffy_css/fluffy_css.dart';
 
 /// A 2D affine transform `[a c e; b d f; 0 0 1]`.
 final class Affine {
+  /// The matrix `[a c e; b d f; 0 0 1]` of an SVG `transform`.
   const Affine(this.a, this.b, this.c, this.d, this.e, this.f);
 
+  /// The matrix that moves nothing.
   static const Affine identity = Affine(1, 0, 0, 1, 0, 0);
 
+  /// The x scale.
   final double a;
+
+  /// The y skew.
   final double b;
+
+  /// The x skew.
   final double c;
+
+  /// The y scale.
   final double d;
+
+  /// The x translation.
   final double e;
+
+  /// The y translation.
   final double f;
 
+  /// Whether this moves nothing.
   bool get isIdentity =>
       this == identity ||
       (a == 1 && b == 0 && c == 0 && d == 1 && e == 0 && f == 0);
@@ -44,6 +58,7 @@ final class Affine {
     );
   }
 
+  /// The point ([x], [y]) moved by this matrix.
   (double, double) apply(double x, double y) =>
       (a * x + c * y + e, b * x + d * y + f);
 
@@ -67,10 +82,13 @@ final class Affine {
     1,
   ]);
 
+  /// A move by ([x], [y]).
   static Affine translate(double x, double y) => Affine(1, 0, 0, 1, x, y);
 
+  /// A scale by [x] across and [y] down.
   static Affine scale(double x, double y) => Affine(x, 0, 0, y, 0, 0);
 
+  /// A turn by [degrees] about the origin.
   static Affine rotate(double degrees) {
     final radians = degrees * math.pi / 180;
     final cosine = math.cos(radians);

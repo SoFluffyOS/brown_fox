@@ -8,9 +8,11 @@ final RegExp _identifier = RegExp(
   r'^(?:--|-?[a-zA-Z_\u0080-\uffff])[a-zA-Z0-9_\u0080-\uffff-]*$',
 );
 
+/// Parses selector text into [ComplexSelector]s, interning names in [atoms].
 final class SelectorParser {
   SelectorParser(this.atoms);
 
+  /// The atom table names are interned in.
   final AtomTable atoms;
 
   /// The valid selectors of the comma-separated list [text].

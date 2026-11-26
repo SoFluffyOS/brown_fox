@@ -20,6 +20,7 @@ import 'package:flutter/widgets.dart';
 /// Bounded by the bytes its bitmaps take, least recently used first, and
 /// emptied when the platform reports memory pressure.
 final class SvgRasterCache {
+  /// A cache of bitmaps of at most [maxBytes] bytes together.
   SvgRasterCache({this.maxBytes = 32 * 1024 * 1024});
 
   /// The cache the widgets of this process share.
@@ -39,8 +40,11 @@ final class SvgRasterCache {
 
   /// Bitmaps drawn from the cache and bitmaps made, for tests.
   int hits = 0;
+
+  /// Bitmaps made because none was kept.
   int misses = 0;
 
+  /// The number of bitmaps held.
   int get length => _images.length;
 
   /// The bytes the cached bitmaps take.

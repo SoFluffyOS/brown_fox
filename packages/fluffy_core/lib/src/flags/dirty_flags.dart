@@ -1,5 +1,6 @@
 /// Bitmasks for incremental pipeline invalidation, one byte per node.
 abstract final class DirtyFlags {
+  /// Nothing needs doing.
   static const int clean = 0x00;
 
   /// Re-run the CSS cascade for the node and its subtree.
@@ -29,6 +30,7 @@ abstract final class DirtyFlags {
   /// elements such a selector can name need the recompute.
   static const int relationStyle = 0x40;
 
+  /// Style, layout and paint all need redoing.
   static const int all = style | layout | paint;
 }
 

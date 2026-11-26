@@ -9,12 +9,16 @@ import 'package:fluffy_svg/src/text/text.dart';
 /// never changes, so pages share it. Bounded by the characters of the text
 /// kept and by count; the least recently used go first.
 final class SvgCache {
+  /// A cache holding at most [maxChars] characters of source in [maxEntries] documents.
   SvgCache({this.maxChars = 1024 * 1024, this.maxEntries = 256});
 
   /// The cache the pages of this process share.
   static final SvgCache shared = SvgCache();
 
+  /// The most characters of source the cache keeps.
   final int maxChars;
+
+  /// The most documents the cache keeps.
   final int maxEntries;
 
   final LinkedHashMap<
@@ -26,8 +30,11 @@ final class SvgCache {
 
   /// Pictures served from the cache and pictures parsed, for tests.
   int hits = 0;
+
+  /// Pictures parsed because none was kept.
   int misses = 0;
 
+  /// The number of documents held.
   int get length => _entries.length;
 
   /// The picture [source] describes, parsed with [fonts] and
@@ -66,6 +73,7 @@ final class SvgCache {
     return image;
   }
 
+  /// Forgets every document.
   void clear() {
     _entries.clear();
     _chars = 0;

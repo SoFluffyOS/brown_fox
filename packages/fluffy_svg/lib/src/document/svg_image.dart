@@ -57,6 +57,8 @@ final class SvgImage {
 
   /// The natural size: `width` and `height`, or the `viewBox`, or 300 by 150.
   final double width;
+
+  /// The natural height of the picture.
   final double height;
 
   /// The atoms and computed styles standalone documents share, as the
@@ -483,5 +485,6 @@ final class SvgImage {
   /// Calls [listener] whenever pictures the document shows arrive.
   void addListener(void Function() listener) => _listeners.add(listener);
 
+  /// Stops [listener] being called as the picture changes.
   void removeListener(void Function() listener) => _listeners.remove(listener);
 }

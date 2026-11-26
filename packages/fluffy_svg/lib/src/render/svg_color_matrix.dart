@@ -4,6 +4,7 @@ import 'dart:math' as math;
 /// functions, in the form `ColorFilter.matrix` takes: rows for red, green,
 /// blue and alpha, offsets in 0 to 255.
 abstract final class SvgColorMatrix {
+  /// The matrix that changes no color.
   static const List<double> identity = <double>[
     1, 0, 0, 0, 0, //
     0, 1, 0, 0, 0,
@@ -47,6 +48,7 @@ abstract final class SvgColorMatrix {
     }
   }
 
+  /// The matrix of `saturate([amount])`.
   static List<double> saturate(double amount) {
     final s = amount;
     return <double>[
@@ -57,6 +59,7 @@ abstract final class SvgColorMatrix {
     ];
   }
 
+  /// The matrix of `hue-rotate([degrees])`.
   static List<double> hueRotate(double degrees) {
     final angle = degrees * math.pi / 180;
     final c = math.cos(angle);
@@ -85,6 +88,7 @@ abstract final class SvgColorMatrix {
     ];
   }
 
+  /// The matrix of `grayscale([amount])`.
   static List<double> grayscale(double amount) {
     final a = 1 - amount.clamp(0.0, 1.0);
     return <double>[
@@ -95,6 +99,7 @@ abstract final class SvgColorMatrix {
     ];
   }
 
+  /// The matrix of `sepia([amount])`.
   static List<double> sepia(double amount) {
     final a = 1 - amount.clamp(0.0, 1.0);
     return <double>[
@@ -105,6 +110,7 @@ abstract final class SvgColorMatrix {
     ];
   }
 
+  /// The matrix of `invert([amount])`.
   static List<double> invert(double amount) {
     final a = amount.clamp(0.0, 1.0);
     final scale = 1 - 2 * a;
@@ -116,6 +122,7 @@ abstract final class SvgColorMatrix {
     ];
   }
 
+  /// The matrix of `brightness([amount])`.
   static List<double> brightness(double amount) => <double>[
     amount, 0, 0, 0, 0, //
     0, amount, 0, 0, 0,
@@ -123,6 +130,7 @@ abstract final class SvgColorMatrix {
     0, 0, 0, 1, 0,
   ];
 
+  /// The matrix of `contrast([amount])`.
   static List<double> contrast(double amount) {
     final offset = (0.5 - 0.5 * amount) * 255;
     return <double>[
@@ -133,6 +141,7 @@ abstract final class SvgColorMatrix {
     ];
   }
 
+  /// The matrix of `opacity([amount])`.
   static List<double> opacity(double amount) => <double>[
     1, 0, 0, 0, 0, //
     0, 1, 0, 0, 0,

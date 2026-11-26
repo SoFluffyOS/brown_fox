@@ -8,11 +8,13 @@ import 'package:fluffy_svg/src/document/document.dart';
 /// instead of drawn from its tree. Bounded by count; the least recently used
 /// is disposed first.
 final class SvgPictureCache {
+  /// A cache of at most [maxEntries] drawn pictures.
   SvgPictureCache({this.maxEntries = 512});
 
   /// The cache the widgets of this process share.
   static final SvgPictureCache shared = SvgPictureCache();
 
+  /// The most pictures the cache keeps.
   final int maxEntries;
 
   final LinkedHashMap<(SvgImage, double, double), ui.Picture> _pictures =
@@ -20,8 +22,11 @@ final class SvgPictureCache {
 
   /// Pictures replayed and pictures recorded, for tests.
   int hits = 0;
+
+  /// Pictures drawn because none was kept.
   int misses = 0;
 
+  /// The number of pictures held.
   int get length => _pictures.length;
 
   /// The picture of [image] drawn into a [width] by [height] box at the

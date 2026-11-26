@@ -46,6 +46,8 @@ final class RenderSvgPicture extends RenderBox {
        _cache = cache ?? SvgPictureCache.shared;
 
   SvgImage? _image;
+
+  /// The picture drawn, or null while there is none.
   SvgImage? get image => _image;
   set image(SvgImage? value) {
     if (identical(value, _image)) return;
@@ -102,6 +104,8 @@ final class RenderSvgPicture extends RenderBox {
   }
 
   double? _width;
+
+  /// The width the picture is given, or null to take its own.
   double? get width => _width;
   set width(double? value) {
     if (value == _width) return;
@@ -110,6 +114,8 @@ final class RenderSvgPicture extends RenderBox {
   }
 
   double? _height;
+
+  /// The height the picture is given, or null to take its own.
   double? get height => _height;
   set height(double? value) {
     if (value == _height) return;
@@ -118,6 +124,8 @@ final class RenderSvgPicture extends RenderBox {
   }
 
   BoxFit _fit;
+
+  /// How the picture fills its box.
   BoxFit get fit => _fit;
   set fit(BoxFit value) {
     if (value == _fit) return;
@@ -126,6 +134,8 @@ final class RenderSvgPicture extends RenderBox {
   }
 
   AlignmentGeometry _alignment;
+
+  /// Where the picture sits in its box.
   AlignmentGeometry get alignment => _alignment;
   set alignment(AlignmentGeometry value) {
     if (value == _alignment) return;
@@ -134,6 +144,8 @@ final class RenderSvgPicture extends RenderBox {
   }
 
   TextDirection? _textDirection;
+
+  /// The direction used when [matchTextDirection] is set.
   TextDirection? get textDirection => _textDirection;
   set textDirection(TextDirection? value) {
     if (value == _textDirection) return;
@@ -142,6 +154,8 @@ final class RenderSvgPicture extends RenderBox {
   }
 
   ColorFilter? _colorFilter;
+
+  /// A filter applied to the whole picture.
   ColorFilter? get colorFilter => _colorFilter;
   set colorFilter(ColorFilter? value) {
     if (value == _colorFilter) return;
@@ -150,6 +164,8 @@ final class RenderSvgPicture extends RenderBox {
   }
 
   bool _matchTextDirection;
+
+  /// Whether the picture is mirrored in right-to-left text.
   bool get matchTextDirection => _matchTextDirection;
   set matchTextDirection(bool value) {
     if (value == _matchTextDirection) return;
@@ -158,6 +174,8 @@ final class RenderSvgPicture extends RenderBox {
   }
 
   double _devicePixelRatio;
+
+  /// The device pixel ratio bitmaps are made at.
   double get devicePixelRatio => _devicePixelRatio;
   set devicePixelRatio(double value) {
     if (value == _devicePixelRatio) return;
@@ -166,6 +184,8 @@ final class RenderSvgPicture extends RenderBox {
   }
 
   bool _rasterize;
+
+  /// Whether the picture is drawn as a bitmap kept per size, not as vectors.
   bool get rasterize => _rasterize;
   set rasterize(bool value) {
     if (value == _rasterize) return;
@@ -175,6 +195,8 @@ final class RenderSvgPicture extends RenderBox {
 
   /// The color a picture painted only in `currentColor` is tinted to.
   Color? _tint;
+
+  /// The color a picture painted only in `currentColor` is tinted with.
   Color? get tint => _tint;
   set tint(Color? value) {
     if (value == _tint) return;
@@ -183,6 +205,8 @@ final class RenderSvgPicture extends RenderBox {
   }
 
   SvgRasterCache _rasterCache;
+
+  /// Where bitmaps are kept.
   SvgRasterCache get rasterCache => _rasterCache;
   set rasterCache(SvgRasterCache? value) {
     final next = value ?? SvgRasterCache.shared;
@@ -198,6 +222,8 @@ final class RenderSvgPicture extends RenderBox {
   };
 
   SvgPictureCache _cache;
+
+  /// Where vector pictures are kept.
   SvgPictureCache get cache => _cache;
   set cache(SvgPictureCache? value) {
     final next = value ?? SvgPictureCache.shared;

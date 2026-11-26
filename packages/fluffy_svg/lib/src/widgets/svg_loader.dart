@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 /// picture apart from others, so a picture loaded once is shown again at
 /// once.
 abstract class SvgLoader {
+  /// Creates a loader.
   const SvgLoader();
 
   /// Equal for loaders that load the same text.
@@ -45,8 +46,10 @@ Future<Uint8List?> fetchAbsoluteResource(
 
 /// An SVG given as text.
 final class SvgStringLoader extends SvgLoader {
+  /// Loads SVG held in [source].
   const SvgStringLoader(this.source);
 
+  /// The SVG text.
   final String source;
 
   @override
@@ -61,8 +64,10 @@ final class SvgStringLoader extends SvgLoader {
 
 /// An SVG given as its UTF-8 bytes.
 final class SvgBytesLoader extends SvgLoader {
+  /// Loads SVG held in [bytes] (UTF-8, or gzipped when the bytes say so).
   SvgBytesLoader(this.bytes);
 
+  /// The bytes of the file.
   final Uint8List bytes;
 
   late final String _text = decodeSvgBytes(bytes);
@@ -79,8 +84,10 @@ final class SvgBytesLoader extends SvgLoader {
 
 /// An SVG in the app's assets.
 final class SvgAssetLoader extends SvgLoader {
+  /// Loads the asset [name] from [bundle] (the root bundle by default), of [package] when given.
   const SvgAssetLoader(this.name, {this.bundle, this.package});
 
+  /// The asset's name.
   final String name;
 
   /// The bundle to read from instead of the widget's.
@@ -89,6 +96,7 @@ final class SvgAssetLoader extends SvgLoader {
   /// The package the asset belongs to, as `Image.asset` takes it.
   final String? package;
 
+  /// The key the asset is found under in the bundle.
   String get key => switch (package) {
     final owner? => 'packages/$owner/$name',
     null => name,
@@ -120,8 +128,10 @@ final class SvgAssetLoader extends SvgLoader {
 
 /// An SVG file on disk, by its path. Not available on the web.
 final class SvgFileLoader extends SvgLoader {
+  /// Loads the file at [path]; not available in a browser.
   const SvgFileLoader(this.path);
 
+  /// The file's path.
   final String path;
 
   @override
@@ -145,9 +155,13 @@ final class SvgFileLoader extends SvgLoader {
 
 /// An SVG at an `http`, `https` or `data:` URL.
 final class SvgNetworkLoader extends SvgLoader {
+  /// Loads [url], sending [headers] with the request; a `data:` URL is decoded in place.
   const SvgNetworkLoader(this.url, {this.headers});
 
+  /// The address of the picture.
   final String url;
+
+  /// Headers sent with the request.
   final Map<String, String>? headers;
 
   @override

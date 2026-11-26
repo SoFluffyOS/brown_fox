@@ -5,6 +5,7 @@ import 'package:fluffy_css/src/parsing/media.dart';
 import 'package:fluffy_css/src/selectors/selectors.dart';
 import 'package:fluffy_css/src/values/values.dart';
 
+/// How a [Declaration] holds its value.
 enum DeclarationKind {
   /// A property with its value already parsed.
   longhand,
@@ -16,6 +17,7 @@ enum DeclarationKind {
   custom,
 }
 
+/// One `property: value` of a rule or of a `style` attribute.
 final class Declaration {
   const Declaration.longhand(
     this.prop,
@@ -47,13 +49,22 @@ final class Declaration {
   /// side the element's writing mode and direction make it.
   final bool logical;
 
+  /// How the value is held.
   final DeclarationKind kind;
+
+  /// The property atom of a longhand, or `-1`.
   final int prop;
+
+  /// The parsed value of a longhand, or null.
   final CssValue? value;
 
   /// Property name, or the `--custom` name.
   final String name;
+
+  /// The value as written, for a deferred or custom property.
   final String raw;
+
+  /// Whether the declaration was written `!important`.
   final bool important;
 }
 
@@ -96,6 +107,8 @@ final class DeclarationBlock {
 
   /// Unique per block, so a set of matched blocks has a cheap identity.
   final int id;
+
+  /// The declarations, in source order.
   final List<Declaration> declarations;
 
   /// Whether the block defines `--custom` properties, which scope to its
@@ -146,7 +159,10 @@ final class StyleRule {
   /// outside any layer, which beats every layered rule.
   final int layer;
 
+  /// The selector of the rule.
   final ComplexSelector selector;
+
+  /// The declarations of the rule.
   final DeclarationBlock block;
 
   /// Position in the sheet, the final tie-break of the cascade.
@@ -161,7 +177,10 @@ final class StyleRule {
 final class Keyframe {
   const Keyframe(this.offset, this.declarations);
 
+  /// The position in the animation, from 0 to 1.
   final double offset;
+
+  /// The declarations applied at [offset].
   final List<Declaration> declarations;
 }
 
@@ -170,6 +189,7 @@ final class Keyframe {
 final class FontSource {
   const FontSource(this.url, this.format);
 
+  /// The address of the font file.
   final String url;
 
   /// The lower-case `format()` hint, or an empty string.
@@ -203,7 +223,10 @@ final class FontFaceRule {
     this.sizeAdjust = 1,
   }) : _weightMax = weightMax;
 
+  /// The family name the rule defines.
   final String family;
+
+  /// The files the font can be loaded from, in order of preference.
   final List<FontSource> sources;
 
   /// The weight of the face, the lightest of a range such as `200 700`.
@@ -213,6 +236,7 @@ final class FontFaceRule {
   double get weightMax => _weightMax ?? weight;
   final double? _weightMax;
 
+  /// Whether the face is italic.
   final bool italic;
 
   /// What tells one rule from the page's others.
@@ -274,7 +298,11 @@ final class PropertyRule {
 
   /// The name with its leading dashes, as `--gap`.
   final String name;
+
+  /// The initial value, as written.
   final String initialValue;
+
+  /// Whether elements inherit the property.
   final bool inherits;
 
   /// The value grammar, unquoted: `*` or a syntax such as `<length>`.
@@ -325,6 +353,7 @@ final class StyleSheet {
   /// The `@property` rules that give a custom property an initial value.
   final List<PropertyRule> propertyRules;
 
+  /// The style rules, in source order.
   final List<StyleRule> rules;
 
   /// Interaction states the rules read: 1 hover, 2 active, 4 focus.

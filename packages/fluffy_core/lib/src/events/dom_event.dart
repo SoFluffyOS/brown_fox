@@ -27,8 +27,14 @@ final class DomEvent {
 
   /// [modifiers] bits.
   static const int shiftKey = 1;
+
+  /// The [modifiers] bit set while Control is held.
   static const int ctrlKey = 2;
+
+  /// The [modifiers] bit set while Alt is held.
   static const int altKey = 4;
+
+  /// The [modifiers] bit set while Meta is held.
   static const int metaKey = 8;
 
   /// The event name as an atom: `click`, `mouseover`, `keydown`, ...
@@ -40,10 +46,19 @@ final class DomEvent {
   /// The node whose listeners are running now.
   int currentTarget;
 
+  /// The pointer's x, in the viewport.
   final double clientX;
+
+  /// The pointer's y, in the viewport.
   final double clientY;
+
+  /// The pointer button that changed.
   final int button;
+
+  /// The `key` value of a keyboard event.
   final String key;
+
+  /// Whether the event goes up through the ancestors after the target.
   final bool bubbles;
 
   /// The physical key of a keyboard event, such as `KeyA` or `ArrowLeft`;
@@ -86,9 +101,16 @@ final class DomEvent {
   /// The lists of a touch event, `null` for any other.
   final TouchLists? touches;
 
+  /// Whether Shift is held.
   bool get shift => modifiers & shiftKey != 0;
+
+  /// Whether Control is held.
   bool get ctrl => modifiers & ctrlKey != 0;
+
+  /// Whether Alt is held.
   bool get alt => modifiers & altKey != 0;
+
+  /// Whether Meta is held.
   bool get meta => modifiers & metaKey != 0;
 
   /// Set by a listener to cancel the browser's default action.
