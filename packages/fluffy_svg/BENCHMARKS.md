@@ -757,7 +757,8 @@ APK is the whole file, assets compressed.
 
 | Renderer | APK | Dart code, Android | Dart code, Linux | Assets |
 |---|---:|---:|---:|---:|
-| fluffy_svg | 1495 KB | 1466 KB | 1616 KB | 88 KB (22 KB compressed) |
+| fluffy_svg | 1431 KB | 1365 KB | 1526 KB | 88 KB (22 KB compressed) |
+| fluffy_svg before matching element by element | 1559 KB | 1523 KB | 1692 KB | 88 KB |
 | fluffy_svg before the SVG parser | 1751 KB | 1732 KB | 1985 KB | 88 KB |
 | fluffy_svg before `StyleEngine.svg` | 1943 KB | 1910 KB | 2178 KB | 88 KB |
 | flutter_svg 2.5.1 | 512 KB | 555 KB | 627 KB | 0 |
@@ -768,10 +769,10 @@ code on Android is made of:
 
 | Part | Size |
 |---|---|
-| fluffy_css | 520 KB: the cascade (196 KB), sheet and declaration parsing (111 KB), value parsing, `calc()` and colors (107 KB), selectors (61 KB), property grammar (33 KB) |
-| fluffy_svg | 500 KB: drawing (386 KB, of it the renderer 113 KB, filters 97 KB and text layout 81 KB), paths and transforms (41 KB), the document and its caches (25 KB), widgets (21 KB), the XML parser (21 KB) |
-| fluffy_core | 45 KB: the arena and the atom table |
-| The rest | 400 KB: object pools, names and stubs, and the parts of `dart:ui`, the SDK and Flutter the code above reaches |
+| fluffy_css | 455 KB: the cascade (134 KB), sheet and declaration parsing (111 KB), value parsing, `calc()` and colors (108 KB), selectors (59 KB), property grammar (33 KB) |
+| fluffy_svg | 522 KB: drawing (369 KB, of it the renderer 104 KB, filters 89 KB and text layout 81 KB), paths and transforms (51 KB), the document and its caches (41 KB), widgets (26 KB), the XML parser (22 KB), fonts (13 KB) |
+| fluffy_core | 37 KB: the arena and the atom table |
+| The rest | 350 KB: object pools, names and stubs, and the parts of `dart:ui`, the SDK and Flutter the code above reaches |
 
 The assets are the seven fragment shaders of the filter primitives, from
 5 KB (arithmetic) to 21 KB (turbulence) each.
@@ -793,6 +794,21 @@ expressions no longer inlined into one another, a further 266 KB came off.
 Every element's computed style over the 1958 files of the comparison
 corpus is the same but `overflow`, which the renderer reads from the
 attribute, and every svg_compare case draws as before.
+
+`StyleEngine.svg` then matches each element of a picture on its own rather
+than once per chain of names, as a page is matched, which styles a picture
+5 to 17% faster and leaves out the chain index, its signals and the stable
+half of each rule set. It keeps no record of the `:has()` and sibling
+answers that restyle a changed page, and finishes a style before the rules
+only boxes read (borders, form controls, floats, blockification). A
+document's shadow roots live in an object made when the first is attached.
+Eleven calls of `any`, `every`, `fold` and `last` on lists the compiler
+could not type made it keep those methods of every typed list; they loop
+now. Identity maps and sets, which pulled in two more hash tables, are
+plain ones, and the renderer reads the atoms of the names it draws with
+from one object per atom table instead of 118 lazily interned fields.
+That took 158 KB off; drawing, every computed value the renderer reads
+and every svg_compare case are as before.
 
 What remains is the cascade itself: CSS in `<style>` sheets, `style`
 attributes and presentation attributes is parsed, matched and computed as

@@ -20,7 +20,7 @@ The method, the per-area results and what drawing costs with each renderer
 are in [BENCHMARKS.md](BENCHMARKS.md). The comparison tools themselves live
 in the source repository, not in this package.
 
-In a release app it adds about 1.5 MB of Dart code and 88 KB of shaders,
+In a release app it adds about 1.35 MB of Dart code and 88 KB of shaders,
 between two and three times what flutter_svg adds
 ([Size](BENCHMARKS.md#size)).
 
