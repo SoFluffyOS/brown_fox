@@ -36,7 +36,9 @@ String decodeHtmlEntities(String text, {bool inAttribute = false}) {
 (String, int)? _referenceAt(String text, int at, bool inAttribute) {
   final start = at + 1;
   if (start >= text.length) return null;
-  if (text.codeUnitAt(start) == _hash) return _numericAt(text, start + 1);
+  if (text.codeUnitAt(start) == _hash) {
+    return numericReferenceAt(text, start + 1);
+  }
   var end = start;
   while (end < text.length &&
       end - start < _longestName &&
@@ -68,8 +70,9 @@ String decodeHtmlEntities(String text, {bool inAttribute = false}) {
 }
 
 /// The text of the numeric reference whose digits start at [start], after
-/// `&#`, and where it ends, or `null` when it has no digits.
-(String, int)? _numericAt(String text, int start) {
+/// `&#`, as the HTML tokenizer maps it, and where it ends, or `null` when it
+/// has no digits.
+(String, int)? numericReferenceAt(String text, int start) {
   var cursor = start;
   final isHex =
       cursor < text.length && (text.codeUnitAt(cursor) | 0x20) == 0x78;

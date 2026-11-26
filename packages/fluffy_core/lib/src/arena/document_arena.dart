@@ -24,12 +24,31 @@ import 'package:fluffy_core/src/text/text.dart';
 /// clear [isLinear]; walks that must stay correct follow those links.
 final class DocumentArena {
   /// An empty arena whose names are atoms of [atoms], with room for [capacity] nodes.
-  DocumentArena(this.atoms, {int capacity = 1024}) : _capacity = capacity {
+  DocumentArena(this.atoms, {int capacity = 1024})
+    : _capacity = capacity,
+      _decode = decodeHtmlEntities {
+    _start(capacity);
+  }
+
+  /// An empty arena for an XML document, such as a standalone SVG: its
+  /// source text reads XML's character references, the five it predefines
+  /// and numeric ones, rather than HTML's named references, whose table an
+  /// app that parses only XML leaves out.
+  DocumentArena.xml(this.atoms, {int capacity = 1024})
+    : _capacity = capacity,
+      _decode = decodeXmlEntities {
+    _start(capacity);
+  }
+
+  void _start(int capacity) {
     shadow = ShadowTree(this);
     controls = ControlState(this);
     internals = InternalsState(this);
     _allocateLanes(capacity);
   }
+
+  /// How the character references of the source text read.
+  final String Function(String text, {bool inAttribute}) _decode;
 
   /// The index that stands for no node.
   static const int noNode = -1;
@@ -705,10 +724,10 @@ final class DocumentArena {
     final source = sourceOf(attrBuffer[slot]);
     if (source == null) return '';
     final start = attrStart[slot];
-    return decodeHtmlEntities(
-      source.slice(start, start + attrLength[slot]),
-      inAttribute: true,
-    );
+    final raw = source.slice(start, start + attrLength[slot]);
+    // Most values hold no reference; they skip the call through [_decode].
+    if (!raw.contains('&')) return raw;
+    return _decode(raw, inAttribute: true);
   }
 
   /// Told about changes scripts can observe, after they happen: the kind
@@ -909,7 +928,9 @@ final class DocumentArena {
   /// The decoded text of a text node, honouring script edits.
   String textOf(int node) {
     if (textOverrides[node] case final override?) return override;
-    return decodeHtmlEntities(rawText(node));
+    final raw = rawText(node);
+    if (!raw.contains('&')) return raw;
+    return _decode(raw);
   }
 
   /// All descendant text joined, as `textContent` reads it.

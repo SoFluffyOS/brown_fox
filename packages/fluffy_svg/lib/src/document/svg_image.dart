@@ -102,7 +102,7 @@ final class SvgImage {
     final memo = _shared();
     final atoms = memo.atoms;
     final pool = memo.pool;
-    final arena = DocumentArena(
+    final arena = DocumentArena.xml(
       atoms,
       capacity: (source.length ~/ 32).clamp(16, 1024),
     );
