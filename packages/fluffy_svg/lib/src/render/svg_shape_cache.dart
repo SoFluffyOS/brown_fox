@@ -26,8 +26,17 @@ final class SvgShapeCache {
   static const int maxParagraphs = 128;
 
   static final LinkedHashMap<(String, int), SvgShape> _shapes = LinkedHashMap();
-  static final LinkedHashMap<(String, int, SvgInkKey), ui.Paragraph>
-  _paragraphs = LinkedHashMap();
+
+  /// The paragraphs by their text, each with the style and ink it was laid
+  /// out in: a look-up hashes the string alone, whose hash the string
+  /// keeps, and compares the rest, where a key of all three would be
+  /// hashed whole at every look-up.
+  static final Map<String, List<_KeptParagraph>> _paragraphs = {};
+  static int _paragraphCount = 0;
+
+  /// Counts look-ups, so the least recently used paragraph is the one with
+  /// the lowest [_KeptParagraph.used].
+  static int _clock = 0;
 
   /// A number for each text style, alike styles alike: kept on the style
   /// object, so a style a styler keeps is hashed once, not at every look-up.
@@ -41,7 +50,7 @@ final class SvgShapeCache {
       _ids[style] ??= _idsByStyle.putIfAbsent(style, () => _idsByStyle.length);
 
   /// How many paragraphs are kept, for tests.
-  static int get keptParagraphs => _paragraphs.length;
+  static int get keptParagraphs => _paragraphCount;
 
   /// The shape of [text] in [style], if kept.
   static SvgShape? shapeOf(String text, ui.TextStyle style) {
@@ -63,10 +72,16 @@ final class SvgShapeCache {
     ui.TextStyle style,
     SvgInkKey ink,
   ) {
-    final key = (text, _idOf(style), ink);
-    final known = _paragraphs.remove(key);
-    if (known != null) _paragraphs[key] = known;
-    return known;
+    final kept = _paragraphs[text];
+    if (kept == null) return null;
+    final id = _idOf(style);
+    for (final entry in kept) {
+      if (entry.matches(id, ink)) {
+        entry.used = ++_clock;
+        return entry.paragraph;
+      }
+    }
+    return null;
   }
 
   static void keepParagraph(
@@ -75,19 +90,69 @@ final class SvgShapeCache {
     SvgInkKey ink,
     ui.Paragraph paragraph,
   ) {
-    _paragraphs[(text, _idOf(style), ink)] = paragraph;
-    if (_paragraphs.length <= maxParagraphs) return;
-    final oldest = _paragraphs.keys.first;
-    _paragraphs.remove(oldest)?.dispose();
+    final id = _idOf(style);
+    final kept = _paragraphs[text] ??= [];
+    for (final entry in kept) {
+      if (!entry.matches(id, ink)) continue;
+      entry.paragraph.dispose();
+      entry
+        ..paragraph = paragraph
+        ..used = ++_clock;
+      return;
+    }
+    kept.add(_KeptParagraph(id, ink, paragraph, ++_clock));
+    _paragraphCount++;
+    if (_paragraphCount > maxParagraphs) _forgetOldestParagraph();
+  }
+
+  static void _forgetOldestParagraph() {
+    String? oldestText;
+    _KeptParagraph? oldest;
+    for (final MapEntry(key: text, value: kept) in _paragraphs.entries) {
+      for (final entry in kept) {
+        if (oldest == null || entry.used < oldest.used) {
+          oldest = entry;
+          oldestText = text;
+        }
+      }
+    }
+    if (oldest == null || oldestText == null) return;
+    final kept = _paragraphs[oldestText];
+    kept?.remove(oldest);
+    if (kept != null && kept.isEmpty) _paragraphs.remove(oldestText);
+    _paragraphCount--;
+    oldest.paragraph.dispose();
   }
 
   /// Forgets every shape and disposes every paragraph, as when the fonts
   /// changed.
   static void clear() {
     _shapes.clear();
-    for (final paragraph in _paragraphs.values) {
-      paragraph.dispose();
+    for (final kept in _paragraphs.values) {
+      for (final entry in kept) {
+        entry.paragraph.dispose();
+      }
     }
     _paragraphs.clear();
+    _paragraphCount = 0;
   }
+}
+
+/// A paragraph [SvgShapeCache] keeps: its text's style, by number, and the
+/// ink it is drawn in.
+final class _KeptParagraph {
+  _KeptParagraph(this.styleId, this.ink, this.paragraph, this.used);
+
+  final int styleId;
+  final SvgInkKey ink;
+  ui.Paragraph paragraph;
+  int used;
+
+  bool matches(int styleId, SvgInkKey ink) =>
+      styleId == this.styleId &&
+      ink.$1 == this.ink.$1 &&
+      ink.$2 == this.ink.$2 &&
+      ink.$3 == this.ink.$3 &&
+      ink.$4 == this.ink.$4 &&
+      ink.$5 == this.ink.$5;
 }

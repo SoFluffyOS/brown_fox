@@ -242,8 +242,7 @@ final class SvgTextLayout {
   /// fonts that do not change, kept for every picture that sets the same
   /// characters at the same positions in the same style: badges set the
   /// same few words again and again. Least recently used first out.
-  static final LinkedHashMap<Object, List<_Glyph>> _plainLayouts =
-      LinkedHashMap();
+  static final _PlainLayouts _plainLayouts = _PlainLayouts();
   static const int _keptPlainLayouts = 256;
 
   DocumentArena get _arena => host.arena;
@@ -433,27 +432,23 @@ final class SvgTextLayout {
       _ => null,
     };
     if (key == null) return _laidOut(node, styler);
-    if (_plainLayouts.remove(key) case final known?) {
-      _plainLayouts[key] = known;
+    if (_plainLayouts.find(key) case final known?) {
       if (known.isEmpty) return null;
       final glyphs = [for (final glyph in known) glyph.copyFor(node)];
       return (glyphs, _runs(glyphs));
     }
     final laid = _laidOut(node, styler);
-    _plainLayouts[key] = switch (laid) {
+    _plainLayouts.keep(key, switch (laid) {
       null => const [],
       (final glyphs, _) => [for (final glyph in glyphs) glyph.copyFor(node)],
-    };
-    if (_plainLayouts.length > _keptPlainLayouts) {
-      _plainLayouts.remove(_plainLayouts.keys.first);
-    }
+    }, _keptPlainLayouts);
     return laid;
   }
 
   /// What the layout of the plain `<text>` [node] depends on, or `null`
   /// when it holds more than characters set across a line in Latin script,
   /// or its style reads names of the document's own.
-  Object? _plainKey(int node, SvgTextStyler styler) {
+  _PlainKey? _plainKey(int node, SvgTextStyler styler) {
     final style = host.styleOf(node);
     final vertical = switch (style.keywordOf(Prop.writingMode)) {
       Kw.verticalRl || Kw.verticalLr || Kw.sidewaysRl || Kw.sidewaysLr => true,
@@ -477,15 +472,20 @@ final class SvgTextLayout {
       if (characters.codeUnitAt(index) >= 0x300) return null;
     }
     String? attribute(int name) => _arena.attribute(node, name);
-    return (
+    return _PlainKey(
       characters,
-      (attribute(_x), attribute(_y), attribute(_dx), attribute(_dy)),
-      (attribute(_rotate), attribute(_textLength), attribute(_lengthAdjust)),
-      _preserves(node),
-      style,
-      SvgShapeCache.idOf(styler.textStyle(style, color: 0xFF000000)),
-      host.viewportWidth,
-      host.viewportHeight,
+      attribute(_x),
+      attribute(_y),
+      attribute(_dx),
+      attribute(_dy),
+      attribute(_rotate),
+      attribute(_textLength),
+      attribute(_lengthAdjust),
+      preserves: _preserves(node),
+      style: style,
+      textStyle: SvgShapeCache.idOf(styler.textStyle(style, color: 0xFF000000)),
+      viewportWidth: host.viewportWidth,
+      viewportHeight: host.viewportHeight,
     );
   }
 
@@ -1146,7 +1146,7 @@ final class SvgTextLayout {
     final raw = _arena.attribute(element, _rotate);
     if (raw == null) return null;
     final values = <double>[];
-    for (final part in raw.trim().split(_listSeparator)) {
+    for (final part in _listParts(raw)) {
       if (part.isEmpty) continue;
       final value = double.tryParse(part);
       if (value == null || !value.isFinite) return null;
@@ -1158,11 +1158,26 @@ final class SvgTextLayout {
     };
   }
 
+  /// The parts of a list of numbers: most lists hold one, which splitting
+  /// on the separators would find at the cost of a match.
+  static List<String> _listParts(String raw) {
+    for (var index = 0; index < raw.length; index++) {
+      final unit = raw.codeUnitAt(index);
+      final separates =
+          unit == 0x2C ||
+          unit == 0x20 ||
+          unit > 0x7F ||
+          (unit >= 0x09 && unit <= 0x0D);
+      if (separates) return raw.trim().split(_listSeparator);
+    }
+    return [raw];
+  }
+
   List<double>? _list(int element, int attribute, double basis) {
     final raw = _arena.attribute(element, attribute);
     if (raw == null) return null;
     final values = [
-      for (final part in raw.trim().split(_listSeparator))
+      for (final part in _listParts(raw))
         if (part.isNotEmpty) host.lengthIn(part, basis, element),
     ];
     return switch (values.isEmpty) {
@@ -1999,8 +2014,14 @@ final class SvgTextLayout {
   bool _unhinted(ComputedStyle style) {
     final atom = style.rawAtom(Prop.textRendering);
     if (atom < 0) return false;
-    return _atoms.resolve(atom).trim().toLowerCase() == 'geometricprecision';
+    final value = _atoms.resolve(atom);
+    return _unhintedValues[value] ??=
+        value.trim().toLowerCase() == 'geometricprecision';
   }
+
+  /// [_unhinted] by the value of `text-rendering`, so a run's look-up makes
+  /// no string.
+  static final Map<String, bool> _unhintedValues = {};
 
   /// The fill and stroke of [style], in the order its `paint-order` gives.
   List<ui.Paint> _passes(ComputedStyle style, ui.Rect bounds) {
@@ -2329,3 +2350,107 @@ final _outlineMatrix = Float64List.fromList([
   0, 0, 1, 0,
   0, 0, 0, 1,
 ]);
+
+/// What the layout of a plain `<text>` depends on (see
+/// [SvgTextLayout._plainKey]).
+final class _PlainKey {
+  _PlainKey(
+    this.characters,
+    this.x,
+    this.y,
+    this.dx,
+    this.dy,
+    this.rotate,
+    this.textLength,
+    this.lengthAdjust, {
+    required this.preserves,
+    required this.style,
+    required this.textStyle,
+    required this.viewportWidth,
+    required this.viewportHeight,
+  });
+
+  final String characters;
+  final String? x;
+  final String? y;
+  final String? dx;
+  final String? dy;
+  final String? rotate;
+  final String? textLength;
+  final String? lengthAdjust;
+  final bool preserves;
+  final ComputedStyle style;
+  final int textStyle;
+  final double viewportWidth;
+  final double viewportHeight;
+
+  /// Whether [other], of the same characters, is laid out alike.
+  bool sameAs(_PlainKey other) =>
+      textStyle == other.textStyle &&
+      preserves == other.preserves &&
+      viewportWidth == other.viewportWidth &&
+      viewportHeight == other.viewportHeight &&
+      x == other.x &&
+      y == other.y &&
+      dx == other.dx &&
+      dy == other.dy &&
+      rotate == other.rotate &&
+      textLength == other.textLength &&
+      lengthAdjust == other.lengthAdjust &&
+      style == other.style;
+}
+
+/// The layouts of plain texts, by their characters: a look-up hashes the
+/// string alone, whose hash it keeps, and compares the rest of the key.
+/// Least recently used first out.
+final class _PlainLayouts {
+  final Map<String, List<_PlainLayout>> _byText = {};
+  var _count = 0;
+  var _clock = 0;
+
+  List<_Glyph>? find(_PlainKey key) {
+    final kept = _byText[key.characters];
+    if (kept == null) return null;
+    for (final layout in kept) {
+      if (!layout.key.sameAs(key)) continue;
+      layout.used = ++_clock;
+      return layout.glyphs;
+    }
+    return null;
+  }
+
+  void keep(_PlainKey key, List<_Glyph> glyphs, int most) {
+    (_byText[key.characters] ??= []).add(_PlainLayout(key, glyphs, ++_clock));
+    _count++;
+    if (_count > most) _forgetOldest();
+  }
+
+  void _forgetOldest() {
+    _PlainLayout? oldest;
+    for (final kept in _byText.values) {
+      for (final layout in kept) {
+        if (oldest == null || layout.used < oldest.used) oldest = layout;
+      }
+    }
+    if (oldest == null) return;
+    final characters = oldest.key.characters;
+    final kept = _byText[characters];
+    kept?.remove(oldest);
+    if (kept != null && kept.isEmpty) _byText.remove(characters);
+    _count--;
+  }
+
+  void clear() {
+    _byText.clear();
+    _count = 0;
+  }
+}
+
+/// A layout [_PlainLayouts] keeps, and when it was last used.
+final class _PlainLayout {
+  _PlainLayout(this.key, this.glyphs, this.used);
+
+  final _PlainKey key;
+  final List<_Glyph> glyphs;
+  int used;
+}
