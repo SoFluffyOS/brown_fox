@@ -71,6 +71,11 @@ final class SvgXmlParser {
   /// [text] with each half of a surrogate pair standing alone replaced by
   /// U+FFFD, as decoding bytes leaves it: the text engine takes no other.
   static String _wellFormed(String text) {
+    // A text of Latin-1 characters alone holds no surrogate, which the
+    // regular expression tells at once of a text stored a byte a
+    // character, as most are: walking a flag's 280,000 characters took a
+    // twentieth of parsing it.
+    if (!_pastLatin1.hasMatch(text)) return text;
     final length = text.length;
     for (var index = 0; index < length; index++) {
       final unit = text.codeUnitAt(index);
@@ -87,6 +92,8 @@ final class SvgXmlParser {
     }
     return text;
   }
+
+  static final RegExp _pastLatin1 = RegExp(r'[^\x00-\xFF]');
 
   static String _replaceLoneHalves(String text) {
     final out = StringBuffer();
