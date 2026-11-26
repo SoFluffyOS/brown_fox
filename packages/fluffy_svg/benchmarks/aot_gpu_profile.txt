@@ -1,0 +1,135 @@
+runs per renderer: {'fluffy': 5, 'flutter_svg': 5, 'jovial': 5}
+meta: {'mode': 'profile', 'dpr': 2.0, 'physical_size': '1200.0x1200.0', 'env': {'GDK_SCALE': None, 'LIBGL_ALWAYS_SOFTWARE': None, 'GDK_BACKEND': 'wayland', 'WLR_RENDERER': None, 'BENCH_BACKEND': 'gpu'}}
+
+### warm: main thread CPU (us, median over files; median (min-max) over reps)
+| Renderer | icons | badges | illustrations |
+|---|---:|---:|---:|
+| fluffy_svg | 34 (33-38) | 154 (150-156) | 468 (456-476) |
+| flutter_svg | 77 (70-111) | 201 (183-240) | 557 (517-870) |
+| jovial_svg | 95 (93-97) | 252 (248-256) | 1159 (1128-1174) |
+
+### warm: parse (us, median over files; median (min-max) over reps)
+| Renderer | icons | badges | illustrations |
+|---|---:|---:|---:|
+| fluffy_svg | 4 (3-4) | 18 (17-18) | 37 (36-37) |
+| flutter_svg | 1270 (1238-1328) | 1464 (1377-1542) | 2917 (2671-3022) |
+| jovial_svg | 73 (72-75) | 107 (104-107) | 688 (682-701) |
+
+### warm: after parse (us, median over files; median (min-max) over reps)
+| Renderer | icons | badges | illustrations |
+|---|---:|---:|---:|
+| fluffy_svg | 25 (24-28) | 132 (128-132) | 423 (412-431) |
+| flutter_svg | 0 (0-0) | 0 (0-0) | 0 (0-0) |
+| jovial_svg | 0 (0-0) | 0 (0-0) | 0 (0-0) |
+
+### warm: first record (us, median over files; median (min-max) over reps)
+| Renderer | icons | badges | illustrations |
+|---|---:|---:|---:|
+| fluffy_svg | 2 (2-3) | 4 (4-4) | 6 (5-7) |
+| flutter_svg | 2 (2-3) | 2 (2-3) | 20 (17-27) |
+| jovial_svg | 3 (2-3) | 52 (49-54) | 220 (214-231) |
+
+### warm: wall to picture (us, median over files; median (min-max) over reps)
+| Renderer | icons | badges | illustrations |
+|---|---:|---:|---:|
+| fluffy_svg | 33 (32-36) | 153 (149-154) | 466 (454-475) |
+| flutter_svg | 1273 (1240-1332) | 1471 (1380-1545) | 2936 (2689-3050) |
+| jovial_svg | 94 (92-96) | 250 (246-254) | 1157 (1126-1173) |
+
+### warm: first raster (toImage) (us, median over files; median (min-max) over reps)
+| Renderer | icons | badges | illustrations |
+|---|---:|---:|---:|
+| fluffy_svg | 1157 (1156-1162) | 1435 (1409-1450) | 1712 (1700-1727) |
+| flutter_svg | 1189 (1178-1222) | 1426 (1421-1431) | 1635 (1620-1718) |
+| jovial_svg | 1159 (1155-1164) | 1221 (1215-1227) | 1762 (1718-1806) |
+
+### cold: main thread CPU (us, median over files; median (min-max) over reps)
+| Renderer | icons | badges | illustrations |
+|---|---:|---:|---:|
+| fluffy_svg | 41 (40-42) | 498 (491-514) | 550 (543-608) |
+| flutter_svg | 87 (76-93) | 447 (422-533) | 632 (547-980) |
+| jovial_svg | 120 (114-163) | 471 (462-1029) | 1484 (1397-1643) |
+
+### cold: parse (us, median over files; median (min-max) over reps)
+| Renderer | icons | badges | illustrations |
+|---|---:|---:|---:|
+| fluffy_svg | 5 (4-5) | 29 (29-31) | 40 (39-41) |
+| flutter_svg | 1311 (1283-1374) | 1506 (1478-1729) | 3354 (2995-3565) |
+| jovial_svg | 93 (87-123) | 120 (119-213) | 950 (899-1023) |
+
+### cold: after parse (us, median over files; median (min-max) over reps)
+| Renderer | icons | badges | illustrations |
+|---|---:|---:|---:|
+| fluffy_svg | 30 (29-31) | 324 (310-362) | 500 (495-560) |
+| flutter_svg | 0 (0-0) | 0 (0-0) | 0 (0-0) |
+| jovial_svg | 0 (0-0) | 0 (0-0) | 0 (0-0) |
+
+### cold: first record (us, median over files; median (min-max) over reps)
+| Renderer | icons | badges | illustrations |
+|---|---:|---:|---:|
+| fluffy_svg | 3 (2-3) | 4 (3-4) | 8 (8-10) |
+| flutter_svg | 2 (2-2) | 2 (2-3) | 21 (20-35) |
+| jovial_svg | 3 (3-4) | 91 (86-101) | 248 (223-270) |
+
+### cold: wall to picture (us, median over files; median (min-max) over reps)
+| Renderer | icons | badges | illustrations |
+|---|---:|---:|---:|
+| fluffy_svg | 40 (39-41) | 496 (489-512) | 548 (541-610) |
+| flutter_svg | 1316 (1287-1376) | 1509 (1481-1732) | 3376 (3052-3587) |
+| jovial_svg | 119 (113-161) | 469 (460-1024) | 1482 (1396-1641) |
+
+### cold: first raster (toImage) (us, median over files; median (min-max) over reps)
+| Renderer | icons | badges | illustrations |
+|---|---:|---:|---:|
+| fluffy_svg | 1157 (1155-1166) | 1724 (1667-1774) | 1752 (1720-1863) |
+| flutter_svg | 1195 (1178-1206) | 2347 (2262-2583) | 1835 (1740-2282) |
+| jovial_svg | 1169 (1165-1193) | 1601 (1517-1783) | 2175 (1941-2241) |
+
+### cold first file
+fluffy_svg icons/alert-circle.svg 145 (141-149)
+flutter_svg icons/alert-circle.svg 661 (463-724)
+jovial_svg icons/alert-circle.svg 891 (743-939)
+
+### illustrations per file, main thread CPU us (median (min-max) over reps)
+| File | fluffy_svg | flutter_svg | jovial_svg |
+|---|---:|---:|---:|
+| flag_brazil.svg | 468 (456-476) | 557 (517-870) | 1159 (1128-1174) |
+| flag_ecuador.svg | 6939 (6810-7808) | 6003 (5438-7240) | 28956 (28364-29204) |
+| flag_mexico.svg | 4341 (4015-4739) | 3297 (2815-3735) | 15901 (15684-16421) |
+| flag_spain.svg | 3602 (3106-4310) | 2561 (2548-3871) | 14861 (14635-15295) |
+| flag_united_states.svg | 209 (183-220) | 202 (192-239) | 271 (265-408) |
+| twemoji_ferris_wheel.svg | 137 (121-155) | 147 (130-157) | 511 (508-520) |
+| twemoji_globe.svg | 47 (43-55) | 85 (75-88) | 151 (143-155) |
+| twemoji_lion.svg | 115 (100-121) | 128 (116-143) | 354 (340-559) |
+
+### illustrations per file, wall to picture us (median (min-max) over reps)
+| File | fluffy_svg | flutter_svg | jovial_svg |
+|---|---:|---:|---:|
+| flag_brazil.svg | 466 (454-475) | 2936 (2689-3050) | 1157 (1126-1173) |
+| flag_ecuador.svg | 7543 (7323-8872) | 19433 (18540-22403) | 29057 (28464-29456) |
+| flag_mexico.svg | 4339 (4014-4892) | 11214 (10091-14189) | 16084 (15808-16779) |
+| flag_spain.svg | 3600 (3104-4308) | 10174 (9668-11080) | 15062 (14816-15655) |
+| flag_united_states.svg | 208 (181-218) | 1490 (1442-1648) | 269 (263-407) |
+| twemoji_ferris_wheel.svg | 135 (119-153) | 1532 (1399-1585) | 509 (506-519) |
+| twemoji_globe.svg | 46 (42-54) | 1259 (1250-1336) | 150 (142-154) |
+| twemoji_lion.svg | 113 (99-120) | 1374 (1345-1539) | 352 (339-558) |
+
+gpu_busy_percent samples: 2612, nonzero 1865, max 40, median of nonzero 8
+
+### frames: icons (ms; median (min-max) over reps of each run's figure)
+| Renderer | UI median | UI p99 | Raster median | Raster p99 | Total median | Total p99 | frames |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| fluffy_svg vector | 0.18 (0.18-0.19) | 0.55 (0.46-0.61) | 1.47 (1.45-1.56) | 1.97 (1.91-2.13) | 3.37 (3.33-3.44) | 4.37 (4.26-4.82) | 300 (300-300) |
+| fluffy_svg raster cache | 0.18 (0.18-0.37) | 0.59 (0.36-0.68) | 0.90 (0.85-1.04) | 1.39 (1.24-2.29) | 2.83 (2.73-3.07) | 3.81 (3.43-4.91) | 300 (300-300) |
+| flutter_svg | 0.18 (0.17-0.31) | 0.34 (0.28-0.77) | 1.46 (1.32-1.56) | 1.98 (1.76-2.52) | 3.30 (3.13-3.60) | 4.24 (3.99-5.22) | 300 (300-300) |
+| jovial_svg | 0.18 (0.17-0.18) | 0.36 (0.30-0.46) | 1.46 (1.40-1.64) | 2.36 (2.13-2.60) | 3.37 (3.35-3.49) | 4.53 (4.29-5.10) | 300 (300-300) |
+
+### frames: mixed (ms; median (min-max) over reps of each run's figure)
+| Renderer | UI median | UI p99 | Raster median | Raster p99 | Total median | Total p99 | frames |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| fluffy_svg vector | 0.11 (0.06-0.12) | 1.32 (1.30-1.37) | 3.58 (3.23-3.66) | 7.42 (6.77-7.70) | 5.40 (4.96-5.53) | 9.07 (8.62-9.36) | 300 (300-300) |
+| fluffy_svg raster cache | 0.07 (0.06-0.11) | 1.29 (1.28-1.33) | 0.58 (0.53-0.61) | 0.95 (0.71-1.34) | 2.41 (2.29-2.49) | 8.26 (7.86-8.64) | 300 (300-300) |
+| flutter_svg | 0.06 (0.06-0.13) | 0.29 (0.28-0.47) | 3.63 (3.48-4.16) | 7.14 (6.67-8.69) | 5.40 (5.18-5.99) | 9.05 (8.42-10.71) | 300 (300-300) |
+| jovial_svg | 0.06 (0.06-0.06) | 1.71 (1.70-1.81) | 3.57 (3.41-3.66) | 7.62 (6.94-7.70) | 5.32 (5.17-5.49) | 9.28 (8.62-9.60) | 300 (300-300) |
+
+rss_mb {'fluffy_svg': '244 (243-244)', 'flutter_svg': '235 (230-237)', 'jovial_svg': '251 (250-252)'}

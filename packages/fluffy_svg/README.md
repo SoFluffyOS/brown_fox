@@ -21,6 +21,13 @@ in the source repository, not in this package.
 In a release app it adds about 1.7 MB of Dart code and 88 KB of shaders,
 three times what flutter_svg adds ([Size](BENCHMARKS.md#size)).
 
+In profile and release Linux builds on a GPU it makes an icon's picture in
+about 34 microseconds of main-thread time (flutter_svg 77, jovial_svg 95;
+flutter_svg's picture arrives 1.3 ms later, parsed on another isolate), and
+scrolling a page of icons, badges and illustrations takes a sixth of the
+raster time with its raster cache
+([Release build timings](BENCHMARKS.md#release-build-timings)).
+
 ## Install
 
 ```yaml

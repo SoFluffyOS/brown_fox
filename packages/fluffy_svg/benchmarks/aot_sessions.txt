@@ -1,0 +1,45 @@
+## gpu_profile
+== session Fri Nov 27 01:05:00 AM +07 2026 backend=gpu gdk=wayland mode=profile scale=2
+GBM platform:
+OpenGL core profile renderer: llvmpipe (LLVM 21.1.8, 256 bits)
+OpenGL compatibility profile renderer: llvmpipe (LLVM 21.1.8, 256 bits)
+OpenGL ES profile renderer: llvmpipe (LLVM 21.1.8, 256 bits)
+Wayland platform:
+OpenGL core profile renderer: AMD Radeon RX 7600M XT (radeonsi, navi33, ACO, DRM 3.64, 7.0.0-43-generic)
+OpenGL compatibility profile renderer: AMD Radeon RX 7600M XT (radeonsi, navi33, ACO, DRM 3.64, 7.0.0-43-generic)
+OpenGL ES profile renderer: AMD Radeon RX 7600M XT (radeonsi, navi33, ACO, DRM 3.64, 7.0.0-43-generic)
+X11 platform:
+OpenGL core profile renderer: AMD Radeon RX 7600M XT (radeonsi, navi33, ACO, DRM 3.64, 7.0.0-43-generic)
+OpenGL compatibility profile renderer: AMD Radeon RX 7600M XT (radeonsi, navi33, ACO, DRM 3.64, 7.0.0-43-generic)
+OpenGL ES profile renderer: AMD Radeon RX 7600M XT (radeonsi, navi33, ACO, DRM 3.64, 7.0.0-43-generic)
+-- run fluffy rep 1 01:05:00
+## sw_profile
+== session Fri Nov 27 01:16:46 AM +07 2026 backend=sw gdk=wayland mode=profile scale=2
+GBM platform:
+OpenGL core profile renderer: llvmpipe (LLVM 21.1.8, 256 bits)
+OpenGL compatibility profile renderer: llvmpipe (LLVM 21.1.8, 256 bits)
+OpenGL ES profile renderer: llvmpipe (LLVM 21.1.8, 256 bits)
+Wayland platform:
+OpenGL core profile renderer: llvmpipe (LLVM 21.1.8, 256 bits)
+OpenGL compatibility profile renderer: llvmpipe (LLVM 21.1.8, 256 bits)
+OpenGL ES profile renderer: llvmpipe (LLVM 21.1.8, 256 bits)
+X11 platform:
+OpenGL core profile renderer: llvmpipe (LLVM 21.1.8, 256 bits)
+OpenGL compatibility profile renderer: llvmpipe (LLVM 21.1.8, 256 bits)
+OpenGL ES profile renderer: llvmpipe (LLVM 21.1.8, 256 bits)
+-- run fluffy rep 1 01:16:46
+## gpu_release
+== session Fri Nov 27 01:30:23 AM +07 2026 backend=gpu gdk=wayland mode=release scale=2
+GBM platform:
+OpenGL core profile renderer: llvmpipe (LLVM 21.1.8, 256 bits)
+OpenGL compatibility profile renderer: llvmpipe (LLVM 21.1.8, 256 bits)
+OpenGL ES profile renderer: llvmpipe (LLVM 21.1.8, 256 bits)
+Wayland platform:
+OpenGL core profile renderer: AMD Radeon RX 7600M XT (radeonsi, navi33, ACO, DRM 3.64, 7.0.0-43-generic)
+OpenGL compatibility profile renderer: AMD Radeon RX 7600M XT (radeonsi, navi33, ACO, DRM 3.64, 7.0.0-43-generic)
+OpenGL ES profile renderer: AMD Radeon RX 7600M XT (radeonsi, navi33, ACO, DRM 3.64, 7.0.0-43-generic)
+X11 platform:
+OpenGL core profile renderer: AMD Radeon RX 7600M XT (radeonsi, navi33, ACO, DRM 3.64, 7.0.0-43-generic)
+OpenGL compatibility profile renderer: AMD Radeon RX 7600M XT (radeonsi, navi33, ACO, DRM 3.64, 7.0.0-43-generic)
+OpenGL ES profile renderer: AMD Radeon RX 7600M XT (radeonsi, navi33, ACO, DRM 3.64, 7.0.0-43-generic)
+-- run fluffy rep 1 01:30:23

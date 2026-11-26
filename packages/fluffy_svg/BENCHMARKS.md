@@ -19,9 +19,8 @@ Machine: AMD Ryzen 9 7945HX (32 threads), 30 GB, Ubuntu 26.04.1 LTS, kernel
 7.0.0-38. Flutter 3.47.7 (stable), Dart 3.13.5. All drawing runs in
 `flutter_tester`, which rasterizes on the CPU and
 runs Dart in JIT (debug) mode. The figures compare the renderers with one
-another; they are not what a release build on a GPU would show. A release
-Linux desktop build with the GPU backend was not measured: it needs a
-display, and this machine runs the benchmarks without one.
+another; they are not what a release build on a GPU would show, which the
+[Release build timings](#release-build-timings) section measures.
 
 ## Accuracy
 
@@ -480,6 +479,163 @@ cache held at the end.
 | flutter_svg | 3960 | 3915 | 101 | 606 | 610 | 3813 | 122 | 0 |
 | jovial_svg | 3810 | 3782 | 101 | 599 | 608 | 3810 | 113 | 0 |
 
+## Release build timings
+
+What the renderers cost in a Linux app compiled ahead of time and drawing on
+a GPU, which the tables above, taken in JIT mode on the CPU, are not
+(27 November 2026, fluffy_svg at commit `8fea6e0f`, Flutter 3.50.0, Dart
+3.14.0, the machine above with Mesa 26.0.8 and sway 1.11).
+
+### Method
+
+One Flutter app, built with `flutter build linux --profile` and with
+`--release`, shows the same 101 icons, 14 badges and 8 illustrations as the
+tables above, from assets, at the same sizes and device pixel ratio 2. A
+process runs one renderer; the three renderers alternate, five runs each
+(three for the release build), and every figure below is the median over the
+runs. Under the lock, in a memory-capped scope, with nothing else of the
+benchmarks running.
+
+- Costs per file are timed on the main isolate. The main-thread time is the
+  thread's own CPU time (`CLOCK_THREAD_CPUTIME_ID`) from the text to a
+  recorded picture, and the wall time is the same stretch on the clock. They
+  differ for flutter_svg: its loader parses on another isolate in an AOT app
+  (`flutter_test` runs that inline, which is how the tables above ran it), so
+  its main thread only decodes the result. Warm is 7 loads of each file after
+  two passes over the corpus, the first dropped, the median over the files of
+  each file's median; cold is the first load of each file in a fresh
+  process, in name order, so it holds the first use of fonts and caches.
+- Frames are the two scrolled views of the Frames section (200 icons, and
+  60 rows of an icon, a badge and an illustration) as widgets in a 600 by
+  600 window, 30 warm-up frames and 300 frames each scrolled by 13.7 pixels.
+  UI time and raster time of each frame are the build and raster durations
+  Flutter reports (`FrameTiming`); frame is its whole span, from the start
+  of the build to the end of rasterizing.
+
+The app runs under a headless sway (wlroots' headless backend, Wayland, no
+display or window on a screen). Flutter 3.50 draws with Impeller's OpenGL ES
+backend on Linux. In the GPU runs that is Mesa's radeonsi on the machine's
+AMD Radeon RX 7600M XT, through the render node sway's own renderer uses
+too; the session's `eglinfo` names it for the Wayland platform, which the
+app uses, and the GPU's busy counter moved during the runs. The software runs are the same builds with
+`LIBGL_ALWAYS_SOFTWARE=1` and sway's pixman renderer: Mesa's llvmpipe
+rasterizes on the CPU there. The text of the badges is set in the fonts
+fontconfig picks, where the `flutter_tester` runs above draw it in the test
+font, so the badge figures are not those of the JIT tables.
+
+### Main thread to a drawable picture
+
+Microseconds, parse and what runs after it (fluffy_svg's recording) and the
+first recording, on the main thread, median over the files of a set.
+
+| Renderer | Icons | Badges | Illustrations |
+|---|---:|---:|---:|
+| fluffy_svg | 34 | 154 | 468 |
+| flutter_svg | 77 | 201 | 557 |
+| jovial_svg | 95 | 252 | 1159 |
+
+The release build gives the same order: fluffy_svg 33, 144 and 443,
+flutter_svg 59, 167 and 530, jovial_svg 93, 243 and 1118. The first load of
+each file in a process (cold) takes:
+
+| Renderer | Icons | Badges | Illustrations | First file of the process |
+|---|---:|---:|---:|---:|
+| fluffy_svg | 41 | 498 | 550 | 145 |
+| flutter_svg | 87 | 447 | 632 | 661 |
+| jovial_svg | 120 | 471 | 1484 | 891 |
+
+Badges are level cold: the first text a process sets pays for loading fonts
+and shaping, whichever renderer sets it. The picture's wall time, from the
+text to a recorded picture, is where flutter_svg's isolate shows:
+
+| Renderer | Icons | Badges | Illustrations |
+|---|---:|---:|---:|
+| fluffy_svg | 33 | 153 | 466 |
+| flutter_svg | 1273 | 1471 | 2936 |
+| jovial_svg | 94 | 250 | 1157 |
+
+Its main thread is freed for the parse, and the picture arrives about
+1.3 ms later for an icon. fluffy_svg parses on the main thread, and a large
+file shows it; the eight illustrations one by one, main-thread time and
+wall time:
+
+| File | fluffy_svg | flutter_svg | jovial_svg |
+|---|---:|---:|---:|
+| flag_brazil | 468 / 466 | 557 / 2936 | 1159 / 1157 |
+| flag_ecuador | 6939 / 7543 | 6003 / 19433 | 28956 / 29057 |
+| flag_mexico | 4341 / 4339 | 3297 / 11214 | 15901 / 16084 |
+| flag_spain | 3602 / 3600 | 2561 / 10174 | 14861 / 15062 |
+| flag_united_states | 209 / 208 | 202 / 1490 | 271 / 269 |
+| twemoji_ferris_wheel | 137 / 135 | 147 / 1532 | 511 / 509 |
+| twemoji_globe | 47 / 46 | 85 / 1259 | 151 / 150 |
+| twemoji_lion | 115 / 113 | 128 / 1374 | 354 / 352 |
+
+On the three large flags flutter_svg keeps the main thread 1 to 1.4 ms
+shorter than fluffy_svg, and has its picture 2.6 to 3 times later.
+
+### Frames
+
+Milliseconds, median over the runs. UI time is 0.04 to 0.18 ms for every
+renderer in both views on the GPU (0.14 to 0.43 in software) and does not
+tell them apart; raster and frame time do.
+
+200 icons:
+
+| Renderer | GPU: raster median | GPU: raster p99 | GPU: frame median | Software: raster median | Software: raster p99 | Software: frame median |
+|---|---:|---:|---:|---:|---:|---:|
+| fluffy_svg raster cache | 0.90 | 1.39 | 2.83 | 6.1 | 7.2 | 8.5 |
+| fluffy_svg vector | 1.47 | 1.97 | 3.37 | 10.4 | 12.3 | 12.8 |
+| flutter_svg | 1.46 | 1.98 | 3.30 | 9.3 | 10.7 | 11.7 |
+| jovial_svg | 1.46 | 2.36 | 3.37 | 11.7 | 14.4 | 14.0 |
+
+Mixed page:
+
+| Renderer | GPU: raster median | GPU: raster p99 | GPU: frame median | Software: raster median | Software: raster p99 | Software: frame median |
+|---|---:|---:|---:|---:|---:|---:|
+| fluffy_svg raster cache | 0.58 | 0.95 | 2.41 | 4.6 | 5.5 | 6.7 |
+| fluffy_svg vector | 3.58 | 7.42 | 5.40 | 25.2 | 46.3 | 43.6 |
+| flutter_svg | 3.63 | 7.14 | 5.40 | 36.6 | 65.0 | 66.5 |
+| jovial_svg | 3.57 | 7.62 | 5.32 | 28.3 | 48.0 | 49.8 |
+
+On the GPU the three vector renderers rasterize alike (the same paths and
+fills reach Impeller), and the raster cache, one bitmap per picture, takes
+a sixth of the raster time of the mixed page and 0.6 of the icons'. In
+software, where the pixels are counted, fluffy_svg's vector pictures are
+the fastest of the three on the mixed page (25 ms against 28 and 37) and
+flutter_svg the fastest on the icons (9.3 against 10.4 and 11.7); the cache
+is 1.5 to 1.9 times faster than the others on the icons and 5 to 8 times on
+the mixed page. The frames that bring a picture
+into view are the slow ones for every renderer (the frame median is
+2.4 ms with the cache and the p99 over 8 ms), and fluffy_svg's p99 UI time
+on the mixed page (1.3 ms) is above flutter_svg's (0.29 ms), whose parse
+runs on another isolate; jovial_svg's is 1.7 ms.
+
+### Caveats
+
+- The headless backend draws to no screen. The frame figures are the
+  durations the app reports, not what a monitor shows, and with the GPU the
+  raster time ends when the raster thread has handed the frame to the
+  driver, so it undercounts what the GPU still does. Software rasterizing
+  counts all of it, and ranks the renderers as the GPU does.
+- The GPU is the machine's only one, and the desktop session used it during
+  the runs (the busy counter's median, when not zero, was 8%). One GPU, one
+  Impeller backend (OpenGL ES) and Linux only: Android, macOS, Windows, the
+  Vulkan and Metal backends and the Skia backend were not measured.
+- The profile build is AOT code with timeline events; the release build
+  (three runs) agrees with it to within 7% for fluffy_svg's and jovial_svg's
+  costs and for every raster time, and flutter_svg's costs for icons and
+  badges are 23% and 17% lower in it. Between the five runs of the profile
+  build, the median of a warm cost moves by up to 13% for fluffy_svg and
+  jovial_svg and up to 63% for flutter_svg, whose decode competes with its
+  parse isolate's work; cold costs move more (up to 68% for flutter_svg, and
+  120% for jovial_svg's badges); the medians of raster and frame times move
+  by up to 22% on the GPU and 5% in software. The minimum and maximum of
+  every figure are in the harness's output.
+- The costs are the main thread's own CPU time over one picture, not a
+  frame: a page that loads many pictures at once adds the parses, and a
+  renderer that parses elsewhere hides them from the main thread but not from
+  the time the picture shows.
+
 ## Size
 
 What each renderer adds to a release app (Flutter 3.50.0, 27 November
@@ -541,6 +697,9 @@ python3 -I tool/make_image_cases.py      # the images areas (already committed)
 tool/svg_compare.sh --update             # accuracy: Chrome recorded again, report in ~/.cache/brownfox_svg_compare
 tool/svg_bench.sh all                    # costs, frames, CPU and memory: ~/.cache/brownfox_svg_bench
 tool/icon_bench.sh                       # 200 icons drawn straight onto a canvas
+tool/aot_bench/setup.sh                  # the Linux app of the release build timings, built in profile and release
+tool/aot_bench/run.sh -r 5 -b gpu        # it under a headless sway (-b sw: software; -m release)
+python3 -I tool/aot_bench/aggregate.py DIR   # medians and ranges of the runs in DIR
 ```
 
 `tool/svg_compare.sh FILTER` scores only the cases whose name holds FILTER.
@@ -548,4 +707,7 @@ Each tool takes the machine-wide bench lock and runs in a memory-capped
 scope (`tool/mem_cap.sh`). The files in `benchmarks/` are the outputs of the
 run above: `report.txt` and `report.json` (accuracy, per area and per
 case), `bench.json` and `bench.txt` (costs, frames, CPU and memory),
-`icon_bench.txt` and `machine.txt`.
+`icon_bench.txt` and `machine.txt`. The release build timings are in
+`aot_gpu_profile.txt`, `aot_software_profile.txt` and `aot_gpu_release.txt`
+(the harness's own summaries) and `aot_sessions.txt` (the backend each
+session reported).
