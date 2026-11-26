@@ -2174,8 +2174,19 @@ final class SvgRenderer
         true => ui.PathFillType.evenOdd,
         false => ui.PathFillType.nonZero,
       };
-      canvas.drawPath(path, fill);
+      canvas.drawPath(path, fill..isAntiAlias = _smooth(style));
     }
+  }
+
+  /// Whether a shape is drawn anti-aliased: Chrome draws one in
+  /// `shape-rendering` `crispEdges` or `optimizeSpeed` with hard edges.
+  bool _smooth(ComputedStyle style) {
+    final atom = style.rawAtom(Prop.shapeRendering);
+    if (atom < 0) return true;
+    return switch (_atoms.resolve(atom).trim().toLowerCase()) {
+      'crispedges' || 'optimizespeed' => false,
+      _ => true,
+    };
   }
 
   void _strokeShape(
@@ -2195,6 +2206,7 @@ final class SvgRenderer
     if (stroke == null) return;
     stroke
       ..style = ui.PaintingStyle.stroke
+      ..isAntiAlias = _smooth(style)
       ..strokeWidth = width
       ..strokeCap = switch (style.keywordOf(Prop.strokeLinecap)) {
         Kw.roundCap => ui.StrokeCap.round,

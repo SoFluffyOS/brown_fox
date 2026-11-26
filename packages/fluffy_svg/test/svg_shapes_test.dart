@@ -104,4 +104,25 @@ void main() {
     expect(px.at(22, 25), green);
     expect(px.at(22, 75), 0xFFFF0000);
   });
+
+  test('shapes in shape-rendering crispEdges or optimizeSpeed are drawn '
+      'without anti-aliasing, as Chrome draws them', () async {
+    // A rect from 10.5 to 30.5 covers half of the pixels along its edges.
+    final px = await renderSvg(
+      svg(
+        '<g shape-rendering="crispEdges">'
+        '<rect x="10.5" y="10.5" width="20" height="20" fill="#00ff00"/>'
+        '<rect x="40.5" y="10.5" width="20" height="20" fill="none" '
+        'stroke="#00ff00" stroke-width="3" shape-rendering="optimizeSpeed"/>'
+        '<rect x="70.5" y="10.5" width="20" height="20" fill="#00ff00" '
+        'shape-rendering="geometricPrecision"/></g>',
+      ),
+    );
+    bool solid(int x, int y) => px.at(x, y) == green || px.at(x, y) == white;
+    for (var y = 9; y < 33; y++) {
+      expect(solid(10, y), isTrue, reason: 'crisp fill row $y');
+      expect(solid(39, y), isTrue, reason: 'crisp stroke row $y');
+    }
+    expect(solid(70, 20), isFalse);
+  });
 }
