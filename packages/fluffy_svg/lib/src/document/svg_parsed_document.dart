@@ -180,8 +180,7 @@ final class SvgParsedDocument {
     double? attribute(int name) {
       final raw = arena.attribute(root, name);
       if (raw == null || raw.trim().endsWith('%')) return null;
-      final match = RegExp(r'^\s*(\d+(?:\.\d+)?)').firstMatch(raw);
-      return double.tryParse(match?.group(1) ?? '');
+      return _leadingNumber(raw);
     }
 
     final declaredWidth = attribute(Atoms.width);
@@ -228,6 +227,31 @@ final class SvgParsedDocument {
   /// Documents styled by a cascade since the process started, rather than
   /// from the styles of documents like them; for tests and profiling.
   static int cascades = 0;
+
+  /// The number [raw] starts with, after spaces: digits, and a point and
+  /// digits; `null` when it starts with none.
+  static double? _leadingNumber(String raw) {
+    var index = 0;
+    while (index < raw.length && isSvgSpace(raw.codeUnitAt(index))) {
+      index++;
+    }
+    final start = index;
+    while (index < raw.length && _isDigit(raw.codeUnitAt(index))) {
+      index++;
+    }
+    if (index == start) return null;
+    if (index + 1 < raw.length &&
+        raw.codeUnitAt(index) == 0x2E &&
+        _isDigit(raw.codeUnitAt(index + 1))) {
+      index += 2;
+      while (index < raw.length && _isDigit(raw.codeUnitAt(index))) {
+        index++;
+      }
+    }
+    return double.tryParse(raw.substring(start, index));
+  }
+
+  static bool _isDigit(int unit) => unit >= 0x30 && unit <= 0x39;
 
   /// Whether a `<style>` of [type] is CSS: one of another type is not
   /// read, as in Chrome.

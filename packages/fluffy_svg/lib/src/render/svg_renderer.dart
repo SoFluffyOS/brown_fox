@@ -1921,14 +1921,14 @@ final class SvgRenderer
   }
 
   double _parseLength(String raw, double basis, [double fallback = 0]) {
-    final match = _lengthPattern.firstMatch(raw);
-    if (match == null) return fallback;
-    final number = double.tryParse(match.group(1) ?? '');
+    final parts = svgLengthParts(raw);
+    if (parts == null) return fallback;
+    final number = double.tryParse(parts.number);
     // A number past the range of a float is an error, as Chrome reads it.
     if (number == null || !(number.abs() <= _floatMax)) return fallback;
     final (viewportWidth, viewportHeight) =
         cssViewport ?? (_outerWidth, _outerHeight);
-    return switch ((match.group(2) ?? '').toLowerCase()) {
+    return switch (parts.unit.toLowerCase()) {
       '' || 'px' => number,
       '%' => number * basis / 100,
       final unit
@@ -1956,10 +1956,6 @@ final class SvgRenderer
   }
 
   static const double _floatMax = 3.4028234663852886e38;
-
-  static final RegExp _lengthPattern = RegExp(
-    r'^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*([a-zA-Z%]*)\s*$',
-  );
 
   /// The size, in CSS pixels, of the viewport `vw`, `vh`, `vmin` and
   /// `vmax` are shares of: for a picture shown as an image, the size it is

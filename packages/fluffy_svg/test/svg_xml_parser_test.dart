@@ -176,6 +176,24 @@ void main() {
       expect([image?.width, image?.height], [24, 12]);
     });
 
+    test('a size is the number its attribute starts with', () {
+      (double?, double?) size(String width, String height) {
+        final image = SvgImage.parse(
+          '<svg xmlns="http://www.w3.org/2000/svg" width="$width" '
+          'height="$height" viewBox="0 0 40 20"><rect/></svg>',
+        );
+        return (image?.width, image?.height);
+      }
+
+      expect(size(' 12.5px', '6'), (12.5, 6.0));
+      expect(size('5.', '7.25.5'), (5.0, 7.25));
+      expect(size('\u00a016', '\n8em'), (16.0, 8.0));
+      // No number of its own: the viewBox's aspect gives it from the other.
+      expect(size('.5', '10'), (20.0, 10.0));
+      expect(size('-4', '10'), (20.0, 10.0));
+      expect(size('50%', '10'), (20.0, 10.0));
+    });
+
     test('a document whose elements carry the svg prefix is a picture', () {
       final image = SvgImage.parse(
         '<svg:svg xmlns:svg="http://www.w3.org/2000/svg" width="8" '
