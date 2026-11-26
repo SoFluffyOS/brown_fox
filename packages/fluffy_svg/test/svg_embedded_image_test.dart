@@ -39,6 +39,30 @@ void main() {
       expect(px.at(25, 25), 0xFFFFFFFF);
     });
 
+    test('an SVG picture a data: URL embeds in many documents is parsed '
+        'once, and drawn in each', () async {
+      final inner = base64.encode(
+        utf8.encode(
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 2">'
+          '<rect width="2" height="2" fill="#00ff00"/></svg>',
+        ),
+      );
+      String badge(int x) =>
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+          '<image x="$x" y="0" width="50" height="50" '
+          'href="data:image/svg+xml;base64,$inner"/></svg>';
+      final before = SvgImageEmbeds.vectorsParsed;
+      for (final x in [0, 50, 0]) {
+        final image = SvgImage.parse(badge(x));
+        if (image == null) fail('no picture');
+        if (image.hasImages) await image.loadImages();
+        final px = await drawn(image);
+        expect(px.at(x + 25, 25), 0xFF00FF00);
+        expect(px.at(75 - x, 25), 0xFFFFFFFF);
+      }
+      expect(SvgImageEmbeds.vectorsParsed, before + 1);
+    });
+
     test('a bitmap is decoded by loadImages, then drawn', () async {
       final image = SvgImage.parse(
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'

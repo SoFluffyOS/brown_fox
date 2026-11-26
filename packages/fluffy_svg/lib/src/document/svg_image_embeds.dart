@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -32,21 +33,54 @@ final class SvgImageEmbeds implements SvgEmbeds {
 
   final Map<String, SvgEmbedded?> _found = {};
 
+  /// The SVG pictures of `data:` URLs read for any document, by URL, fonts
+  /// and depth: badges embed the same logo again and again, and decoding
+  /// and parsing it is most of what such a badge costs. Least recently used
+  /// first out.
+  static final LinkedHashMap<(String, SvgFonts, int), SvgEmbedded> _shared =
+      LinkedHashMap();
+  static const int _maxShared = 32;
+
+  /// Forgets the pictures of `data:` URLs kept for every document.
+  static void clearShared() => _shared.clear();
+
+  /// SVG pictures of `data:` URLs parsed since the process started; for
+  /// tests.
+  static int vectorsParsed = 0;
+
   @override
   SvgEmbedded? lookup(String href) {
     final key = href.trim();
     if (_found.containsKey(key)) return _found[key];
+    final sharedKey = (key, fonts, depth);
+    if (_shared.remove(sharedKey) case final known?) {
+      _shared[sharedKey] = known;
+      return _found[key] = known;
+    }
     final data = parseDataUri(key);
     if (data == null) return null;
     if (!_namesSvg(data.mimeType)) return null;
     // Chrome does not unpack a gzipped SVG in a data: URL: it shows its
     // broken-image icon.
-    if (isGzip(data.bytes)) return _found[key] = const SvgBrokenEmbedded();
-    return _found[key] = _vector(data.bytes);
+    final picture = switch (isGzip(data.bytes)) {
+      true => const SvgBrokenEmbedded(),
+      false => _vector(data.bytes),
+    };
+    if (picture != null) _keep(sharedKey, picture);
+    return _found[key] = picture;
+  }
+
+  /// Keeps [picture] for every document, unless it is a bitmap, which may
+  /// be large and is decoded off the root isolate's thread.
+  static void _keep((String, SvgFonts, int) key, SvgEmbedded picture) {
+    if (picture is SvgRasterEmbedded) return;
+    _shared[key] = picture;
+    if (_shared.length > _maxShared) _shared.remove(_shared.keys.first);
   }
 
   SvgEmbedded? _vector(Uint8List bytes) {
     if (depth >= maxDepth) return null;
+    vectorsParsed++;
     final nested = parseSvgImage(
       decodeSvgBytes(bytes),
       fonts: fonts,
@@ -79,6 +113,13 @@ final class SvgImageEmbeds implements SvgEmbeds {
         continue;
       }
       if (_found.containsKey(key)) continue;
+      if (_shared.remove((key, fonts, depth)) case final shared?) {
+        _shared[(key, fonts, depth)] = shared;
+        if (shared is SvgVectorEmbedded) await shared.loadImages?.call();
+        _found[key] = shared;
+        made = true;
+        continue;
+      }
       final data = parseDataUri(key);
       final (mimeType, bytes) = switch (data) {
         final found? => (found.mimeType, found.bytes),
@@ -107,6 +148,7 @@ final class SvgImageEmbeds implements SvgEmbeds {
       };
       if (picture is SvgVectorEmbedded) await picture.loadImages?.call();
       _found[key] = picture;
+      if (data != null && picture != null) _keep((key, fonts, depth), picture);
       if (picture != null) made = true;
     }
     return made;

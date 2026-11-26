@@ -304,6 +304,7 @@ class FluffySvg extends StatefulWidget {
     SvgCache.shared.clear();
     SvgPictureCache.shared.clear();
     SvgRasterCache.shared.clear();
+    SvgImageEmbeds.clearShared();
   }
 
   @override
