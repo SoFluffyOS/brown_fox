@@ -30,8 +30,12 @@ final class _FakeSystem implements SvgSystemFonts {
   }
 }
 
-/// The black text style [fonts] gives the `<text>` of [source].
-String _textStyleOf(String source, {SvgFonts fonts = SvgFonts.platform}) {
+/// The styler [fonts] gives the document [source], and the style of its
+/// `<text>`.
+(SvgTextStyler, ComputedStyle) _textOf(
+  String source, {
+  SvgFonts fonts = SvgFonts.platform,
+}) {
   final atoms = svgDocumentAtoms();
   final arena = DocumentArena.xml(atoms);
   SvgXmlParser(arena).parse(source);
@@ -42,10 +46,22 @@ String _textStyleOf(String source, {SvgFonts fonts = SvgFonts.platform}) {
     for (var node = 0; node < arena.length; node++)
       if (arena.tagAtom[node] == text) node,
   ].first;
-  return fonts
-      .stylerFor(atoms)
-      .textStyle(engine.styleOf(node), color: 0xFF000000)
-      .toString();
+  return (fonts.stylerFor(atoms), engine.styleOf(node));
+}
+
+/// The black text style the platform fonts give the `<text>` of [source].
+String _textStyleOf(String source) {
+  final (styler, style) = _textOf(source);
+  return styler.textStyle(style, color: 0xFF000000).toString();
+}
+
+/// Loads the font [file] as the family [name]; false when there is none.
+Future<bool> _load(String name, String file) async {
+  if (!File(file).existsSync()) return false;
+  final loader = FontLoader(name)
+    ..addFont(Future.value(ByteData.sublistView(File(file).readAsBytesSync())));
+  await loader.load();
+  return true;
 }
 
 /// The first family and the fallbacks of [resolved], in order.
@@ -63,16 +79,7 @@ void main() {
       {'sans-serif': 'Noto Sans', 'serif': 'Noto Serif', 'cursive': 'Comic'},
     );
 
-    test('keeps the families the system has, first the first of them', () {
-      final families = SvgFontFamilies(system);
-      expect(
-        _flat(families.resolve(['Verdana', 'DejaVu Sans', 'Noto Serif'])),
-        ['DejaVu Sans', 'Noto Serif'],
-      );
-    });
-
-    test('leaves its generic families to the characters no family before '
-        'them has, which the text engine finds a font for', () {
+    test('sets Latin text in the first family the system has, alone', () {
       final families = SvgFontFamilies(system);
       expect(
         _flat(
@@ -80,9 +87,26 @@ void main() {
         ),
         ['DejaVu Sans'],
       );
+      // Families after it are not asked about.
+      final counting = _FakeSystem({'DejaVu Sans'}, {});
+      SvgFontFamilies(counting).resolve(['Verdana', 'DejaVu Sans', 'Arial']);
+      expect(counting.asked, ['Verdana', 'DejaVu Sans']);
+    });
+
+    test('sets other characters in every family the system has, in order, '
+        'a generic one as the family it stands for', () {
+      final families = SvgFontFamilies(system);
       expect(
-        _flat(families.resolve(['Verdana', 'sans-serif', 'DejaVu Sans'])),
-        ['Noto Sans', 'DejaVu Sans'],
+        _flat(
+          families.resolveAll([
+            'Verdana',
+            'DejaVu Sans',
+            'Geneva',
+            'sans-serif',
+            'Noto Serif',
+          ]),
+        ),
+        ['DejaVu Sans', 'Noto Sans', 'Noto Serif'],
       );
     });
 
@@ -96,7 +120,9 @@ void main() {
     test('names a family once', () {
       final families = SvgFontFamilies(system);
       expect(
-        _flat(families.resolve(['Noto Sans', 'DejaVu Sans', 'noto sans'])),
+        _flat(
+          families.resolveAll(['Noto Sans', 'DejaVu Sans', 'sans-serif']),
+        ),
         ['Noto Sans', 'DejaVu Sans'],
       );
     });
@@ -109,17 +135,19 @@ void main() {
 
     test('is given as it is where the system cannot be asked', () {
       final families = SvgFontFamilies(null);
-      expect(_flat(families.resolve(['Verdana', 'sans-serif'])), [
-        'Verdana',
-        'sans-serif',
-      ]);
+      for (final resolved in [
+        families.resolve(['Verdana', 'sans-serif']),
+        families.resolveAll(['Verdana', 'sans-serif']),
+      ]) {
+        expect(_flat(resolved), ['Verdana', 'sans-serif']);
+      }
     });
 
     test('asks the system about each name once, until its fonts change', () {
       final counting = _FakeSystem({'DejaVu Sans'}, {});
       final families = SvgFontFamilies(counting)
         ..resolve(['Verdana', 'DejaVu Sans'])
-        ..resolve(['Verdana', 'DejaVu Sans', 'Verdana']);
+        ..resolveAll(['Verdana', 'DejaVu Sans', 'Verdana']);
       expect(counting.asked, ['Verdana', 'DejaVu Sans']);
       final generation = families.generation;
       families
@@ -161,6 +189,34 @@ void main() {
       );
       expect(style, contains('fontFamily: SvgFamiliesFirst'));
       expect(style, isNot(contains('missing')));
+    });
+
+    test('set characters past Latin script in every family of its list the '
+        'text engine has', () async {
+      if (openSvgSystemFonts() == null) return;
+      final loaded =
+          await _load(
+            'SvgFamiliesLatin',
+            '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+          ) &&
+          await _load(
+            'SvgFamiliesArabic',
+            '/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf',
+          );
+      if (!loaded) return;
+      final (styler, style) = _textOf(
+        '<svg xmlns="http://www.w3.org/2000/svg"><text font-family='
+        '"SvgFamiliesLatin, fluffy-svg missing, SvgFamiliesArabic">'
+        'a</text></svg>',
+      );
+      expect(styler.faces('abc', style), isEmpty);
+      const word = 'a \u0645\u0631\u062D\u0628\u0627';
+      final faces = styler.faces(word, style);
+      expect(faces, hasLength(1));
+      expect((faces.single.start, faces.single.end), (0, word.length));
+      final wider = faces.single.style.toString();
+      expect(wider, contains('fontFamily: SvgFamiliesLatin'));
+      expect(wider, contains('fontFamilyFallback: [SvgFamiliesArabic]'));
     });
   });
 }

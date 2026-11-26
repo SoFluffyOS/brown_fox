@@ -121,8 +121,26 @@ final class _PlatformStyler implements SvgSettledStyler {
     double scale,
   ) => null;
 
+  /// Characters past Latin script, which the first family of a list may
+  /// lack, are set in every family of the list the system has; the others
+  /// in the first alone, so the text engine looks up no other family.
   @override
-  List<SvgFaceStretch> faces(String text, ComputedStyle style) => const [];
+  List<SvgFaceStretch> faces(String text, ComputedStyle style) {
+    if (!SvgFontFamilies.platform.resolves || !_pastLatin(text)) {
+      return const [];
+    }
+    final wider = _listOf(style.fontFamilyAtom).wider;
+    if (wider == null) return const [];
+    return [(start: 0, end: text.length, style: wider)];
+  }
+
+  /// Whether [text] has a character past Latin Extended-A.
+  static bool _pastLatin(String text) {
+    for (var index = 0; index < text.length; index++) {
+      if (text.codeUnitAt(index) > 0x17F) return true;
+    }
+    return false;
+  }
 
   @override
   ui.TextStyle textStyle(ComputedStyle style, {required int color}) {
@@ -150,19 +168,22 @@ final class _PlatformStyler implements SvgSettledStyler {
   }
 
   (String?, List<String>?) _familiesOf(int atom) {
-    final (family, fallback) = _families.lists[(fonts, atom)] ??= _read(atom);
+    final list = _listOf(atom);
     return (
-      family,
-      switch (fallback.isEmpty) {
+      list.family,
+      switch (list.fallback.isEmpty) {
         true => null,
-        false => fallback,
+        false => list.fallback,
       },
     );
   }
 
-  (String?, List<String>) _read(int atom) {
-    if (atom < 0) return SvgFontFamilies.platform.resolve([fonts.sansSerif]);
-    final names = [
+  _FamilyList _listOf(int atom) =>
+      _families.lists[(fonts, atom)] ??= _FamilyList(_namesOf(atom));
+
+  List<String> _namesOf(int atom) {
+    if (atom < 0) return [fonts.sansSerif];
+    return [
       for (final raw in atoms.resolve(atom).split(','))
         if (raw.trim().replaceAll(RegExp('["\']'), '') case final name
             when name.isNotEmpty)
@@ -173,8 +194,6 @@ final class _PlatformStyler implements SvgSettledStyler {
             _ => name,
           },
     ];
-    final (family, fallback) = SvgFontFamilies.platform.resolve(names);
-    return (family, List.unmodifiable(fallback));
   }
 
   static ui.FontWeight _weight(double weight) =>
@@ -187,6 +206,35 @@ final class _Families {
   _Families(this.generation);
 
   final int generation;
-  final Map<(PlatformSvgFonts, int), (String?, List<String>)> lists = {};
+  final Map<(PlatformSvgFonts, int), _FamilyList> lists = {};
   final Map<PlatformSvgFonts, Expando<ui.TextStyle>> black = {};
+}
+
+/// The names of a `font-family` list, with generic families mapped, and
+/// the families the text engine is given for them.
+final class _FamilyList {
+  factory _FamilyList(List<String> names) {
+    final (family, fallback) = SvgFontFamilies.platform.resolve(names);
+    return _FamilyList._(names, family, List.unmodifiable(fallback));
+  }
+
+  _FamilyList._(this.names, this.family, this.fallback);
+
+  final List<String> names;
+  final String? family;
+  final List<String> fallback;
+
+  /// The style for characters past Latin script, which sets them in every
+  /// family of [names] the system has (see [_PlatformStyler.faces]), or
+  /// `null` when that is [family] alone.
+  late final ui.TextStyle? wider = _widerStyle();
+
+  ui.TextStyle? _widerStyle() {
+    final (first, rest) = SvgFontFamilies.platform.resolveAll(names);
+    if (rest.isEmpty) return null;
+    return ui.TextStyle(
+      fontFamily: first,
+      fontFamilyFallback: List.unmodifiable(rest),
+    );
+  }
 }

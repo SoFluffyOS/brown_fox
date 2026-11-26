@@ -45,40 +45,56 @@ final class SvgFontFamilies {
   int get generation => _generation;
   var _generation = 0;
 
-  /// [names] as the text engine is given them: the first family the system
-  /// has, then the others it has but the generic ones, for the characters
-  /// the first lacks;
-  /// `(null, [])` when it has none of them, which sets the text in the
-  /// engine's own font, as each family it lacks would.
+  /// Whether lists are resolved: with no system to ask, [resolve] gives
+  /// each list as it is.
+  bool get resolves => system != null;
+
+  /// [names] as the text engine is given them for characters of Latin
+  /// script: the first family the system has, alone, as Chrome sets every
+  /// character the first family it has holds in that family; `(null, [])`
+  /// when it has none of them, which sets the text in the engine's own font,
+  /// as each family it lacks would. With no system to ask, the first name
+  /// and the others.
   (String?, List<String>) resolve(List<String> names) {
-    final system = this.system;
-    if (system == null) {
-      return switch (names) {
-        [] => (null, const []),
-        [final first, ...final rest] => (first, rest),
-      };
+    if (system == null) return _asGiven(names);
+    for (final name in names) {
+      if (_familyOf(name) case final family?) return (family, const []);
     }
-    _watch();
+    return (null, const []);
+  }
+
+  /// [names] as the text engine is given them for characters the first
+  /// family may lack: every family of the list the system has, in order,
+  /// a generic one as the family it stands for, so each character is set
+  /// in the first that holds it, as Chrome sets it.
+  (String?, List<String>) resolveAll(List<String> names) {
+    if (system == null) return _asGiven(names);
     final kept = <String>[];
     final seen = <String>{};
     for (final name in names) {
-      final generic = generics.contains(name.toLowerCase());
-      // A generic family after a family the system has would only set the
-      // characters that family lacks, which the text engine finds a font
-      // for as it is.
-      if (generic && kept.isNotEmpty) continue;
-      final family = switch (generic) {
-        true => _generic[name] ??= _genericOf(system, name),
-        false => switch (_has[name] ??= system.has(name)) {
-          true => name,
-          false => null,
-        },
-      };
+      final family = _familyOf(name);
       if (family != null && seen.add(family.toLowerCase())) kept.add(family);
     }
-    return switch (kept) {
-      [] => (null, const []),
-      [final first, ...final rest] => (first, rest),
+    return _asGiven(kept);
+  }
+
+  static (String?, List<String>) _asGiven(List<String> names) =>
+      switch (names) {
+        [] => (null, const []),
+        [final first, ...final rest] => (first, rest),
+      };
+
+  /// The family the system sets [name] in, or `null` when it lacks it.
+  String? _familyOf(String name) {
+    final system = this.system;
+    if (system == null) return name;
+    _watch();
+    if (generics.contains(name.toLowerCase())) {
+      return _generic[name] ??= _genericOf(system, name);
+    }
+    return switch (_has[name] ??= system.has(name)) {
+      true => name,
+      false => null,
     };
   }
 
