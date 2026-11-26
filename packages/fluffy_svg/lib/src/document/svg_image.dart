@@ -161,7 +161,7 @@ final class SvgImage {
     // them, one at a time, which costs more each.
     StyleEngine cascade() {
       cascades++;
-      final engine = StyleEngine(arena, pool: pool, sharedAtoms: true)
+      final engine = StyleEngine.svg(arena, pool: pool, sharedAtoms: true)
         ..styleOnDemand = false
         // Pictures without sheets of their own share the styles their
         // elements are given, as most icons are styled alike.

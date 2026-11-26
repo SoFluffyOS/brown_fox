@@ -170,15 +170,51 @@ final class _SharedStyle {
 /// them current: a full pass after a sheet changes, an incremental pass that
 /// restyles only dirty subtrees after a script or state change.
 final class StyleEngine implements StyleInvalidation {
-  StyleEngine(
-    this.arena, {
+  /// An engine for an HTML page.
+  factory StyleEngine(
+    DocumentArena arena, {
     MediaEnvironment environment = const MediaEnvironment(),
     StylePool? pool,
-    this.sharedAtoms = false,
+    bool sharedAtoms = false,
+  }) {
+    final engine = StyleEngine._(
+      arena,
+      SelectorMatcher(arena),
+      environment: environment,
+      pool: pool,
+      sharedAtoms: sharedAtoms,
+    );
+    engine._html = _HtmlParts(engine);
+    return engine;
+  }
+
+  /// An engine for an SVG document shown on its own. It styles as the HTML
+  /// one does, less what only HTML pages have: generated boxes, first
+  /// letters, counters, line clamps, anchor fallbacks, container queries
+  /// and shadow parts. An app that styles only such documents leaves that
+  /// code out.
+  StyleEngine.svg(
+    DocumentArena arena, {
+    MediaEnvironment environment = const MediaEnvironment(),
+    StylePool? pool,
+    bool sharedAtoms = false,
+  }) : this._(
+         arena,
+         SelectorMatcher.svg(arena),
+         environment: environment,
+         pool: pool,
+         sharedAtoms: sharedAtoms,
+       );
+
+  StyleEngine._(
+    this.arena,
+    this.matcher, {
+    required MediaEnvironment environment,
+    required StylePool? pool,
+    required this.sharedAtoms,
   }) : pool = pool ?? StylePool(),
        _environment = environment,
-       parser = StyleSheetParser(arena.atoms),
-       matcher = SelectorMatcher(arena) {
+       parser = StyleSheetParser(arena.atoms) {
     final shared = SharedUserAgent.instance;
     _sharesUserAgent = shared.fits(arena.atoms);
     if (_sharesUserAgent) {
@@ -199,6 +235,9 @@ final class StyleEngine implements StyleInvalidation {
   }
 
   final DocumentArena arena;
+
+  /// What only HTML pages are styled with; `null` for [StyleEngine.svg].
+  _HtmlParts? _html;
 
   /// Whether the arena's atom table is shared with other documents, whose
   /// engines then share what they work out of the same sheets.
@@ -294,24 +333,11 @@ final class StyleEngine implements StyleInvalidation {
     RuleSet.borrowing(from.trackIndex, _ownEntry),
     RuleSet.borrowing(from.thumbIndex, _ownEntry),
   );
-  late final ContainerQueries _containers = ContainerQueries(
-    arena,
-    styleOf,
-    () => _environment,
-  );
-  late final CounterPass _counterPass = CounterPass(
-    arena,
-    styleOf,
-    _contentText,
-    waiting: _isUnstyled,
-    marker: _countMarker,
-  );
 
   /// Whether any author rule uses counters; the walk that tracks them runs
   /// only then.
   var _usesCounters = false;
   late final ScopeMatcher _scopeRules = ScopeMatcher(arena, matcher);
-  late final PartMatcher _parts = PartMatcher(arena, matcher);
   late final PresentationalHints _hints = switch (sharedAtoms) {
     true => _sharedPresentational[arena.atoms] ??= PresentationalHints(
       arena.atoms,
@@ -1178,28 +1204,16 @@ final class StyleEngine implements StyleInvalidation {
       _everStyled.add(node);
       onStyleChanged?.call(node, oldId, styleId, true);
     }
-    if (_mayHaveBeforeAfter(node)) {
-      // Under layout a box made ahead is filled in place; one that was not
-      // waits for [flushHeldBoxes].
-      _syncPseudo(
-        node,
-        styleId,
-        0,
-        chain,
-        mayCreate: !holdNewBoxes && !_visiting,
-      );
-    }
-    if (_hasMarkers) _syncMarker(node, styleId, 0, chain);
-    if (_hasBackdrops) _syncBackdrop(node, styleId, 0, chain);
-    if (_hasPlaceholders) _syncPlaceholder(node, styleId, 0, chain);
-    if (_hasSelections) _syncSelection(node, styleId, 0, chain);
-    if (_hasSliderParts) _syncSliderParts(node, styleId, 0, chain);
-    if (_hasFirstLines || _firstLines.isNotEmpty) {
-      _syncFirstLine(node, styleId, 0, chain);
-    }
-    if (_usesCounters && !_countsOnDemand) {
-      _countsOnDemand = _counts(pool[styleId]) || _countedPseudo(node);
-    }
+    // Under layout a box made ahead is filled in place; one that was not
+    // waits for [flushHeldBoxes].
+    _html?.syncBoxes(
+      node,
+      styleId,
+      0,
+      chain,
+      mayCreate: !holdNewBoxes && !_visiting,
+    );
+    _html?.noteCounts(node, styleId);
     if (!_contexts.isEmpty) _contexts.update(node, _bloomWords, 0);
     if (_hasElementChild(node)) {
       final childBloom = _extendBloom(0, node);
@@ -1216,7 +1230,9 @@ final class StyleEngine implements StyleInvalidation {
     }
     // Last, so the children the first letter is looked for in can be
     // styled below the frontier kept for them.
-    if (_syncsFirstLetters) _syncFirstLetter(node, styleId, 0, chain);
+    if (_html?.syncsFirstLetters ?? false) {
+      _html?.syncFirstLetter(node, styleId, 0, chain);
+    }
   }
 
   bool _hasElementChild(int node) {
@@ -1288,7 +1304,9 @@ final class StyleEngine implements StyleInvalidation {
   /// Gives the elements styled while layout ran their generated boxes, and
   /// runs counters over what was styled since. Returns the elements whose
   /// boxes came, went or got new text, so layout measures them again.
-  List<int> flushHeldBoxes() {
+  List<int> flushHeldBoxes() => _html?.flushHeldBoxes() ?? const [];
+
+  List<int> _flushHeldBoxes() {
     if (holdNewBoxes) return const [];
     final held = List.of(_heldBoxes);
     _heldBoxes.clear();
@@ -1319,7 +1337,9 @@ final class StyleEngine implements StyleInvalidation {
     }
     final count = _usesCounters && (_countsOnDemand || changed.isNotEmpty);
     _countsOnDemand = false;
-    if (count && _counterPass.run()) changed.addAll(_counterPass.changedBoxes);
+    if (_html case final html? when count && html.counters.run()) {
+      changed.addAll(html.counters.changedBoxes);
+    }
     return changed;
   }
 
@@ -2080,7 +2100,7 @@ final class StyleEngine implements StyleInvalidation {
   /// out again.
   bool updateContainerQueries() {
     if (_indexStale) return false;
-    return _containers.update();
+    return _html?.containers.update() ?? false;
   }
 
   /// Forgets what was worked out for the nodes from [first] on, which the
@@ -2131,7 +2151,7 @@ final class StyleEngine implements StyleInvalidation {
       _unstyled[node] = 0;
       _unstyledCount--;
     }
-    _containers.forgetFrom(first);
+    _html?.containers.forgetFrom(first);
     _contexts.forgetFrom(first);
     styleAttributes.forgetFrom(first);
     _ownNode = DocumentArena.noNode;
@@ -2146,7 +2166,7 @@ final class StyleEngine implements StyleInvalidation {
     _visitWithMemo(_Mode.all);
     if (_settleSchemes()) _restyleEverything();
     _firstPass = false;
-    if (_usesCounters) _counterPass.run();
+    _html?.runCounters();
     arena.pipelineDirtyMask &= ~DirtyFlags.style;
   }
 
@@ -2172,7 +2192,7 @@ final class StyleEngine implements StyleInvalidation {
     // have moved; the elements below them follow when it did.
     _visitWithMemo(_Mode.none);
     if (_settleSchemes()) _restyleEverything();
-    final counted = _usesCounters && _counterPass.run();
+    final counted = _html?.runCounters() ?? false;
     arena.pipelineDirtyMask &= ~DirtyFlags.style;
     return counted || stats.nodesStyled != before;
   }
@@ -2242,7 +2262,7 @@ final class StyleEngine implements StyleInvalidation {
     }
     if (_settleSchemes()) _restyleEverything();
     if (everything) _firstPass = false;
-    if (_usesCounters) _counterPass.run();
+    _html?.runCounters();
     arena.pipelineDirtyMask &= ~DirtyFlags.style;
     return true;
   }
@@ -2663,12 +2683,7 @@ final class StyleEngine implements StyleInvalidation {
     final relational = build.relational;
     final relationalSiblings = build.relationalSiblings;
     final states = build.states;
-    _containers.reset([
-      for (final scoped in _authorSheets) ...scoped.sheet.rules,
-    ]);
-    _usesCounters = _authorSheets.any(
-      (scoped) => scoped.sheet.rules.any((rule) => _blockCounts(rule.block)),
-    );
+    _usesCounters = _html?.reset() ?? false;
     index.applyEnvironment(_environment);
     beforeIndex.applyEnvironment(_environment);
     afterIndex.applyEnvironment(_environment);
@@ -2879,23 +2894,7 @@ final class StyleEngine implements StyleInvalidation {
         _everStyled.add(node);
         onStyleChanged?.call(node, oldId, styleId, isFirst);
       }
-      if (_mayHaveBeforeAfter(node)) {
-        _syncPseudo(node, styleId, bloom, chain);
-      }
-      if (_hasMarkers) _syncMarker(node, styleId, bloom, chain);
-      if (_hasBackdrops) _syncBackdrop(node, styleId, bloom, chain);
-      if (_hasPlaceholders) {
-        _syncPlaceholder(node, styleId, bloom, chain);
-      }
-      if (_hasSelections) {
-        _syncSelection(node, styleId, bloom, chain);
-      }
-      if (_hasSliderParts) {
-        _syncSliderParts(node, styleId, bloom, chain);
-      }
-      if (_hasFirstLines || _firstLines.isNotEmpty) {
-        _syncFirstLine(node, styleId, bloom, chain);
-      }
+      _html?.syncBoxes(node, styleId, bloom, chain);
       final contextChanged =
           !_contexts.isEmpty && _contexts.update(node, _bloomWords, bloom);
       final reachesDown =
@@ -2917,7 +2916,7 @@ final class StyleEngine implements StyleInvalidation {
       };
       if (explicit && _hasSiblingCombinators) _flagFollowingSiblings(node);
     }
-    final syncsLetter = _syncsFirstLetters;
+    final syncsLetter = _html?.syncsFirstLetters ?? false;
     if (_leavesBelow(node, styleId)) {
       // What is below places and sizes nothing the read waits for: it
       // stays flagged, with what this element passes on, for the next
@@ -2938,7 +2937,7 @@ final class StyleEngine implements StyleInvalidation {
     // The first letter may stand in any of the children, styled now; a
     // change below a block holding one looks for it again.
     if (syncsLetter && (needsStyle || _letterBlocks.containsKey(node))) {
-      _syncFirstLetter(node, styleId, bloom, chain);
+      _html?.syncFirstLetter(node, styleId, bloom, chain);
     }
   }
 
@@ -3130,7 +3129,7 @@ final class StyleEngine implements StyleInvalidation {
   /// Whether an element became or stopped being a query container, or was
   /// renamed: what the `@container` rules below it see changed.
   bool _containerChanged(int oldId, int newId) {
-    if (oldId == newId || _containers.isEmpty) return false;
+    if (oldId == newId || (_html?.containers.isEmpty ?? true)) return false;
     final before = pool[oldId];
     final after = pool[newId];
     return before.numberOf(Prop.containerType) !=
@@ -4485,7 +4484,9 @@ final class StyleEngine implements StyleInvalidation {
         rootFont,
       );
     }
-    if (_sawAnchorFunction) _useAnchorFallbacks(parent, fontSize, rootFont);
+    if (_sawAnchorFunction) {
+      _html?.useAnchorFallbacks(parent, fontSize, rootFont);
+    }
     _first[Prop.authorDecoration] = _authorDecoration().toDouble();
     _finalize(parent, image: arena.tagAtom[node] == Atoms.img);
     final readsParent = _tookFromParent;
@@ -4645,7 +4646,7 @@ final class StyleEngine implements StyleInvalidation {
       _first[Prop.display] = Kw.inlineBlock * 1.0;
       _first[Prop.replacedInline] = 1;
     }
-    _clampLines();
+    _html?.clampLines();
     if (_kinds[Prop.color] == ValueKind.currentColor) {
       _kinds[Prop.color] = parent.kindOf(Prop.color);
       _first[Prop.color] = parent.numberOf(Prop.color);
@@ -5070,7 +5071,7 @@ final class StyleEngine implements StyleInvalidation {
   /// as a grid track size layout reads: its container's content box, or the
   /// viewport without one. The container is restyled when it resizes.
   (double, double) containerUnitBasis(int node) {
-    final size = _containers.sizeForUnits(node);
+    final size = _html?.containers.sizeForUnits(node);
     if (size == null) return (_environment.width, _environment.height);
     final (width, height) = size;
     return (
@@ -5948,7 +5949,7 @@ final class StyleEngine implements StyleInvalidation {
       }
     }
     if (index.partRules.isNotEmpty && arena.shadow.scopeOf(node) != 0) {
-      _parts.collect(index.partRules, node, (entry) {
+      _html?.parts.collect(index.partRules, node, (entry) {
         _matchKeys.add(entry.key);
         _matchBlocks.add(entry.rule.block);
       });
@@ -6161,7 +6162,8 @@ final class StyleEngine implements StyleInvalidation {
       null => matcher.matches(rule.selector, node),
     };
     if (!selected) return false;
-    return rule.container.isEmpty || _containers.holds(rule.container, node);
+    if (rule.container.isEmpty) return true;
+    return _html?.containers.holds(rule.container, node) ?? false;
   }
 
   void _sortMatches() {
@@ -6403,4 +6405,93 @@ final class _IndexBuild {
         index.add(rule, origin, scope, base);
     }
   }
+}
+
+/// What only an HTML page's engine does. [StyleEngine.svg] makes none, so
+/// an app that styles only SVG documents never reaches it, nor the engine
+/// methods only it calls.
+final class _HtmlParts {
+  _HtmlParts(this._engine);
+
+  final StyleEngine _engine;
+
+  late final ContainerQueries containers = ContainerQueries(
+    _engine.arena,
+    _engine.styleOf,
+    () => _engine._environment,
+  );
+  late final CounterPass counters = CounterPass(
+    _engine.arena,
+    _engine.styleOf,
+    _engine._contentText,
+    waiting: _engine._isUnstyled,
+    marker: _engine._countMarker,
+  );
+  late final PartMatcher parts = PartMatcher(_engine.arena, _engine.matcher);
+
+  /// Takes the container queries of the author sheets; returns whether any
+  /// of their rules uses counters.
+  bool reset() {
+    final sheets = _engine._authorSheets;
+    containers.reset([for (final scoped in sheets) ...scoped.sheet.rules]);
+    return sheets.any(
+      (scoped) =>
+          scoped.sheet.rules.any((rule) => _engine._blockCounts(rule.block)),
+    );
+  }
+
+  /// Keeps the generated boxes of [node] in step with the rules that match
+  /// it now.
+  void syncBoxes(
+    int node,
+    int styleId,
+    int bloom,
+    int chain, {
+    bool mayCreate = true,
+  }) {
+    final engine = _engine;
+    if (engine._mayHaveBeforeAfter(node)) {
+      engine._syncPseudo(node, styleId, bloom, chain, mayCreate: mayCreate);
+    }
+    if (engine._hasMarkers) engine._syncMarker(node, styleId, bloom, chain);
+    if (engine._hasBackdrops) {
+      engine._syncBackdrop(node, styleId, bloom, chain);
+    }
+    if (engine._hasPlaceholders) {
+      engine._syncPlaceholder(node, styleId, bloom, chain);
+    }
+    if (engine._hasSelections) {
+      engine._syncSelection(node, styleId, bloom, chain);
+    }
+    if (engine._hasSliderParts) {
+      engine._syncSliderParts(node, styleId, bloom, chain);
+    }
+    if (engine._hasFirstLines || engine._firstLines.isNotEmpty) {
+      engine._syncFirstLine(node, styleId, bloom, chain);
+    }
+  }
+
+  /// Notes whether [node], styled on demand, sets or shows a counter.
+  void noteCounts(int node, int styleId) {
+    final engine = _engine;
+    if (!engine._usesCounters || engine._countsOnDemand) return;
+    engine._countsOnDemand =
+        StyleEngine._counts(engine.pool[styleId]) ||
+        engine._countedPseudo(node);
+  }
+
+  /// Runs the counters when a rule uses them; returns whether a box changed.
+  bool runCounters() => _engine._usesCounters && counters.run();
+
+  bool get syncsFirstLetters => _engine._syncsFirstLetters;
+
+  void syncFirstLetter(int node, int styleId, int bloom, int chain) =>
+      _engine._syncFirstLetter(node, styleId, bloom, chain);
+
+  List<int> flushHeldBoxes() => _engine._flushHeldBoxes();
+
+  void clampLines() => _engine._clampLines();
+
+  void useAnchorFallbacks(ComputedStyle parent, double fontSize, double root) =>
+      _engine._useAnchorFallbacks(parent, fontSize, root);
 }

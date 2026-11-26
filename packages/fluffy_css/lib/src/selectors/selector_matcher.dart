@@ -9,7 +9,18 @@ import 'package:fluffy_css/src/selectors/selector.dart';
 
 /// Matches selectors against arena nodes, right to left.
 final class SelectorMatcher {
-  SelectorMatcher(this.arena);
+  /// A matcher for an HTML document.
+  factory SelectorMatcher(DocumentArena arena) =>
+      SelectorMatcher.svg(arena).._controls = _FormPseudos(arena);
+
+  /// A matcher for an SVG document shown on its own, whose elements are
+  /// none of them form controls: the pseudo-classes of forms match
+  /// nothing, and an app that matches only such documents leaves their
+  /// code out.
+  SelectorMatcher.svg(this.arena);
+
+  /// The pseudo-classes of form controls; `null` for [SelectorMatcher.svg].
+  _FormPseudos? _controls;
 
   final DocumentArena arena;
 
@@ -230,16 +241,21 @@ final class SelectorMatcher {
         return !_anyMatches(pseudo.arguments, node);
       case PseudoKind.isMatch:
         return _anyMatches(pseudo.arguments, node);
-      case PseudoKind.disabled:
-        return _canBeDisabled(node) && _isDisabled(node);
-      case PseudoKind.enabled:
-        return _canBeDisabled(node) && !_isDisabled(node);
-      case PseudoKind.checked:
-        return switch (arena.tagAtom[node]) {
-          Atoms.input => _isCheckable(node) && arena.controls.isChecked(node),
-          Atoms.option => _forms.isOptionChecked(node),
-          _ => false,
-        };
+      case PseudoKind.disabled ||
+          PseudoKind.enabled ||
+          PseudoKind.checked ||
+          PseudoKind.required ||
+          PseudoKind.optional ||
+          PseudoKind.placeholderShown ||
+          PseudoKind.valid ||
+          PseudoKind.invalid ||
+          PseudoKind.inRange ||
+          PseudoKind.outOfRange ||
+          PseudoKind.defaultState ||
+          PseudoKind.indeterminate ||
+          PseudoKind.userValid ||
+          PseudoKind.userInvalid:
+        return _controls?.matches(pseudo.kind, node) ?? false;
       case PseudoKind.link:
         return arena.tagAtom[node] == Atoms.a &&
             arena.hasAttribute(node, Atoms.hrefAttr);
@@ -278,124 +294,7 @@ final class SelectorMatcher {
         return !_isEditable(node);
       case PseudoKind.readWrite:
         return _isEditable(node);
-      case PseudoKind.required:
-        return _takesRequired(node) && arena.hasAttribute(node, _requiredAtom);
-      case PseudoKind.optional:
-        return (_takesRequired(node) || arena.tagAtom[node] == Atoms.button) &&
-            !arena.hasAttribute(node, _requiredAtom);
-      case PseudoKind.placeholderShown:
-        return _placeholderShown(node);
-      case PseudoKind.valid:
-        if (_isGroup(node)) return !_validity.groupIsInvalid(node);
-        return _validity.isValid(node);
-      case PseudoKind.invalid:
-        if (_isGroup(node)) return _validity.groupIsInvalid(node);
-        return _validity.isInvalid(node);
-      case PseudoKind.inRange || PseudoKind.outOfRange:
-        if (!_validity.hasRange(node) || !_validity.willValidate(node)) {
-          return false;
-        }
-        final failures = _validity.check(node);
-        final outside = failures.rangeUnderflow || failures.rangeOverflow;
-        return outside == (pseudo.kind == PseudoKind.outOfRange);
-      case PseudoKind.defaultState:
-        return _isDefault(node);
-      case PseudoKind.indeterminate:
-        return _isIndeterminate(node);
-      case PseudoKind.userValid:
-        return arena.controls.isInteracted(node) && _validity.isValid(node);
-      case PseudoKind.userInvalid:
-        return arena.controls.isInteracted(node) && _validity.isInvalid(node);
     }
-  }
-
-  late final FormControls _forms = FormControls(arena);
-  late final FormValidity _validity = FormValidity(_forms);
-  late final int _requiredAtom = _forms.requiredAtom;
-  late final int _placeholderAtom = arena.atoms.intern('placeholder');
-
-  bool _canBeDisabled(int node) => switch (arena.tagAtom[node]) {
-    Atoms.button ||
-    Atoms.input ||
-    Atoms.select ||
-    Atoms.textarea ||
-    Atoms.option ||
-    Atoms.fieldset => true,
-    _ =>
-      arena.tagAtom[node] == _forms.optgroupAtom ||
-          arena.internals.isFormAssociated(node),
-  };
-
-  bool _isDisabled(int node) {
-    if (arena.tagAtom[node] == _forms.optgroupAtom) {
-      return arena.hasAttribute(node, Atoms.disabled);
-    }
-    return _forms.isDisabled(node);
-  }
-
-  bool _isCheckable(int node) => switch (_forms.inputType(node)) {
-    'checkbox' || 'radio' => true,
-    _ => false,
-  };
-
-  bool _takesRequired(int node) => switch (arena.tagAtom[node]) {
-    Atoms.input || Atoms.select || Atoms.textarea => true,
-    _ => false,
-  };
-
-  bool _isGroup(int node) => switch (arena.tagAtom[node]) {
-    Atoms.form || Atoms.fieldset => true,
-    _ => false,
-  };
-
-  bool _placeholderShown(int node) {
-    final tag = arena.tagAtom[node];
-    if (tag != Atoms.input && tag != Atoms.textarea) return false;
-    if (!arena.hasAttribute(node, _placeholderAtom)) return false;
-    if (tag == Atoms.textarea) return arena.controls.value(node).isEmpty;
-    final showsText = switch (_forms.inputType(node)) {
-      'text' ||
-      'search' ||
-      'url' ||
-      'tel' ||
-      'email' ||
-      'password' ||
-      'number' => true,
-      _ => false,
-    };
-    return showsText && _forms.inputValue(node).isEmpty;
-  }
-
-  bool _isDefault(int node) {
-    switch (arena.tagAtom[node]) {
-      case Atoms.option:
-        return arena.hasAttribute(node, _forms.selectedAtom);
-      case Atoms.button:
-        if (_forms.buttonType(node) != 'submit') return false;
-      case Atoms.input:
-        final type = _forms.inputType(node);
-        if (type == 'checkbox' || type == 'radio') {
-          return arena.hasAttribute(node, Atoms.checked);
-        }
-        if (type != 'submit' && type != 'image') return false;
-      default:
-        return false;
-    }
-    final form = _forms.formOwner(node);
-    return form != DocumentArena.noNode && _forms.defaultButton(form) == node;
-  }
-
-  bool _isIndeterminate(int node) {
-    final tag = arena.tagAtom[node];
-    if (tag == _forms.progressAtom) {
-      return !arena.hasAttribute(node, Atoms.valueAttr);
-    }
-    if (tag != Atoms.input) return false;
-    return switch (_forms.inputType(node)) {
-      'checkbox' => arena.controls.isIndeterminate(node),
-      'radio' => !_forms.radioGroup(node).any(arena.controls.isChecked),
-      _ => false,
-    };
   }
 
   late final int _langAtom = arena.atoms.intern('lang');
@@ -624,12 +523,7 @@ final class SelectorMatcher {
   bool _isEditable(int node) {
     final tag = arena.tagAtom[node];
     if (tag == Atoms.input || tag == Atoms.textarea) {
-      final typed =
-          tag == Atoms.textarea ||
-          FormControls.editableTypes.contains(_forms.inputType(node));
-      return typed &&
-          !arena.hasAttribute(node, _forms.readonlyAtom) &&
-          !_forms.isDisabled(node);
+      if (_controls?.isEditable(node) case final editable?) return editable;
     }
     var cursor = node;
     while (cursor != DocumentArena.noNode) {
@@ -757,5 +651,156 @@ final class SelectorMatcher {
     final host = arena.shadow.hostOf(hostRoot);
     if (node == host || node == hostRoot) return host;
     return DocumentArena.noNode;
+  }
+}
+
+/// The pseudo-classes of form controls, which only a matcher for an HTML
+/// document answers.
+final class _FormPseudos {
+  _FormPseudos(this.arena);
+
+  final DocumentArena arena;
+  late final FormControls _forms = FormControls(arena);
+  late final FormValidity _validity = FormValidity(_forms);
+  late final int _requiredAtom = _forms.requiredAtom;
+  late final int _placeholderAtom = arena.atoms.intern('placeholder');
+
+  bool matches(PseudoKind kind, int node) {
+    switch (kind) {
+      case PseudoKind.disabled:
+        return _canBeDisabled(node) && _isDisabled(node);
+      case PseudoKind.enabled:
+        return _canBeDisabled(node) && !_isDisabled(node);
+      case PseudoKind.checked:
+        return switch (arena.tagAtom[node]) {
+          Atoms.input => _isCheckable(node) && arena.controls.isChecked(node),
+          Atoms.option => _forms.isOptionChecked(node),
+          _ => false,
+        };
+      case PseudoKind.required:
+        return _takesRequired(node) && arena.hasAttribute(node, _requiredAtom);
+      case PseudoKind.optional:
+        return (_takesRequired(node) || arena.tagAtom[node] == Atoms.button) &&
+            !arena.hasAttribute(node, _requiredAtom);
+      case PseudoKind.placeholderShown:
+        return _placeholderShown(node);
+      case PseudoKind.valid:
+        if (_isGroup(node)) return !_validity.groupIsInvalid(node);
+        return _validity.isValid(node);
+      case PseudoKind.invalid:
+        if (_isGroup(node)) return _validity.groupIsInvalid(node);
+        return _validity.isInvalid(node);
+      case PseudoKind.inRange || PseudoKind.outOfRange:
+        if (!_validity.hasRange(node) || !_validity.willValidate(node)) {
+          return false;
+        }
+        final failures = _validity.check(node);
+        final outside = failures.rangeUnderflow || failures.rangeOverflow;
+        return outside == (kind == PseudoKind.outOfRange);
+      case PseudoKind.defaultState:
+        return _isDefault(node);
+      case PseudoKind.indeterminate:
+        return _isIndeterminate(node);
+      case PseudoKind.userValid:
+        return arena.controls.isInteracted(node) && _validity.isValid(node);
+      case PseudoKind.userInvalid:
+        return arena.controls.isInteracted(node) && _validity.isInvalid(node);
+      default:
+        return false;
+    }
+  }
+
+  /// Whether the `input` or `textarea` [node] can be typed in.
+  bool isEditable(int node) {
+    final typed =
+        arena.tagAtom[node] == Atoms.textarea ||
+        FormControls.editableTypes.contains(_forms.inputType(node));
+    return typed &&
+        !arena.hasAttribute(node, _forms.readonlyAtom) &&
+        !_forms.isDisabled(node);
+  }
+
+  bool _canBeDisabled(int node) => switch (arena.tagAtom[node]) {
+    Atoms.button ||
+    Atoms.input ||
+    Atoms.select ||
+    Atoms.textarea ||
+    Atoms.option ||
+    Atoms.fieldset => true,
+    _ =>
+      arena.tagAtom[node] == _forms.optgroupAtom ||
+          arena.internals.isFormAssociated(node),
+  };
+
+  bool _isDisabled(int node) {
+    if (arena.tagAtom[node] == _forms.optgroupAtom) {
+      return arena.hasAttribute(node, Atoms.disabled);
+    }
+    return _forms.isDisabled(node);
+  }
+
+  bool _isCheckable(int node) => switch (_forms.inputType(node)) {
+    'checkbox' || 'radio' => true,
+    _ => false,
+  };
+
+  bool _takesRequired(int node) => switch (arena.tagAtom[node]) {
+    Atoms.input || Atoms.select || Atoms.textarea => true,
+    _ => false,
+  };
+
+  bool _isGroup(int node) => switch (arena.tagAtom[node]) {
+    Atoms.form || Atoms.fieldset => true,
+    _ => false,
+  };
+
+  bool _placeholderShown(int node) {
+    final tag = arena.tagAtom[node];
+    if (tag != Atoms.input && tag != Atoms.textarea) return false;
+    if (!arena.hasAttribute(node, _placeholderAtom)) return false;
+    if (tag == Atoms.textarea) return arena.controls.value(node).isEmpty;
+    final showsText = switch (_forms.inputType(node)) {
+      'text' ||
+      'search' ||
+      'url' ||
+      'tel' ||
+      'email' ||
+      'password' ||
+      'number' => true,
+      _ => false,
+    };
+    return showsText && _forms.inputValue(node).isEmpty;
+  }
+
+  bool _isDefault(int node) {
+    switch (arena.tagAtom[node]) {
+      case Atoms.option:
+        return arena.hasAttribute(node, _forms.selectedAtom);
+      case Atoms.button:
+        if (_forms.buttonType(node) != 'submit') return false;
+      case Atoms.input:
+        final type = _forms.inputType(node);
+        if (type == 'checkbox' || type == 'radio') {
+          return arena.hasAttribute(node, Atoms.checked);
+        }
+        if (type != 'submit' && type != 'image') return false;
+      default:
+        return false;
+    }
+    final form = _forms.formOwner(node);
+    return form != DocumentArena.noNode && _forms.defaultButton(form) == node;
+  }
+
+  bool _isIndeterminate(int node) {
+    final tag = arena.tagAtom[node];
+    if (tag == _forms.progressAtom) {
+      return !arena.hasAttribute(node, Atoms.valueAttr);
+    }
+    if (tag != Atoms.input) return false;
+    return switch (_forms.inputType(node)) {
+      'checkbox' => arena.controls.isIndeterminate(node),
+      'radio' => !_forms.radioGroup(node).any(arena.controls.isChecked),
+      _ => false,
+    };
   }
 }
