@@ -2,21 +2,27 @@
 
 How closely fluffy_svg draws SVG as Chrome does, and what drawing costs,
 measured against two other Flutter SVG renderers on the same files at the
-same sizes. All figures come from one run on commit `60a44f04`
-(7 November 2026), accuracy and timings alike. The raw results are in
-[`benchmarks/`](benchmarks/).
+same sizes. All figures come from one run on commit `55f689ce`
+(27 November 2026), accuracy and timings alike. The raw results are in
+`benchmarks/` in the source repository.
 
 ## What was compared
 
 | | Version |
 |---|---|
-| fluffy_svg | this repository, commit `60a44f04` |
-| flutter_svg | 2.3.2 |
+| fluffy_svg | this repository, commit `55f689ce` |
+| flutter_svg | 2.5.1 |
 | jovial_svg | 1.1.31 |
 | Headless Chrome (the reference) | 155.0.8059.84 |
 
+Chrome's pictures of every case but the exports were recorded before
+this machine's fonts changed (Chrome now sets emoji and Arabic in faces
+the font recording the comparison draws fluffy_svg's text with does not
+have); recorded again, a dozen emoji and Arabic text cases score 0.6 to
+6.8 points worse for fluffy_svg, from the faces alone.
+
 Machine: AMD Ryzen 9 7945HX (32 threads), 30 GB, Ubuntu 26.04.1 LTS, kernel
-7.0.0-38. Flutter 3.47.7 (stable), Dart 3.13.5. All drawing runs in
+7.0.0-43. Flutter 3.50.0 (stable), Dart 3.14.0. All drawing runs in
 `flutter_tester`, which rasterizes on the CPU and
 runs Dart in JIT (debug) mode. The figures compare the renderers with one
 another; they are not what a release build on a GPU would show, which the
@@ -29,17 +35,18 @@ another; they are not what a release build on a GPU would show, which the
 | Area | Cases | Source | Licence |
 |---|---:|---|---|
 | resvg | 1762 | The test suite of [resvg](https://github.com/linebender/resvg) (`crates/resvg/tests/tests`), checked out outside this repository | Apache-2.0 or MIT |
-| badges | 14 | Real badges from shields.io, badgen.net and GitHub Actions, fetched once; URLs in [`tool/corpus/badges/SOURCES.txt`](tool/corpus/badges/SOURCES.txt) | as served by those sites |
-| icons | 101 | Lumide's icons and the Material file and folder icons of its `lumide_material_icons` plugin ([`tool/corpus/lumide_icons/SOURCES.txt`](tool/corpus/lumide_icons/SOURCES.txt)) | Lumide's; Material icons Apache-2.0 |
-| illustrations | 8 | Public-domain flags from Wikimedia Commons and three Twemoji pictures ([`tool/corpus/illustrations/SOURCES.txt`](tool/corpus/illustrations/SOURCES.txt)) | public domain; Twemoji CC BY 4.0 |
-| images | 37 | Pictures embedded by `<image>` and `<feImage>`, made by [`tool/make_image_cases.py`](tool/make_image_cases.py) | this repository |
+| badges | 14 | Real badges from shields.io, badgen.net and GitHub Actions, fetched once; URLs in `tool/corpus/badges/SOURCES.txt` in the source repository | as served by those sites |
+| icons | 101 | Lumide's icons and the Material file and folder icons of its `lumide_material_icons` plugin (`tool/corpus/lumide_icons/SOURCES.txt` in the source repository) | Lumide's; Material icons Apache-2.0 |
+| illustrations | 8 | Public-domain flags from Wikimedia Commons and three Twemoji pictures (`tool/corpus/illustrations/SOURCES.txt` in the source repository) | public domain; Twemoji CC BY 4.0 |
+| exports | 29 | Files as icon sets, drawing programs, chart libraries and diagram tools export them: Font Awesome, Bootstrap Icons (with a sprite of `<symbol>`s shown by `<use>`), Tabler, Lucide and Simple Icons; Fluent emoji (Figma); Tango icons (Inkscape); Topcoat icons (Adobe Illustrator, DOCTYPE entities); matplotlib charts; a draw.io diagram. Sources in `tool/corpus/exports/SOURCES.txt` in the source repository | CC BY 4.0, MIT, ISC, CC0, public domain, Apache-2.0, Matplotlib License (each file's in SOURCES.txt) |
+| images | 37 | Pictures embedded by `<image>` and `<feImage>`, made by `tool/make_image_cases.py` in the source repository | this repository |
 | images-document | 6 | Files beside the document that its `<image>` elements name, made by the same script | this repository |
 
 ### Method
 
 Each case is drawn at the same size by Chrome and by each renderer: the
 width and height of its `<svg>` (or its `viewBox`, or 200 by 200), times 2
-for badges and images and times 4 for icons, at most 800 pixels a side.
+for badges, exports and images and times 4 for icons, at most 800 pixels a side.
 Chrome draws the file through an `<img>` on a white page at device scale
 1, except the images-document cases, which Chrome opens as a document so it
 loads the files they name (fluffy_svg is then given a fetcher that reads
@@ -55,19 +62,20 @@ same font files by family name.
 
 | Area | Cases | fluffy_svg | flutter_svg | jovial_svg |
 |---|---:|---:|---:|---:|
-| badges | 14 | 1.43% (4) | 84.21% (0) | 46.22% (0) |
+| badges | 14 | 0.23% (14) | 84.22% (0) | 46.22% (0) |
 | icons | 101 | 0.00% (101) | 0.45% (100) | 0.00% (101) |
-| illustrations | 8 | 0.00% (8) | 0.35% (7) | 12.50% (7) |
+| illustrations | 8 | 0.00% (8) | 0.33% (7) | 12.50% (7) |
+| exports | 29 | 0.10% (28) | 0.14% (28) | 0.09% (28) |
 | images | 37 | 0.01% (37) | 28.89% (2) | 21.41% (3) |
 | images-document | 6 | 0.00% (6) | 50.21% (0) | 50.21% (0) |
-| resvg/filters | 413 | 0.11% (400) | 27.29% (111) | 27.40% (122) |
+| resvg/filters | 413 | 0.11% (400) | 26.25% (138) | 27.40% (122) |
 | resvg/masking | 94 | 0.07% (93) | 20.36% (41) | 12.93% (59) |
-| resvg/paint-servers | 158 | 0.00% (158) | 22.42% (83) | 16.63% (92) |
-| resvg/painting | 310 | 0.13% (299) | 12.25% (162) | 12.43% (146) |
-| resvg/shapes | 133 | 0.09% (130) | 23.19% (88) | 6.12% (109) |
+| resvg/paint-servers | 158 | 0.00% (158) | 21.96% (84) | 16.63% (92) |
+| resvg/painting | 310 | 0.12% (299) | 12.25% (162) | 12.43% (146) |
+| resvg/shapes | 133 | 0.06% (131) | 23.24% (88) | 6.12% (109) |
 | resvg/structure | 267 | 0.11% (263) | 22.13% (107) | 17.84% (131) |
-| resvg/text | 387 | 0.51% (343) | 19.96% (11) | 14.05% (4) |
-| **all** | 1928 | 0.18% (1842) | 20.66% (712) | 16.53% (774) |
+| resvg/text | 387 | 0.50% (346) | 19.97% (11) | 14.05% (4) |
+| **all** | 1957 | 0.17% (1884) | 20.11% (768) | 16.28% (802) |
 
 The images area counts the `images` cases alone here; the report's own
 `images` line adds the six of images-document.
@@ -75,7 +83,7 @@ The images area counts the `images` cases alone here; the report's own
 What fluffy_svg still draws unlike Chrome is mostly text: Chrome draws
 glyphs with subpixel (LCD) antialiasing, whose coloured edges differ from
 fluffy_svg's grey ones by more than the threshold along every glyph (a
-plain line of text scores about 0.4%), and a few layouts are set apart
+plain line of text scores about 0.4%, a badge 0.1% to 0.5%), and a few layouts are set apart
 (characters along a path in a vertical writing mode, which Chrome sets a
 pixel or two across from fluffy_svg, the glyph forms of a language an
 element's `xml:lang` names, which Chrome picks a face for); then a few
@@ -98,7 +106,7 @@ code Chrome draws them with.
 
 | Group | Cases | fluffy_svg | flutter_svg | jovial_svg |
 |---|---:|---:|---:|---:|
-| enable-background | 21 | 0.00% (21) | 2.14% (17) | 1.82% (18) |
+| enable-background | 21 | 0.00% (21) | 2.04% (18) | 1.82% (18) |
 | feBlend | 11 | 0.00% (11) | 35.37% (3) | 35.37% (3) |
 | feColorMatrix | 16 | 0.04% (16) | 24.72% (7) | 24.72% (7) |
 | feComponentTransfer | 22 | 0.00% (22) | 1.28% (21) | 1.28% (21) |
@@ -109,18 +117,18 @@ code Chrome draws them with.
 | feDistantLight | 4 | 0.00% (4) | 84.98% (0) | 84.98% (0) |
 | feDropShadow | 8 | 0.00% (8) | 4.46% (1) | 4.41% (1) |
 | feFlood | 9 | 0.07% (9) | 61.88% (0) | 64.95% (0) |
-| feGaussianBlur | 13 | 0.00% (13) | 7.73% (5) | 7.71% (5) |
+| feGaussianBlur | 13 | 0.00% (13) | 0.90% (11) | 7.71% (5) |
 | feImage | 28 | 0.45% (25) | 41.14% (0) | 41.30% (0) |
-| feMerge | 3 | 0.00% (3) | 6.58% (0) | 6.04% (0) |
+| feMerge | 3 | 0.00% (3) | 2.76% (2) | 6.04% (0) |
 | feMorphology | 17 | 0.00% (17) | 5.12% (12) | 5.42% (12) |
-| feOffset | 9 | 0.03% (9) | 20.09% (2) | 20.13% (2) |
+| feOffset | 9 | 0.03% (9) | 11.18% (1) | 20.13% (2) |
 | fePointLight | 4 | 0.33% (3) | 76.25% (0) | 76.12% (0) |
 | feSpecularLighting | 8 | 0.00% (8) | 14.98% (0) | 14.98% (0) |
 | feSpotLight | 12 | 0.11% (11) | 87.56% (0) | 87.56% (0) |
 | feTile | 7 | 0.63% (6) | 42.31% (0) | 44.51% (0) |
 | feTurbulence | 19 | 0.00% (19) | 25.54% (0) | 26.49% (0) |
-| filter | 78 | 0.19% (74) | 20.45% (15) | 20.44% (14) |
-| filter-functions | 44 | 0.06% (44) | 10.88% (20) | 10.88% (20) |
+| filter | 78 | 0.19% (74) | 17.46% (33) | 20.44% (14) |
+| filter-functions | 44 | 0.06% (44) | 10.60% (21) | 10.88% (20) |
 | flood-color | 7 | 0.00% (7) | 92.16% (0) | 92.16% (0) |
 | flood-opacity | 2 | 0.00% (2) | 92.16% (0) | 92.16% (0) |
 
@@ -139,14 +147,14 @@ them.
 | dominant-baseline | 22 | 0.55% (20) | 9.66% (0) | 9.15% (0) |
 | font | 2 | 0.05% (2) | 28.46% (0) | 27.92% (0) |
 | font-family | 13 | 0.37% (13) | 9.67% (0) | 13.63% (0) |
-| font-kerning | 3 | 0.84% (2) | 9.04% (0) | 9.04% (0) |
+| font-kerning | 3 | 0.39% (3) | 9.04% (0) | 9.04% (0) |
 | font-size | 20 | 0.50% (19) | 41.10% (2) | 19.21% (1) |
 | font-size-adjust | 1 | 0.10% (1) | 28.39% (0) | 28.39% (0) |
 | font-stretch | 3 | 0.36% (3) | 14.65% (0) | 14.65% (0) |
 | font-style | 3 | 0.36% (3) | 14.75% (0) | 14.80% (0) |
 | font-variant | 2 | 0.49% (2) | 28.46% (0) | 28.46% (0) |
 | font-variation-settings | 14 | 0.45% (14) | 16.04% (0) | 16.02% (0) |
-| font-weight | 12 | 0.88% (11) | 23.92% (0) | 23.97% (0) |
+| font-weight | 12 | 0.77% (12) | 23.92% (0) | 23.97% (0) |
 | glyph-orientation-horizontal | 1 | 0.31% (1) | 9.44% (0) | 9.44% (0) |
 | glyph-orientation-vertical | 1 | 0.21% (1) | 9.20% (0) | 9.20% (0) |
 | kerning | 2 | 0.42% (2) | 15.54% (0) | 15.54% (0) |
@@ -155,16 +163,25 @@ them.
 | text | 44 | 0.34% (41) | 37.26% (0) | 16.98% (0) |
 | text-anchor | 15 | 0.59% (13) | 30.36% (0) | 12.80% (0) |
 | text-decoration | 22 | 0.20% (21) | 41.86% (0) | 14.12% (0) |
-| text-rendering | 5 | 0.84% (2) | 31.35% (0) | 31.35% (0) |
+| text-rendering | 5 | 0.73% (3) | 31.35% (0) | 31.35% (0) |
 | textLength | 12 | 0.50% (12) | 17.88% (0) | 17.88% (0) |
 | textPath | 46 | 1.06% (31) | 3.43% (7) | 6.44% (0) |
 | tref | 11 | 0.09% (11) | 13.52% (2) | 13.41% (2) |
-| tspan | 32 | 0.37% (29) | 19.04% (0) | 16.57% (1) |
+| tspan | 32 | 0.37% (29) | 19.14% (0) | 16.57% (1) |
 | unicode-bidi | 1 | 0.56% (1) | 3.43% (0) | 3.43% (0) |
 | word-spacing | 7 | 0.51% (7) | 6.02% (0) | 6.02% (0) |
 | writing-mode | 24 | 0.65% (18) | 18.56% (0) | 14.56% (0) |
 
 ### Per case
+
+The badges were 0.88% to 2.40% before text in `text-rendering:
+geometricPrecision`, which every shields.io badge asks for, was drawn as
+Chrome draws it, unhinted: hinted, the top and bottom of every glyph
+stood on a whole pixel, half a pixel from Chrome's, which the subpixel
+antialiasing they had been put down to accounts for a tenth to a fifth of.
+Files a tool exported are drawn about as closely by all three renderers;
+the draw.io diagram, whose labels Chrome lays out as HTML and fluffy_svg
+draws from the pictures draw.io leaves as their fallback, differs most.
 
 flutter_svg drew every badge blank in this setup (a single colour, the
 background), which is where its scores near 90% come from; jovial_svg drew
@@ -178,19 +195,19 @@ draws as well: `svgz` (a gzipped SVG in a `data:` URL) and
 | Case | fluffy_svg | flutter_svg | jovial_svg |
 |---|---:|---:|---:|
 | badgen_npm | 0.14% | 41.46% | 41.01% |
-| build_passing | 2.00% | 91.26% | 51.63% |
-| coverage | 1.84% | 92.20% | 51.15% |
-| discord | 1.73% | 92.76% | 49.42% |
-| downloads | 1.37% | 91.62% | 51.83% |
-| flat_square | 0.98% | 90.95% | 45.95% |
-| for_the_badge | 0.88% | 94.02% | 22.91% |
+| build_passing | 0.16% | 91.26% | 51.63% |
+| coverage | 0.12% | 92.20% | 51.15% |
+| discord | 0.10% | 92.76% | 49.42% |
+| downloads | 0.19% | 91.62% | 51.83% |
+| flat_square | 0.13% | 90.95% | 45.95% |
+| for_the_badge | 0.12% | 94.02% | 22.91% |
 | github_actions | 0.72% | 37.57% | 33.96% |
-| license_mit | 1.84% | 91.81% | 52.20% |
-| logo_github | 2.40% | 90.08% | 45.52% |
-| npm_version | 1.18% | 93.39% | 50.38% |
-| plastic | 2.10% | 90.45% | 57.38% |
-| pub_version | 1.43% | 92.98% | 48.80% |
-| social | 1.36% | 88.44% | 44.91% |
+| license_mit | 0.26% | 91.81% | 52.20% |
+| logo_github | 0.54% | 90.11% | 45.52% |
+| npm_version | 0.23% | 93.39% | 50.38% |
+| plastic | 0.32% | 90.45% | 57.38% |
+| pub_version | 0.26% | 92.98% | 48.80% |
+| social | 0.00% | 88.44% | 44.91% |
 
 #### illustrations
 
@@ -198,12 +215,46 @@ draws as well: `svgz` (a gzipped SVG in a `data:` URL) and
 |---|---:|---:|---:|
 | flag_brazil | 0.00% | 0.01% | 100.00% |
 | flag_ecuador | 0.00% | 0.00% | 0.00% |
-| flag_mexico | 0.00% | 2.60% | 0.00% |
-| flag_spain | 0.00% | 0.22% | 0.00% |
+| flag_mexico | 0.00% | 2.61% | 0.00% |
+| flag_spain | 0.00% | 0.00% | 0.00% |
 | flag_united_states | 0.00% | 0.00% | 0.00% |
 | twemoji_ferris_wheel | 0.00% | 0.00% | 0.00% |
 | twemoji_globe | 0.00% | 0.00% | 0.00% |
 | twemoji_lion | 0.00% | 0.00% | 0.00% |
+
+#### exports
+
+| Case | fluffy_svg | flutter_svg | jovial_svg |
+|---|---:|---:|---:|
+| ai_topcoat_brush | 0.00% | 0.00% | 0.00% |
+| ai_topcoat_chat | 0.00% | 0.00% | 0.00% |
+| ai_topcoat_home | 0.00% | 0.00% | 0.00% |
+| bi_alarm | 0.78% | 0.78% | 0.00% |
+| bi_bootstrap_fill | 0.00% | 0.00% | 0.00% |
+| bi_sprite_uses | 0.02% | 0.02% | 0.00% |
+| fa_face_smile | 0.30% | 0.30% | 0.01% |
+| fa_github | 0.07% | 0.07% | 0.07% |
+| fa_house | 0.00% | 0.00% | 0.00% |
+| fluent_grinning | 0.00% | 0.00% | 0.00% |
+| fluent_rocket | 0.00% | 0.12% | 0.12% |
+| k8s_components | 1.10% | 2.21% | 2.26% |
+| lucide_chart_pie | 0.35% | 0.35% | 0.00% |
+| lucide_house | 0.00% | 0.00% | 0.00% |
+| mpl_canonical | 0.00% | 0.00% | 0.00% |
+| mpl_imshow | 0.00% | 0.00% | 0.00% |
+| mpl_scatter | 0.00% | 0.00% | 0.00% |
+| mpl_test_alpha | 0.00% | 0.13% | 0.13% |
+| mpl_text_alignment | 0.00% | 0.00% | 0.00% |
+| mpl_titles | 0.00% | 0.00% | 0.00% |
+| si_flutter | 0.00% | 0.00% | 0.00% |
+| si_github | 0.00% | 0.00% | 0.00% |
+| tabler_heart_filled | 0.17% | 0.17% | 0.00% |
+| tabler_home | 0.00% | 0.00% | 0.00% |
+| tango_accessories-calculator | 0.00% | 0.00% | 0.00% |
+| tango_internet-web-browser | 0.00% | 0.00% | 0.00% |
+| tango_office-calendar | 0.00% | 0.00% | 0.00% |
+| tango_utilities-terminal | 0.00% | 0.00% | 0.00% |
+| tango_weather-storm | 0.00% | 0.00% | 0.00% |
 
 #### images
 
@@ -312,19 +363,19 @@ figures.
 
 | Renderer | Parse | After parse | First draw: record | First draw: raster | Warm draw: record | Warm draw: raster | Rasterize once | Main thread to first frame |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| fluffy_svg vector | 21 | 30 | 5 | 40 | 2 | 31 |  | 56 |
-| fluffy_svg raster cache | 21 | 30 | 5 | 40 | 5 | 17 | 75 | 56 |
-| flutter_svg | 89 |  | 3 | 42 | 2 | 28 |  | 92 |
-| jovial_svg | 91 |  | 8 | 39 | 3 | 29 |  | 100 |
+| fluffy_svg vector | 20 | 29 | 4 | 38 | 2 | 29 |  | 53 |
+| fluffy_svg raster cache | 20 | 29 | 4 | 38 | 4 | 15 | 73 | 53 |
+| flutter_svg | 90 |  | 3 | 41 | 2 | 27 |  | 93 |
+| jovial_svg | 93 |  | 8 | 37 | 3 | 27 |  | 101 |
 
 #### Badges (14 files)
 
 | Renderer | Parse | After parse | First draw: record | First draw: raster | Warm draw: record | Warm draw: raster | Rasterize once | Main thread to first frame |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| fluffy_svg vector | 46 | 163 | 6 | 232 | 5 | 20 |  | 265 |
-| fluffy_svg raster cache | 46 | 163 | 6 | 232 | 5 | 18 | 443 | 265 |
-| flutter_svg | 330 |  | 4 | 147 | 3 | 133 |  | 335 |
-| jovial_svg | 257 |  | 114 | 148 | 101 | 126 |  | 372 |
+| fluffy_svg vector | 43 | 160 | 5 | 262 | 5 | 19 |  | 215 |
+| fluffy_svg raster cache | 43 | 160 | 5 | 262 | 5 | 17 | 502 | 215 |
+| flutter_svg | 339 |  | 4 | 257 | 3 | 212 |  | 343 |
+| jovial_svg | 205 |  | 112 | 120 | 96 | 120 |  | 324 |
 
 Most badges blur their text's shadow with a filter. It is drawn as a layer
 whose blur Skia applies as the recording is rasterized, so badges are
@@ -341,16 +392,16 @@ sets them at the same positions in the same style, so the words badges
 share, and the shadows they repeat them in, are set once.
 
 fluffy_svg takes the least main-thread time to the first frame of the
-three for icons (56 us against 92 and 100) and badges (265 against 335 and
-372). A picture whose elements all stand where elements of a picture
+three for icons (53 us against 93 and 101) and badges (215 against 343 and
+324). A picture whose elements all stand where elements of a picture
 styled before stood (the same names, the same attributes that can reach a
 style, and the same of their ancestors, under the same sheet) takes their
 styles without a style engine, as do the copies its `<use>` elements show
 (`SvgStyleMemo`). A sheet of the picture's own is remembered so when its
 selectors read only names, ids, classes, ancestors and states, ids and
 classes then telling places apart: the social badge, which carries one,
-parses in 50 us and reaches its first frame in 265 us, against 418 with
-flutter_svg and 422 with jovial_svg. Only a picture unlike any before is styled
+parses in 49 us and reaches its first frame in 261 us, against 409 with
+flutter_svg and 408 with jovial_svg. Only a picture unlike any before is styled
 by the cascade, whose engine reads the user-agent rule index built once
 for the process. What is left of a badge's main thread is mostly
 recording its shapes, gradient and clip, and drawing its text and the
@@ -360,28 +411,28 @@ blur of its shadow from the kept layouts and paragraphs.
 
 | Renderer | Parse | After parse | First draw: record | First draw: raster | Warm draw: record | Warm draw: raster | Rasterize once | Main thread to first frame |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| fluffy_svg vector | 61 | 354 | 9 | 1061 | 4 | 1052 |  | 425 |
-| fluffy_svg raster cache | 61 | 354 | 9 | 1061 | 4 | 1052 | 174 | 425 |
-| flutter_svg | 1829 |  | 23 | 1002 | 22 | 978 |  | 1852 |
-| jovial_svg | 425 |  | 43 | 596 | 36 | 585 |  | 442 |
+| fluffy_svg vector | 82 | 344 | 10 | 1055 | 4 | 1032 |  | 436 |
+| fluffy_svg raster cache | 82 | 344 | 10 | 1055 | 4 | 1032 | 175 | 436 |
+| flutter_svg | 1901 |  | 23 | 1021 | 21 | 1028 |  | 1924 |
+| jovial_svg | 441 |  | 42 | 599 | 33 | 586 |  | 457 |
 
 The illustrations range from 1 KB to 280 KB, so the median of eight files
-(fluffy_svg 425 us to the first frame, flutter_svg 1852, jovial_svg 442)
+(fluffy_svg 436 us to the first frame, flutter_svg 1924, jovial_svg 457)
 says little. Copies a `<use>` shows that are alike are recorded once and
 replayed, as the flag of Brazil's 27 stars, each a dozen elements deep. Each file's parse, after parse (fluffy_svg) and first draw,
 in microseconds:
 
 | File | fluffy_svg | flutter_svg | jovial_svg |
 |---|---:|---:|---:|
-| flag_brazil | 61 + 354 + 7 | 1829 + 23 |  |
-| flag_ecuador | 919 + 3173 + 129 | 15158 + 138 | 23357 + 825 |
-| flag_mexico | 627 + 3107 + 43 | 9122 + 44 | 13965 + 318 |
-| flag_spain | 611 + 1485 + 58 | 7708 + 63 | 12661 + 355 |
-| flag_united_states | 44 + 176 + 9 | 359 + 7 | 184 + 43 |
-| twemoji_ferris_wheel | 33 + 68 + 5 | 262 + 5 | 425 + 17 |
-| twemoji_globe | 30 + 40 + 4 | 129 + 5 | 161 + 10 |
-| twemoji_lion | 30 + 75 + 7 | 226 + 7 | 297 + 18 |
-| **all eight** | 11095 | 35085 | 52636 |
+| flag_brazil | 68 + 344 + 7 | 1901 + 23 |  |
+| flag_ecuador | 1037 + 3404 + 129 | 15073 + 141 | 24042 + 923 |
+| flag_mexico | 684 + 3110 + 43 | 8800 + 44 | 14008 + 272 |
+| flag_spain | 664 + 1543 + 59 | 8083 + 63 | 13123 + 401 |
+| flag_united_states | 82 + 217 + 10 | 467 + 7 | 239 + 42 |
+| twemoji_ferris_wheel | 35 + 66 + 5 | 271 + 5 | 441 + 16 |
+| twemoji_globe | 23 + 36 + 3 | 119 + 3 | 140 + 8 |
+| twemoji_lion | 31 + 72 + 6 | 223 + 7 | 307 + 19 |
+| **all eight** | 11678 | 35230 | 53981 |
 
 jovial_svg could not read `flag_brazil`.
 
@@ -404,11 +455,11 @@ the frame's layers rasterized at the device size
 
 | Renderer | UI median | UI p90 | UI p99 | UI max | Raster median | Raster p90 | Raster p99 | Raster max |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| fluffy_svg raster cache | 1.34 | 2.11 | 2.61 | 2.74 | 1.41 | 1.57 | 1.92 | 2.16 |
-| fluffy_svg vector | 1.26 | 2.16 | 2.59 | 3.24 | 3.85 | 4.08 | 4.44 | 5.54 |
-| flutter_svg | 1.47 | 2.54 | 3.80 | 4.50 | 3.76 | 4.11 | 4.58 | 6.21 |
-| jovial_svg | 1.30 | 2.29 | 2.98 | 4.60 | 3.93 | 4.37 | 4.98 | 5.24 |
-| IconData glyphs | 1.23 | 2.13 | 2.46 | 4.03 | 1.71 | 1.93 | 2.25 | 2.64 |
+| fluffy_svg raster cache | 1.15 | 1.97 | 2.11 | 3.51 | 1.31 | 1.40 | 1.54 | 1.64 |
+| fluffy_svg vector | 1.15 | 2.09 | 2.28 | 2.38 | 3.77 | 3.91 | 4.10 | 4.26 |
+| flutter_svg | 1.16 | 2.15 | 2.34 | 2.41 | 3.62 | 3.74 | 3.88 | 4.55 |
+| jovial_svg | 1.13 | 2.11 | 2.30 | 2.42 | 3.76 | 3.92 | 4.04 | 4.21 |
+| IconData glyphs | 1.08 | 1.94 | 2.13 | 2.21 | 1.64 | 1.73 | 1.91 | 2.15 |
 
 The raster cache's bitmaps sit on whole device pixels and are drawn one
 bitmap pixel to a device pixel without filtering, as glyphs and Flutter's
@@ -419,10 +470,10 @@ same icons as glyphs.
 
 | Renderer | UI median | UI p90 | UI p99 | UI max | Raster median | Raster p90 | Raster p99 | Raster max |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| fluffy_svg raster cache | 0.39 | 1.12 | 5.77 | 6.68 | 1.77 | 1.88 | 1.96 | 2.06 |
-| fluffy_svg vector | 0.60 | 1.26 | 5.14 | 7.16 | 5.62 | 8.08 | 8.74 | 8.86 |
-| flutter_svg | 0.45 | 1.25 | 2.22 | 3.64 | 5.92 | 8.49 | 9.02 | 9.63 |
-| jovial_svg | 0.33 | 0.76 | 1.64 | 3.03 | 5.82 | 7.96 | 8.68 | 9.34 |
+| fluffy_svg raster cache | 0.37 | 1.09 | 5.65 | 6.70 | 1.73 | 1.89 | 2.10 | 2.23 |
+| fluffy_svg vector | 0.34 | 1.03 | 5.04 | 6.02 | 5.25 | 7.46 | 7.72 | 7.89 |
+| flutter_svg | 0.33 | 1.23 | 1.84 | 2.07 | 6.34 | 8.87 | 9.44 | 9.67 |
+| jovial_svg | 0.26 | 0.66 | 1.66 | 2.46 | 5.51 | 7.93 | 8.29 | 8.36 |
 
 In the mixed page the raster cache takes more UI time on the frames that
 bring new pictures into view, where each new picture is rasterized once at
@@ -439,11 +490,11 @@ The older `tool/icon_bench.sh` times a frame of the same 200 icons drawn
 straight onto a canvas (recording plus rasterizing):
 
 ```
-BENCH flutter_svg          frame 5.211 ms (recording 0.230 ms)
-BENCH IconData glyphs      frame 1.499 ms (recording 0.037 ms)
-BENCH fluffy_svg vector    frame 5.292 ms (recording 0.242 ms)
-BENCH fluffy_svg raster    frame 2.247 ms (recording 0.081 ms)
-BENCH fluffy_svg atlas     frame 2.833 ms (recording 0.018 ms)
+BENCH flutter_svg          frame 5.321 ms (recording 0.219 ms)
+BENCH IconData glyphs      frame 1.487 ms (recording 0.031 ms)
+BENCH fluffy_svg vector    frame 5.358 ms (recording 0.238 ms)
+BENCH fluffy_svg raster    frame 2.214 ms (recording 0.077 ms)
+BENCH fluffy_svg atlas     frame 2.821 ms (recording 0.017 ms)
 BENCH raster cache 71 bitmaps, 639 KiB
 ```
 
@@ -465,19 +516,19 @@ cache held at the end.
 
 | Renderer | CPU time (ms) | Wall (ms) | CPU % | RSS before (MB) | RSS after (MB) | Max RSS (MB) | Dart heap (MB) | Raster cache (KiB) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| fluffy_svg raster cache | 1850 | 1777 | 104 | 599 | 604 | 2651 | 123 | 637 |
-| fluffy_svg vector | 3300 | 3249 | 102 | 607 | 608 | 2655 | 116 | 0 |
-| flutter_svg | 3240 | 3189 | 102 | 609 | 610 | 2657 | 128 | 0 |
-| jovial_svg | 3250 | 3202 | 101 | 608 | 610 | 2657 | 112 | 0 |
+| fluffy_svg raster cache | 1580 | 1521 | 104 | 659 | 663 | 2677 | 127 | 637 |
+| fluffy_svg vector | 3010 | 2959 | 102 | 666 | 667 | 2681 | 119 | 0 |
+| flutter_svg | 2960 | 2898 | 102 | 668 | 669 | 2683 | 131 | 0 |
+| jovial_svg | 3070 | 3002 | 102 | 668 | 669 | 2683 | 128 | 0 |
 
 #### Mixed page
 
 | Renderer | CPU time (ms) | Wall (ms) | CPU % | RSS before (MB) | RSS after (MB) | Max RSS (MB) | Dart heap (MB) | Raster cache (KiB) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| fluffy_svg raster cache | 1380 | 1340 | 103 | 600 | 611 | 3812 | 114 | 4365 |
-| fluffy_svg vector | 3710 | 3667 | 101 | 603 | 613 | 3815 | 126 | 426 |
-| flutter_svg | 3960 | 3915 | 101 | 606 | 610 | 3813 | 122 | 0 |
-| jovial_svg | 3810 | 3782 | 101 | 599 | 608 | 3810 | 113 | 0 |
+| fluffy_svg raster cache | 1420 | 1376 | 103 | 660 | 671 | 3834 | 130 | 4365 |
+| fluffy_svg vector | 3600 | 3558 | 101 | 662 | 672 | 3836 | 128 | 426 |
+| flutter_svg | 4190 | 4164 | 101 | 666 | 672 | 3836 | 123 | 0 |
+| jovial_svg | 3670 | 3647 | 101 | 658 | 668 | 3831 | 120 | 0 |
 
 ## Release build timings
 

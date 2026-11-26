@@ -1,6 +1,6 @@
-BENCH flutter_svg          frame 5.480 ms (recording 0.282 ms)
-BENCH IconData glyphs      frame 1.506 ms (recording 0.041 ms)
-BENCH fluffy_svg vector    frame 5.421 ms (recording 0.260 ms)
-BENCH fluffy_svg raster    frame 2.245 ms (recording 0.080 ms)
-BENCH fluffy_svg atlas     frame 2.815 ms (recording 0.018 ms)
+BENCH flutter_svg          frame 5.321 ms (recording 0.219 ms)
+BENCH IconData glyphs      frame 1.487 ms (recording 0.031 ms)
+BENCH fluffy_svg vector    frame 5.358 ms (recording 0.238 ms)
+BENCH fluffy_svg raster    frame 2.214 ms (recording 0.077 ms)
+BENCH fluffy_svg atlas     frame 2.821 ms (recording 0.017 ms)
 BENCH raster cache 71 bitmaps, 639 KiB

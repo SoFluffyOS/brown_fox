@@ -7,12 +7,14 @@ backgrounds of the pages of brown_fox, a pure-Dart HTML, CSS and JavaScript
 engine; this package shows standalone pictures in any Flutter app.
 
 Accuracy against headless Chrome, as the share of pixels that differ, over
-the resvg test suite (1,762 cases), real badges, icons and illustrations:
+the resvg test suite (1,762 cases), real badges, icons, illustrations and
+files exported by icon sets, drawing programs, chart libraries and diagram
+tools:
 
 | | fluffy_svg | flutter_svg | jovial_svg |
 |---|---:|---:|---:|
-| Mean share of differing pixels | 0.18% | 20.66% | 16.53% |
-| Cases under 1% (of 1,928) | 1,842 | 712 | 774 |
+| Mean share of differing pixels | 0.17% | 20.11% | 16.28% |
+| Cases under 1% (of 1,957) | 1,884 | 768 | 802 |
 
 The method, the per-area results and what drawing costs with each renderer
 are in [BENCHMARKS.md](BENCHMARKS.md). The comparison tools themselves live
@@ -154,7 +156,7 @@ elements show (`SvgStyleMemo`). A hundred icons styled alike are styled
 by the cascade once.
 
 A frame of a list of 200 file icons costs 2.2 ms from the raster cache, 5.4 ms
-as vectors, 5.5 ms with flutter_svg and 1.5 ms as font glyphs
+as vectors, 5.3 ms with flutter_svg and 1.5 ms as font glyphs
 (flutter_tester, CPU raster); see [BENCHMARKS.md](BENCHMARKS.md).
 
 ## Fonts
@@ -196,19 +198,31 @@ an element, an element imaged by its own filter filtered as deep as Chrome
 filters it), turbulence, diffuse and specular lighting with distant, point
 and spot lights, morphology, convolution and displacement, and the CSS
 filter functions, alone or listed with filters by URL), `<image>` (see above; a picture that cannot be had shows
-Chrome's broken-image icon), `image-rendering`, `<switch>` and conditional
-attributes, and `<a>`. The primitives that work pixel by pixel run in
+Chrome's broken-image icon), `image-rendering`, `shape-rendering` (hard
+edges for `crispEdges`), `text-rendering` (unhinted glyphs for
+`geometricPrecision`, as shields.io badges ask), `<switch>` and
+conditional attributes (a standalone picture, which cannot lay out HTML,
+passes over a `<foreignObject>` for the fallback after it, as draw.io
+exports its labels), and `<a>`. The primitives that work pixel by pixel run in
 fragment shaders (`shaders/`) ported from the Skia code Chrome draws them
 with; they load once per process, and a picture drawn before they arrive is
 drawn again when they do. Not drawn yet: SMIL animation.
 A standalone file is read as XML: its prolog, DOCTYPE entities, CDATA and
-namespace prefixes are understood.
+namespace prefixes are understood, in UTF-8 or UTF-16.
+
+Malformed or hostile input does not throw: what parses is drawn (where
+Chrome would show nothing), elements nest up to 5000 deep, as Chrome's
+parser reads them, entities that expand into each other stop growing at 4
+million characters, references loop at most 24 deep, and one paint draws
+at most 500,000 elements, so a `<use>` of a `<use>` of ... that stands for
+millions of shapes draws in a fraction of a second.
 
 ## Accuracy
 
 `tool/svg_compare.sh` in the source repository draws the resvg test suite, a
-set of real badges and Lumide's icons with fluffy_svg, flutter_svg and
-jovial_svg, and reports the share of pixels each differs from headless
+set of real badges, Lumide's icons, illustrations and files exported by icon
+sets, drawing programs, chart libraries and diagram tools with fluffy_svg,
+flutter_svg and jovial_svg, and reports the share of pixels each differs from headless
 Chrome by, per feature area. [BENCHMARKS.md](BENCHMARKS.md) gives the latest
 results, and what drawing costs with each renderer. What differs most is
-text, whose glyphs Chrome draws with subpixel antialiasing.
+text, whose glyphs Chrome draws with subpixel (LCD) antialiasing.

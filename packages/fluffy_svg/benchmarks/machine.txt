@@ -1,10 +1,10 @@
-date: 2026-11-06T22:19Z
-commit: 60a44f04
+date: 2026-11-26T18:47Z
+commit: 55f689ce
 cpu: AMD Ryzen 9 7945HX with Radeon Graphics, 32 threads
 memory: 30 GB
-os: Ubuntu 26.04.1 LTS, kernel 7.0.0-38-generic
-flutter: Flutter 3.47.7 • channel stable • https://github.com/flutter/flutter.git
-dart: Dart SDK version: 3.13.5 (stable) (Tue Sep 29 01:00:52 2026 -0700) on "linux_x64"
+os: Ubuntu 26.04.1 LTS, kernel 7.0.0-43-generic
+flutter: Flutter 3.50.0 • channel stable • https://github.com/flutter/flutter.git
+dart: Dart SDK version: 3.14.0 (stable) (Wed Nov 4 16:28:39 2026 -0800) on "linux_x64"
 chrome: Google Chrome 155.0.8059.84 
-flutter_svg: 2.3.2
+flutter_svg: 2.5.1
 jovial_svg: 1.1.31
