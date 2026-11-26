@@ -281,9 +281,14 @@ final class SvgTextLayout {
     final bounds = _bounds(glyphs, style);
     if (bounds == null) return;
     // A clip path draws the shapes of the characters alone.
-    final plain =
-        solid != null ||
-        !runs.any((run) => _hasEffectsUnder(run.element, node));
+    var plain = true;
+    for (
+      var index = 0;
+      solid == null && plain && index < runs.length;
+      index++
+    ) {
+      plain = !_hasEffectsUnder(runs[index].element, node);
+    }
     if (plain) {
       for (final run in runs) {
         _drawRun(canvas, run, styler, bounds, solid);
@@ -832,18 +837,21 @@ final class SvgTextLayout {
               glyph.text.codeUnitAt(0) >= 0x300 &&
               !_standsUpright(glyph.text.runes.first),
         );
+    // The last glyph is indexed rather than read with `last`, which on a
+    // list of a kind the compiler cannot tell keeps `last` of every typed
+    // list in an app.
     for (final glyph in glyphs) {
       final turnsApart =
           splits &&
           current != null &&
           _standsUpright(glyph.text.runes.first) !=
-              _standsUpright(current.last.text.runes.first);
+              _standsUpright(current[current.length - 1].text.runes.first);
       final breaks =
           current == null ||
           turnsApart ||
           glyph.x != null ||
           glyph.y != null ||
-          glyph.path != current.last.path;
+          glyph.path != current[current.length - 1].path;
       if (breaks) {
         current = [glyph];
         units.add(_Unit(current));
@@ -1220,12 +1228,14 @@ final class SvgTextLayout {
       final alone =
           glyph.path != DocumentArena.noNode ||
           glyph.upright ||
-          (current != null && current.last.upright);
-      final afterTurned = current != null && current.last.rotate != 0;
+          (current != null && current[current.length - 1].upright);
+      final afterTurned =
+          current != null && current[current.length - 1].rotate != 0;
       // A run is drawn with one spacing between its characters, which
       // `textLength` on elements inside others may make uneven.
       final uneven =
-          current != null && current.last.spacing != current.first.spacing;
+          current != null &&
+          current[current.length - 1].spacing != current.first.spacing;
       final placed =
           glyph.x != null ||
           glyph.y != null ||
@@ -1698,7 +1708,7 @@ final class SvgTextLayout {
             range,
       ];
       spread
-        ..removeWhere(inner.contains)
+        ..removeWhere((range) => inner.contains(range))
         ..add((start, end));
       final line = _lineOf(glyphs, start, end);
       // The extent of its characters, wherever right-to-left text and

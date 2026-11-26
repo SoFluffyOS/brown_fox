@@ -513,9 +513,10 @@ final class SvgFilterEffect {
   /// is not leaves a whole `filter` list without effect.
   bool validFunctions(int node, List<(String, String)> functions) {
     final style = host.styleOf(node);
-    return functions.every(
-      (function) => _step(function.$1, function.$2.trim(), style) != null,
-    );
+    for (final (name, arguments) in functions) {
+      if (_step(name, arguments.trim(), style) == null) return false;
+    }
+    return true;
   }
 
   _Step? _step(String name, String arguments, ComputedStyle style) {

@@ -407,21 +407,23 @@ final class ComplexSelector {
     for (final compound in compounds) {
       for (final pseudo in compound.pseudos) {
         if (pseudo.kind == PseudoKind.has) return true;
-        if (pseudo.arguments.any((argument) => argument.usesHas)) return true;
+        for (final argument in pseudo.arguments) {
+          if (argument.usesHas) return true;
+        }
       }
     }
     return false;
   }
 
   bool get usesSiblingCombinator {
-    if (combinators.any(_isSibling)) return true;
+    for (final combinator in combinators) {
+      if (_isSibling(combinator)) return true;
+    }
     for (final compound in compounds) {
       for (final pseudo in compound.pseudos) {
         if (pseudo.kind == PseudoKind.has) continue;
-        if (pseudo.arguments.any(
-          (argument) => argument.usesSiblingCombinator,
-        )) {
-          return true;
+        for (final argument in pseudo.arguments) {
+          if (argument.usesSiblingCombinator) return true;
         }
       }
     }

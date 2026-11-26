@@ -265,7 +265,10 @@ final class SelectorMatcher {
         return parent != DocumentArena.noNode &&
             arena.tagAtom[parent] == Atoms.document;
       case PseudoKind.has:
-        return pseudo.arguments.any((relative) => _hasMatch(relative, node));
+        for (final relative in pseudo.arguments) {
+          if (_hasMatch(relative, node)) return true;
+        }
+        return false;
       case PseudoKind.host:
         final host = _hostOf(node);
         if (host == DocumentArena.noNode) return false;

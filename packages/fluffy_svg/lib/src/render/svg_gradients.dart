@@ -233,7 +233,9 @@ final class SvgGradients {
         coordinate(_y2, 0, unitY),
       );
       // A gradient whose ends meet paints its last stop, as Chrome does.
-      if (start == end) return _solid(stops.last.$2);
+      // Indexed rather than `last`, which on a list of a kind the compiler
+      // cannot tell keeps `last` of every typed list in an app.
+      if (start == end) return _solid(stops[stops.length - 1].$2);
       return ui.Gradient.linear(
         start,
         end,
@@ -248,7 +250,7 @@ final class SvgGradients {
     final cy = coordinate(_cy, 0.5, unitY);
     final radius = coordinate(_r, 0.5, diagonal);
     // An end circle of no size paints the last stop.
-    if (radius <= 0) return _solid(stops.last.$2);
+    if (radius <= 0) return _solid(stops[stops.length - 1].$2);
     final focalX = switch (_attribute(chain, _fx, sameKind: true)) {
       null => cx,
       _ => coordinate(_fx, 0, unitX),

@@ -109,8 +109,10 @@ void _append(
   IndexedRule entry,
 ) {
   final rules = bucket.putIfAbsent(atom, () => []);
-  // An `:is()` whose alternatives share a key files the rule once.
-  if (rules.isNotEmpty && identical(rules.last, entry)) return;
+  // An `:is()` whose alternatives share a key files the rule once. Indexed
+  // rather than `last`, which on a list of a kind the compiler cannot tell
+  // keeps `last` of every typed list in an app.
+  if (rules.isNotEmpty && identical(rules[rules.length - 1], entry)) return;
   rules.add(entry);
 }
 

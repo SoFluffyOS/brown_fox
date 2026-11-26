@@ -566,13 +566,10 @@ final class _Cursor {
     _specificityClasses--;
     final nested = _parser.parseList(argument);
     if (nested.isEmpty) return null;
-    final strongest = nested.fold<int>(
-      0,
-      (best, selector) => switch (selector.specificity > best) {
-        true => selector.specificity,
-        false => best,
-      },
-    );
+    var strongest = 0;
+    for (final selector in nested) {
+      if (selector.specificity > strongest) strongest = selector.specificity;
+    }
     if (name != 'where') {
       _specificityIds += strongest >> 20;
       _specificityClasses += (strongest >> 10) & 1023;
