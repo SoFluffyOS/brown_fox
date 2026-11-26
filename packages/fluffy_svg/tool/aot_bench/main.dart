@@ -325,12 +325,15 @@ Future<Map<String, Object?>> measureCosts(Corpus corpus) async {
   // Cold: the first load of each file in this process, files in name order,
   // sets in the order icons, badges, illustrations.
   final coldRuns = <String, List<List<Run>>>{};
+  final coldPerFile = <String, Object?>{};
   var first = true;
   for (final MapEntry(:key, :value) in corpus.sets.entries) {
     final perFile = <List<Run>>[];
+    final names = <String, double>{};
     for (final (name, text) in value) {
       final run = await tryRun(text, key);
       perFile.add([?run]);
+      if (run != null) names[name] = run.main;
       if (first && run != null) {
         first = false;
         coldFirst['file'] = '$key/$name';
@@ -339,8 +342,10 @@ Future<Map<String, Object?>> measureCosts(Corpus corpus) async {
     }
     coldRuns[key] = perFile;
     cold[key] = fold(perFile);
+    coldPerFile[key] = names;
   }
   out['cold'] = cold;
+  out['cold_per_file_main_us'] = coldPerFile;
   out['cold_first_file'] = coldFirst;
   // Warm: after passes over every file, [costRuns] loads of each, the first
   // dropped.
