@@ -464,186 +464,238 @@ final class DeclarationParser {
   static List<int> longhandsOf(String name) =>
       _longhandsOf(name.trim().toLowerCase());
 
-  static List<int> _longhandsOf(String shorthand) {
-    List<int> ids(List<String> names) => [
-      for (final name in names) PropertyTable.idOf(name),
-    ];
-    const sides = ['top', 'right', 'bottom', 'left'];
-    return switch (shorthand) {
-      'all' => [
-        for (var id = 0; id < Prop.count; id++)
-          if (id != Prop.direction && id != Prop.unicodeBidi) id,
-      ],
-      'margin' => ids([for (final s in sides) 'margin-$s']),
-      'padding' => ids([for (final s in sides) 'padding-$s']),
-      'scroll-padding' => ids([for (final s in sides) 'scroll-padding-$s']),
-      'scroll-margin' => ids([for (final s in sides) 'scroll-margin-$s']),
-      'inset' => ids(sides),
-      'margin-inline' => ids(['margin-left', 'margin-right']),
-      'inset-inline' => ids(['left', 'right']),
-      'inset-block' => ids(['top', 'bottom']),
-      'position-try' => ids(['position-try-order', 'position-try-fallbacks']),
-      'border-inline' => ids([
-        for (final s in const ['left', 'right']) ...[
-          'border-$s-width',
-          'border-$s-style',
-          'border-$s-color',
-        ],
-      ]),
-      'border-block' => ids([
-        for (final s in const ['top', 'bottom']) ...[
-          'border-$s-width',
-          'border-$s-style',
-          'border-$s-color',
-        ],
-      ]),
-      'border-inline-width' => ids(['border-left-width', 'border-right-width']),
-      'border-inline-style' => ids(['border-left-style', 'border-right-style']),
-      'border-inline-color' => ids(['border-left-color', 'border-right-color']),
-      'border-block-width' => ids(['border-top-width', 'border-bottom-width']),
-      'border-block-style' => ids(['border-top-style', 'border-bottom-style']),
-      'border-block-color' => ids(['border-top-color', 'border-bottom-color']),
-      'margin-block' => ids(['margin-top', 'margin-bottom']),
-      'padding-inline' => ids(['padding-left', 'padding-right']),
-      'padding-block' => ids(['padding-top', 'padding-bottom']),
-      'border-width' => ids([for (final s in sides) 'border-$s-width']),
-      'border-style' => ids([for (final s in sides) 'border-$s-style']),
-      'border-color' => ids([for (final s in sides) 'border-$s-color']),
-      'border' => ids([
-        for (final s in sides) ...[
-          'border-$s-width',
-          'border-$s-style',
-          'border-$s-color',
-        ],
-      ]),
-      'border-top' || 'border-right' || 'border-bottom' || 'border-left' => ids(
-        [
-          'border-${shorthand.substring(7)}-width',
-          'border-${shorthand.substring(7)}-style',
-          'border-${shorthand.substring(7)}-color',
-        ],
-      ),
-      'border-radius' => [
-        ...ids([
-          'border-top-left-radius',
-          'border-top-right-radius',
-          'border-bottom-right-radius',
-          'border-bottom-left-radius',
-        ]),
-        ..._verticalRadii.values,
-      ],
-      'background' => ids([
-        'background-color',
-        'background-image',
-        'background-position',
-        'background-size',
-        'background-repeat',
-        'background-attachment',
-        'background-origin',
-        'background-clip',
-      ]),
-      'outline' => ids(['outline-width', 'outline-style', 'outline-color']),
-      'column-rule' => ids([
-        'column-rule-width',
-        'column-rule-style',
-        'column-rule-color',
-      ]),
-      'mask' => ids([
-        'mask-image',
-        'mask-position',
-        'mask-size',
-        'mask-repeat',
-        'mask-origin',
-        'mask-clip',
-        'mask-composite',
-      ]),
-      'animation' => ids([
-        'animation-name',
-        'animation-duration',
-        'animation-timing-function',
-        'animation-delay',
-        'animation-iteration-count',
-        'animation-direction',
-        'animation-fill-mode',
-        'animation-play-state',
-        'animation-timeline',
-        'animation-range-start',
-        'animation-range-end',
-      ]),
-      'animation-range' ||
-      'scroll-timeline' ||
-      'view-timeline' => ids(TimelineValues.longhands[shorthand] ?? const []),
-      'transition' => ids([
-        'transition-property',
-        'transition-duration',
-        'transition-timing-function',
-        'transition-delay',
-      ]),
-      'grid-column' => ids(['grid-column-start', 'grid-column-end']),
-      'grid-row' => ids(['grid-row-start', 'grid-row-end']),
-      'grid-area' => ids([
-        'grid-row-start',
-        'grid-column-start',
-        'grid-row-end',
-        'grid-column-end',
-      ]),
-      'grid-template' => ids([
-        'grid-template-rows',
-        'grid-template-columns',
-        'grid-template-areas',
-      ]),
-      'grid' => ids([
-        'grid-template-rows',
-        'grid-template-columns',
-        'grid-template-areas',
-        'grid-auto-rows',
-        'grid-auto-columns',
-        'grid-auto-flow',
-      ]),
-      'container' => ids(['container-name', 'container-type']),
-      'place-items' => ids(['align-items', 'justify-items']),
-      'place-self' => ids(['align-self', 'justify-self']),
-      'place-content' => ids(['align-content', 'justify-content']),
-      'flex' => ids(['flex-grow', 'flex-shrink', 'flex-basis']),
-      'flex-flow' => ids(['flex-direction', 'flex-wrap']),
-      'gap' => ids(['row-gap', 'column-gap']),
-      'columns' => ids(['column-width', 'column-count']),
-      'overflow' => ids(['overflow-x', 'overflow-y']),
-      'text-wrap' => ids(['text-wrap-mode', 'text-wrap-style']),
-      'text-decoration' => ids([
-        'text-decoration-line',
-        'text-decoration-color',
-        'text-decoration-style',
-        'text-decoration-thickness',
-      ]),
-      'list-style' => ids([
-        'list-style-type',
-        'list-style-position',
-        'list-style-image',
-      ]),
-      'contain-intrinsic-size' => ids([
-        'contain-intrinsic-width',
-        'contain-intrinsic-height',
-      ]),
-      'font' => ids([
-        'font-style',
-        'font-weight',
-        'font-size',
-        'line-height',
-        'font-family',
-        'font-variant-caps',
-        'font-variant-numeric',
-        'font-variant-ligatures',
-        'font-kerning',
-      ]),
-      'font-variant' => ids([
-        'font-variant-caps',
-        'font-variant-numeric',
-        'font-variant-ligatures',
-      ]),
-      _ => const [],
-    };
-  }
+  static List<int> _longhandsOf(String shorthand) =>
+      _longhandIds[shorthand] ?? const [];
+
+  /// The longhands of each shorthand, by name. Kept as data rather than a
+  /// switch that builds the lists on every call, which compiled to many
+  /// times the size.
+  static const Map<String, List<String>> _longhandNames = {
+    'margin': ['margin-top', 'margin-right', 'margin-bottom', 'margin-left'],
+    'padding': [
+      'padding-top',
+      'padding-right',
+      'padding-bottom',
+      'padding-left',
+    ],
+    'scroll-padding': [
+      'scroll-padding-top',
+      'scroll-padding-right',
+      'scroll-padding-bottom',
+      'scroll-padding-left',
+    ],
+    'scroll-margin': [
+      'scroll-margin-top',
+      'scroll-margin-right',
+      'scroll-margin-bottom',
+      'scroll-margin-left',
+    ],
+    'inset': ['top', 'right', 'bottom', 'left'],
+    'margin-inline': ['margin-left', 'margin-right'],
+    'inset-inline': ['left', 'right'],
+    'inset-block': ['top', 'bottom'],
+    'position-try': ['position-try-order', 'position-try-fallbacks'],
+    'border-inline': [
+      'border-left-width',
+      'border-left-style',
+      'border-left-color',
+      'border-right-width',
+      'border-right-style',
+      'border-right-color',
+    ],
+    'border-block': [
+      'border-top-width',
+      'border-top-style',
+      'border-top-color',
+      'border-bottom-width',
+      'border-bottom-style',
+      'border-bottom-color',
+    ],
+    'border-inline-width': ['border-left-width', 'border-right-width'],
+    'border-inline-style': ['border-left-style', 'border-right-style'],
+    'border-inline-color': ['border-left-color', 'border-right-color'],
+    'border-block-width': ['border-top-width', 'border-bottom-width'],
+    'border-block-style': ['border-top-style', 'border-bottom-style'],
+    'border-block-color': ['border-top-color', 'border-bottom-color'],
+    'margin-block': ['margin-top', 'margin-bottom'],
+    'padding-inline': ['padding-left', 'padding-right'],
+    'padding-block': ['padding-top', 'padding-bottom'],
+    'border-width': [
+      'border-top-width',
+      'border-right-width',
+      'border-bottom-width',
+      'border-left-width',
+    ],
+    'border-style': [
+      'border-top-style',
+      'border-right-style',
+      'border-bottom-style',
+      'border-left-style',
+    ],
+    'border-color': [
+      'border-top-color',
+      'border-right-color',
+      'border-bottom-color',
+      'border-left-color',
+    ],
+    'border': [
+      'border-top-width',
+      'border-top-style',
+      'border-top-color',
+      'border-right-width',
+      'border-right-style',
+      'border-right-color',
+      'border-bottom-width',
+      'border-bottom-style',
+      'border-bottom-color',
+      'border-left-width',
+      'border-left-style',
+      'border-left-color',
+    ],
+    'border-top': ['border-top-width', 'border-top-style', 'border-top-color'],
+    'border-right': [
+      'border-right-width',
+      'border-right-style',
+      'border-right-color',
+    ],
+    'border-bottom': [
+      'border-bottom-width',
+      'border-bottom-style',
+      'border-bottom-color',
+    ],
+    'border-left': [
+      'border-left-width',
+      'border-left-style',
+      'border-left-color',
+    ],
+    'background': [
+      'background-color',
+      'background-image',
+      'background-position',
+      'background-size',
+      'background-repeat',
+      'background-attachment',
+      'background-origin',
+      'background-clip',
+    ],
+    'outline': ['outline-width', 'outline-style', 'outline-color'],
+    'column-rule': [
+      'column-rule-width',
+      'column-rule-style',
+      'column-rule-color',
+    ],
+    'mask': [
+      'mask-image',
+      'mask-position',
+      'mask-size',
+      'mask-repeat',
+      'mask-origin',
+      'mask-clip',
+      'mask-composite',
+    ],
+    'animation': [
+      'animation-name',
+      'animation-duration',
+      'animation-timing-function',
+      'animation-delay',
+      'animation-iteration-count',
+      'animation-direction',
+      'animation-fill-mode',
+      'animation-play-state',
+      'animation-timeline',
+      'animation-range-start',
+      'animation-range-end',
+    ],
+    'transition': [
+      'transition-property',
+      'transition-duration',
+      'transition-timing-function',
+      'transition-delay',
+    ],
+    'grid-column': ['grid-column-start', 'grid-column-end'],
+    'grid-row': ['grid-row-start', 'grid-row-end'],
+    'grid-area': [
+      'grid-row-start',
+      'grid-column-start',
+      'grid-row-end',
+      'grid-column-end',
+    ],
+    'grid-template': [
+      'grid-template-rows',
+      'grid-template-columns',
+      'grid-template-areas',
+    ],
+    'grid': [
+      'grid-template-rows',
+      'grid-template-columns',
+      'grid-template-areas',
+      'grid-auto-rows',
+      'grid-auto-columns',
+      'grid-auto-flow',
+    ],
+    'container': ['container-name', 'container-type'],
+    'place-items': ['align-items', 'justify-items'],
+    'place-self': ['align-self', 'justify-self'],
+    'place-content': ['align-content', 'justify-content'],
+    'flex': ['flex-grow', 'flex-shrink', 'flex-basis'],
+    'flex-flow': ['flex-direction', 'flex-wrap'],
+    'gap': ['row-gap', 'column-gap'],
+    'columns': ['column-width', 'column-count'],
+    'overflow': ['overflow-x', 'overflow-y'],
+    'text-wrap': ['text-wrap-mode', 'text-wrap-style'],
+    'text-decoration': [
+      'text-decoration-line',
+      'text-decoration-color',
+      'text-decoration-style',
+      'text-decoration-thickness',
+    ],
+    'list-style': [
+      'list-style-type',
+      'list-style-position',
+      'list-style-image',
+    ],
+    'contain-intrinsic-size': [
+      'contain-intrinsic-width',
+      'contain-intrinsic-height',
+    ],
+    'font': [
+      'font-style',
+      'font-weight',
+      'font-size',
+      'line-height',
+      'font-family',
+      'font-variant-caps',
+      'font-variant-numeric',
+      'font-variant-ligatures',
+      'font-kerning',
+    ],
+    'font-variant': [
+      'font-variant-caps',
+      'font-variant-numeric',
+      'font-variant-ligatures',
+    ],
+  };
+
+  static final Map<String, List<int>> _longhandIds = {
+    for (final MapEntry(:key, :value) in _longhandNames.entries)
+      key: [for (final name in value) PropertyTable.idOf(name)],
+    'all': [
+      for (var id = 0; id < Prop.count; id++)
+        if (id != Prop.direction && id != Prop.unicodeBidi) id,
+    ],
+    'border-radius': [
+      for (final corner in const [
+        'border-top-left-radius',
+        'border-top-right-radius',
+        'border-bottom-right-radius',
+        'border-bottom-left-radius',
+      ])
+        PropertyTable.idOf(corner),
+      ..._verticalRadii.values,
+    ],
+    for (final MapEntry(:key, :value) in TimelineValues.longhands.entries)
+      key: [for (final name in value) PropertyTable.idOf(name)],
+  };
 
   CssValue? _longhand(int prop, String raw) {
     final info = PropertyTable.infos[prop];
