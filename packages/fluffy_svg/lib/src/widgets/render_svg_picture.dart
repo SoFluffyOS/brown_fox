@@ -1,6 +1,7 @@
 import 'dart:ui' as ui;
 
 import 'package:fluffy_svg/src/document/document.dart';
+import 'package:fluffy_svg/src/text/svg_font_families.dart';
 import 'package:fluffy_svg/src/widgets/svg_picture_cache.dart';
 import 'package:fluffy_svg/src/widgets/svg_raster_cache.dart';
 import 'package:flutter/rendering.dart';
@@ -82,6 +83,8 @@ final class RenderSvgPicture extends RenderBox {
     if (picture == null) return;
     picture.addListener(_stale);
     if (picture.hasText) {
+      // The families text is set in are known again before it is redrawn.
+      SvgFontFamilies.platform.watchFonts();
       PaintingBinding.instance.systemFonts.addListener(_stale);
     }
   }

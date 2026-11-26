@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_svg/src/text/svg_font_families.dart';
 import 'package:fluffy_svg/src/text/svg_text_numbers.dart';
 
 /// Turns the computed style of an SVG `<text>` into the `dart:ui` text style
@@ -59,8 +60,9 @@ abstract interface class SvgFonts {
 }
 
 /// Fonts by the names the CSS `font-family` list gives, generic families
-/// mapped to [sansSerif], [serif] and [monospace], left to the platform's
-/// text engine and its fallback.
+/// mapped to [sansSerif], [serif] and [monospace]. The text engine is given
+/// the families of the list it has, a generic family as the family it
+/// stands for, and finds a font for characters none of them has.
 final class PlatformSvgFonts implements SvgFonts {
   /// Fonts by name, with [sansSerif], [serif] and [monospace] for the generic families.
   const PlatformSvgFonts({
@@ -94,11 +96,15 @@ final class _PlatformStyler implements SvgSettledStyler {
   /// The families of each `font-family` list, the same lists for every
   /// picture over the same atoms: a text style hashes its fallback list by
   /// identity, so text set alike is found alike (see [SvgShapeCache]).
-  static final Expando<Map<(PlatformSvgFonts, int), (String?, List<String>)>>
-  _familiesByAtoms = Expando();
+  /// Made again when the system's fonts change.
+  static final Expando<_Families> _familiesByAtoms = Expando();
 
-  late final Map<(PlatformSvgFonts, int), (String?, List<String>)> _families =
-      _familiesByAtoms[atoms] ??= {};
+  _Families get _families {
+    final generation = SvgFontFamilies.platform.generation;
+    final known = _familiesByAtoms[atoms];
+    if (known != null && known.generation == generation) return known;
+    return _familiesByAtoms[atoms] = _Families(generation);
+  }
 
   @override
   void prepareText(String text, ComputedStyle style) {}
@@ -118,18 +124,11 @@ final class _PlatformStyler implements SvgSettledStyler {
   @override
   List<SvgFaceStretch> faces(String text, ComputedStyle style) => const [];
 
-  /// The black text styles of computed styles, which text is shaped and
-  /// measured with, kept for every picture over the same atoms.
-  static final Expando<Map<PlatformSvgFonts, Expando<ui.TextStyle>>>
-  _blackByAtoms = Expando();
-
-  late final Expando<ui.TextStyle> _black =
-      (_blackByAtoms[atoms] ??= {})[fonts] ??= Expando();
-
   @override
   ui.TextStyle textStyle(ComputedStyle style, {required int color}) {
     if (color != 0xFF000000) return _made(style, color);
-    return _black[style] ??= _made(style, color);
+    final black = _families.black[fonts] ??= Expando();
+    return black[style] ??= _made(style, color);
   }
 
   ui.TextStyle _made(ComputedStyle style, int color) {
@@ -151,8 +150,7 @@ final class _PlatformStyler implements SvgSettledStyler {
   }
 
   (String?, List<String>?) _familiesOf(int atom) {
-    if (atom < 0) return (fonts.sansSerif, null);
-    final (family, fallback) = _families[(fonts, atom)] ??= _read(atom);
+    final (family, fallback) = _families.lists[(fonts, atom)] ??= _read(atom);
     return (
       family,
       switch (fallback.isEmpty) {
@@ -163,6 +161,7 @@ final class _PlatformStyler implements SvgSettledStyler {
   }
 
   (String?, List<String>) _read(int atom) {
+    if (atom < 0) return SvgFontFamilies.platform.resolve([fonts.sansSerif]);
     final names = [
       for (final raw in atoms.resolve(atom).split(','))
         if (raw.trim().replaceAll(RegExp('["\']'), '') case final name
@@ -174,12 +173,20 @@ final class _PlatformStyler implements SvgSettledStyler {
             _ => name,
           },
     ];
-    return switch (names) {
-      [] => (null, const []),
-      [final first, ...final rest] => (first, List.unmodifiable(rest)),
-    };
+    final (family, fallback) = SvgFontFamilies.platform.resolve(names);
+    return (family, List.unmodifiable(fallback));
   }
 
   static ui.FontWeight _weight(double weight) =>
       ui.FontWeight.values[((weight / 100).round() - 1).clamp(0, 8)];
+}
+
+/// The family lists and black text styles of one atom table, made while
+/// the system's fonts are those of [generation].
+final class _Families {
+  _Families(this.generation);
+
+  final int generation;
+  final Map<(PlatformSvgFonts, int), (String?, List<String>)> lists = {};
+  final Map<PlatformSvgFonts, Expando<ui.TextStyle>> black = {};
 }
