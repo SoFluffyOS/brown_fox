@@ -1,6 +1,7 @@
 name: fluffy_svg
 description: SVG for Flutter drawn as Chrome draws it, with the CSS cascade, filters, text, masks and gradients, no WebView, and a FluffySvg widget.
 version: 0.1.0
+homepage: https://pub.dev/packages/fluffy_svg
 topics:
   - svg
   - graphics

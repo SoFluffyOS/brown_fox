@@ -1,6 +1,7 @@
 name: fluffy_css
 description: CSS tokenizer, selector matching with an ancestor Bloom filter and a cascade that resolves flyweight computed styles over a fluffy_core arena. Pure Dart.
 version: 0.1.0
+homepage: https://pub.dev/packages/fluffy_css
 topics:
   - css
   - parser
