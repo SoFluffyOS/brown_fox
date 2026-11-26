@@ -25,12 +25,15 @@ between two and three times what flutter_svg adds
 ([Size](BENCHMARKS.md#size)).
 
 In profile and release Linux builds on a GPU it makes an icon's picture in
-about 31 microseconds of main-thread time (flutter_svg 50, jovial_svg 81;
+about 29 microseconds of main-thread time (flutter_svg 50, jovial_svg 79;
 flutter_svg's picture arrives 1.2 ms later, parsed on another isolate).
-Files of 32K characters or more are parsed on its own parse isolate, so a
-scrolled page of icons, badges and large flags keeps its p99 UI time at
-0.29 ms (flutter_svg 0.28), and its raster cache takes a sixth of that
-page's raster time
+flutter_svg takes less main thread for a badge (97 microseconds against
+109) and for the first load of a badge or illustration in a process, and
+the first picture of a process costs fluffy_svg about 0.76 ms against
+flutter_svg's 0.14. Files of 32K characters or more are parsed on its own
+parse isolate, so a scrolled page of icons, badges and large flags keeps
+its p99 UI time at 0.28 ms (flutter_svg 0.30), and its raster cache takes
+a sixth of that page's raster time
 ([Release build timings](BENCHMARKS.md#release-build-timings)).
 
 ## Install
@@ -236,7 +239,13 @@ as vectors, 5.3 ms with flutter_svg and 1.5 ms as font glyphs
 ## Fonts
 
 `<text>` is set in the fonts its `font-family` names, by those names, through
-the platform's text engine (`SvgFonts.platform`).
+the platform's text engine (`SvgFonts.platform`), resolved as Chrome
+resolves a list: Latin text in the first family of the list the system has,
+other characters in every family of it the system has, a generic family as
+the family it stands for (on Linux, fontconfig's answer). A list such as
+`Verdana, Geneva, DejaVu Sans, sans-serif` costs Flutter's text engine
+about 50 ms for each new weight when it is given whole on Linux; resolved,
+the first text in it costs a few milliseconds once.
 `PlatformSvgFonts(sansSerif: 'Roboto')`, given to `fonts:` or to
 `SvgSettings.fonts`, maps the generic families to fonts of your choice. An
 engine that picks fonts itself, as brown_fox's page renderer does from

@@ -15,6 +15,9 @@ Not drawn yet: SMIL animation. Accuracy against headless Chrome is in
   another isolate.
 - `precacheSvg` loads and parses a picture ahead of time.
 - `SvgImage` parses a picture and draws it on any canvas.
+- `<text>` is set in the families of its `font-family` list the platform
+  has, a generic family as the family it stands for (fontconfig's on
+  Linux), as Chrome resolves the list.
 - A raster cache for icons and fragment shaders for the pixel-by-pixel
   filters.
 - `package:fluffy_svg/engine.dart` holds the renderer's internals for
