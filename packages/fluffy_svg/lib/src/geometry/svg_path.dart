@@ -96,6 +96,10 @@ abstract final class SvgPathParser {
       reader.skipSeparators();
       if (reader.atEnd) return true;
       final letter = reader.peekCommand();
+      // Data must start with a moveto, or it is an error from the start.
+      final startsWrong =
+          command == 0 && letter != _upperM && letter != _lowerM;
+      if (startsWrong) return reader.complete;
       if (letter != 0) {
         command = letter;
         reader.advance();

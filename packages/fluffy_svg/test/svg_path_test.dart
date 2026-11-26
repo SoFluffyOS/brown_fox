@@ -92,6 +92,13 @@ void main() {
     expect(points('1 2'), isEmpty);
   });
 
+  test('data that does not start with a moveto is an error from the start '
+      'and draws nothing, as Chrome reads it', () {
+    expect(points('L3 4 L5 6'), isEmpty);
+    expect(points('A 5 5 0 0 1 50 50'), isEmpty);
+    expect(points('  m1 2 l3 4'), [1, 2, 4, 6]);
+  });
+
   test('data read where it lies in a longer text stops at its end, and '
       'gives way to the decoded value at an ampersand', () {
     const text = '<path d="M1 2 L3 4"/><path d="M5 6&#32;L7 8"/>';
