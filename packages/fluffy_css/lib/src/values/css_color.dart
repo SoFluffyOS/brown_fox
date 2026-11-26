@@ -185,8 +185,8 @@ abstract final class CssColor {
       false => firstName,
     });
     if (other == null) return null;
-    var firstShare = double.tryParse(first.group(2) ?? '');
-    var secondShare = double.tryParse(second.group(2) ?? '');
+    var firstShare = _number(first.group(2) ?? '');
+    var secondShare = _number(second.group(2) ?? '');
     if (firstShare == null && secondShare == null) {
       firstShare = 50;
       secondShare = 50;
@@ -207,15 +207,15 @@ abstract final class CssColor {
     if (match == null) return null;
     final color = parse(match.group(1) ?? '');
     if (color == null) return null;
-    return (color, double.tryParse(match.group(2) ?? ''));
+    return (color, _number(match.group(2) ?? ''));
   }
 
   static int? _hwb(String inner) {
     final parts = _components(inner);
     if (parts.length < 3) return null;
-    final hue = double.tryParse(parts[0].replaceAll('deg', ''));
-    final white = double.tryParse(parts[1].replaceAll('%', ''));
-    final black = double.tryParse(parts[2].replaceAll('%', ''));
+    final hue = _number(parts[0].replaceAll('deg', ''));
+    final white = _number(parts[1].replaceAll('%', ''));
+    final black = _number(parts[2].replaceAll('%', ''));
     if (hue == null || white == null || black == null) return null;
     var whiteShare = white / 100;
     var blackShare = black / 100;
@@ -242,11 +242,11 @@ abstract final class CssColor {
   static double? _component(String part, double percentBase) {
     if (part == 'none') return 0;
     if (part.endsWith('%')) {
-      final percent = double.tryParse(part.substring(0, part.length - 1));
+      final percent = _number(part.substring(0, part.length - 1));
       if (percent == null) return null;
       return percent / 100 * percentBase;
     }
-    return double.tryParse(part);
+    return _number(part);
   }
 
   /// A hue in degrees from a number or a number with a unit.
@@ -259,14 +259,14 @@ abstract final class CssColor {
       ('turn', 360.0),
     ]) {
       if (part.endsWith(unit)) {
-        final number = double.tryParse(
+        final number = _number(
           part.substring(0, part.length - unit.length),
         );
         if (number == null) return null;
         return number * factor;
       }
     }
-    return double.tryParse(part);
+    return _number(part);
   }
 
   static int? _oklab(String inner, {required bool polar}) {
@@ -468,13 +468,28 @@ abstract final class CssColor {
     return argb(alpha, channels[0], channels[1], channels[2]);
   }
 
+  /// The CSS number [text] spells, held to the range Chrome keeps numbers
+  /// in, so a channel of `1e3864` is full rather than infinite; `null` when
+  /// it is none, as `NaN` and `Infinity` are not.
+  static double? _number(String text) {
+    final value = double.tryParse(text);
+    if (value == null || value.isNaN) return null;
+    if (!text.contains(_digit)) return null;
+    return value.clamp(-_largest, _largest);
+  }
+
+  static final RegExp _digit = RegExp('[0-9]');
+
+  /// The largest single-precision float, where Chrome holds CSS numbers.
+  static const double _largest = 3.4028234663852886e38;
+
   static int? _channel(String part) {
     if (part.endsWith('%')) {
-      final percent = double.tryParse(part.substring(0, part.length - 1));
+      final percent = _number(part.substring(0, part.length - 1));
       if (percent == null) return null;
       return (percent * 255 / 100).round().clamp(0, 255);
     }
-    final number = double.tryParse(part);
+    final number = _number(part);
     if (number == null) return null;
     return number.round().clamp(0, 255);
   }
@@ -487,11 +502,11 @@ abstract final class CssColor {
     };
     if (token == null) return null;
     if (token.endsWith('%')) {
-      final percent = double.tryParse(token.substring(0, token.length - 1));
+      final percent = _number(token.substring(0, token.length - 1));
       if (percent == null) return null;
       return (percent * 255 / 100).round().clamp(0, 255);
     }
-    final number = double.tryParse(token);
+    final number = _number(token);
     if (number == null) return null;
     return (number * 255).round().clamp(0, 255);
   }
@@ -500,9 +515,9 @@ abstract final class CssColor {
     final parts = _components(inner);
     if (parts.length < 3) return null;
     final hueText = parts[0].replaceAll('deg', '');
-    final hue = double.tryParse(hueText);
-    final saturation = double.tryParse(parts[1].replaceAll('%', ''));
-    final lightness = double.tryParse(parts[2].replaceAll('%', ''));
+    final hue = _number(hueText);
+    final saturation = _number(parts[1].replaceAll('%', ''));
+    final lightness = _number(parts[2].replaceAll('%', ''));
     if (hue == null || saturation == null || lightness == null) return null;
     final alpha = _alpha(parts.skip(3).toList());
     if (alpha == null) return null;
