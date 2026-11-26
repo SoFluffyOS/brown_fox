@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_svg/src/text/svg_text_numbers.dart';
 
 /// Turns the computed style of an SVG `<text>` into the `dart:ui` text style
 /// its glyphs are shaped with. One styler serves one document.
@@ -103,7 +104,7 @@ final class _PlatformStyler implements SvgSettledStyler {
   void prepareText(String text, ComputedStyle style) {}
 
   @override
-  double xHeight(ComputedStyle style) => style.fontSize * 0.53;
+  double xHeight(ComputedStyle style) => style.textFontSize * 0.53;
 
   @override
   ({double ascent, double descent})? fontExtent(ComputedStyle style) => null;
@@ -136,7 +137,7 @@ final class _PlatformStyler implements SvgSettledStyler {
     final (family, fallback) = _familiesOf(style.fontFamilyAtom);
     return ui.TextStyle(
       color: ui.Color(color),
-      fontSize: style.fontSize,
+      fontSize: style.textFontSize,
       fontWeight: _weight(style.fontWeight),
       fontStyle: switch (style.isItalic) {
         true => ui.FontStyle.italic,
@@ -144,8 +145,8 @@ final class _PlatformStyler implements SvgSettledStyler {
       },
       fontFamily: family,
       fontFamilyFallback: fallback,
-      letterSpacing: style.letterSpacing,
-      wordSpacing: style.wordSpacing,
+      letterSpacing: style.textLetterSpacing,
+      wordSpacing: style.textWordSpacing,
     );
   }
 

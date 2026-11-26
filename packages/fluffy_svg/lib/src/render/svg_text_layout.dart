@@ -654,7 +654,7 @@ final class SvgTextLayout {
     final paragraph = _paragraph(
       text,
       style,
-      ui.TextStyle(fontSize: style.fontSize),
+      ui.TextStyle(fontSize: style.textFontSize),
       faced: false,
     );
     var offset = 0;
@@ -693,7 +693,7 @@ final class SvgTextLayout {
     final metrics = paragraph.computeLineMetrics();
     paragraph.dispose();
     return switch (metrics) {
-      [] => (style.fontSize * 0.9, style.fontSize * 0.25),
+      [] => (style.textFontSize * 0.9, style.textFontSize * 0.25),
       [final line, ...] => (line.ascent, line.descent),
     };
   }
@@ -866,8 +866,8 @@ final class SvgTextLayout {
       if (glyph.element == element) continue;
       final other = host.styleOf(glyph.element);
       final spacedAlike =
-          other.letterSpacing == style.letterSpacing &&
-          other.wordSpacing == style.wordSpacing;
+          other.textLetterSpacing == style.textLetterSpacing &&
+          other.textWordSpacing == style.textWordSpacing;
       if (spacedAlike) return true;
     }
     if (rootStyle.keywordOf(Prop.unicodeBidi) == Kw.bidiOverride) return true;
@@ -908,7 +908,7 @@ final class SvgTextLayout {
         ..dy = dx;
       if (glyph.upright) {
         final style = host.styleOf(glyph.element);
-        glyph.advance = style.fontSize + style.letterSpacing;
+        glyph.advance = style.textFontSize + style.textLetterSpacing;
       }
     }
   }
@@ -956,7 +956,7 @@ final class SvgTextLayout {
       'sub' => -_fontHeight(style) / 2,
       _ when value.endsWith('%') =>
         (double.tryParse(value.substring(0, value.length - 1)) ?? 0) *
-            style.fontSize /
+            style.textFontSize /
             100,
       _ => _shiftLength(value, style, element),
     };
@@ -969,13 +969,13 @@ final class SvgTextLayout {
       r'^[+-]?(\d+\.?\d*|\.\d+)(px|mm|cm|in|pt|pc|em|ex|q)$',
     );
     if (!known.hasMatch(value)) return 0;
-    return host.lengthIn(value, style.fontSize, element);
+    return host.lengthIn(value, style.textFontSize, element);
   }
 
   /// The ascent and descent of the font of [style] together.
   double _fontHeight(ComputedStyle style) {
     final styler = host.text;
-    if (styler == null) return style.fontSize;
+    if (styler == null) return style.textFontSize;
     if (styler.fontExtent(style) case final font?) {
       return font.ascent + font.descent;
     }
@@ -987,7 +987,7 @@ final class SvgTextLayout {
       ..layout(const ui.ParagraphConstraints(width: double.infinity));
     final metrics = paragraph.computeLineMetrics();
     paragraph.dispose();
-    if (metrics.isEmpty) return style.fontSize;
+    if (metrics.isEmpty) return style.textFontSize;
     return metrics.first.ascent + metrics.first.descent;
   }
 
@@ -1009,7 +1009,7 @@ final class SvgTextLayout {
     var bottom = double.negativeInfinity;
     for (final glyph in glyphs) {
       if (glyph.hidden) continue;
-      final size = host.styleOf(glyph.element).fontSize;
+      final size = host.styleOf(glyph.element).textFontSize;
       if (glyph.vertical) {
         left = math.min(left, glyph.left - size / 2);
         right = math.max(right, glyph.left + size / 2);
@@ -1255,7 +1255,9 @@ final class SvgTextLayout {
         ui.TextStyle(
           letterSpacing: switch (extraSpacing) {
             0 => null,
-            final extra => style.letterSpacing + extra,
+            final extra => SvgTextNumbers.spacing(
+              style.textLetterSpacing + extra,
+            ),
           },
           foreground: foreground,
         ),
@@ -1309,7 +1311,9 @@ final class SvgTextLayout {
         ..pop();
       return;
     }
-    final small = ui.TextStyle(fontSize: style.fontSize * 0.7);
+    final small = ui.TextStyle(
+      fontSize: style.textFontSize * 0.7,
+    );
     final piece = StringBuffer();
     var shrinking = false;
     void flush() {
@@ -1408,7 +1412,7 @@ final class SvgTextLayout {
     final paragraph = _paragraph(text, style, textStyle);
     final metrics = paragraph.computeLineMetrics();
     final (ascent, descent) = switch (metrics) {
-      [] => (style.fontSize * 0.9, style.fontSize * 0.25),
+      [] => (style.textFontSize * 0.9, style.textFontSize * 0.25),
       [final line, ...] => (line.ascent, line.descent),
     };
     final advances = <double>[];
@@ -1853,11 +1857,11 @@ final class SvgTextLayout {
     if (keyword.isEmpty) return 0;
     final metrics = paragraph.computeLineMetrics();
     final ascent = switch (metrics.isEmpty) {
-      true => style.fontSize * 0.8,
+      true => style.textFontSize * 0.8,
       false => metrics.first.ascent,
     }.roundToDouble();
     final descent = switch (metrics.isEmpty) {
-      true => style.fontSize * 0.2,
+      true => style.textFontSize * 0.2,
       false => metrics.first.descent,
     }.roundToDouble();
     return _shiftFor(keyword, style, ascent, descent);
@@ -1871,7 +1875,7 @@ final class SvgTextLayout {
     double ascent,
     double descent,
   ) {
-    final xHeight = host.text?.xHeight(style) ?? style.fontSize * 0.5;
+    final xHeight = host.text?.xHeight(style) ?? style.textFontSize * 0.5;
     return switch (keyword) {
       'middle' => xHeight / 2,
       'central' => (ascent - descent) / 2,
@@ -2057,7 +2061,7 @@ final class SvgTextLayout {
     // The text engine puts half of the letter spacing before each glyph;
     // SVG puts all of it after.
     final lead = switch (run.unit) {
-      null => (style.letterSpacing + spacing) / 2,
+      null => (style.textLetterSpacing + spacing) / 2,
       // From its unit's paragraph, where the run's first character
       // stands in it: the text engine draws each glyph at the start of
       // its box.
@@ -2096,11 +2100,11 @@ final class SvgTextLayout {
     if (glyph.rotate != 0) _turnDown(matrix, glyph, style);
     final metrics = paragraph.computeLineMetrics();
     final ascent = switch (metrics.isEmpty) {
-      true => style.fontSize * 0.8,
+      true => style.textFontSize * 0.8,
       false => metrics.first.ascent,
     };
     final descent = switch (metrics.isEmpty) {
-      true => style.fontSize * 0.2,
+      true => style.textFontSize * 0.2,
       false => metrics.first.descent,
     };
     if (glyph.upright) {
@@ -2116,7 +2120,9 @@ final class SvgTextLayout {
         matrix: matrix.storage,
         at: ui.Offset(
           -lead - glyph.width / 2 + across,
-          style.fontSize * 0.88 - paragraph.alphabeticBaseline - glyph.shift,
+          style.textFontSize * 0.88 -
+              paragraph.alphabeticBaseline -
+              glyph.shift,
         ),
         lead: lead,
       );
@@ -2184,7 +2190,7 @@ final class SvgTextLayout {
     final ascent = switch (host.text?.fontExtent(style)) {
       final font? => font.ascent,
       null => switch (metrics) {
-        [] => style.fontSize * 0.8,
+        [] => style.textFontSize * 0.8,
         [final line, ...] => line.ascent,
       },
     };
@@ -2192,7 +2198,7 @@ final class SvgTextLayout {
       final descent = switch (host.text?.fontExtent(style)) {
         final font? => font.descent,
         null => switch (metrics) {
-          [] => style.fontSize * 0.2,
+          [] => style.textFontSize * 0.2,
           [final line, ...] => line.descent,
         },
       };
@@ -2246,7 +2252,7 @@ final class SvgTextLayout {
       matrix.rotate(angle);
       return;
     }
-    final (x, y) = (-style.fontSize / 2, style.fontSize * 0.88);
+    final (x, y) = (-style.textFontSize / 2, style.textFontSize * 0.88);
     matrix
       ..translate(x, y)
       ..rotate(angle)
@@ -2281,7 +2287,7 @@ final class SvgTextLayout {
       left: band.left,
       right: band.right,
       baseline: band.baseline,
-      fontSize: style.fontSize,
+      fontSize: style.textFontSize,
       ascent: band.ascent,
       matrix: band.matrix,
     );

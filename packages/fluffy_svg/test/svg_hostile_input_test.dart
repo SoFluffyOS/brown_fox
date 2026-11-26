@@ -93,4 +93,48 @@ void main() {
     );
     expect(px.at(25, 25), green);
   });
+
+  test('text sized or spaced past any number leaves the text engine able to '
+      'let its paragraphs go, instead of freezing a hundred-odd paragraphs '
+      'later', () async {
+    // The spacing taken as a share of an infinite font size is no number:
+    // a paragraph keyed by it never equals itself, and the text engine,
+    // which lets the oldest of its 128 paragraphs go by looking it up,
+    // would look for it forever. Before, this test never ended.
+    const sources = [
+      '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" '
+          'font-size="1e3864"><text y="50">Text</text></svg>',
+      '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">'
+          '<text y="50" font-size="1e3864" word-spacing="1em" '
+          'letter-spacing="-1e3864">A b</text></svg>',
+      '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">'
+          '<text y="50" font-size="1e3864" textLength="1e3864">ab</text>'
+          '<text y="80" font-size="1e3864" font-variant="small-caps">'
+          'ab</text></svg>',
+    ];
+    for (final source in sources) {
+      expect(await timed(source), lessThan(const Duration(seconds: 5)));
+    }
+    for (var index = 0; index < 300; index++) {
+      final paragraph =
+          (ui.ParagraphBuilder(ui.ParagraphStyle())
+                ..pushStyle(ui.TextStyle(fontSize: 10))
+                ..addText('line $index'))
+              .build()
+            ..layout(const ui.ParagraphConstraints(width: 100));
+      expect(paragraph.height, greaterThan(0));
+      paragraph.dispose();
+    }
+  });
+
+  test('font sizes and spacings handed to the text engine are numbers, held '
+      'where Chrome holds them', () {
+    expect(SvgTextNumbers.fontSize(double.nan), 0);
+    expect(SvgTextNumbers.fontSize(double.infinity), 10000);
+    expect(SvgTextNumbers.fontSize(-3), 0);
+    expect(SvgTextNumbers.fontSize(12), 12);
+    expect(SvgTextNumbers.spacing(double.nan), 0);
+    expect(SvgTextNumbers.spacing(double.negativeInfinity), -33554432);
+    expect(SvgTextNumbers.spacing(-2), -2);
+  });
 }
