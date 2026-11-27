@@ -32,8 +32,8 @@ flutter_svg (95; in a release build 88 against flutter_svg's 83).
 flutter_svg takes less main thread for the first load of a badge or
 illustration in a process (155 microseconds against 461 for a badge, most
 of the difference laying out strings the process has not set before), and
-the first picture of a process costs fluffy_svg about 0.5 ms against
-flutter_svg's 0.14, or 0.22 ms after `FluffySvg.warmUp()` (itself 1 ms,
+the first picture of a process costs fluffy_svg about 0.45 ms against
+flutter_svg's 0.14, or 0.22 ms after `FluffySvg.warmUp()` (itself 0.9 ms,
 spent when the app chooses). Files of 32K characters or more are parsed
 on its own parse isolate, so a scrolled page of icons, badges and large
 flags keeps its p99 UI time at 0.27 ms (flutter_svg 0.28), and its raster
@@ -137,8 +137,8 @@ await precacheSvg(const SvgAssetLoader('icons/dart.svg'), context);
 
 The first picture of a process also pays for the parser's, the cascade's
 and the renderer's code meeting their first document: an icon that later
-costs 0.03 ms of the main thread costs 0.5 ms as the first (Linux, AOT).
-`FluffySvg.warmUp()` draws a small built-in picture, about 1 ms once, to
+costs 0.03 ms of the main thread costs 0.45 ms as the first (Linux, AOT).
+`FluffySvg.warmUp()` draws a small built-in picture, about 0.9 ms once, to
 pay most of that at a moment of your choosing, such as before `runApp`;
 the first icon then costs 0.22 ms:
 

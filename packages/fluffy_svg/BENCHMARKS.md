@@ -619,10 +619,13 @@ less in the release build). The first load of each file in a process
 
 | Renderer | Icons | Badges | Illustrations | First file of the process |
 |---|---:|---:|---:|---:|
-| fluffy_svg | 27 | 461 | 360 | 510 |
-| fluffy_svg after `FluffySvg.warmUp()` | 31 | 446 | 358 | 224 |
+| fluffy_svg | 27 | 461 | 360 | 447 |
+| fluffy_svg after `FluffySvg.warmUp()` | 31 | 446 | 358 | 221 |
 | flutter_svg | 54 | 155 | 259 | 142 |
 | jovial_svg | 94 | 355 | 2013 | 451 |
+
+fluffy_svg's first files are from the runs after `1616d7e0` (see below),
+which left its other figures as they were.
 
 Cold, flutter_svg takes the least main thread for a badge, an
 illustration and the first file of a process, where fluffy_svg parses,
@@ -674,8 +677,8 @@ does the first two:
   the atom tables. `FluffySvg.warmUp()` draws a small built-in picture
   (a sheet, presentation attributes, paths of every command, shapes,
   transforms, gradients, a clip, `<use>` and strokes) to pay most of it
-  when an app chooses: it takes about 1.0 ms of the main thread itself,
-  and the first file then costs 0.22 ms in both builds. Parsing the same
+  when an app chooses: it takes about 0.92 ms of the main thread itself,
+  and the first file then costs 0.21 to 0.22 ms in both builds. Parsing the same
   picture on the parse isolate as well, so the main isolate would find
   the code paged in, saved a further 14 microseconds for 3 ms of wall
   time and an isolate kept alive, and was left out. Which of the later
@@ -695,11 +698,28 @@ each `font-family` list itself (first loads of the five badges whose text
 meets a list for the first time: 6.4, 3.8, 1.9, 1.1 and 0.4 ms, where
 Flutter's text engine took 49 to 52 ms each when given the whole list
 with its generic `sans-serif`). The release build's cold figures:
-fluffy_svg 26, 436, 344 and 519 (224 after a warm-up, which took
-1.0 ms); flutter_svg 44, 161, 245 and 157; jovial_svg 93, 342, 1918
+fluffy_svg 26, 436, 344 and 453 (207 after a warm-up, which took
+0.92 ms); flutter_svg 44, 161, 245 and 157; jovial_svg 93, 342, 1918
 and 466.
 
-Against fluffy_svg before this round (`f3c9e344`, the same pinned runs,
+The first file of a process (`1616d7e0`, against `14243964`, the same
+pinned runs, eight of each, alternating) takes 444 microseconds of the
+main thread where it took 488, and `FluffySvg.warmUp()` 922 where it took
+962; the warm and cold loads of the three sets are as they were. An atom
+table had kept a map beside its slots that held every name a second time,
+and the property and keyword names were found through maps built at their
+first lookup; names are now found through slots alone, which the first
+picture fills with some three hundred names. Of what the first file still
+pays, timed in a build that warms one part at a time: about 0.1 ms is
+memory new to the process (the first icon allocates about 170 KB, and
+allocating 2 MB of garbage beforehand took its page faults from 58 to 12
+and 0.13 ms off it); about 0.14 ms is the Dart VM's own work on code run
+for the first time, which a sampling profile shows with no Dart frame
+under it; and the const tables its first declarations look names up in
+build their indexes, about 0.05 ms over a dozen tables. No step left is
+worth more than about 30 microseconds on its own.
+
+Against fluffy_svg before the previous round (`f3c9e344`, the same pinned runs,
 three of each, alternating), warm icons, badges and illustrations took
 26, 90 and 214 microseconds, now 26, 91 and 211; cold 30, 462 and 360,
 now 30, 425 and 354; raster and frame times of both views are the same.
