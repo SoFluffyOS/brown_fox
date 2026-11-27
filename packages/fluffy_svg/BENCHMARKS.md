@@ -836,7 +836,8 @@ APK is the whole file, assets compressed.
 
 | Renderer | APK | Dart code, Android | Dart code, Linux | Assets |
 |---|---:|---:|---:|---:|
-| fluffy_svg | 1431 KB | 1372 KB | 1533 KB | 88 KB (22 KB compressed) |
+| fluffy_svg | 1367 KB | 1321 KB | 1479 KB | 88 KB (22 KB compressed) |
+| fluffy_svg before a picture's own cascade walk (`491ffd51`) | 1431 KB | 1372 KB | 1534 KB | 88 KB |
 | fluffy_svg before its first-load work (`914eb92e`) | 1431 KB | 1365 KB | 1526 KB | 88 KB |
 | fluffy_svg before matching element by element | 1559 KB | 1523 KB | 1692 KB | 88 KB |
 | fluffy_svg before the SVG parser | 1751 KB | 1732 KB | 1985 KB | 88 KB |
@@ -849,10 +850,10 @@ code on Android is made of:
 
 | Part | Size |
 |---|---|
-| fluffy_css | 461 KB: the cascade (137 KB), sheet and declaration parsing (111 KB), value parsing, `calc()` and colors (108 KB), selectors (59 KB), property grammar (33 KB) |
-| fluffy_svg | 522 KB: drawing (369 KB, of it the renderer 104 KB, filters 89 KB and text layout 81 KB), paths and transforms (51 KB), the document and its caches (41 KB), widgets (26 KB), the XML parser (22 KB), fonts (13 KB) |
-| fluffy_core | 37 KB: the arena and the atom table |
-| The rest | 350 KB: object pools, names and stubs, and the parts of `dart:ui`, the SDK and Flutter the code above reaches |
+| fluffy_css | 421 KB: the cascade (115 KB), sheet and declaration parsing (99 KB), value parsing, `calc()` and colors (103 KB), selectors (59 KB), property grammar (35 KB) |
+| fluffy_svg | 516 KB: drawing (363 KB, of it the renderer 103 KB, filters 89 KB and text layout 81 KB), paths and transforms (51 KB), the document and its caches (41 KB), widgets (26 KB), the XML parser (22 KB), fonts (13 KB) |
+| fluffy_core | 36 KB: the arena and the atom table |
+| The rest | 347 KB: object pools, names and stubs, and the parts of `dart:ui`, the SDK and Flutter the code above reaches |
 
 The assets are the seven fragment shaders of the filter primitives, from
 5 KB (arithmetic) to 21 KB (turbulence) each.
@@ -897,6 +898,24 @@ answers of the search for `<use>` cycles; the APK is the same length.
 Shaping text in its fill and drawing it with that paragraph (`1719405e`)
 added 1.4 KB of Dart code on Android; `FluffySvg.warmUp()` is left out of
 an app that does not call it, and one that does measured no larger.
+
+A picture is then styled by a walk of its own (51 KB off; the APK is
+64 KB shorter, `libapp.so` being padded): `StyleEngine.svg` files the
+user-agent and author rules into one flat index and styles every element
+once, in document order, with the values worked out by the code a page
+uses, so a page's walk, its thirteen rule sets, its shared and sliced index
+builds, its frontiers, the rules of generated boxes, the parent readers a
+restyle owes and animation overrides are left out (23 KB). The pictures'
+sheet cache parses a sheet again for another atom table rather than
+copying it with its atoms renamed (13 KB). Smaller: media features held as
+data rather than closures, a relative colour's `calc()` worked out by the
+math functions' evaluator in place of a third parser, the colour matrices
+as const tables scaled into a typed list rather than list literals of
+twenty boxed numbers, CSS units looked up in a const table, and one table
+of blend modes for `mix-blend-mode` and `feBlend`. Every computed value
+and `<use>` copy style over the corpus and the resvg suite, and every
+svg_compare case, are as before; the cascade of a group of badges is 5%
+faster, of illustrations 6% and of Lumide icons 20%.
 
 What remains is the cascade itself: CSS in `<style>` sheets, `style`
 attributes and presentation attributes is parsed, matched and computed as
