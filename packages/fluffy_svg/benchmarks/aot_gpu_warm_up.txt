@@ -1,0 +1,179 @@
+# BENCH_WARMUP=1, profile build
+runs per renderer: {'fluffy': 3}
+meta: {'mode': 'profile', 'dpr': 2.0, 'physical_size': '1200.0x1200.0', 'env': {'GDK_SCALE': None, 'LIBGL_ALWAYS_SOFTWARE': None, 'GDK_BACKEND': 'wayland', 'WLR_RENDERER': None, 'BENCH_BACKEND': 'gpu'}}
+
+### warm: main thread CPU (us, median over files; median (min-max) over reps)
+| Renderer | icons | badges | illustrations |
+|---|---:|---:|---:|
+| fluffy_svg | 26 (25-26) | 93 (90-94) | 207 (207-216) |
+
+### warm: parse (us, median over files; median (min-max) over reps)
+| Renderer | icons | badges | illustrations |
+|---|---:|---:|---:|
+| fluffy_svg | 21 (21-22) | 83 (83-85) | 201 (200-209) |
+
+### warm: after parse (us, median over files; median (min-max) over reps)
+| Renderer | icons | badges | illustrations |
+|---|---:|---:|---:|
+| fluffy_svg | 0 (0-0) | 0 (0-0) | 0 (0-0) |
+
+### warm: first record (us, median over files; median (min-max) over reps)
+| Renderer | icons | badges | illustrations |
+|---|---:|---:|---:|
+| fluffy_svg | 2 (2-2) | 3 (3-3) | 5 (5-6) |
+
+### warm: wall to picture (us, median over files; median (min-max) over reps)
+| Renderer | icons | badges | illustrations |
+|---|---:|---:|---:|
+| fluffy_svg | 25 (24-25) | 92 (88-93) | 206 (205-215) |
+
+### warm: first raster (toImage) (us, median over files; median (min-max) over reps)
+| Renderer | icons | badges | illustrations |
+|---|---:|---:|---:|
+| fluffy_svg | 1152 (1152-1153) | 1283 (1272-1288) | 1678 (1676-1679) |
+
+### cold: main thread CPU (us, median over files; median (min-max) over reps)
+| Renderer | icons | badges | illustrations |
+|---|---:|---:|---:|
+| fluffy_svg | 31 (30-31) | 446 (417-454) | 358 (356-427) |
+
+### cold: parse (us, median over files; median (min-max) over reps)
+| Renderer | icons | badges | illustrations |
+|---|---:|---:|---:|
+| fluffy_svg | 25 (25-26) | 336 (323-338) | 349 (347-416) |
+
+### cold: after parse (us, median over files; median (min-max) over reps)
+| Renderer | icons | badges | illustrations |
+|---|---:|---:|---:|
+| fluffy_svg | 0 (0-0) | 1 (0-1) | 0 (0-1) |
+
+### cold: first record (us, median over files; median (min-max) over reps)
+| Renderer | icons | badges | illustrations |
+|---|---:|---:|---:|
+| fluffy_svg | 2 (2-2) | 6 (6-6) | 11 (7-27) |
+
+### cold: wall to picture (us, median over files; median (min-max) over reps)
+| Renderer | icons | badges | illustrations |
+|---|---:|---:|---:|
+| fluffy_svg | 30 (29-30) | 444 (416-452) | 356 (354-430) |
+
+### cold: first raster (toImage) (us, median over files; median (min-max) over reps)
+| Renderer | icons | badges | illustrations |
+|---|---:|---:|---:|
+| fluffy_svg | 1155 (1151-1158) | 1604 (1603-1715) | 1758 (1722-1762) |
+
+### cold first file
+fluffy_svg icons/alert-circle.svg 224 (223-231)
+fluffy_svg warm-up main thread 1025 (1018-1514)
+
+### illustrations per file, main thread us (median over reps)
+| File | fluffy_svg |
+|---|---:|
+| flag_brazil.svg | 207 (207-216) |
+| flag_ecuador.svg | 2301 (2224-2334) |
+| flag_mexico.svg | 755 (747-773) |
+| flag_spain.svg | 920 (914-964) |
+| flag_united_states.svg | 105 (102-106) |
+| twemoji_ferris_wheel.svg | 76 (75-79) |
+| twemoji_globe.svg | 32 (31-34) |
+| twemoji_lion.svg | 63 (61-63) |
+
+### frames: icons (ms; median (min-max) over reps of each run's figure)
+| Renderer | UI median | UI p99 | Raster median | Raster p99 | Total median | Total p99 | frames |
+|---|---:|---:|---:|---:|---:|---:|---:|
+
+### frames: mixed (ms; median (min-max) over reps of each run's figure)
+| Renderer | UI median | UI p99 | Raster median | Raster p99 | Total median | Total p99 | frames |
+|---|---:|---:|---:|---:|---:|---:|---:|
+
+rss_mb {'fluffy_svg': '266 (266-268)'}
+
+# BENCH_WARMUP=1, release build
+runs per renderer: {'fluffy': 3}
+meta: {'mode': 'release', 'dpr': 2.0, 'physical_size': '1200.0x1200.0', 'env': {'GDK_SCALE': None, 'LIBGL_ALWAYS_SOFTWARE': None, 'GDK_BACKEND': 'wayland', 'WLR_RENDERER': None, 'BENCH_BACKEND': 'gpu'}}
+
+### warm: main thread CPU (us, median over files; median (min-max) over reps)
+| Renderer | icons | badges | illustrations |
+|---|---:|---:|---:|
+| fluffy_svg | 25 (24-25) | 87 (86-88) | 206 (201-209) |
+
+### warm: parse (us, median over files; median (min-max) over reps)
+| Renderer | icons | badges | illustrations |
+|---|---:|---:|---:|
+| fluffy_svg | 21 (20-21) | 79 (78-82) | 200 (195-202) |
+
+### warm: after parse (us, median over files; median (min-max) over reps)
+| Renderer | icons | badges | illustrations |
+|---|---:|---:|---:|
+| fluffy_svg | 0 (0-0) | 0 (0-0) | 0 (0-0) |
+
+### warm: first record (us, median over files; median (min-max) over reps)
+| Renderer | icons | badges | illustrations |
+|---|---:|---:|---:|
+| fluffy_svg | 2 (2-2) | 3 (3-3) | 5 (5-6) |
+
+### warm: wall to picture (us, median over files; median (min-max) over reps)
+| Renderer | icons | badges | illustrations |
+|---|---:|---:|---:|
+| fluffy_svg | 24 (23-24) | 86 (84-86) | 205 (200-207) |
+
+### warm: first raster (toImage) (us, median over files; median (min-max) over reps)
+| Renderer | icons | badges | illustrations |
+|---|---:|---:|---:|
+| fluffy_svg | 1150 (1150-1157) | 1259 (1256-1269) | 1686 (1665-1811) |
+
+### cold: main thread CPU (us, median over files; median (min-max) over reps)
+| Renderer | icons | badges | illustrations |
+|---|---:|---:|---:|
+| fluffy_svg | 30 (28-31) | 415 (409-467) | 356 (349-457) |
+
+### cold: parse (us, median over files; median (min-max) over reps)
+| Renderer | icons | badges | illustrations |
+|---|---:|---:|---:|
+| fluffy_svg | 24 (23-26) | 319 (317-322) | 347 (341-447) |
+
+### cold: after parse (us, median over files; median (min-max) over reps)
+| Renderer | icons | badges | illustrations |
+|---|---:|---:|---:|
+| fluffy_svg | 0 (0-0) | 0 (0-0) | 0 (0-0) |
+
+### cold: first record (us, median over files; median (min-max) over reps)
+| Renderer | icons | badges | illustrations |
+|---|---:|---:|---:|
+| fluffy_svg | 2 (2-2) | 6 (6-6) | 8 (7-9) |
+
+### cold: wall to picture (us, median over files; median (min-max) over reps)
+| Renderer | icons | badges | illustrations |
+|---|---:|---:|---:|
+| fluffy_svg | 28 (26-30) | 413 (408-466) | 354 (348-455) |
+
+### cold: first raster (toImage) (us, median over files; median (min-max) over reps)
+| Renderer | icons | badges | illustrations |
+|---|---:|---:|---:|
+| fluffy_svg | 1149 (1148-1152) | 1676 (1654-1752) | 1892 (1847-1982) |
+
+### cold first file
+fluffy_svg icons/alert-circle.svg 224 (212-227)
+fluffy_svg warm-up main thread 1014 (1006-1033)
+
+### illustrations per file, main thread us (median over reps)
+| File | fluffy_svg |
+|---|---:|
+| flag_brazil.svg | 206 (201-209) |
+| flag_ecuador.svg | 2326 (2301-2342) |
+| flag_mexico.svg | 735 (732-756) |
+| flag_spain.svg | 926 (897-930) |
+| flag_united_states.svg | 97 (95-107) |
+| twemoji_ferris_wheel.svg | 77 (76-77) |
+| twemoji_globe.svg | 30 (29-32) |
+| twemoji_lion.svg | 60 (59-61) |
+
+### frames: icons (ms; median (min-max) over reps of each run's figure)
+| Renderer | UI median | UI p99 | Raster median | Raster p99 | Total median | Total p99 | frames |
+|---|---:|---:|---:|---:|---:|---:|---:|
+
+### frames: mixed (ms; median (min-max) over reps of each run's figure)
+| Renderer | UI median | UI p99 | Raster median | Raster p99 | Total median | Total p99 | frames |
+|---|---:|---:|---:|---:|---:|---:|---:|
+
+rss_mb {'fluffy_svg': '250 (250-250)'}

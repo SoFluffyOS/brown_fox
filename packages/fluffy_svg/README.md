@@ -25,18 +25,19 @@ between two and three times what flutter_svg adds
 ([Size](BENCHMARKS.md#size)).
 
 In profile and release Linux builds on a GPU it makes an icon's picture in
-about 26 microseconds of main-thread time (flutter_svg 46, jovial_svg 78;
+about 26 microseconds of main-thread time (flutter_svg 46, jovial_svg 79;
 flutter_svg's picture arrives 1.2 ms later, parsed on another isolate), an
-illustration in 213 (flutter_svg 246) and a badge in 91, level with
-flutter_svg (95; in a release build 86 against flutter_svg's 83).
+illustration in 215 (flutter_svg 261) and a badge in 89, level with
+flutter_svg (95; in a release build 88 against flutter_svg's 83).
 flutter_svg takes less main thread for the first load of a badge or
-illustration in a process (146 microseconds against 421 for a badge, most
+illustration in a process (155 microseconds against 461 for a badge, most
 of the difference laying out strings the process has not set before), and
 the first picture of a process costs fluffy_svg about 0.5 ms against
-flutter_svg's 0.14. Files of 32K characters or more are parsed on its own
-parse isolate, so a scrolled page of icons, badges and large flags keeps
-its p99 UI time at 0.27 ms (flutter_svg 0.28), and its raster cache takes
-a sixth of that page's raster time
+flutter_svg's 0.14, or 0.22 ms after `FluffySvg.warmUp()` (itself 1 ms,
+spent when the app chooses). Files of 32K characters or more are parsed
+on its own parse isolate, so a scrolled page of icons, badges and large
+flags keeps its p99 UI time at 0.27 ms (flutter_svg 0.28), and its raster
+cache takes a sixth of that page's raster time
 ([Release build timings](BENCHMARKS.md#release-build-timings)).
 
 ## Install
