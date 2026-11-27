@@ -36,6 +36,8 @@ import 'package:fluffy_css/src/parsing/parsing.dart';
 import 'package:fluffy_css/src/selectors/selectors.dart';
 import 'package:fluffy_css/src/values/values.dart';
 
+part 'svg_cascade.dart';
+
 /// What a restyle owes the children of an element: nothing, a restyle of
 /// those that took a value of it with `inherit` ([readers]), a restyle
 /// because what they inherit changed ([inherited]), or a restyle of the
@@ -1511,12 +1513,22 @@ final class StyleEngine implements StyleInvalidation {
   /// The custom properties [node] passes to its children, for
   /// [instanceStyle].
   Map<int, String> customScopeOf(int node) {
+    if (_html case final html?) return html.customScopeOf(node);
+    _prepareSvg();
+    return _customScopeOf(node);
+  }
+
+  Map<int, String> _htmlCustomScopeOf(int node) {
     _prepare();
     if (_unstyledCount != 0 && _isUnstyled(node)) _html?.styleOnDemand(node);
     return _customScopeOf(node);
   }
 
   final Map<(int, int), _Instance> _instances = {};
+
+  /// The ancestor filter of each element whose children a `<use>` copy
+  /// styled, for [StyleEngine.svg]; see [_SvgCascade].
+  final Map<int, Int32List> _svgAncestors = {};
 
   /// The style [node] has in the copy a `<use>` element shows: matched by
   /// the rules where [node] stands, but inheriting, custom properties
@@ -1528,13 +1540,57 @@ final class StyleEngine implements StyleInvalidation {
     int parentStyleId,
     Map<int, String> parentScope,
   ) {
-    _prepare();
-    if (_unstyledCount != 0 && _isUnstyled(node)) _html?.styleOnDemand(node);
+    if (_html case final html?) {
+      return html.instanceStyle(node, parentStyleId, parentScope);
+    }
+    _prepareSvg();
+    return _remembered(node, parentStyleId, parentScope) ??
+        _svgInstanceStyle(node, parentStyleId, parentScope);
+  }
+
+  /// The style and scope [instanceStyle] gave [node] under [parentStyleId]
+  /// and [parentScope] before, while they still hold.
+  (int, Map<int, String>)? _remembered(
+    int node,
+    int parentStyleId,
+    Map<int, String> parentScope,
+  ) {
     if (_instances[(node, parentStyleId)] case final known?
         when identical(known.parentScope, parentScope) &&
             known.epoch == _epoch &&
             known.restyles == _restyles) {
       return (known.styleId, known.scope);
+    }
+    return null;
+  }
+
+  /// Keeps what [instanceStyle] gave [node].
+  void _rememberInstance(
+    int node,
+    int parentStyleId,
+    Map<int, String> parentScope,
+    int styleId,
+    Map<int, String> scope,
+  ) {
+    if (_instances.length > 4096) _instances.clear();
+    _instances[(node, parentStyleId)] = _Instance(
+      parentScope,
+      _epoch,
+      _restyles,
+      styleId,
+      scope,
+    );
+  }
+
+  (int, Map<int, String>) _htmlInstanceStyle(
+    int node,
+    int parentStyleId,
+    Map<int, String> parentScope,
+  ) {
+    _prepare();
+    if (_unstyledCount != 0 && _isUnstyled(node)) _html?.styleOnDemand(node);
+    if (_remembered(node, parentStyleId, parentScope) case final known?) {
+      return known;
     }
     const words = AncestorBloom.words;
     final frontier = _frontierOf(_styleParent(node));
@@ -1553,14 +1609,7 @@ final class StyleEngine implements StyleInvalidation {
     final scope = _customScopeOf(node);
     _scopes[node] = ownScope;
     _bloomWords = savedWords;
-    if (_instances.length > 4096) _instances.clear();
-    _instances[(node, parentStyleId)] = _Instance(
-      parentScope,
-      _epoch,
-      _restyles,
-      styleId,
-      scope,
-    );
+    _rememberInstance(node, parentStyleId, parentScope, styleId, scope);
     return (styleId, scope);
   }
 
@@ -2183,6 +2232,11 @@ final class StyleEngine implements StyleInvalidation {
 
   /// Restyles every element.
   void resolveAll() {
+    if (_html case final html?) return html.resolveAll();
+    _resolveSvg();
+  }
+
+  void _htmlResolveAll() {
     _prepare();
     flushHeldBoxes();
     if (arena.length == 0) return;
@@ -2717,17 +2771,7 @@ final class StyleEngine implements StyleInvalidation {
     firstLineIndex.applyEnvironment(_environment);
     trackIndex.applyEnvironment(_environment);
     thumbIndex.applyEnvironment(_environment);
-    _registered.clear();
-    _nonInheriting.clear();
-    _syntaxes.clear();
-    for (final scoped in _authorSheets) {
-      for (final rule in scoped.sheet.propertyRules) {
-        final atom = arena.atoms.intern(rule.name);
-        _registered[atom] = rule.initialValue;
-        if (!rule.inherits) _nonInheriting.add(atom);
-        if (rule.syntax != '*') _syntaxes[atom] = rule.syntax;
-      }
-    }
+    _registerProperties();
     if (_chains case final chains?) {
       final footprint = switch (shared) {
         _SharedIndex(footprint: final known?, :final atoms)
@@ -2791,6 +2835,21 @@ final class StyleEngine implements StyleInvalidation {
     // alone, which every index of theirs files alike.
     _ownShares.clear();
     _scopeMemo.clear();
+  }
+
+  /// Takes the custom properties the author sheets register.
+  void _registerProperties() {
+    _registered.clear();
+    _nonInheriting.clear();
+    _syntaxes.clear();
+    for (final scoped in _authorSheets) {
+      for (final rule in scoped.sheet.propertyRules) {
+        final atom = arena.atoms.intern(rule.name);
+        _registered[atom] = rule.initialValue;
+        if (!rule.inherits) _nonInheriting.add(atom);
+        if (rule.syntax != '*') _syntaxes[atom] = rule.syntax;
+      }
+    }
   }
 
   void _forgetChains(_Chains chains) {
@@ -6648,4 +6707,17 @@ final class _HtmlParts {
 
   void useAnchorFallbacks(ComputedStyle parent, double fontSize, double root) =>
       _engine._useAnchorFallbacks(parent, fontSize, root);
+
+  /// [StyleEngine.resolveAll] of a page.
+  void resolveAll() => _engine._htmlResolveAll();
+
+  /// [StyleEngine.customScopeOf] of a page.
+  Map<int, String> customScopeOf(int node) => _engine._htmlCustomScopeOf(node);
+
+  /// [StyleEngine.instanceStyle] of a page.
+  (int, Map<int, String>) instanceStyle(
+    int node,
+    int parentStyleId,
+    Map<int, String> parentScope,
+  ) => _engine._htmlInstanceStyle(node, parentStyleId, parentScope);
 }
