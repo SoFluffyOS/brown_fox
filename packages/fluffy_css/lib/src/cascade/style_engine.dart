@@ -4518,7 +4518,7 @@ final class StyleEngine implements StyleInvalidation {
         }
         _scopes[node] = shared.scope;
         if (!plain && pseudoKind == PseudoElement.none) {
-          _noteReadsParent(node, shared.readsParent);
+          _html?.noteReadsParent(node, shared.readsParent);
         }
         return shared.styleId;
       }
@@ -4602,7 +4602,7 @@ final class StyleEngine implements StyleInvalidation {
     _finalize(parent, image: arena.tagAtom[node] == Atoms.img);
     final readsParent = _tookFromParent;
     if (!plain && pseudoKind == PseudoElement.none) {
-      _noteReadsParent(node, readsParent);
+      _html?.noteReadsParent(node, readsParent);
     }
     final id = pool.intern(_kinds, _first, _second);
     if (isRoot) {
@@ -5900,20 +5900,9 @@ final class StyleEngine implements StyleInvalidation {
     _matchKeys.clear();
     _matchBlocks.clear();
     _gatherSerial++;
-    final set = switch ((pseudoKind, contentOnly)) {
-      (PseudoElement.before, true) => _beforeContent,
-      (PseudoElement.after, true) => _afterContent,
-      (PseudoElement.before, false) => _beforeIndex,
-      (PseudoElement.after, false) => _afterIndex,
-      (PseudoElement.marker, _) => _markerIndex,
-      (PseudoElement.backdrop, _) => _backdropIndex,
-      (PseudoElement.placeholder, _) => _placeholderIndex,
-      (PseudoElement.selection, _) => _selectionIndex,
-      (PseudoElement.firstLetter, _) => _firstLetterIndex,
-      (PseudoElement.firstLine, _) => _firstLineIndex,
-      (PseudoElement.sliderTrack, _) => _trackIndex,
-      (PseudoElement.sliderThumb, _) => _thumbIndex,
-      _ => _index,
+    final set = switch (pseudoKind) {
+      PseudoElement.none => _index,
+      _ => _html?.pseudoSet(pseudoKind, contentOnly) ?? _index,
     };
     final scope = switch (arena.shadow.isEmpty) {
       true => 0,
@@ -5942,6 +5931,25 @@ final class StyleEngine implements StyleInvalidation {
     }
     _sortMatches();
   }
+
+  /// The rules of the generated boxes of [pseudoKind], or with
+  /// [contentOnly] those of them that set `content`.
+  RuleSet _pseudoSet(int pseudoKind, bool contentOnly) =>
+      switch ((pseudoKind, contentOnly)) {
+        (PseudoElement.before, true) => _beforeContent,
+        (PseudoElement.after, true) => _afterContent,
+        (PseudoElement.before, false) => _beforeIndex,
+        (PseudoElement.after, false) => _afterIndex,
+        (PseudoElement.marker, _) => _markerIndex,
+        (PseudoElement.backdrop, _) => _backdropIndex,
+        (PseudoElement.placeholder, _) => _placeholderIndex,
+        (PseudoElement.selection, _) => _selectionIndex,
+        (PseudoElement.firstLetter, _) => _firstLetterIndex,
+        (PseudoElement.firstLine, _) => _firstLineIndex,
+        (PseudoElement.sliderTrack, _) => _trackIndex,
+        (PseudoElement.sliderThumb, _) => _thumbIndex,
+        _ => _index,
+      };
 
   /// Presentational hints sort after every user agent rule and before every
   /// author rule.
@@ -6707,6 +6715,15 @@ final class _HtmlParts {
 
   void useAnchorFallbacks(ComputedStyle parent, double fontSize, double root) =>
       _engine._useAnchorFallbacks(parent, fontSize, root);
+
+  /// Notes whether [node]'s style took a value of its parent's with
+  /// `inherit`, which a restyle of the parent then owes it.
+  void noteReadsParent(int node, bool reads) =>
+      _engine._noteReadsParent(node, reads);
+
+  /// The rules of the generated boxes of [pseudoKind].
+  RuleSet pseudoSet(int pseudoKind, bool contentOnly) =>
+      _engine._pseudoSet(pseudoKind, contentOnly);
 
   /// [StyleEngine.resolveAll] of a page.
   void resolveAll() => _engine._htmlResolveAll();
