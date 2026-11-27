@@ -307,6 +307,15 @@ class FluffySvg extends StatefulWidget {
     SvgImageEmbeds.clearShared();
   }
 
+  /// Readies the process for its first picture, which otherwise pays for
+  /// the code and tables of the parser, the cascade and the renderer
+  /// meeting their first document: draws a small built-in picture, about
+  /// a millisecond of the calling isolate once, so the first picture shown
+  /// costs about what later ones do. Call it at a moment of your choosing,
+  /// such as before `runApp` or after the first frame; text, whose fonts
+  /// the pictures name, is still set up by the first that shows some.
+  static void warmUp() => warmUpSvg();
+
   @override
   State<FluffySvg> createState() => _FluffySvgState();
 }

@@ -134,6 +134,20 @@ frame:
 await precacheSvg(const SvgAssetLoader('icons/dart.svg'), context);
 ```
 
+The first picture of a process also pays for the parser's, the cascade's
+and the renderer's code meeting their first document: an icon that later
+costs 0.03 ms of the main thread costs 0.5 ms as the first (Linux, AOT).
+`FluffySvg.warmUp()` draws a small built-in picture, about 1 ms once, to
+pay most of that at a moment of your choosing, such as before `runApp`;
+the first icon then costs 0.22 ms:
+
+```dart
+void main() {
+  FluffySvg.warmUp();
+  runApp(const App());
+}
+```
+
 ### Loading from elsewhere
 
 `FluffySvg.network` uses `dart:io`'s `HttpClient` (the browser's `fetch` on

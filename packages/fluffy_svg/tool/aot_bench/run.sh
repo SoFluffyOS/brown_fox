@@ -10,6 +10,8 @@
 # its parse isolate, file by file) runs one part of the app. BENCH_CPUS (a
 # taskset list, such as 0-7,16-23 for one CCD of a Ryzen) pins the app to
 # those CPUs: a thread placed on the other die makes its runs bimodal.
+# BENCH_WARMUP=1 calls FluffySvg.warmUp() at startup before fluffy_svg's
+# costs are timed.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../../../.." && pwd)"
@@ -43,7 +45,7 @@ driver="$runtime/driver.sh"
 {
   echo '#!/bin/bash'
   echo "export WAYLAND_DISPLAY=$runtime/\$WAYLAND_DISPLAY XDG_RUNTIME_DIR=$real_runtime"
-  echo "export GDK_BACKEND=$gdk BENCH_BACKEND=$backend BENCH_OUT=$out BENCH_QUICK=$quick BENCH_ONLY=${BENCH_ONLY:-}"
+  echo "export GDK_BACKEND=$gdk BENCH_BACKEND=$backend BENCH_OUT=$out BENCH_QUICK=$quick BENCH_ONLY=${BENCH_ONLY:-} BENCH_WARMUP=${BENCH_WARMUP:-}"
   [ $gdk = x11 ] && echo "export GDK_SCALE=$scale"
   [ $backend = sw ] && echo 'export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe'
   echo "echo \"== session \$(date) backend=$backend gdk=$gdk mode=$mode scale=$scale\" > $out/session.log"

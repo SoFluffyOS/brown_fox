@@ -49,6 +49,8 @@ print('\n### cold first file')
 for k, n in names.items():
     if k in runs:
         print(n, runs[k][0]['costs']['cold_first_file'].get('file'), fmt(spread([get(r, 'costs', 'cold_first_file', 'main_thread_cpu_us') for r in runs[k]])))
+        if runs[k][0]['meta'].get('warm_up'):
+            print(n, 'warm-up main thread', fmt(spread([get(r, 'meta', 'warm_up', 'main_us') for r in runs[k]])))
 
 print('\n### illustrations per file, main thread us (median over reps)')
 files = sorted(next(iter(runs.values()))[0]['costs']['warm_per_file_main_us']['illustrations'])
@@ -66,7 +68,7 @@ for scene in ('icons', 'mixed'):
     print('| Renderer | UI median | UI p99 | Raster median | Raster p99 | Total median | Total p99 | frames |')
     print('|---|---:|---:|---:|---:|---:|---:|---:|')
     for k, n in names.items():
-        if k not in runs:
+        if k not in runs or 'frames' not in runs[k][0]:
             continue
         variants = list(runs[k][0]['frames'][scene].keys())
         for v in variants:

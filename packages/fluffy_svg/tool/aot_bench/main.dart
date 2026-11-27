@@ -700,6 +700,15 @@ Future<void> main() async {
 
 Future<void> run() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // BENCH_WARMUP=1 readies fluffy_svg as an app can at startup, before
+  // runApp (FluffySvg.warmUp): its own cost is reported, and the first file
+  // of the cold loads comes after it.
+  final warmUp = <String, Object?>{};
+  if (env['BENCH_WARMUP'] == '1' && renderer == 'fluffy') {
+    final before = threadMicros();
+    FluffySvg.warmUp();
+    warmUp['main_us'] = threadMicros() - before;
+  }
   runApp(
     ValueListenableBuilder<Widget>(
       valueListenable: root,
@@ -720,6 +729,7 @@ Future<void> run() async {
     'dpr': view.devicePixelRatio,
     'physical_size': '${view.physicalSize.width}x${view.physicalSize.height}',
     'thread_clock': !threadMicros().isNaN,
+    'warm_up': warmUp,
     'dart': Platform.version,
     'env': {
       for (final key in [
