@@ -1374,6 +1374,19 @@ final class SvgTextLayout {
         width(const [ui.FontFeature.enable('smcp')]) != width(const []);
   }
 
+  /// The paint text in [style] is filled with when it is a colour, as the
+  /// paragraph it is shaped with can be laid out in.
+  ui.Paint? _plainFill(ComputedStyle style) =>
+      switch (style.kindOf(Prop.fill)) {
+        ValueKind.color || ValueKind.currentColor => host.paintFor(
+          style,
+          Prop.fill,
+          style.numberOf(Prop.fillOpacity),
+          ui.Rect.zero,
+        ),
+        _ => null,
+      };
+
   /// Whether fonts have small capitals, by the number of their text style.
   static final Map<int, bool> _smallCaps = {};
 
@@ -1388,7 +1401,11 @@ final class SvgTextLayout {
       true => SvgShapeCache.shapeOf(text, textStyle),
       false => null,
     };
-    final shape = kept ?? _shape(text, style, textStyle, run.glyphs);
+    final fill = switch (settled) {
+      true => _plainFill(style),
+      false => null,
+    };
+    final shape = kept ?? _shape(text, style, textStyle, run.glyphs, fill);
     if (settled && kept == null) {
       SvgShapeCache.keepShape(text, textStyle, shape);
     }
@@ -1404,15 +1421,19 @@ final class SvgTextLayout {
     }
   }
 
-  /// Shapes [text], the characters of [glyphs], for each one's advance.
+  /// Shapes [text], the characters of [glyphs], for each one's advance;
+  /// with [fill], in that paint, and keeps the paragraph it shaped to fill
+  /// the text where it is spaced as its font spaces it (see
+  /// [_inkedParagraph]).
   SvgShape _shape(
     String text,
     ComputedStyle style,
     ui.TextStyle textStyle,
     List<_Glyph> glyphs,
+    ui.Paint? fill,
   ) {
     shaped++;
-    final paragraph = _paragraph(text, style, textStyle);
+    final paragraph = _paragraph(text, style, textStyle, foreground: fill);
     final metrics = paragraph.computeLineMetrics();
     final (ascent, descent) = switch (metrics) {
       [] => (style.textFontSize * 0.9, style.textFontSize * 0.25),
@@ -1432,8 +1453,24 @@ final class SvgTextLayout {
       left = math.max(left, right);
       offset = end;
     }
-    paragraph.dispose();
-    return (advances: advances, ascent: ascent, descent: descent);
+    final shape = (advances: advances, ascent: ascent, descent: descent);
+    if (fill == null) {
+      paragraph.dispose();
+      return shape;
+    }
+    final key = (
+      0.0,
+      fill.color.toARGB32(),
+      fill.style,
+      fill.strokeWidth,
+      fill.strokeJoin,
+    );
+    if (SvgShapeCache.paragraphOf(text, textStyle, key) != null) {
+      paragraph.dispose();
+      return shape;
+    }
+    SvgShapeCache.keepParagraph(text, textStyle, key, paragraph);
+    return shape;
   }
 
   /// The paragraph [run] is drawn with in [ink], kept for every picture

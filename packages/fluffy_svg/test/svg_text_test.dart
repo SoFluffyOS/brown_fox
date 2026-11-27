@@ -145,13 +145,14 @@ void main() {
       final shapedBefore = SvgTextLayout.shaped;
       final builtBefore = SvgTextLayout.paragraphsBuilt;
       final first = await renderSvg(source);
-      // One shaping per string and size, one paragraph drawn per string,
-      // size and fill.
+      // One shaping per string and size, and text filled with a colour
+      // and spaced as its font spaces it is drawn with the paragraph it
+      // was shaped with.
       expect(SvgTextLayout.shaped - shapedBefore, 2);
-      expect(SvgTextLayout.paragraphsBuilt - builtBefore, 2);
+      expect(SvgTextLayout.paragraphsBuilt - builtBefore, 0);
       final second = await renderSvg(source);
       expect(SvgTextLayout.shaped - shapedBefore, 2);
-      expect(SvgTextLayout.paragraphsBuilt - builtBefore, 2);
+      expect(SvgTextLayout.paragraphsBuilt - builtBefore, 0);
       for (var y = 0; y < 40; y += 2) {
         for (var x = 0; x < 100; x += 2) {
           expect(second.at(x, y), first.at(x, y));
@@ -163,6 +164,35 @@ void main() {
       await renderSvg(source, fonts: lined);
       await renderSvg(source, fonts: lined);
       expect(SvgTextLayout.shaped - shapedLined, 6);
+    });
+
+    test('text drawn with the paragraph it was shaped with draws what one '
+        'laid out for its fill draws', () async {
+      const font = '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf';
+      if (!File(font).existsSync()) return;
+      final loader = FontLoader('SvgShapedFill')
+        ..addFont(
+          Future.value(ByteData.sublistView(File(font).readAsBytesSync())),
+        );
+      await loader.load();
+      String source(String fill) =>
+          '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="40">'
+          '<rect width="100" height="40" fill="#357"/><text x="3.4" y="27.3" '
+          'font-family="SvgShapedFill" font-size="19" fill="$fill" '
+          'fill-opacity=".9">Wavy 0.3</text></svg>';
+      SvgTextLayout.forgetShapes();
+      final built = SvgTextLayout.paragraphsBuilt;
+      final shapedIn = await renderSvg(source('#fff'), height: 40);
+      expect(SvgTextLayout.paragraphsBuilt, built);
+      SvgTextLayout.forgetShapes();
+      await renderSvg(source('red'), height: 40);
+      final laidOut = await renderSvg(source('#fff'), height: 40);
+      expect(SvgTextLayout.paragraphsBuilt, built + 1);
+      for (var y = 0; y < 40; y++) {
+        for (var x = 0; x < 100; x++) {
+          expect(laidOut.at(x, y), shapedIn.at(x, y));
+        }
+      }
     });
 
     test('a stream of new strings keeps the text it shaped bounded, the '
