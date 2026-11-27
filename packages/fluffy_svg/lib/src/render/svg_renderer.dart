@@ -6,6 +6,7 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_svg/src/geometry/geometry.dart';
 import 'package:fluffy_svg/src/parser/parser.dart';
 import 'package:fluffy_svg/src/render/svg_attribute_cache.dart';
+import 'package:fluffy_svg/src/render/svg_blend_modes.dart';
 import 'package:fluffy_svg/src/render/svg_broken_image.dart';
 import 'package:fluffy_svg/src/render/svg_embedded.dart';
 import 'package:fluffy_svg/src/render/svg_filter.dart';
@@ -564,25 +565,7 @@ final class SvgRenderer
   ui.BlendMode? _blendOf(ComputedStyle style) {
     final atom = style.rawAtom(Prop.mixBlendMode);
     if (atom < 0) return null;
-    return switch (_atoms.resolve(atom).trim().toLowerCase()) {
-      'multiply' => ui.BlendMode.multiply,
-      'screen' => ui.BlendMode.screen,
-      'overlay' => ui.BlendMode.overlay,
-      'darken' => ui.BlendMode.darken,
-      'lighten' => ui.BlendMode.lighten,
-      'color-dodge' => ui.BlendMode.colorDodge,
-      'color-burn' => ui.BlendMode.colorBurn,
-      'hard-light' => ui.BlendMode.hardLight,
-      'soft-light' => ui.BlendMode.softLight,
-      'difference' => ui.BlendMode.difference,
-      'exclusion' => ui.BlendMode.exclusion,
-      'hue' => ui.BlendMode.hue,
-      'saturation' => ui.BlendMode.saturation,
-      'color' => ui.BlendMode.color,
-      'luminosity' => ui.BlendMode.luminosity,
-      'plus-lighter' => ui.BlendMode.plus,
-      _ => null,
-    };
+    return svgBlendModes[_atoms.resolve(atom).trim().toLowerCase()];
   }
 
   bool _isolates(ComputedStyle style) {

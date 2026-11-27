@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_svg/src/geometry/geometry.dart';
+import 'package:fluffy_svg/src/render/svg_blend_modes.dart';
 import 'package:fluffy_svg/src/render/svg_color_matrix.dart';
 import 'package:fluffy_svg/src/render/svg_embedded.dart';
 import 'package:fluffy_svg/src/render/svg_filter_shaders.dart';
@@ -1349,23 +1350,11 @@ final class SvgFilterEffect {
     );
   }
 
+  /// The blend mode of an `feBlend` [mode]: one `mix-blend-mode` takes,
+  /// less `plus-lighter`, or source over.
   ui.BlendMode _blendMode(String mode) => switch (mode) {
-    'multiply' => ui.BlendMode.multiply,
-    'screen' => ui.BlendMode.screen,
-    'darken' => ui.BlendMode.darken,
-    'lighten' => ui.BlendMode.lighten,
-    'overlay' => ui.BlendMode.overlay,
-    'color-dodge' => ui.BlendMode.colorDodge,
-    'color-burn' => ui.BlendMode.colorBurn,
-    'hard-light' => ui.BlendMode.hardLight,
-    'soft-light' => ui.BlendMode.softLight,
-    'difference' => ui.BlendMode.difference,
-    'exclusion' => ui.BlendMode.exclusion,
-    'hue' => ui.BlendMode.hue,
-    'saturation' => ui.BlendMode.saturation,
-    'color' => ui.BlendMode.color,
-    'luminosity' => ui.BlendMode.luminosity,
-    _ => ui.BlendMode.srcOver,
+    'plus-lighter' => ui.BlendMode.srcOver,
+    _ => svgBlendModes[mode] ?? ui.BlendMode.srcOver,
   };
 
   /// The `feComponentTransfer` functions that are linear (identity,
