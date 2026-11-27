@@ -134,7 +134,7 @@ extension _SvgCascade on StyleEngine {
     }
     if (tag == Atoms.comment || tag == Atoms.doctype) return;
     _restyles++;
-    final styleId = _compute(node, parentStyleId, bloom, PathTrie.none);
+    final styleId = _computeStyle(node, parentStyleId, bloom, PathTrie.none);
     arena.styleId[node] = styleId;
     _styleSvgChildren(node, _extendBloom(bloom, node), styleId);
   }
@@ -155,7 +155,7 @@ extension _SvgCascade on StyleEngine {
     final savedWords = _bloomWords;
     _bloomWords = Int32List.fromList(_svgAncestorWords(_styleParent(node)));
     final ownScope = _customScopeOf(node);
-    final styleId = _compute(
+    final styleId = _computeStyle(
       node,
       parentStyleId,
       0,

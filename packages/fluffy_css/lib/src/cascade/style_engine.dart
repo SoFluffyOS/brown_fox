@@ -196,11 +196,11 @@ final class StyleEngine implements StyleInvalidation {
 
   /// An engine for an SVG document shown on its own. It styles as the HTML
   /// one does, less what only HTML pages have: generated boxes, first
-  /// letters, counters, line clamps, anchor fallbacks, container queries
-  /// and shadow parts. Its sheets are read by [StyleSheetParser.svg] and
-  /// its user-agent sheet is [svgUserAgentCss], so the properties only box
-  /// layout reads are left out. An app that styles only such documents
-  /// leaves that code out.
+  /// letters, counters, line clamps, anchor fallbacks, container queries,
+  /// shadow parts and [animationOverrides]. Its sheets are read by
+  /// [StyleSheetParser.svg] and its user-agent sheet is [svgUserAgentCss],
+  /// so the properties only box layout reads are left out. An app that
+  /// styles only such documents leaves that code out.
   StyleEngine.svg(
     DocumentArena arena, {
     MediaEnvironment environment = const MediaEnvironment(),
@@ -2011,7 +2011,7 @@ final class StyleEngine implements StyleInvalidation {
   bool usesAnchors = false;
 
   /// Values an animation sets on nodes right now, applied after everything
-  /// but `!important` declarations.
+  /// but `!important` declarations. A [StyleEngine.svg] applies none.
   final Map<int, DeclarationBlock> animationOverrides = {};
 
   /// For nodes an animation overrides: the style they would have without
@@ -4470,24 +4470,14 @@ final class StyleEngine implements StyleInvalidation {
       _html?.addBaseSelect(node, inline);
     }
     final animated = switch ((pseudoKind, plain)) {
-      (PseudoElement.none, false) => animationOverrides[node],
+      (PseudoElement.none, false) => _html?.animated(
+        node,
+        parentStyleId,
+        bloom,
+        chain,
+      ),
       _ => null,
     };
-    if (!plain && pseudoKind == PseudoElement.none) {
-      switch (animated) {
-        case null:
-          if (baseStyleId.isNotEmpty) baseStyleId.remove(node);
-        case _:
-          baseStyleId[node] = _compute(
-            node,
-            parentStyleId,
-            bloom,
-            chain,
-            gathered: true,
-            plain: true,
-          );
-      }
-    }
 
     final parentNode = switch (arena.isPseudo(node)) {
       true => arena.parentIdx[node],
@@ -4635,6 +4625,31 @@ final class StyleEngine implements StyleInvalidation {
       );
     }
     return id;
+  }
+
+  /// The values animations set on [node] now, after its style without
+  /// them is kept in [baseStyleId].
+  DeclarationBlock? _animated(
+    int node,
+    int parentStyleId,
+    int bloom,
+    int chain,
+  ) {
+    final animated = animationOverrides[node];
+    switch (animated) {
+      case null:
+        if (baseStyleId.isNotEmpty) baseStyleId.remove(node);
+      case _:
+        baseStyleId[node] = _compute(
+          node,
+          parentStyleId,
+          bloom,
+          chain,
+          gathered: true,
+          plain: true,
+        );
+    }
+    return animated;
   }
 
   /// Whether [prop] is read while other values are assigned: the font, for
@@ -6715,6 +6730,14 @@ final class _HtmlParts {
 
   void useAnchorFallbacks(ComputedStyle parent, double fontSize, double root) =>
       _engine._useAnchorFallbacks(parent, fontSize, root);
+
+  /// The values animations set on [node]; see [StyleEngine._animated].
+  DeclarationBlock? animated(
+    int node,
+    int parentStyleId,
+    int bloom,
+    int chain,
+  ) => _engine._animated(node, parentStyleId, bloom, chain);
 
   /// Notes whether [node]'s style took a value of its parent's with
   /// `inherit`, which a restyle of the parent then owes it.
