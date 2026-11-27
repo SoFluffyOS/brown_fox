@@ -2314,4 +2314,81 @@ void main() {
     expect(parser.expand('orphans', 'inherit'), isNotEmpty);
     expect(parser.knows('orphans'), true);
   });
+
+  test('plain values the checks take without reading the definitions are '
+      'the ones the definitions take', () {
+    const properties = [
+      'fill',
+      'stroke',
+      'opacity',
+      'fill-opacity',
+      'stroke-opacity',
+      'stop-opacity',
+      'stroke-width',
+      'stroke-miterlimit',
+    ];
+    const values = [
+      'none',
+      'None',
+      'NONE',
+      '#fff',
+      '#FFF',
+      '#ffff',
+      '#abcdef',
+      '#ABCDEF01',
+      '#ab',
+      '#abcde',
+      '#abcdefa',
+      '#abcdef012',
+      '#ggg',
+      '#12345g',
+      '#',
+      '0',
+      '1',
+      '2',
+      '1.5',
+      '.5',
+      '0.25',
+      '10',
+      '110',
+      '1.',
+      '.',
+      '-1',
+      '+1',
+      '-.5',
+      '+.5',
+      '-0',
+      '1e3',
+      '1.5e-2',
+      '1..5',
+      '1.5.5',
+      '-',
+      '+',
+      '',
+      '1px',
+      '2.5px',
+      '50%',
+      'red',
+      'currentColor',
+      'url(#a)',
+      '1 2',
+      ' 1',
+      '0x10',
+      '١',
+      '#١٢٣',
+      '٣',
+    ];
+    for (final checks in [PropertyChecks.drawing, PropertyChecks.all]) {
+      for (final property in properties) {
+        for (final value in values) {
+          if (value.isEmpty) continue;
+          expect(
+            checks.accepts(property, value),
+            checks.definitionAccepts(property, value),
+            reason: '$property: $value',
+          );
+        }
+      }
+    }
+  });
 }

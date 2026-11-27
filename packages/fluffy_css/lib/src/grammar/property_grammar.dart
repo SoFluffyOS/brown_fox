@@ -65,6 +65,7 @@ final class PropertyChecks {
   /// with no definition, and for a value whose words wait for a lookup.
   bool accepts(String property, String value) {
     if (!_properties.containsKey(property)) return true;
+    if (_plainlyAccepts(property, value)) return true;
     if (_waits.hasMatch(value)) return true;
     // A property's definition is the same in every set that has it, so
     // the sets share their verdicts.
@@ -120,6 +121,68 @@ final class PropertyChecks {
     }
     return problems;
   }
+
+  /// Whether [value] is of a plain form the definition of [property]
+  /// takes: a colour in hex or `none` for a paint, a number for an
+  /// opacity, one not below zero for a stroke's width, as presentation
+  /// attributes mostly are. Read without the definitions, which are parsed
+  /// on first use: a first picture would parse that of `<color>` for one
+  /// `fill`. `false` only says the definition must answer.
+  static bool _plainlyAccepts(String property, String value) =>
+      switch (property) {
+        'fill' || 'stroke' => value == 'none' || _isHexColor(value),
+        'opacity' ||
+        'fill-opacity' ||
+        'stroke-opacity' ||
+        'stop-opacity' => _isNumber(value, signed: true),
+        'stroke-width' ||
+        'stroke-miterlimit' => _isNumber(value, signed: false),
+        _ => false,
+      };
+
+  /// `#` and three, four, six or eight hex digits.
+  static bool _isHexColor(String value) {
+    final digits = value.length - 1;
+    if (digits != 3 && digits != 4 && digits != 6 && digits != 8) {
+      return false;
+    }
+    if (value.codeUnitAt(0) != 0x23) return false;
+    for (var index = 1; index < value.length; index++) {
+      final unit = value.codeUnitAt(index) | 0x20;
+      final hex =
+          (unit >= 0x30 && unit <= 0x39) || (unit >= 0x61 && unit <= 0x66);
+      if (!hex) return false;
+    }
+    return true;
+  }
+
+  /// Digits with at most one point between them, as `2`, `1.5` or `.5`,
+  /// after a sign when [signed].
+  static bool _isNumber(String value, {required bool signed}) {
+    var index = 0;
+    if (signed && value.isNotEmpty) {
+      final first = value.codeUnitAt(0);
+      if (first == 0x2B || first == 0x2D) index++;
+    }
+    var digits = 0;
+    var point = false;
+    var afterPoint = 0;
+    for (; index < value.length; index++) {
+      final unit = value.codeUnitAt(index);
+      if (unit == 0x2E && !point) {
+        point = true;
+        continue;
+      }
+      if (unit < 0x30 || unit > 0x39) return false;
+      digits++;
+      if (point) afterPoint++;
+    }
+    return digits > 0 && (!point || afterPoint > 0);
+  }
+
+  /// [_check] alone, for tests: what the definitions say of [value].
+  bool definitionAccepts(String property, String value) =>
+      !_properties.containsKey(property) || _check(property, value);
 
   bool _check(String property, String value) {
     final tokens = CssTokenizer.tokenize(value);
