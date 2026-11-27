@@ -166,81 +166,113 @@ abstract final class ValueParser {
     double value,
     String unit, {
     required bool allowBare,
-  }) => switch (unit) {
-    '' when allowBare => const CssValue.px(0),
-    'px' => CssValue.px(value),
-    '%' => CssValue.percent(value),
-    'em' => CssValue(ValueKind.length, em: value),
-    'rem' => CssValue(ValueKind.length, rem: value),
+  }) {
+    if (unit.isEmpty) {
+      return switch (allowBare) {
+        true => const CssValue.px(0),
+        false => null,
+      };
+    }
+    final (lane, times, over, under) = _units[unit] ?? _noUnit;
+    final scaled = value * times / over / under;
+    return switch (lane) {
+      _Lane.px => CssValue.px(scaled),
+      _Lane.percent => CssValue.percent(scaled),
+      _Lane.em => CssValue(ValueKind.length, em: scaled),
+      _Lane.rem => CssValue(ValueKind.length, rem: scaled),
+      _Lane.ex => CssValue(ValueKind.length, ex: scaled),
+      _Lane.ch => CssValue(ValueKind.length, ch: scaled),
+      _Lane.vw => CssValue(ValueKind.length, vw: scaled),
+      _Lane.vh => CssValue(ValueKind.length, vh: scaled),
+      _Lane.cqw => CssValue(ValueKind.length, cqw: scaled),
+      _Lane.cqh => CssValue(ValueKind.length, cqh: scaled),
+      _Lane.lh => CssValue(ValueKind.length, math: MathLinear(lh: scaled)),
+      _Lane.rlh => CssValue(ValueKind.length, math: MathLinear(rlh: scaled)),
+      _Lane.viewportMin || _Lane.viewportMax => CssValue(
+        ValueKind.length,
+        math: MathFunction(
+          switch (lane) {
+            _Lane.viewportMin => 'min',
+            _ => 'max',
+          },
+          [MathLinear(vw: scaled), MathLinear(vh: scaled)],
+        ),
+      ),
+      _Lane.containerMin || _Lane.containerMax => CssValue(
+        ValueKind.length,
+        math: MathFunction(
+          switch (lane) {
+            _Lane.containerMin => 'min',
+            _ => 'max',
+          },
+          [MathLinear(cqw: scaled), MathLinear(cqh: scaled)],
+        ),
+      ),
+      _ => null,
+    };
+  }
+
+  static const (int, double, double, double) _noUnit = (_Lane.none, 1, 1, 1);
+
+  /// Each unit's lane and the number a value in it is multiplied by and
+  /// then divided by twice to land there.
+  static const Map<String, (int, double, double, double)> _units = {
+    'px': (_Lane.px, 1, 1, 1),
+    '%': (_Lane.percent, 1, 1, 1),
+    'em': (_Lane.em, 1, 1, 1),
+    'rem': (_Lane.rem, 1, 1, 1),
     // The x-height of the element's first font, measured as it is styled.
-    'ex' => CssValue(ValueKind.length, ex: value),
+    'ex': (_Lane.ex, 1, 1, 1),
     // The advance of `0` in the element's font, measured as it is styled.
-    'ch' => CssValue(ValueKind.length, ch: value),
-    'vw' ||
-    'vi' ||
-    'svw' ||
-    'lvw' ||
-    'dvw' ||
-    'svi' ||
-    'lvi' ||
-    'dvi' => CssValue(ValueKind.length, vw: value),
-    'vh' ||
-    'vb' ||
-    'svh' ||
-    'lvh' ||
-    'dvh' ||
-    'svb' ||
-    'lvb' ||
-    'dvb' => CssValue(ValueKind.length, vh: value),
-    'vmin' || 'svmin' || 'lvmin' || 'dvmin' => CssValue(
-      ValueKind.length,
-      math: MathFunction('min', [
-        MathLinear(vw: value),
-        MathLinear(vh: value),
-      ]),
-    ),
-    'vmax' || 'svmax' || 'lvmax' || 'dvmax' => CssValue(
-      ValueKind.length,
-      math: MathFunction('max', [
-        MathLinear(vw: value),
-        MathLinear(vh: value),
-      ]),
-    ),
-    'cqw' || 'cqi' => CssValue(ValueKind.length, cqw: value),
-    'cqh' || 'cqb' => CssValue(ValueKind.length, cqh: value),
-    'cqmin' => CssValue(
-      ValueKind.length,
-      math: MathFunction('min', [
-        MathLinear(cqw: value),
-        MathLinear(cqh: value),
-      ]),
-    ),
-    'cqmax' => CssValue(
-      ValueKind.length,
-      math: MathFunction('max', [
-        MathLinear(cqw: value),
-        MathLinear(cqh: value),
-      ]),
-    ),
+    'ch': (_Lane.ch, 1, 1, 1),
+    'vw': (_Lane.vw, 1, 1, 1),
+    'vi': (_Lane.vw, 1, 1, 1),
+    'svw': (_Lane.vw, 1, 1, 1),
+    'lvw': (_Lane.vw, 1, 1, 1),
+    'dvw': (_Lane.vw, 1, 1, 1),
+    'svi': (_Lane.vw, 1, 1, 1),
+    'lvi': (_Lane.vw, 1, 1, 1),
+    'dvi': (_Lane.vw, 1, 1, 1),
+    'vh': (_Lane.vh, 1, 1, 1),
+    'vb': (_Lane.vh, 1, 1, 1),
+    'svh': (_Lane.vh, 1, 1, 1),
+    'lvh': (_Lane.vh, 1, 1, 1),
+    'dvh': (_Lane.vh, 1, 1, 1),
+    'svb': (_Lane.vh, 1, 1, 1),
+    'lvb': (_Lane.vh, 1, 1, 1),
+    'dvb': (_Lane.vh, 1, 1, 1),
+    'vmin': (_Lane.viewportMin, 1, 1, 1),
+    'svmin': (_Lane.viewportMin, 1, 1, 1),
+    'lvmin': (_Lane.viewportMin, 1, 1, 1),
+    'dvmin': (_Lane.viewportMin, 1, 1, 1),
+    'vmax': (_Lane.viewportMax, 1, 1, 1),
+    'svmax': (_Lane.viewportMax, 1, 1, 1),
+    'lvmax': (_Lane.viewportMax, 1, 1, 1),
+    'dvmax': (_Lane.viewportMax, 1, 1, 1),
+    'cqw': (_Lane.cqw, 1, 1, 1),
+    'cqi': (_Lane.cqw, 1, 1, 1),
+    'cqh': (_Lane.cqh, 1, 1, 1),
+    'cqb': (_Lane.cqh, 1, 1, 1),
+    'cqmin': (_Lane.containerMin, 1, 1, 1),
+    'cqmax': (_Lane.containerMax, 1, 1, 1),
     // Line heights are known once the element's is: kept as expressions
     // the cascade resolves.
-    'lh' => CssValue(ValueKind.length, math: MathLinear(lh: value)),
-    'rlh' => CssValue(ValueKind.length, math: MathLinear(rlh: value)),
+    'lh': (_Lane.lh, 1, 1, 1),
+    'rlh': (_Lane.rlh, 1, 1, 1),
     // A cap height without the font: the cap height of the default
     // sans-serif font.
-    'cap' => CssValue(ValueKind.length, em: value * 0.7),
-    'rcap' => CssValue(ValueKind.length, rem: value * 0.7),
-    'ic' => CssValue(ValueKind.length, em: value),
-    'ric' => CssValue(ValueKind.length, rem: value),
-    'rex' => CssValue(ValueKind.length, rem: value * 0.528),
-    'rch' => CssValue(ValueKind.length, rem: value * defaultChEms),
-    'q' => CssValue.px(value * 96 / 2.54 / 40),
-    'pt' => CssValue.px(value * 4 / 3),
-    'pc' => CssValue.px(value * 16),
-    'in' => CssValue.px(value * 96),
-    'cm' => CssValue.px(value * 96 / 2.54),
-    'mm' => CssValue.px(value * 96 / 25.4),
-    _ => null,
+    'cap': (_Lane.em, 0.7, 1, 1),
+    'rcap': (_Lane.rem, 0.7, 1, 1),
+    'ic': (_Lane.em, 1, 1, 1),
+    'ric': (_Lane.rem, 1, 1, 1),
+    'rex': (_Lane.rem, 0.528, 1, 1),
+    'rch': (_Lane.rem, defaultChEms, 1, 1),
+    'q': (_Lane.px, 96, 2.54, 40),
+    'pt': (_Lane.px, 4, 3, 1),
+    'pc': (_Lane.px, 16, 1, 1),
+    'in': (_Lane.px, 96, 1, 1),
+    'cm': (_Lane.px, 96, 2.54, 1),
+    'mm': (_Lane.px, 96, 25.4, 1),
   };
 
   static bool _isMathFunction(String text) =>
@@ -741,4 +773,25 @@ final class _CalcParser {
     ' ' || '\t' || '\n' || '\r' || '\f' => true,
     _ => false,
   };
+}
+
+/// Where a dimension's value lands in a [CssValue].
+abstract final class _Lane {
+  static const int none = 0;
+  static const int px = 1;
+  static const int percent = 2;
+  static const int em = 3;
+  static const int rem = 4;
+  static const int ex = 5;
+  static const int ch = 6;
+  static const int vw = 7;
+  static const int vh = 8;
+  static const int cqw = 9;
+  static const int cqh = 10;
+  static const int lh = 11;
+  static const int rlh = 12;
+  static const int viewportMin = 13;
+  static const int viewportMax = 14;
+  static const int containerMin = 15;
+  static const int containerMax = 16;
 }
