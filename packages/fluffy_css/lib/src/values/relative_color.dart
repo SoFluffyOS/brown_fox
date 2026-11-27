@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:fluffy_css/src/values/math_fold.dart';
+
 /// Relative colour syntax, `rgb(from <color> r g b / alpha)`: the origin
 /// colour's channels in the function's own space, named by keywords that
 /// the components may use as they are or inside `calc()`.
@@ -74,10 +76,7 @@ abstract final class RelativeColor {
   static String? _component(String token, Map<String, double> channels) {
     if (channels[token] case final value?) return _number(value);
     if (token.startsWith('calc(') && token.endsWith(')')) {
-      final value = _Calc(
-        token.substring(5, token.length - 1),
-        channels,
-      ).evaluate();
+      final value = _calc(token, channels);
       if (value == null) return null;
       return _number(value);
     }
@@ -86,6 +85,50 @@ abstract final class RelativeColor {
       true => token,
       false => null,
     };
+  }
+
+  /// The number [call], a `calc()` over numbers and channel keywords,
+  /// works out to: each keyword is read as its channel's value, as a number
+  /// in parentheses, and the sum worked out as any math function is.
+  static double? _calc(String call, Map<String, double> channels) {
+    final out = StringBuffer();
+    var index = 0;
+    while (index < call.length) {
+      final start = index;
+      final unit = call.codeUnitAt(index);
+      if (!_isLetter(unit)) {
+        // A number's exponent and unit stay with it.
+        index++;
+        while (_isNumberTail(unit, call, index)) {
+          index++;
+        }
+        out.write(call.substring(start, index));
+        continue;
+      }
+      while (index < call.length && _isLetter(call.codeUnitAt(index))) {
+        index++;
+      }
+      final word = call.substring(start, index);
+      out.write(switch (channels[word]) {
+        final value? => '($value)',
+        null => word,
+      });
+    }
+    final result = MathFold.evaluate(out.toString());
+    if (result == null || result.unit.isNotEmpty) return null;
+    return result.value;
+  }
+
+  static bool _isLetter(int unit) => unit >= 0x61 && unit <= 0x7A;
+
+  /// Whether the character at [index] of [text] continues the run that
+  /// [first] started: letters after a digit or a point are its unit.
+  static bool _isNumberTail(int first, String text, int index) {
+    if (index >= text.length) return false;
+    final startsNumber = (first >= 0x30 && first <= 0x39) || first == 0x2E;
+    if (!startsNumber) return false;
+    final unit = text.codeUnitAt(index);
+    return _isLetter(unit) || (unit >= 0x30 && unit <= 0x39) || unit == 0x2E;
   }
 
   static String _number(double value) {
@@ -200,93 +243,5 @@ abstract final class RelativeColor {
     final fy = f(y);
     final fz = f(z);
     return (116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz));
-  }
-}
-
-/// `calc()` arithmetic over numbers and channel keywords.
-final class _Calc {
-  _Calc(this._text, this._channels);
-
-  final String _text;
-  final Map<String, double> _channels;
-  var _index = 0;
-
-  double? evaluate() {
-    final value = _sum();
-    _skipSpaces();
-    if (_index != _text.length) return null;
-    return value;
-  }
-
-  void _skipSpaces() {
-    while (_index < _text.length && _text[_index] == ' ') {
-      _index++;
-    }
-  }
-
-  double? _sum() {
-    var value = _product();
-    while (value != null) {
-      _skipSpaces();
-      if (_index >= _text.length) return value;
-      final operator = _text[_index];
-      if (operator != '+' && operator != '-') return value;
-      _index++;
-      final right = _product();
-      if (right == null) return null;
-      value = switch (operator) {
-        '+' => value + right,
-        _ => value - right,
-      };
-    }
-    return null;
-  }
-
-  double? _product() {
-    var value = _factor();
-    while (value != null) {
-      _skipSpaces();
-      if (_index >= _text.length) return value;
-      final operator = _text[_index];
-      if (operator != '*' && operator != '/') return value;
-      _index++;
-      final right = _factor();
-      if (right == null) return null;
-      value = switch (operator) {
-        '*' => value * right,
-        _ => switch (right == 0) {
-          true => null,
-          false => value / right,
-        },
-      };
-    }
-    return null;
-  }
-
-  double? _factor() {
-    _skipSpaces();
-    if (_index >= _text.length) return null;
-    final char = _text[_index];
-    if (char == '(') {
-      _index++;
-      final value = _sum();
-      _skipSpaces();
-      if (_index >= _text.length || _text[_index] != ')') return null;
-      _index++;
-      return value;
-    }
-    if (char == '-') {
-      _index++;
-      final value = _factor();
-      if (value == null) return null;
-      return -value;
-    }
-    final match = RegExp(
-      r'\d*\.?\d+(?:e[-+]?\d+)?|[a-z]+',
-    ).matchAsPrefix(_text, _index);
-    if (match == null) return null;
-    final word = match.group(0) ?? '';
-    _index = match.end;
-    return _channels[word] ?? double.tryParse(word);
   }
 }

@@ -52,6 +52,14 @@ void main() {
     );
     final darker = CssColor.parse('oklch(from #3366cc calc(l - 0.2) c h)') ?? 0;
     expect((darker >> 16) & 0xFF, lessThan(0x33));
+    // A channel below zero, as green's `a`, is read as a number in a sum.
+    final shifted = CssColor.parse('oklab(from #00ff00 l calc(a * 2) b)');
+    expect(shifted, isNotNull);
+    expect(CssColor.parse('oklab(from #00ff00 l calc(a + a) b)'), shifted);
+    expect(
+      CssColor.parse('rgb(from red calc(r - 55) calc(g * 2) b)'),
+      0xFFC80000,
+    );
   });
 
   test('a relative colour reads a custom property for its origin', () {
