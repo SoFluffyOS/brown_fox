@@ -1,4 +1,5 @@
 import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/src/cascade/svg_user_agent_sheet.dart';
 import 'package:fluffy_css/src/cascade/user_agent_stylesheet.dart';
 import 'package:fluffy_css/src/parsing/parsing.dart';
 
@@ -26,10 +27,23 @@ final class SharedUserAgent {
     quirksCss,
   );
 
-  /// The sheet of SVG documents shown on their own, [svgUserAgentCss] read
-  /// by [StyleSheetParser.svg], parsed on first use. It has no quirks.
-  static SharedUserAgent get svg =>
-      _svg ??= _parse(StyleSheetParser.svg, svgUserAgentCss, '');
+  /// The sheet of SVG documents shown on their own, [svgUserAgentCss] as
+  /// [StyleSheetParser.svg] reads it, made on first use without reading it
+  /// (see [svgUserAgentSheet]). It has no quirks.
+  static SharedUserAgent get svg => _svg ??= _svgSheets();
+
+  static SharedUserAgent _svgSheets() {
+    final userAgent = svgUserAgentSheet(AtomTable.shared);
+    AtomTable.shared.intern('optgroup');
+    return SharedUserAgent._(
+      StyleSheetParser.svg,
+      svgUserAgentCss,
+      '',
+      userAgent,
+      const StyleSheet(rules: [], imports: [], hasSiblingCombinators: false),
+      AtomTable.shared.length,
+    );
+  }
 
   static SharedUserAgent _parse(
     StyleSheetParser Function(AtomTable atoms) parser,
