@@ -169,21 +169,64 @@ final class _Query {
 }
 
 final class _Feature {
-  const _Feature(this._test);
+  const _Feature(this._reads, [this._bounds = const []]);
 
-  final bool Function(MediaEnvironment) _test;
+  /// What of the environment the feature reads: one of the constants
+  /// below.
+  final int _reads;
 
-  bool matches(MediaEnvironment environment) => _test(environment);
+  /// The comparisons a width, height or aspect ratio must pass.
+  final List<(String, double)> _bounds;
+
+  static const int _true = 0;
+  static const int _false = 1;
+  static const int _width = 2;
+  static const int _height = 3;
+  static const int _aspectRatio = 4;
+  static const int _dark = 5;
+  static const int _light = 6;
+  static const int _landscape = 7;
+  static const int _portrait = 8;
+
+  static const _Feature _always = _Feature(_true);
+  static const _Feature _never = _Feature(_false);
+
+  bool matches(MediaEnvironment environment) {
+    final width = environment.width;
+    final height = environment.height;
+    switch (_reads) {
+      case _true:
+        return true;
+      case _false:
+        return false;
+      case _dark:
+        return environment.prefersDark;
+      case _light:
+        return !environment.prefersDark;
+      case _landscape:
+        return width >= height;
+      case _portrait:
+        return width < height;
+    }
+    final actual = switch (_reads) {
+      _width => width,
+      _height => height,
+      _ => width / height,
+    };
+    return _bounds.every((bound) => _compare(actual, bound.$1, bound.$2));
+  }
+
+  static _Feature _when(bool holds) => switch (holds) {
+    true => _always,
+    false => _never,
+  };
 
   static _Feature parse(String text) {
     final range = _rangeFeature(text);
     if (range != null) return range;
     final colon = text.indexOf(':');
     if (colon < 0) {
-      return switch (text) {
-        'color' || 'hover' || 'pointer' => const _Feature(_always),
-        _ => const _Feature(_never),
-      };
+      return _when(text == 'color' || text == 'hover' || text == 'pointer');
     }
     final name = text.substring(0, colon).trim();
     final value = text.substring(colon + 1).trim();
@@ -195,76 +238,62 @@ final class _Feature {
           'min-inline-size' ||
           'max-inline-size' ||
           'min-block-size' ||
-          'max-block-size':
+          'max-block-size' ||
+          'width' ||
+          'height' ||
+          'inline-size' ||
+          'block-size':
         final limit = _px(value);
-        if (limit == null) return const _Feature(_never);
+        if (limit == null) return _never;
         final isWidth = name.endsWith('width') || name.endsWith('inline-size');
-        final isMin = name.startsWith('min');
-        return _Feature((environment) {
-          final actual = switch (isWidth) {
-            true => environment.width,
-            false => environment.height,
-          };
-          return switch (isMin) {
-            true => actual >= limit,
-            false => actual <= limit,
-          };
-        });
-      case 'prefers-color-scheme':
+        final operator = switch (name) {
+          _ when name.startsWith('min') => '>=',
+          _ when name.startsWith('max') => '<=',
+          _ => '=',
+        };
         return _Feature(
-          (environment) => switch (value) {
-            'dark' => environment.prefersDark,
-            'light' => !environment.prefersDark,
-            _ => false,
+          switch (isWidth) {
+            true => _width,
+            false => _height,
           },
+          [(operator, limit)],
         );
-      case 'width' || 'height' || 'inline-size' || 'block-size':
-        final limit = _px(value);
-        if (limit == null) return const _Feature(_never);
-        final isWidth = name == 'width' || name == 'inline-size';
-        return _Feature(
-          (environment) =>
-              switch (isWidth) {
-                true => environment.width,
-                false => environment.height,
-              } ==
-              limit,
-        );
+      case 'prefers-color-scheme':
+        return switch (value) {
+          'dark' => const _Feature(_dark),
+          'light' => const _Feature(_light),
+          _ => _never,
+        };
       case 'aspect-ratio':
         final ratio = _ratio(value);
-        if (ratio == null) return const _Feature(_never);
-        return _Feature(
-          (environment) => environment.width / environment.height == ratio,
-        );
+        if (ratio == null) return _never;
+        return _Feature(_aspectRatio, [('=', ratio)]);
       case 'orientation':
-        return _Feature(
-          (environment) => switch (value) {
-            'landscape' => environment.width >= environment.height,
-            'portrait' => environment.width < environment.height,
-            _ => false,
-          },
-        );
+        return switch (value) {
+          'landscape' => const _Feature(_landscape),
+          'portrait' => const _Feature(_portrait),
+          _ => _never,
+        };
       case 'hover' || 'any-hover':
-        return _Feature((_) => value == 'hover');
+        return _when(value == 'hover');
       case 'prefers-reduced-motion' || 'prefers-contrast':
-        return _Feature((_) => value == 'no-preference');
+        return _when(value == 'no-preference');
       case 'forced-colors':
-        return _Feature((_) => value == 'none');
+        return _when(value == 'none');
       case 'scripting':
-        return _Feature((_) => value == 'enabled');
+        return _when(value == 'enabled');
       case 'display-mode':
-        return _Feature((_) => value == 'browser');
+        return _when(value == 'browser');
       case 'min-resolution' || '-webkit-min-device-pixel-ratio':
         final limit = _resolution(value);
-        return _Feature((_) => limit != null && limit <= 1);
+        return _when(limit != null && limit <= 1);
       case 'max-resolution' || '-webkit-max-device-pixel-ratio':
         final limit = _resolution(value);
-        return _Feature((_) => limit != null && limit >= 1);
+        return _when(limit != null && limit >= 1);
       case 'resolution':
-        final limit = _resolution(value);
-        return _Feature((_) => limit == 1);
+        return _when(_resolution(value) == 1);
     }
-    return const _Feature(_never);
+    return _never;
   }
 
   /// `width > 400px`, `400px <= width`, `200px < width <= 600px` and the same
@@ -290,22 +319,19 @@ final class _Feature {
     final bounds = <(String, double)>[];
     if (leftText != null && leftOperator != null) {
       final limit = parse(leftText);
-      if (limit == null) return const _Feature(_never);
+      if (limit == null) return _never;
       bounds.add((_flip(leftOperator), limit));
     }
     if (rightText != null && rightOperator != null) {
       final limit = parse(rightText);
-      if (limit == null) return const _Feature(_never);
+      if (limit == null) return _never;
       bounds.add((rightOperator, limit));
     }
-    return _Feature((environment) {
-      final actual = switch (feature) {
-        'width' || 'inline-size' => environment.width,
-        'aspect-ratio' => environment.width / environment.height,
-        _ => environment.height,
-      };
-      return bounds.every((bound) => _compare(actual, bound.$1, bound.$2));
-    });
+    return _Feature(switch (feature) {
+      'width' || 'inline-size' => _width,
+      'aspect-ratio' => _aspectRatio,
+      _ => _height,
+    }, bounds);
   }
 
   static String _flip(String operator) => switch (operator) {
@@ -339,10 +365,6 @@ final class _Feature {
       _ => number,
     };
   }
-
-  static bool _always(MediaEnvironment _) => true;
-
-  static bool _never(MediaEnvironment _) => false;
 
   static bool _compare(double actual, String operator, double limit) =>
       switch (operator) {
