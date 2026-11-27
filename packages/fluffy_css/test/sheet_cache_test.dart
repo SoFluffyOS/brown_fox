@@ -45,6 +45,26 @@ List<String> _styles(
   return _lanes(engine, arena);
 }
 
+/// [_styles] by [StyleEngine.svg], whose sheets go through [SheetCache.svg].
+List<String> _svgStyles(
+  List<String> sheets, {
+  required bool cached,
+  String noise = '',
+}) {
+  final arena = DocumentArena(AtomTable());
+  for (final name in noise.split(' ')) {
+    arena.atoms.intern(name);
+  }
+  HtmlParser(arena).parse(const StringSourceText(_html));
+  final engine = StyleEngine.svg(arena);
+  for (final css in sheets) {
+    if (!cached) SheetCache.svg.clear();
+    engine.addAuthorSheet(css);
+  }
+  if (!cached) SheetCache.svg.clear();
+  return _lanes(engine, arena);
+}
+
 List<String> _lanes(StyleEngine engine, DocumentArena arena) {
   engine.resolveAll();
   return [
@@ -107,6 +127,30 @@ void main() {
       expect(cache.hits, 1);
       cache.parse(parser, '.c0 { color: red; margin: 0px }');
       expect(cache.hits, 1);
+    });
+  });
+
+  group('a picture\'s sheet', () {
+    setUp(SheetCache.svg.clear);
+    tearDown(SheetCache.svg.clear);
+
+    test('is parsed again for another table and kept for one alike', () {
+      final reference = _svgStyles([_sheet], cached: false);
+      final first = _svgStyles([_sheet], cached: true);
+      final hits = SheetCache.svg.hits;
+      final second = _svgStyles(
+        [_sheet],
+        cached: true,
+        noise: 'zebra brand-new note-x fancy item2 on2',
+      );
+      expect(SheetCache.svg.hits, hits + 1);
+      expect(first, reference);
+      expect(second, reference);
+      const before = '@layer theme, base; @layer base { p { color: #00ff00 } }';
+      expect(
+        _svgStyles([before, _sheet], cached: true),
+        _svgStyles([before, _sheet], cached: false),
+      );
     });
   });
 

@@ -69,7 +69,7 @@ final class SheetCache {
   /// The cache the SVG documents shown on their own share: their sheets
   /// are read by [StyleSheetParser.svg], so they are kept apart from
   /// pages'.
-  static final SheetCache svg = SheetCache();
+  static final SheetCache svg = _ParseAgainCache();
 
   /// Characters of sheet text kept at most.
   final int maxChars;
@@ -250,5 +250,41 @@ final class SheetCache {
         _chars -= cached.text.length;
       }
     }
+  }
+}
+
+/// A cache that parses a sheet again for a table other than the one it
+/// was parsed against, where [SheetCache] copies it: the pictures of a
+/// process share one table, so a copy is all but never wanted, and an app
+/// that shows only pictures leaves the copying code out.
+final class _ParseAgainCache extends SheetCache {
+  @override
+  StyleSheet _adopt(
+    StyleSheetParser parser,
+    _CachedSheet cached,
+    int firstOrder,
+  ) {
+    final to = parser.atoms;
+    final layers = cached.layers;
+    final unmoved =
+        identical(cached.table.target, to) &&
+        firstOrder == cached.firstOrder &&
+        layers.anonymous.isEmpty;
+    if (unmoved) {
+      final named = parser.nameLayers(layers.paths, layers.anonymous);
+      if (named.ids.entries.every((entry) => entry.key == entry.value)) {
+        reused++;
+        return cached.sheet;
+      }
+    }
+    final sheet = parser.parse(cached.text, firstOrder: firstOrder);
+    final made = parser.lastLayers;
+    cached
+      ..sheet = sheet
+      ..table = WeakReference(to)
+      ..firstOrder = firstOrder
+      ..layers = (paths: Map.of(made.paths), anonymous: List.of(made.anonymous))
+      .._source = null;
+    return sheet;
   }
 }
