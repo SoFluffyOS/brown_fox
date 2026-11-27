@@ -87,4 +87,12 @@ final class SvgAttributeCache {
     _check();
     return _cycles[node] ??= find();
   }
+
+  /// Whether the `<use>` [node] is known to lead to no cycle, as a search
+  /// from another found on its way; read and kept by the search [cycles]
+  /// runs, which found the cache current.
+  bool knownAcyclic(int node) => _cycles[node] == false;
+
+  /// Keeps that the `<use>` [node] leads to no cycle (see [knownAcyclic]).
+  void noteAcyclic(int node) => _cycles[node] = false;
 }

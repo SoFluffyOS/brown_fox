@@ -2602,10 +2602,11 @@ final class SvgRenderer
 
   bool _findsCycle(int node) {
     final path = <int>{};
-    final acyclic = <int>{};
     bool visit(int use) {
       if (path.contains(use)) return true;
-      if (acyclic.contains(use)) return false;
+      // What leads to no cycle from one `<use>` does from any: the copies
+      // of copies are searched once a document, not once for each.
+      if (_kept.knownAcyclic(use)) return false;
       final target = _referenced(use);
       if (target == DocumentArena.noNode) return false;
       path.add(use);
@@ -2617,7 +2618,7 @@ final class SvgRenderer
       }
       if (arena.tagAtom[target] == _names.use && visit(target)) return true;
       path.remove(use);
-      acyclic.add(use);
+      _kept.noteAcyclic(use);
       return false;
     }
 
