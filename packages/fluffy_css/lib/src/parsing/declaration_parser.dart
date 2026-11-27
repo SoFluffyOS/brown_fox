@@ -427,7 +427,7 @@ final class DeclarationParser {
     CssValue? mode;
     CssValue? style;
     for (final token in tokens) {
-      final keyword = Kw.byName[token.toLowerCase()];
+      final keyword = Kw.named(token.toLowerCase());
       switch (keyword) {
         case Kw.wrap || Kw.nowrap when mode == null:
           mode = CssValue.keyword(keyword ?? Kw.wrap);
@@ -772,7 +772,7 @@ final class DeclarationParser {
     if (prop == Prop.width || prop == Prop.height) {
       switch (lower) {
         case 'min-content' || 'max-content' || 'fit-content':
-          return CssValue.keyword(Kw.byName[lower] ?? Kw.auto);
+          return CssValue.keyword(Kw.named(lower) ?? Kw.auto);
       }
     }
     if (_intrinsicLimits.contains(prop)) {
@@ -786,13 +786,13 @@ final class DeclarationParser {
               prop == Prop.minWidth ||
               prop == Prop.maxWidth ||
               prop == Prop.minHeight;
-          if (keeps) return CssValue.keyword(Kw.byName[lower] ?? Kw.auto);
+          if (keeps) return CssValue.keyword(Kw.named(lower) ?? Kw.auto);
           return CssValue.none;
       }
     }
     switch (info.grammar) {
       case Grammar.keyword:
-        final keyword = Kw.byName[lower];
+        final keyword = Kw.named(lower);
         if (keyword == null) return null;
         if (info.keywords case final allowed? when !allowed.contains(keyword)) {
           return null;
@@ -801,7 +801,7 @@ final class DeclarationParser {
       case Grammar.length:
         return _firstOnly(text, (token) => ValueParser.length(token));
       case Grammar.keywordOrLength:
-        if (Kw.byName[lower] case final keyword?) {
+        if (Kw.named(lower) case final keyword?) {
           if (info.keywords case final allowed?
               when !allowed.contains(keyword)) {
             return null;
@@ -871,7 +871,7 @@ final class DeclarationParser {
         // A colour property may take keywords of its own, as accent-color
         // takes `auto`.
         if (info.keywords case final allowed?) {
-          if (Kw.byName[lower] case final keyword?
+          if (Kw.named(lower) case final keyword?
               when allowed.contains(keyword)) {
             return CssValue.keyword(keyword);
           }
@@ -1837,7 +1837,7 @@ final class DeclarationParser {
   }
 
   CssValue? _borderStyle(String token) {
-    final keyword = Kw.byName[token.toLowerCase()];
+    final keyword = Kw.named(token.toLowerCase());
     if (keyword == null) return null;
     const allowed = {
       Kw.none,
@@ -2309,9 +2309,9 @@ final class DeclarationParser {
         case 'overline':
           bits |= DecorationLine.overline;
         case 'solid' || 'double' || 'dotted' || 'dashed' || 'wavy':
-          lineStyle = CssValue.keyword(Kw.byName[lower] ?? Kw.solid);
+          lineStyle = CssValue.keyword(Kw.named(lower) ?? Kw.solid);
         case 'auto' || 'from-font':
-          thickness = CssValue.keyword(Kw.byName[lower] ?? Kw.auto);
+          thickness = CssValue.keyword(Kw.named(lower) ?? Kw.auto);
         default:
           if (ValueParser.length(token) case final length?) {
             thickness = length;
@@ -2662,7 +2662,7 @@ final class DeclarationParser {
       'min-content' ||
       'max-content' ||
       'fit-content' => CssValue.keyword(
-        Kw.byName[lower] ?? Kw.auto,
+        Kw.named(lower) ?? Kw.auto,
       ),
       _ => _basisLength(lower),
     };
@@ -2705,7 +2705,7 @@ final class DeclarationParser {
     for (final token in tokens) {
       final keyword = switch (token.toLowerCase()) {
         'balance' => Kw.wrap,
-        final word => Kw.byName[word],
+        final word => Kw.named(word),
       };
       if (keyword == null) return null;
       final isDirection =
@@ -2741,7 +2741,7 @@ final class DeclarationParser {
     if (name.isEmpty) return null;
     var type = const CssValue.keyword(Kw.normal);
     if (parts.length == 2) {
-      final keyword = Kw.byName[parts[1].trim().toLowerCase()];
+      final keyword = Kw.named(parts[1].trim().toLowerCase());
       if (keyword == null ||
           !(PropertyTable.infos[Prop.containerType].keywords?.contains(
                 keyword,
@@ -2834,7 +2834,7 @@ final class DeclarationParser {
     for (final token in tokens) {
       final keyword = switch (token.toLowerCase()) {
         'overlay' => Kw.auto,
-        final word => Kw.byName[word],
+        final word => Kw.named(word),
       };
       if (keyword == null || allowed == null || !allowed.contains(keyword)) {
         return null;
@@ -2862,7 +2862,7 @@ final class DeclarationParser {
         type = _stringValue(token);
         continue;
       }
-      final keyword = Kw.byName[token.toLowerCase()];
+      final keyword = Kw.named(token.toLowerCase());
       if (keyword == null) continue;
       if (keyword == Kw.inside || keyword == Kw.outside) {
         position = CssValue.keyword(keyword);
@@ -3123,7 +3123,7 @@ final class _LayoutGrammar {
     final namesCounterStyle =
         DeclarationParser._counterStyleName.hasMatch(lower) &&
         lower != 'default' &&
-        !(info.keywords?.contains(Kw.byName[lower]) ?? false);
+        !(info.keywords?.contains(Kw.named(lower)) ?? false);
     // A counter style the engine has no glyphs for is drawn as decimal, as
     // Chrome draws one that is not defined.
     if (namesCounterStyle) return const CssValue.keyword(Kw.decimal);

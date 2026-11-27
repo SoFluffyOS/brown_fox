@@ -18,6 +18,17 @@ void main() {
       }
     });
 
+    test('only indexes a fixed list of names by their place in it', () {
+      final names = [for (var i = 0; i < 300; i++) 'name-$i'];
+      final table = AtomTable.only(names);
+      for (var i = 0; i < names.length; i++) {
+        expect(table.lookup('name-$i'), i);
+      }
+      expect(table.lookup('name-300'), -1);
+      expect(table.lookup('div'), -1);
+      expect(AtomTable.only(const []).lookup('a'), -1);
+    });
+
     test('interns once and resolves back', () {
       final table = AtomTable();
       final first = table.intern('card-header');

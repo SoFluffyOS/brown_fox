@@ -1,3 +1,5 @@
+import 'package:fluffy_core/fluffy_core.dart';
+
 /// Keyword values, one id per word across every property, so a computed
 /// keyword is a single integer compared against these constants.
 abstract final class Kw {
@@ -307,6 +309,16 @@ abstract final class Kw {
   /// [left] and [right].
   static const int inlineStart = 237;
   static const int inlineEnd = 238;
+
+  /// The keyword spelled [name], or `null`.
+  static int? named(String name) {
+    final index = _index.lookup(name);
+    if (index < 0) return null;
+    return _ids[index];
+  }
+
+  static final AtomTable _index = AtomTable.only(byName.keys.toList());
+  static final List<int> _ids = byName.values.toList();
 
   /// Keyword id by CSS spelling.
   static const Map<String, int> byName = {

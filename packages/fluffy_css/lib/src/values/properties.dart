@@ -1,3 +1,4 @@
+import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/src/values/css_value.dart';
 import 'package:fluffy_css/src/values/keywords.dart';
 import 'package:fluffy_css/src/values/text_indent_mode.dart';
@@ -3230,10 +3231,10 @@ abstract final class PropertyTable {
     ),
   ];
 
-  static final Map<String, int> _byName = {
-    for (var id = 0; id < infos.length; id++) infos[id].name: id,
-  };
+  static final AtomTable _byName = AtomTable.only([
+    for (final info in infos) info.name,
+  ]);
 
   /// The id of the longhand named [name], or `-1`.
-  static int idOf(String name) => _byName[name] ?? -1;
+  static int idOf(String name) => _byName.lookup(name);
 }

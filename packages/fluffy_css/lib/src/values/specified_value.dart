@@ -692,7 +692,7 @@ final class SpecifiedValue {
       };
     }
     if (_caseSensitive.contains(property)) {
-      return switch (Kw.byName.containsKey(lower) ||
+      return switch (Kw.named(lower) != null ||
           namedColors.containsKey(lower) ||
           _isGlobal(lower)) {
         true => lower,

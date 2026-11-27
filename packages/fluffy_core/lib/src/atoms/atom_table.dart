@@ -256,21 +256,45 @@ abstract final class Atoms {
 /// Global string interning shared by HTML, CSS and script. Every name is
 /// hashed once into a small integer; later comparisons are integer equality.
 final class AtomTable {
-  AtomTable()
-    : _ids = {},
-      _names = [],
-      _slots = Int32List(512)..fillRange(0, 512, -1),
-      _slotMask = 511,
-      _origin = null,
-      _originLength = 0 {
-    for (final name in Atoms.seed) {
-      _register(name);
-    }
+  /// A table holding the seeded names of [Atoms] under their ids.
+  factory AtomTable() {
+    final table = AtomTable._sized(_initialSlots);
+    Atoms.seed.forEach(table.intern);
+    return table;
   }
 
+  /// A table of [names] alone, which hold no name twice, each with its
+  /// place in the list as its id: an index of a fixed list of names that
+  /// [lookup] reads, made in one pass where a map of them grows and
+  /// rehashes as it is filled.
+  factory AtomTable.only(List<String> names) {
+    final table = AtomTable._sized(_slotsFor(names.length));
+    names.forEach(table.intern);
+    return table;
+  }
+
+  AtomTable._sized(int size)
+    : _names = [],
+      _slots = Int32List(size)..fillRange(0, size, -1),
+      _slotMask = size - 1,
+      _origin = null,
+      _originLength = 0;
+
+  /// Slots at most a quarter full for [count] names.
+  static int _slotsFor(int count) {
+    var size = 16;
+    while (size < count * 4) {
+      size *= 2;
+    }
+    return size;
+  }
+
+  /// Room for the seed, a user-agent sheet's names and those drawing and
+  /// presentation attributes read, before the slots first grow.
+  static const int _initialSlots = 1024;
+
   AtomTable._copyOf(AtomTable base)
-    : _ids = Map.of(base._ids),
-      _names = List.of(base._names),
+    : _names = List.of(base._names),
       _slots = Int32List.fromList(base._slots),
       _slotMask = base._slotMask,
       _origin = base,
@@ -285,7 +309,6 @@ final class AtomTable {
   /// stylesheet, can then be reused by every document.
   factory AtomTable.fromShared() => AtomTable._copyOf(shared);
 
-  final Map<String, int> _ids;
   final List<String> _names;
   Int32List _slots;
   int _slotMask;
@@ -321,12 +344,30 @@ final class AtomTable {
 
   /// Atom id for [name], interning it on first sight.
   int intern(String name) {
-    if (_ids[name] case final existing?) return existing;
-    return _register(name);
+    final slot = _slotOf(name);
+    final existing = _slots[slot];
+    if (existing >= 0) return existing;
+    return _register(name, slot);
   }
 
   /// Atom id for [name] only if it was interned before, otherwise `-1`.
-  int lookup(String name) => _ids[name] ?? -1;
+  int lookup(String name) => _slots[_slotOf(name)];
+
+  /// The slot that holds [name], or the free slot where it would go: one
+  /// hash over its characters, which [internSlice] computes alike, in
+  /// place of a map beside the slots that every name was also put in.
+  int _slotOf(String name) {
+    var hash = _fnvBasis;
+    for (var index = 0; index < name.length; index++) {
+      hash = _mix(hash, name.codeUnitAt(index));
+    }
+    var slot = hash & _slotMask;
+    while (true) {
+      final candidate = _slots[slot];
+      if (candidate < 0 || _names[candidate] == name) return slot;
+      slot = (slot + 1) & _slotMask;
+    }
+  }
 
   /// ASCII-lowercases [name] first, for HTML tag and attribute names.
   int internLower(String name) => intern(_asciiLower(name));
@@ -377,27 +418,12 @@ final class AtomTable {
   /// isolate can build a table with the same ids.
   List<String> namesFrom(int start) => _names.sublist(start);
 
-  int _register(String name) {
+  int _register(String name, int slot) {
     final id = _names.length;
     _names.add(name);
-    _ids.putIfAbsent(name, () => id);
-    _insertSlot(id);
-    if (_names.length * 2 > _slots.length) _growSlots();
-    return _ids[name] ?? id;
-  }
-
-  void _insertSlot(int id) {
-    var hash = _fnvBasis;
-    final name = _names[id];
-    for (var index = 0; index < name.length; index++) {
-      hash = _mix(hash, name.codeUnitAt(index));
-    }
-    var slot = hash & _slotMask;
-    while (_slots[slot] >= 0) {
-      if (_names[_slots[slot]] == name) return;
-      slot = (slot + 1) & _slotMask;
-    }
     _slots[slot] = id;
+    if (_names.length * 2 > _slots.length) _growSlots();
+    return id;
   }
 
   void _growSlots() {
@@ -405,7 +431,7 @@ final class AtomTable {
     _slots = Int32List(size)..fillRange(0, size, -1);
     _slotMask = size - 1;
     for (var id = 0; id < _names.length; id++) {
-      _insertSlot(id);
+      _slots[_slotOf(_names[id])] = id;
     }
   }
 
