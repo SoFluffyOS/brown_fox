@@ -9,6 +9,7 @@ import 'package:fluffy_render/src/document_view/highlight_style.dart';
 import 'package:fluffy_render/src/document_view/html_document_controller.dart';
 import 'package:fluffy_render/src/document_view/html_slot.dart';
 import 'package:fluffy_render/src/document_view/html_slot_element.dart';
+import 'package:fluffy_render/src/document_view/prepared_document.dart';
 import 'package:fluffy_render/src/document_view/render_html_document.dart';
 import 'package:fluffy_render/src/document_view/text_style_sheet.dart';
 import 'package:fluffy_render/src/text/text.dart';
@@ -42,7 +43,31 @@ class HtmlDocumentView extends StatefulWidget {
     this.editing,
     this.fitContent = false,
     super.key,
-  });
+  }) : document = null;
+
+  /// A view of [document], which its host built ahead and keeps: the view
+  /// neither builds it nor disposes it, and shows it as it is styled, by
+  /// its own text style and sheet, not the [DefaultTextStyle] around it.
+  /// After the host updates it, it builds the view again.
+  const HtmlDocumentView.prepared(
+    PreparedDocument this.document, {
+    this.slotBuilder,
+    this.onLinkTap,
+    this.controller,
+    this.highlight,
+    this.highlightStyle = const HighlightStyle.boxModel(),
+    this.fitContent = false,
+    super.key,
+  }) : html = '',
+       styleSheet = '',
+       textStyle = null,
+       fonts = null,
+       format = null,
+       editing = null;
+
+  /// The document shown, built and kept by the host, or `null` when the
+  /// view makes its own from [html].
+  final PreparedDocument? document;
 
   /// Whether the page is as wide as its content, up to the width it is
   /// given, as a chat bubble hugs a short message, rather than as wide as
@@ -130,9 +155,13 @@ class _HtmlDocumentViewState extends State<HtmlDocumentView> {
   final DocumentSelectionDelegate _selection = DocumentSelectionDelegate();
   HtmlSlotBuilder? _builtWith;
 
+  /// Whether [_source] is this view's own, made from its markup, rather
+  /// than a document its host prepared and keeps.
+  var _ownsSource = false;
+
   @override
   void dispose() {
-    _source?.dispose();
+    if (_ownsSource) _source?.dispose();
     _selection.dispose();
     super.dispose();
   }
@@ -140,10 +169,14 @@ class _HtmlDocumentViewState extends State<HtmlDocumentView> {
   FontResolver get _fonts => widget.fonts ?? HtmlDocumentView.sharedFonts;
 
   DocumentSource _sourceFor(BuildContext context) {
+    if (widget.document case final prepared?) {
+      return _preparedSource(prepared.source);
+    }
     final sheets = _sheetsFor(context);
     final current = _source;
     final remake =
         current == null ||
+        !_ownsSource ||
         !identical(current.fonts, _fonts) ||
         current.format != widget.format;
     if (!remake) {
@@ -172,7 +205,8 @@ class _HtmlDocumentViewState extends State<HtmlDocumentView> {
       if (builderChanged) _collectSlots(current);
       return current;
     }
-    current?.dispose();
+    if (_ownsSource) current?.dispose();
+    _ownsSource = true;
     final source = DocumentSource(
       html: widget.html,
       sheets: sheets,
@@ -187,6 +221,33 @@ class _HtmlDocumentViewState extends State<HtmlDocumentView> {
     _source = source;
     _givenHtml = widget.html;
     _shownEdits.clear();
+    return source;
+  }
+
+  /// The document a host prepared, with the widgets of the elements the
+  /// updates since the last build made asked for again.
+  DocumentSource _preparedSource(DocumentSource source) {
+    final current = _source;
+    if (!identical(current, source)) {
+      if (_ownsSource) current?.dispose();
+      _ownsSource = false;
+      _source = source;
+      _givenHtml = null;
+      _shownEdits.clear();
+      source.takeChangedSince();
+      _slots = const [];
+      _collectSlots(source);
+      return source;
+    }
+    final changedFrom = source.takeChangedSince();
+    final builderChanged = !identical(_builtWith, widget.slotBuilder);
+    if (builderChanged) {
+      _collectSlots(source);
+      return source;
+    }
+    if (changedFrom != DocumentSource.unchanged) {
+      _collectSlots(source, from: changedFrom);
+    }
     return source;
   }
 

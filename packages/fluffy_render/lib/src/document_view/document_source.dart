@@ -243,6 +243,7 @@ final class DocumentSource extends ChangeNotifier {
     final document = _document;
     if (document == null) {
       _scrolls.clear();
+      _noteChange(0);
       notifyListeners();
       return 0;
     }
@@ -253,9 +254,11 @@ final class DocumentSource extends ChangeNotifier {
     if (cut == DocumentArena.noNode) {
       _scrolls.clear();
       _dropDocument(document);
+      _noteChange(0);
       notifyListeners();
       return 0;
     }
+    _noteChange(cut);
     _scrolls.removeWhere((node, _) => node >= cut);
     _restoreDetails(document, from: cut);
     _changedFrom = cut;
@@ -264,6 +267,24 @@ final class DocumentSource extends ChangeNotifier {
     _changedFrom = 0;
     _patchedNodes = null;
     return cut;
+  }
+
+  /// [takeChangedSince]'s answer when no [update] changed the markup.
+  static const int unchanged = 1 << 30;
+
+  var _changedSince = unchanged;
+
+  void _noteChange(int cut) {
+    if (cut < _changedSince) _changedSince = cut;
+  }
+
+  /// The first node the updates since the last call made again, `0` when
+  /// one made the page again whole, or [unchanged]; for a view shown a
+  /// document its host updates.
+  int takeChangedSince() {
+    final changed = _changedSince;
+    _changedSince = unchanged;
+    return changed;
   }
 
   /// While listeners hear of an [update] that kept the first nodes of the
