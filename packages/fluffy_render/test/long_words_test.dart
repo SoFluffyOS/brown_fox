@@ -133,6 +133,26 @@ void main() {
       expect(linesText(doc, 'p'), ['ab', 'Extrao', 'rdinar', 'ily x']);
     });
 
+    test('words that fit their lines wrap whole, for anywhere', () {
+      final doc = layoutHtml(
+        '<p id="p">ab cd ef gh ij</p>',
+        css:
+            'p { margin: 0; width: 80px; font: 16px sans-serif; '
+            'overflow-wrap: anywhere }',
+      );
+      expect(linesText(doc, 'p'), ['ab cd ', 'ef gh ', 'ij']);
+    });
+
+    test('a word as wide as its line has a line of its own, for anywhere', () {
+      final doc = layoutHtml(
+        '<p id="p">ab cdefg hi</p>',
+        css:
+            'p { margin: 0; width: 80px; font: 16px sans-serif; '
+            'overflow-wrap: anywhere }',
+      );
+      expect(linesText(doc, 'p'), ['ab ', 'cdefg ', 'hi']);
+    });
+
     test('breaks at the line start when nothing precedes the word', () {
       final doc = layoutHtml(
         '<p id="p">Extraordinarily x</p>',

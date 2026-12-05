@@ -25,6 +25,10 @@ final class LongWordLines {
   /// is.
   static const int _passes = 24;
 
+  /// How much narrower than its line the widest word is when no word may
+  /// be cut, leaving room for the text engine rounding its widths.
+  static const double _fitSlack = 0.5;
+
   static const int _space = 0x20;
   static const int _newLine = 0x0A;
   static const int _zeroWidth = 0x200B;
@@ -43,12 +47,17 @@ final class LongWordLines {
   /// broken where the line they stand on ends, for a style that breaks such
   /// a word: when it follows other words on its line it starts a line of its
   /// own first, as CSS moves it. The paragraph is [first] itself when no word
-  /// moves.
+  /// moves, as it is when every word fits a line: the lines are only read
+  /// when one may not.
   static ui.Paragraph moved(
     ParagraphScript script,
     ui.Paragraph first,
     double width,
   ) {
+    // Reading a line's ends costs the text engine the fonts of every run,
+    // which most paragraphs, with no word wider than their lines, never
+    // need.
+    if (first.minIntrinsicWidth <= width - _fitSlack) return first;
     final units = _unitsOf(script);
     final changes = <int, int>{};
     var current = first;
