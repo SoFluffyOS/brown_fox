@@ -23,6 +23,7 @@ final class DocumentSource extends ChangeNotifier {
     required this.stylePool,
     this.textStyles,
     this.format,
+    this.keepsRest = false,
   }) : _html = html,
        _sheets = sheets;
 
@@ -30,6 +31,11 @@ final class DocumentSource extends ChangeNotifier {
 
   /// The markup shown, or the text in [format].
   String get html => _html;
+
+  /// Whether it keeps what a view drew when the view goes ([rest]), as a
+  /// document a host keeps between views does. A source a view made for
+  /// itself goes with the view.
+  final bool keepsRest;
 
   /// The format [html] is in when it is not HTML, such as Markdown: its
   /// builder makes the document from the text and updates it as the text

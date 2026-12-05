@@ -1243,6 +1243,7 @@ class RenderHtmlDocument extends RenderBox
   /// it as it was, without making the document again.
   void _handOverRest() {
     final handsOver =
+        _source.keepsRest &&
         _source.releasable &&
         !_editable &&
         _laidOut &&

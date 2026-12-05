@@ -56,6 +56,7 @@ final class PreparedDocument {
     stylePool: HtmlDocumentView.sharedStyles,
     textStyles: HtmlDocumentView.textStylesFor(fonts),
     format: format,
+    keepsRest: true,
   );
 
   /// What the views show; the document and what it keeps between them.
