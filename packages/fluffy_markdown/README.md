@@ -34,6 +34,34 @@ map.sourceOffset(text, i);  // the offset of a character of a text node
   selection and streaming as for HTML.
 - `MarkdownBuilder` is the one-shot builder underneath.
 
+## Many small documents
+
+A chat shows each reply as its own document, in rows a lazy list builds
+and drops. Keep one `PreparedDocument` per reply and show it in
+`HtmlDocumentView.prepared`:
+
+```dart
+final reply = PreparedDocument(
+  text: markdown,
+  format: const MarkdownFormat(rawHtml: false),
+  styleSheet: sheet,
+  textStyle: style,         // the whole style: DefaultTextStyle is not read
+);
+reply.update(longer);       // as it streams: only the changed blocks again
+HtmlDocumentView.prepared(reply, slotBuilder: slots); // in the row
+reply.dispose();            // when the reply goes; views never dispose it
+```
+
+- The document is let go of at rest; the reply keeps what its last view
+  drew. A view at the same width, in the same fonts, with its slot widgets
+  at the same sizes draws that again without building or laying out. A
+  change of text, style or fonts drops it. Pass the same `slotBuilder`
+  function every time so the slots it made are reused.
+- Replies share parsed sheets, computed styles and measured words.
+- `reply.prepare(width: w, viewportHeight: h)` builds and lays out ahead;
+  `DocumentPreparer` does it one reply a task while the app is idle
+  (`add`, `remove`, `dispose`).
+
 ## HTML and selections
 
 `MarkdownHtml.of(markdown)` writes the tree as HTML laid out as cmark-gfm
