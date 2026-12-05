@@ -1,4 +1,5 @@
 import 'package:fluffy_html/fluffy_html.dart';
+import 'package:fluffy_render/src/document_view/document_preparer.dart';
 import 'package:fluffy_render/src/document_view/document_source.dart';
 import 'package:fluffy_render/src/document_view/html_document_view.dart';
 import 'package:fluffy_render/src/document_view/text_style_sheet.dart';
@@ -71,8 +72,21 @@ final class PreparedDocument {
   /// Whether the document is built and styled.
   bool get isPrepared => source.isLoaded;
 
-  /// Builds and styles the document now, unless it is.
-  void prepare() => source.document;
+  /// Builds and styles the document now, unless it is, and with [width]
+  /// lays it out that wide in a viewport [viewportHeight] tall, as a view
+  /// that wide does, so the view's first frame only draws it. Nothing is
+  /// done when what a view drew is kept at that width. Call it while no
+  /// view shows the document, or let a [DocumentPreparer] call it while
+  /// the app is idle.
+  void prepare({double? width, double viewportHeight = 600}) {
+    if (_disposed) return;
+    if (width == null) {
+      source.document;
+      return;
+    }
+    if (source.rest case final rest? when rest.width == width) return;
+    source.document.pump(width, viewportHeight);
+  }
 
   /// Shows [text] in place of the text. When it starts as the text did, as
   /// a streamed reply grows, only the blocks from the first that changed
@@ -91,5 +105,14 @@ final class PreparedDocument {
   /// builds it again.
   void release() => source.release();
 
-  void dispose() => source.dispose();
+  var _disposed = false;
+
+  /// Whether [dispose] was called.
+  bool get isDisposed => _disposed;
+
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    source.dispose();
+  }
 }

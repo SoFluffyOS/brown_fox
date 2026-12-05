@@ -1,4 +1,5 @@
 export 'package:fluffy_render/src/document_view/document_highlight.dart';
+export 'package:fluffy_render/src/document_view/document_preparer.dart';
 export 'package:fluffy_render/src/document_view/document_range.dart';
 export 'package:fluffy_render/src/document_view/document_rest.dart'
     show DocumentRest;

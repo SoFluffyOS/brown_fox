@@ -179,11 +179,13 @@ Future<void> warmViews(
 }
 
 /// Jumps through the list a third of the screen at a time and times each
-/// frame, in milliseconds.
+/// frame, in milliseconds. [idle] runs after each frame, untimed, as the
+/// app idles between frames.
 Future<List<double>> scrollThrough(
   WidgetTester tester,
   ScrollController controller, {
   required bool down,
+  Future<void> Function()? idle,
 }) async {
   final times = <double>[];
   const step = benchHeight / 3;
@@ -202,6 +204,7 @@ Future<List<double>> scrollThrough(
     controller.jumpTo(target.clamp(0, position.maxScrollExtent));
     await tester.pump();
     times.add(clock.elapsedMicroseconds / 1000);
+    await idle?.call();
   }
   // Lets the views at rest let their documents go, as a second goes by.
   await tester.pump(const Duration(seconds: 2));

@@ -7,7 +7,8 @@
 //     flutter test tool/small_documents_prepared_bench_test.dart
 //
 // SMALL_DOCS sets how many replies (default 200), SMALL_OUT a file the
-// results are written to as one JSON object.
+// results are written to as one JSON object, SMALL_IDLE=1 prepares the
+// replies just past the list's end while idle.
 import 'dart:convert';
 import 'dart:io';
 
@@ -21,6 +22,9 @@ void main() {
   final count = int.tryParse(Platform.environment['SMALL_DOCS'] ?? '') ?? 200;
   final replies = chatReplies(count);
   final results = <String, Object>{};
+  // With SMALL_IDLE=1 the replies just past the list's end are prepared
+  // while the app idles between frames (DocumentPreparer).
+  final ahead = Platform.environment['SMALL_IDLE'] == '1';
 
   tearDownAll(() {
     final out = Platform.environment['SMALL_OUT'];
@@ -33,11 +37,27 @@ void main() {
     await warmViews(tester, warm.view);
     warm.dispose();
     final kept = _Replies(replies);
+    final preparer = DocumentPreparer();
+    Future<void> idle() async {
+      kept.prepareAhead(preparer);
+      await tester.pump(Duration.zero);
+    }
+
+    if (ahead) await idle();
     final controller = ScrollController();
     final open = Stopwatch()..start();
     await tester.pumpWidget(chatList(replies.length, kept.row, controller));
     open.stop();
-    final down = await scrollThrough(tester, controller, down: true);
+    final down = await scrollThrough(
+      tester,
+      controller,
+      down: true,
+      idle: switch (ahead) {
+        true => idle,
+        false => null,
+      },
+    );
+    preparer.dispose();
     final up = await scrollThrough(tester, controller, down: false);
     final again = await scrollThrough(tester, controller, down: true);
     results['open_ms'] = open.elapsedMicroseconds / 1000;
@@ -113,10 +133,39 @@ final class _Replies {
   final Map<int, PreparedDocument> _kept = {};
   final Map<String, PreparedDocument> _byText = {};
 
-  Widget row(int index) => HtmlDocumentView.prepared(
-    _kept[index] ??= _prepared(texts[index]),
-    slotBuilder: chatSlots,
-  );
+  /// The last row built.
+  var _last = -1;
+
+  /// How many replies past the last row built are prepared ahead.
+  static const int _ahead = 6;
+
+  /// The width of a reply in the list, inside its padding.
+  static const double _width = benchWidth - 16;
+
+  Widget row(int index) {
+    if (index > _last) _last = index;
+    return HtmlDocumentView.prepared(
+      _documentAt(index),
+      slotBuilder: chatSlots,
+    );
+  }
+
+  PreparedDocument _documentAt(int index) =>
+      _kept[index] ??= _prepared(texts[index]);
+
+  /// Hands [preparer] the replies just past the last row built that are
+  /// not made yet.
+  void prepareAhead(DocumentPreparer preparer) {
+    final end = (_last + 1 + _ahead).clamp(0, texts.length);
+    for (var index = _last + 1; index < end; index++) {
+      if (_kept.containsKey(index)) continue;
+      preparer.add(
+        _documentAt(index),
+        width: _width,
+        viewportHeight: benchHeight,
+      );
+    }
+  }
 
   Widget view(String markdown) => HtmlDocumentView.prepared(
     _byText[markdown] ??= _prepared(markdown),
