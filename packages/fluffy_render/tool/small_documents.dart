@@ -1,3 +1,18 @@
+import 'package:fluffy_markdown/fluffy_markdown.dart';
+import 'package:fluffy_render/fluffy_render.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+const benchWidth = 360.0;
+const benchHeight = 800.0;
+
+const benchFormat = MarkdownFormat(rawHtml: false);
+const benchTextStyle = TextStyle(
+  fontSize: 15,
+  height: 1.4,
+  color: Color(0xFF202020),
+);
+
 /// Replies as an agent writes them in a chat, for the small documents
 /// benchmark: mostly a few paragraphs with bold, inline code and links,
 /// some with a list, a table, a fenced code block, a quote or a heading.
@@ -145,3 +160,117 @@ String _reply(int seed) {
   };
   return [...text, ?extra].join('\n\n');
 }
+
+/// Shows a few replies once, so the views' code is compiled and the shared
+/// styles exist before anything is timed.
+Future<void> warmViews(
+  WidgetTester tester,
+  Widget Function(String markdown) view,
+) async {
+  final controller = ScrollController();
+  final replies = chatReplies(30, seed: 11);
+  await tester.pumpWidget(
+    chatList(replies.length, (index) => view(replies[index]), controller),
+  );
+  await scrollThrough(tester, controller, down: true);
+  controller.dispose();
+  await tester.pumpWidget(const SizedBox());
+  await tester.pump(const Duration(seconds: 2));
+}
+
+/// Jumps through the list a third of the screen at a time and times each
+/// frame, in milliseconds.
+Future<List<double>> scrollThrough(
+  WidgetTester tester,
+  ScrollController controller, {
+  required bool down,
+}) async {
+  final times = <double>[];
+  const step = benchHeight / 3;
+  while (true) {
+    final position = controller.position;
+    final target = switch (down) {
+      true => position.pixels + step,
+      false => position.pixels - step,
+    };
+    final done = switch (down) {
+      true => position.pixels >= position.maxScrollExtent,
+      false => position.pixels <= 0,
+    };
+    if (done) break;
+    final clock = Stopwatch()..start();
+    controller.jumpTo(target.clamp(0, position.maxScrollExtent));
+    await tester.pump();
+    times.add(clock.elapsedMicroseconds / 1000);
+  }
+  // Lets the views at rest let their documents go, as a second goes by.
+  await tester.pump(const Duration(seconds: 2));
+  return times;
+}
+
+/// Code drawn by a widget, as a chat draws it.
+HtmlSlot? chatSlots(HtmlSlotElement element) => switch (element.tag) {
+  'pre' => HtmlSlot.block(
+    Text(element.text, style: const TextStyle(fontFamily: 'monospace')),
+  ),
+  _ => null,
+};
+
+/// A lazy list of [count] rows, row `index` showing [row]'s widget.
+Widget chatList(
+  int count,
+  Widget Function(int index) row,
+  ScrollController controller,
+) => chatFrame(
+  ListView.builder(
+    controller: controller,
+    itemCount: count,
+    itemBuilder: (context, index) =>
+        Padding(padding: const EdgeInsets.all(8), child: row(index)),
+  ),
+);
+
+Widget chatFrame(Widget child) => Directionality(
+  textDirection: TextDirection.ltr,
+  child: MediaQuery(
+    data: const MediaQueryData(size: Size(benchWidth, benchHeight)),
+    child: DefaultTextStyle(
+      style: benchTextStyle,
+      child: Overlay(
+        initialEntries: [
+          OverlayEntry(
+            builder: (context) => Center(
+              child: SizedBox(
+                width: benchWidth,
+                height: benchHeight,
+                child: SelectableRegion(
+                  selectionControls: emptyTextSelectionControls,
+                  child: child,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  ),
+);
+
+Map<String, double> benchSummary(List<double> values) {
+  final sorted = [...values]..sort();
+  double at(double share) => sorted[((sorted.length - 1) * share).round()];
+  return {
+    'count': sorted.length.toDouble(),
+    'p50': at(.5),
+    'p90': at(.9),
+    'max': sorted.last,
+    'total': sorted.fold(0, (sum, value) => sum + value),
+  };
+}
+
+String benchFixed(double value) => value.toStringAsFixed(3);
+
+String benchLine(Map<String, double> summary) =>
+    'n ${summary['count']?.round()} p50 ${benchFixed(summary['p50'] ?? 0)} '
+    'p90 ${benchFixed(summary['p90'] ?? 0)} max ${benchFixed(summary['max'] ?? 0)} '
+    'total ${benchFixed(summary['total'] ?? 0)} ms';
