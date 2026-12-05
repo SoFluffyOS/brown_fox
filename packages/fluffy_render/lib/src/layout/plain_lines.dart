@@ -6,6 +6,7 @@ import 'package:fluffy_render/src/layout/line_break_rules.dart';
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
 import 'package:fluffy_render/src/layout/styled_lines.dart';
 import 'package:fluffy_render/src/layout/word_face.dart';
+import 'package:fluffy_render/src/layout/word_faces.dart';
 import 'package:fluffy_render/src/text/inline_metrics.dart';
 import 'package:fluffy_render/src/text/text_style_builder.dart';
 
@@ -24,15 +25,15 @@ export 'package:fluffy_render/src/layout/styled_lines.dart' show PlainLayout;
 /// [tolerance] or less either way and no word too long for a line.
 /// Everything else gets `null` and a native paragraph.
 final class PlainLines {
-  PlainLines(this._styles) {
+  PlainLines(TextStyleBuilder styles) : _measured = WordFaces.of(styles) {
     _styled = StyledLines(_faceFor, _budget);
   }
 
-  final TextStyleBuilder _styles;
-  final Map<int, List<WordFace>> _faces = {};
-  final WordBudget _budget = WordBudget();
+  /// The words measured, shared with the documents laid out with the same
+  /// text styles.
+  final WordFaces _measured;
+  WordBudget get _budget => _measured.budget;
   late final StyledLines _styled;
-  var _fontVersion = -1;
 
   /// Off, every paragraph is shaped natively; tests compare the two.
   bool enabled = true;
@@ -117,7 +118,7 @@ final class PlainLines {
   /// Paragraphs in several fonts refused for knowing too few of their
   /// words, by script hash, with the number of words known then: they are
   /// refused again at once until more words are learned.
-  final Map<int, int> _wordsRefused = {};
+  Map<int, int> get _wordsRefused => _measured.wordsRefused;
 
   /// Paragraphs in several fonts whose text is not plain, by script hash.
   final Set<int> _textRefused = {};
@@ -381,21 +382,6 @@ final class PlainLines {
     return words;
   }
 
-  WordFace _faceFor(ComputedStyle style) {
-    if (_fontVersion != _styles.fonts.version ||
-        _budget.wordCount > wordLimit) {
-      _faces.clear();
-      _wordsRefused.clear();
-      _budget.reset();
-      _fontVersion = _styles.fonts.version;
-    }
-    final key = ParagraphScript.measureHashOf(style);
-    final bucket = _faces[key] ??= [];
-    for (final face in bucket) {
-      if (ParagraphScript.measureAlike(face.style, style)) return face;
-    }
-    final face = WordFace(_styles, _budget, style);
-    bucket.add(face);
-    return face;
-  }
+  WordFace _faceFor(ComputedStyle style) =>
+      _measured.faceFor(style, wordLimit: wordLimit);
 }
