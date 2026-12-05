@@ -9,6 +9,7 @@ import 'package:fluffy_render/src/document/document.dart';
 import 'package:fluffy_render/src/document_view/document_highlight.dart';
 import 'package:fluffy_render/src/document_view/document_outline.dart';
 import 'package:fluffy_render/src/document_view/document_range.dart';
+import 'package:fluffy_render/src/document_view/document_rest.dart';
 import 'package:fluffy_render/src/document_view/document_selection_delegate.dart';
 import 'package:fluffy_render/src/document_view/document_semantics.dart';
 import 'package:fluffy_render/src/document_view/document_source.dart';
@@ -215,6 +216,7 @@ class RenderHtmlDocument extends RenderBox
 
   @override
   void dispose() {
+    _handOverRest();
     _dropPieces();
     if (identical(_selectionDelegate?.order, this)) {
       _selectionDelegate?.order = null;
@@ -492,6 +494,7 @@ class RenderHtmlDocument extends RenderBox
 
   @override
   void performLayout() {
+    if (!_laidOut && _takeRest()) return;
     if (_widthsWanted) _contentWidths();
     _collectSlots();
     final width = _widthFor(constraints);
@@ -521,6 +524,7 @@ class RenderHtmlDocument extends RenderBox
       _layingOut = false;
     }
     _placeSlots();
+    _noteRestingSlots();
     final keptBefore = [
       switch (widthChanged) {
         true => 0,
@@ -658,7 +662,7 @@ class RenderHtmlDocument extends RenderBox
   /// bands it reaches, so a reply streamed into the page records about as
   /// much at each update as it changed, and an edit of a word only the
   /// bands of its paragraph.
-  final List<({double top, double bottom, ui.Picture picture})> _bands = [];
+  final List<PictureBand> _bands = [];
 
   /// How far down the page nothing drawn changed since the page was last
   /// recorded; with [_dirtyBottom], the stretch to record again.
@@ -1166,7 +1170,14 @@ class RenderHtmlDocument extends RenderBox
 
   void _releaseDocument() {
     _release = null;
-    if (!attached || !_source.isLoaded || _contentChanged) return;
+    if (!attached) return;
+    _letDocumentGo();
+  }
+
+  /// Lets the document go once the page is laid out and drawn as it is,
+  /// keeping what the page answers without it.
+  void _letDocumentGo() {
+    if (!_source.isLoaded || _contentChanged) return;
     if (_pictureStale || !_laidOut) return;
     final selecting = _pieces.any((piece) => piece?.range != null);
     if (selecting) return;
@@ -1190,6 +1201,179 @@ class RenderHtmlDocument extends RenderBox
     _text = DocumentText.empty();
     _dropPainter();
     _source.release();
+  }
+
+  // Handing the page at rest to the next view of it.
+
+  /// Where the widgets stood after the last layout, for [_handOverRest].
+  Map<int, RestingSlot> _restingSlots = const {};
+
+  void _noteRestingSlots() {
+    _restingSlots = {
+      for (final MapEntry(key: node, value: child) in _slots.entries)
+        if (_dataOf(child) case HtmlSlotParentData(
+          _laidOutWith: final constraints?,
+          _laidOutSize: final size?,
+        ))
+          node: (
+            placement: _dataOf(child).placement,
+            constraints: constraints,
+            size: size,
+            offset: _dataOf(child).offset,
+            shown: _dataOf(child).shown,
+            baseline: _dataOf(child)._baseline,
+          ),
+    };
+  }
+
+  /// Counts the platform's font changes, which lay every page out again.
+  static int get _systemFontsEpoch {
+    if (!_watchingSystemFonts) {
+      _watchingSystemFonts = true;
+      PaintingBinding.instance.systemFonts.addListener(() => _fontsEpoch++);
+    }
+    return _fontsEpoch;
+  }
+
+  static var _fontsEpoch = 0;
+  static var _watchingSystemFonts = false;
+
+  /// Gives the source what the view shows as the view goes, the page laid
+  /// out and drawn as it is: the next view of it at the same width draws
+  /// it as it was, without making the document again.
+  void _handOverRest() {
+    final handsOver =
+        _source.releasable &&
+        !_editable &&
+        _laidOut &&
+        !_pictureStale &&
+        !_contentChanged &&
+        _bands.isNotEmpty &&
+        _slots.length == _restingSlots.length;
+    if (!handsOver) return;
+    _letDocumentGo();
+    if (_source.isLoaded) return;
+    final pieces = switch (_registrar) {
+      null => null,
+      _ => [for (final piece in _pieces) piece?.atRest],
+    };
+    _source.keepRest(
+      DocumentRest(
+        width: _width,
+        viewportHeight: _viewportHeight,
+        size: _laidOutSize,
+        fontsVersion: _source.fonts.version,
+        systemFontsEpoch: _systemFontsEpoch,
+        bands: List.of(_bands),
+        shownText: _shownTextAtRest,
+        links: _linksAtRest,
+        tables: _tablesAtRest,
+        outline: switch (_semantics.stale) {
+          true => null,
+          false => _semantics.outline,
+        },
+        pieces: pieces,
+        slotNodes: _slotNodes,
+        blockRects: _blockRects,
+        slots: _restingSlots,
+        widths: switch (_widths) {
+          final widths? => (
+            widths: widths,
+            fillsWidth: _fillsWidth,
+            measured: _slotsMeasured,
+          ),
+          null => null,
+        },
+      ),
+    );
+    _bands.clear();
+  }
+
+  /// Takes what the last view of the page kept at rest when it fits this
+  /// view: the same width, viewport height and fonts, and widgets of the
+  /// same sizes. The page then shows as it was, nothing made or laid out.
+  bool _takeRest() {
+    final rest = _source.rest;
+    if (rest == null || _editable || _highlight != null) return false;
+    final fits =
+        rest.fontsVersion == _source.fonts.version &&
+        rest.systemFontsEpoch == _systemFontsEpoch &&
+        rest.viewportHeight == _viewportHeight &&
+        (_registrar == null || rest.pieces != null);
+    if (!fits) return false;
+    _collectSlots();
+    if (rest.widths case final kept?) {
+      _widths ??= kept.widths;
+      _fillsWidth = kept.fillsWidth;
+      _slotsMeasured = kept.measured;
+    }
+    if (_widthFor(constraints) != rest.width) return false;
+    if (_slots.length != rest.slots.length) return false;
+    for (final MapEntry(key: node, value: child) in _slots.entries) {
+      final kept = rest.slots[node];
+      if (kept == null || kept.placement != _dataOf(child).placement) {
+        return false;
+      }
+      child.layout(kept.constraints, parentUsesSize: true);
+      if (child.size != kept.size) return false;
+    }
+    _source.takeRest();
+    for (final MapEntry(key: node, value: child) in _slots.entries) {
+      final kept = rest.slots[node];
+      if (kept == null) continue;
+      _dataOf(child)
+        .._laidOutWith = kept.constraints
+        .._laidOutSize = kept.size
+        .._baseline = kept.baseline
+        ..offset = kept.offset
+        ..shown = kept.shown;
+    }
+    _restingSlots = rest.slots;
+    _dropBands();
+    _bands.addAll(rest.bands);
+    _width = rest.width;
+    _laidOutSize = rest.size;
+    size = constraints.constrain(rest.size);
+    _laidOut = true;
+    _contentChanged = false;
+    _pictureStale = false;
+    _stableTop = double.infinity;
+    _dirtyBottom = double.infinity;
+    _keptBefore = _allKept;
+    _shownText = null;
+    _shownTextAtRest = rest.shownText;
+    _linksAtRest = rest.links;
+    _tablesAtRest = rest.tables;
+    _text = DocumentText.empty();
+    _slotNodes = rest.slotNodes;
+    _blockRects = rest.blockRects;
+    _adoptPieces(rest.pieces);
+    if (rest.outline case final outline?) {
+      _outlineSlots = _slots.keys.toList()..sort();
+      _semantics
+        ..outline = outline
+        ..stale = false;
+    }
+    markNeedsPaint();
+    _signalLayout();
+    markNeedsSemanticsUpdate();
+    return true;
+  }
+
+  void _adoptPieces(List<({List<Rect> boxes, bool hasContent})?>? kept) {
+    final registrar = _registrar;
+    if (registrar == null || kept == null) return;
+    _dropPieces();
+    for (var index = 0; index < kept.length; index++) {
+      final atRest = kept[index];
+      if (atRest == null) {
+        _pieces.add(null);
+        continue;
+      }
+      final piece = TextPiece(this, index)..restAs(atRest);
+      _pieces.add(piece);
+      registrar.add(piece);
+    }
   }
 
   List<(Rect, String)> _readLinks(FluffyDocument document) {

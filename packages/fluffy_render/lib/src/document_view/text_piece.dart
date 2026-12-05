@@ -57,6 +57,16 @@ class TextPiece extends ChangeNotifier implements Selectable {
     _hasContentAtRest = _runs.isNotEmpty;
   }
 
+  /// What [rest] kept, for a view of the same page shown again later.
+  ({List<ui.Rect> boxes, bool hasContent}) get atRest =>
+      (boxes: _boxesAtRest, hasContent: _hasContentAtRest);
+
+  /// Answers as at rest with what [atRest] gave for the same page.
+  void restAs(({List<ui.Rect> boxes, bool hasContent}) kept) {
+    _boxesAtRest = kept.boxes;
+    _hasContentAtRest = kept.hasContent;
+  }
+
   /// Whether each edge was put at an end of the piece because it is past
   /// that end, so the selection runs on into what is beside the piece.
   var _startOutside = false;

@@ -13,7 +13,10 @@ import 'package:flutter/painting.dart';
 /// `<details>`, scrolled boxes) and its document while one is made: built
 /// by [prepare] or the first view, kept while a view shows it or the text
 /// grows, and let go of at rest, as a small page shown by a view of its
-/// own is. What documents have in common, their atoms, computed styles,
+/// own is. When a view lets it go at rest, the document keeps what that
+/// view drew ([DocumentSource.rest]): the next view at the same width
+/// draws it again without building or laying it out. A change of text,
+/// style or fonts drops it. What documents have in common, their atoms, computed styles,
 /// parsed sheets, fonts and measured words, is shared by every document of
 /// the process. Each view makes its own render object, selection and
 /// semantics, and the widgets of its slots.

@@ -4,6 +4,8 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_html/fluffy_html.dart';
 import 'package:fluffy_render/src/document/document.dart';
+import 'package:fluffy_render/src/document_view/document_rest.dart';
+import 'package:fluffy_render/src/document_view/html_slot.dart';
 import 'package:fluffy_render/src/document_view/slot_sizes.dart';
 import 'package:fluffy_render/src/text/text.dart';
 import 'package:flutter/foundation.dart';
@@ -159,6 +161,7 @@ final class DocumentSource extends ChangeNotifier {
       }
     }
     if (!_toggledDetails.remove(ordinal)) _toggledDetails.add(ordinal);
+    _dropRest();
     _flipDetails(arena, details);
     document.notifyChanged();
     return true;
@@ -238,6 +241,8 @@ final class DocumentSource extends ChangeNotifier {
   int update(String html) {
     if (html == _html) return _document?.arena.length ?? 0;
     _html = html;
+    _dropRest();
+    _slotsKept = null;
     _mentionsDetails = null;
     _streaming = true;
     final document = _document;
@@ -302,6 +307,7 @@ final class DocumentSource extends ChangeNotifier {
   void setSheets(List<String> sheets) {
     if (listEquals(sheets, _sheets)) return;
     _sheets = sheets;
+    _dropRest();
     final document = _document;
     if (document == null) {
       notifyListeners();
@@ -315,7 +321,50 @@ final class DocumentSource extends ChangeNotifier {
       ..notifyChanged();
   }
 
-  /// Lets the document go; the next use makes it again.
+  ({Object builder, List<({int node, HtmlSlot slot})> slots})? _slotsKept;
+
+  /// The widgets [builder] gave for the elements of the page, when a view
+  /// asked it since the text last changed: a view shown the page again
+  /// with the same builder takes them without making the document.
+  List<({int node, HtmlSlot slot})>? slotsOf(Object builder) =>
+      switch (_slotsKept) {
+        (builder: final kept, :final slots) when identical(kept, builder) =>
+          slots,
+        _ => null,
+      };
+
+  /// Keeps the widgets [builder] gave for the page's elements.
+  void keepSlots(Object builder, List<({int node, HtmlSlot slot})> slots) {
+    _slotsKept = (builder: builder, slots: slots);
+  }
+
+  DocumentRest? _rest;
+
+  /// What the last view showed of the page at rest, held while no view
+  /// shows it; `null` when none was kept or the page changed since.
+  DocumentRest? get rest => _rest;
+
+  /// Holds [rest], given by a view at rest that goes, in place of any
+  /// held before.
+  void keepRest(DocumentRest rest) {
+    _rest?.dispose();
+    _rest = rest;
+  }
+
+  /// Hands what is held to a view that shows it from now on.
+  DocumentRest? takeRest() {
+    final rest = _rest;
+    _rest = null;
+    return rest;
+  }
+
+  void _dropRest() {
+    _rest?.dispose();
+    _rest = null;
+  }
+
+  /// Lets the document go; the next use makes it again. What a view kept
+  /// of it at rest stays.
   void release() {
     _streaming = false;
     final document = _document;
@@ -335,6 +384,7 @@ final class DocumentSource extends ChangeNotifier {
   @override
   void dispose() {
     release();
+    _dropRest();
     repaints.dispose();
     super.dispose();
   }

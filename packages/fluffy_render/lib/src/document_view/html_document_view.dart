@@ -236,19 +236,42 @@ class _HtmlDocumentViewState extends State<HtmlDocumentView> {
       _shownEdits.clear();
       source.takeChangedSince();
       _slots = const [];
-      _collectSlots(source);
+      _collectKeptSlots(source);
       return source;
     }
     final changedFrom = source.takeChangedSince();
     final builderChanged = !identical(_builtWith, widget.slotBuilder);
     if (builderChanged) {
-      _collectSlots(source);
+      _collectKeptSlots(source);
       return source;
     }
     if (changedFrom != DocumentSource.unchanged) {
       _collectSlots(source, from: changedFrom);
+      _keepSlots(source);
     }
     return source;
+  }
+
+  /// The widgets of a prepared document's elements, those its source kept
+  /// for the same builder when there are, so a view shown it again need
+  /// not make the document to ask the builder.
+  void _collectKeptSlots(DocumentSource source) {
+    final builder = widget.slotBuilder;
+    if (builder != null) {
+      if (source.slotsOf(builder) case final kept?) {
+        _builtWith = builder;
+        _slots = kept;
+        return;
+      }
+    }
+    _collectSlots(source);
+    _keepSlots(source);
+  }
+
+  void _keepSlots(DocumentSource source) {
+    if (widget.slotBuilder case final builder?) {
+      source.keepSlots(builder, _slots);
+    }
   }
 
   /// The text the host last gave.

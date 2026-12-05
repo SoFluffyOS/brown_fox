@@ -1,5 +1,7 @@
 export 'package:fluffy_render/src/document_view/document_highlight.dart';
 export 'package:fluffy_render/src/document_view/document_range.dart';
+export 'package:fluffy_render/src/document_view/document_rest.dart'
+    show DocumentRest;
 export 'package:fluffy_render/src/document_view/document_selection_delegate.dart';
 export 'package:fluffy_render/src/document_view/document_source.dart';
 export 'package:fluffy_render/src/document_view/document_table.dart'
