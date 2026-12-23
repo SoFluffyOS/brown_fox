@@ -15,6 +15,7 @@ import 'package:fluffy_svg/src/render/svg_instance_styles.dart';
 import 'package:fluffy_svg/src/render/svg_markers.dart';
 import 'package:fluffy_svg/src/render/svg_masking.dart';
 import 'package:fluffy_svg/src/render/svg_names.dart';
+import 'package:fluffy_svg/src/render/svg_outline.dart';
 import 'package:fluffy_svg/src/render/svg_patterns.dart';
 import 'package:fluffy_svg/src/render/svg_text_layout.dart';
 import 'package:fluffy_svg/src/text/text.dart';
@@ -1552,7 +1553,13 @@ final class SvgRenderer
         _use(canvas, node, copy);
         _paintContext = outerContext;
       case 'path':
-        _paintShape(canvas, node, style, _pathOf(node), markers: true);
+        _paintShape(
+          canvas,
+          node,
+          style,
+          _pathOutline(_pathOf(node)),
+          markers: true,
+        );
       case 'rect':
         _paintShape(canvas, node, style, _rect(node));
       case 'circle':
@@ -1560,13 +1567,19 @@ final class SvgRenderer
       case 'ellipse':
         _paintShape(canvas, node, style, _ellipse(node));
       case 'line':
-        _paintShape(canvas, node, style, _line(node), markers: true);
+        _paintShape(
+          canvas,
+          node,
+          style,
+          _pathOutline(_line(node)),
+          markers: true,
+        );
       case 'polyline':
         _paintShape(
           canvas,
           node,
           style,
-          _poly(node, close: false),
+          _pathOutline(_poly(node, close: false)),
           markers: true,
         );
       case 'polygon':
@@ -1574,7 +1587,7 @@ final class SvgRenderer
           canvas,
           node,
           style,
-          _poly(node, close: true),
+          _pathOutline(_poly(node, close: true)),
           markers: true,
         );
       case 'text':
@@ -1969,7 +1982,10 @@ final class SvgRenderer
     return SvgPathParser.parse(arena.attributeAt(slot));
   }
 
-  ui.Path _rect(int node) {
+  SvgOutline _pathOutline(ui.Path path) =>
+      SvgPathOutline(path, _knownBounds[path]);
+
+  SvgOutline _rect(int node) {
     final x = _length(node, _names.x, _viewportWidth);
     final y = _length(node, _names.y, _viewportHeight);
     final style = styleOf(node);
@@ -1992,7 +2008,7 @@ final class SvgRenderer
       ry = rx;
     }
     // A negative width or height is an error: the rect draws nothing.
-    if (width <= 0 || height <= 0) return ui.Path();
+    if (width <= 0 || height <= 0) return SvgPathOutline(ui.Path());
     rx = math.min(rx, width / 2);
     ry = math.min(ry, height / 2);
     final rect = ui.Rect.fromLTWH(
@@ -2001,7 +2017,7 @@ final class SvgRenderer
       math.max(0, width),
       math.max(0, height),
     );
-    return ui.Path()..addRRect(
+    return SvgRectOutline(
       ui.RRect.fromRectAndRadius(rect, ui.Radius.elliptical(rx, ry)),
     );
   }
@@ -2019,7 +2035,7 @@ final class SvgRenderer
     false => _length(node, attribute, basis),
   };
 
-  ui.Path _circle(int node) {
+  SvgOutline _circle(int node) {
     final radius = _length(
       node,
       _names.r,
@@ -2029,8 +2045,8 @@ final class SvgRenderer
       ),
     );
     // A negative radius is an error: the circle draws nothing.
-    if (radius <= 0) return ui.Path();
-    return ui.Path()..addOval(
+    if (radius <= 0) return SvgPathOutline(ui.Path());
+    return SvgOvalOutline(
       ui.Rect.fromCircle(
         center: ui.Offset(
           _length(node, _names.cx, _viewportWidth),
@@ -2041,12 +2057,12 @@ final class SvgRenderer
     );
   }
 
-  ui.Path _ellipse(int node) {
+  SvgOutline _ellipse(int node) {
     var rx = _length(node, _names.rx, _viewportWidth, -1);
     var ry = _length(node, _names.ry, _viewportHeight, -1);
     if (rx < 0) rx = ry;
     if (ry < 0) ry = rx;
-    return ui.Path()..addOval(
+    return SvgOvalOutline(
       ui.Rect.fromCenter(
         center: ui.Offset(
           _length(node, _names.cx, _viewportWidth),
@@ -2100,23 +2116,23 @@ final class SvgRenderer
     return path;
   }
 
-  /// Paints [path], the shape of [node], and its markers when it has
+  /// Paints [outline], the shape of [node], and its markers when it has
   /// them, in the order `paint-order` gives: fill, stroke and markers
   /// unless it names others first.
   void _paintShape(
     ui.Canvas canvas,
     int node,
     ComputedStyle style,
-    ui.Path path, {
+    SvgOutline outline, {
     bool markers = false,
   }) {
     final visible = style.isVisible;
     for (final part in _paintOrder(style)) {
       switch (part) {
         case _PaintPart.fill when visible:
-          _drawShape(canvas, node, style, path, stroke: false);
+          _drawShape(canvas, node, style, outline, stroke: false);
         case _PaintPart.stroke when visible:
-          _drawShape(canvas, node, style, path, fill: false);
+          _drawShape(canvas, node, style, outline, fill: false);
         case _PaintPart.markers when markers:
           _drawMarkers(canvas, node, style);
         default:
@@ -2171,21 +2187,21 @@ final class SvgRenderer
     ui.Canvas canvas,
     int node,
     ComputedStyle style,
-    ui.Path path, {
+    SvgOutline outline, {
     bool fill = true,
     bool stroke = true,
   }) {
     _activeCanvas = canvas;
-    final bounds = _knownBounds[path] ?? path.getBounds();
-    if (fill) _fillShape(canvas, node, style, path, bounds);
-    if (stroke) _strokeShape(canvas, style, path, bounds);
+    final bounds = outline.bounds;
+    if (fill) _fillShape(canvas, node, style, outline, bounds);
+    if (stroke) _strokeShape(canvas, style, outline, bounds);
   }
 
   void _fillShape(
     ui.Canvas canvas,
     int node,
     ComputedStyle style,
-    ui.Path path,
+    SvgOutline outline,
     ui.Rect bounds,
   ) {
     final fill = _paintFor(
@@ -2201,11 +2217,14 @@ final class SvgRenderer
         bounds.height > 0 &&
         _atoms.resolve(arena.tagAtom[node]) != 'line';
     if (fill != null && hasArea) {
-      path.fillType = switch (style.keywordOf(Prop.fillRule) == Kw.evenodd) {
-        true => ui.PathFillType.evenOdd,
-        false => ui.PathFillType.nonZero,
-      };
-      canvas.drawPath(path, fill..isAntiAlias = _smooth(style));
+      outline.draw(
+        canvas,
+        fill..isAntiAlias = _smooth(style),
+        fillType: switch (style.keywordOf(Prop.fillRule) == Kw.evenodd) {
+          true => ui.PathFillType.evenOdd,
+          false => ui.PathFillType.nonZero,
+        },
+      );
     }
   }
 
@@ -2223,7 +2242,7 @@ final class SvgRenderer
   void _strokeShape(
     ui.Canvas canvas,
     ComputedStyle style,
-    ui.Path path,
+    SvgOutline outline,
     ui.Rect bounds,
   ) {
     final width = _strokeWidthOf(style);
@@ -2251,16 +2270,17 @@ final class SvgRenderer
       }
       ..strokeMiterLimit = style.numberOf(Prop.strokeMiterlimit);
     final dashes = _dashes(style);
+    if (dashes == null) {
+      outline.draw(canvas, stroke);
+      return;
+    }
     canvas.drawPath(
-      switch (dashes) {
-        final list? => _dashed(
-          path,
-          list,
-          style.lengthOf(Prop.strokeDashoffset, _diagonal),
-          caps: stroke.strokeCap != ui.StrokeCap.butt,
-        ),
-        null => path,
-      },
+      _dashed(
+        outline.path,
+        dashes,
+        style.lengthOf(Prop.strokeDashoffset, _diagonal),
+        caps: stroke.strokeCap != ui.StrokeCap.butt,
+      ),
       stroke,
     );
   }
@@ -2496,9 +2516,9 @@ final class SvgRenderer
   ui.Path? _shapePath(int node) =>
       switch (_atoms.resolve(arena.tagAtom[node])) {
         'path' => _pathOf(node),
-        'rect' => _rect(node),
-        'circle' => _circle(node),
-        'ellipse' => _ellipse(node),
+        'rect' => _rect(node).path,
+        'circle' => _circle(node).path,
+        'ellipse' => _ellipse(node).path,
         'polygon' => _poly(node, close: true),
         'polyline' => _poly(node, close: false),
         _ => null,

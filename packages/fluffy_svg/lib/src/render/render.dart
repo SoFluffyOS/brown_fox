@@ -7,6 +7,7 @@ export 'package:fluffy_svg/src/render/svg_instance_styles.dart';
 export 'package:fluffy_svg/src/render/svg_markers.dart';
 export 'package:fluffy_svg/src/render/svg_masking.dart';
 export 'package:fluffy_svg/src/render/svg_names.dart';
+export 'package:fluffy_svg/src/render/svg_outline.dart';
 export 'package:fluffy_svg/src/render/svg_patterns.dart';
 export 'package:fluffy_svg/src/render/svg_renderer.dart';
 export 'package:fluffy_svg/src/render/svg_shape_cache.dart';
