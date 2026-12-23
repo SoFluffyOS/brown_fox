@@ -2,8 +2,8 @@
 
 How closely fluffy_svg draws SVG as Chrome does, and what drawing costs,
 measured against two other Flutter SVG renderers on the same files at the
-same sizes. All figures come from one run on commit `55f689ce`
-(27 November 2026), accuracy and timings alike. The raw results are in
+same sizes. Unless a section says otherwise, the figures come from one run on
+commit `55f689ce` (27 November 2026), accuracy and timings alike. The raw results are in
 `benchmarks/` in the source repository.
 
 ## What was compared
@@ -63,7 +63,7 @@ same font files by family name.
 | Area | Cases | fluffy_svg | flutter_svg | jovial_svg |
 |---|---:|---:|---:|---:|
 | badges | 14 | 0.23% (14) | 84.22% (0) | 46.22% (0) |
-| icons | 101 | 0.00% (101) | 0.45% (100) | 0.00% (101) |
+| icons | 101 | 0.00% (101) | 0.43% (100) | 0.00% (101) |
 | illustrations | 8 | 0.00% (8) | 0.33% (7) | 12.50% (7) |
 | exports | 29 | 0.10% (28) | 0.14% (28) | 0.09% (28) |
 | images | 37 | 0.01% (37) | 28.89% (2) | 21.41% (3) |
@@ -76,6 +76,16 @@ same font files by family name.
 | resvg/structure | 267 | 0.11% (263) | 22.13% (107) | 17.84% (131) |
 | resvg/text | 387 | 0.50% (346) | 19.97% (11) | 14.05% (4) |
 | **all** | 1957 | 0.17% (1884) | 20.11% (768) | 16.28% (802) |
+
+The icons were scored again on 23 December 2026 (macOS 26.6, Flutter 3.50.4)
+on a mid-grey page. Most of them are white, and until then they were drawn on a
+white one, where a missing icon would have scored 0% too. fluffy_svg's score
+did not change.
+
+These tables compare Flutter's software renderer, which smooths edges with
+the code Chrome uses. Impeller, which draws on a GPU, smooths them its own
+way. In a release build on macOS, with the bitmaps the widget draws, the
+icons in black differ from Chrome's by 0.19% at 24 pixels and 0.06% at 48.
 
 The images area counts the `images` cases alone here; the report's own
 `images` line adds the six of images-document.
@@ -837,6 +847,24 @@ them.
   frame: a page that loads many pictures at once adds the parses, and a
   renderer that parses elsewhere hides them from the main thread but not from
   the time the picture shows.
+
+### macOS
+
+The same measurement in a release build on an Apple M2 Pro (macOS 26.6,
+Flutter 3.50.4, 23 December 2026), three runs each, the renderers
+alternating. Microseconds, the median file of each area: the main thread's own
+CPU time, and the time until the picture is ready to draw.
+
+| Area | fluffy_svg main | flutter_svg main | fluffy_svg ready | flutter_svg ready |
+|---|---:|---:|---:|---:|
+| Icons, warm | 22 | 43 | 21 | 200 |
+| Badges, warm | 83 | 125 | 84 | 381 |
+| Illustrations, warm | 171 | 177 | 170 | 1139 |
+| Exports, warm | 98 | 60 | 101 | 408 |
+| Icons, first load | 37 | 61 | 36 | 287 |
+| Badges, first load | 539 | 223 | 539 | 537 |
+| Illustrations, first load | 368 | 210 | 410 | 1318 |
+| Exports, first load | 224 | 76 | 223 | 451 |
 
 ## Size
 

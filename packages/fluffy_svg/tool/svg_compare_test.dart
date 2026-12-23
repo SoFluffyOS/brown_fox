@@ -25,7 +25,10 @@ final class Case {
       png = json['png'] as String? ?? '',
       width = (json['width'] as num? ?? 1).toInt(),
       height = (json['height'] as num? ?? 1).toInt(),
-      document = json['document'] == true;
+      document = json['document'] == true,
+      page = ui.Color(
+        0xFF000000 | int.parse(json['page'] as String? ?? 'ffffff', radix: 16),
+      );
 
   final String group;
   final String name;
@@ -37,6 +40,9 @@ final class Case {
   /// Whether Chrome opened it as a document, loading the files its
   /// `<image>` elements name, rather than as an `<img>`.
   final bool document;
+
+  /// The color of the page Chrome drew it on.
+  final ui.Color page;
 
   String get id => '$group/$name';
 
@@ -53,12 +59,17 @@ Future<Uint8List> pixelsOf(ui.Image image) async {
   return data?.buffer.asUint8List() ?? Uint8List(0);
 }
 
-Future<ui.Image> draw(int width, int height, void Function(ui.Canvas) paint) {
+Future<ui.Image> draw(
+  int width,
+  int height,
+  void Function(ui.Canvas) paint, {
+  ui.Color page = const ui.Color(0xFFFFFFFF),
+}) {
   final recorder = ui.PictureRecorder();
   final canvas = ui.Canvas(recorder);
   canvas.drawRect(
     ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
-    ui.Paint()..color = const ui.Color(0xFFFFFFFF),
+    ui.Paint()..color = page,
   );
   try {
     paint(canvas);
@@ -287,7 +298,7 @@ void main() {
 
       final fluffyImage = await draw(entry.width, entry.height, (canvas) {
         parsed[entry.id]?.paint(canvas, target);
-      });
+      }, page: entry.page);
       final fluffy = differing(await pixelsOf(fluffyImage), chrome, count);
       await savePng(
         fluffyImage,
@@ -315,7 +326,7 @@ void main() {
             );
           }
           canvas.drawPicture(info.picture);
-        });
+        }, page: entry.page);
         flutterSvg = differing(await pixelsOf(image), chrome, count);
         await savePng(
           image,
@@ -344,7 +355,7 @@ void main() {
             canvas.translate(-viewport.left, -viewport.top);
           }
           si.paint(canvas);
-        });
+        }, page: entry.page);
         jovialSvg = differing(await pixelsOf(image), chrome, count);
         await savePng(image, '$out/${entry.group}/${entry.name}.jovial.png');
         image.dispose();

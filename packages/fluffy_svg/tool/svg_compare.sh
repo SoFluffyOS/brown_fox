@@ -14,6 +14,7 @@
 # ~/.cache/brownfox_svg_compare) and kept; --update records them again.
 # FILTER keeps the cases whose group/name contains it. The report is
 # OUT/report.json and OUT/report.txt.
+# Icons are drawn on mid-grey, where white and dark ones both show.
 # It runs under the machine-wide bench lock (tool/bench_lock.sh), and Chrome
 # and the Dart side in memory-capped scopes (tool/mem_cap.sh).
 set -euo pipefail
@@ -30,7 +31,7 @@ for arg in "$@"; do
     *) filter="$arg" ;;
   esac
 done
-groups=("badges=$here/tool/corpus/badges@2" "icons=$here/tool/corpus/lumide_icons@4"
+groups=("badges=$here/tool/corpus/badges@2" "icons=$here/tool/corpus/lumide_icons@4@808080"
   "illustrations=$here/tool/corpus/illustrations@1" "exports=$here/tool/corpus/exports@2"
   "images=$here/tool/corpus/images@2" "images-document=$here/tool/corpus/images_document@1@document")
 resvg="${RESVG_TESTS:-$HOME/.cache/brownfox_sp/svg/resvg/crates/resvg/tests/tests}"

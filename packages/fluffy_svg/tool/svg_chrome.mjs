@@ -2,12 +2,14 @@
 // each shown by an <img> at the size the case is compared at, and writes the
 // manifest the Dart side reads (tool/svg_compare_test.dart).
 //
-//   node tool/svg_chrome.mjs OUT_DIR [--update] GROUP=DIR[@SCALE[@document]] ...
+//   node tool/svg_chrome.mjs OUT_DIR [--update] GROUP=DIR[@SCALE[@document|@RRGGBB]] ...
 //
 // A group marked `document` is opened as a document instead, each file at
 // its own size, so Chrome loads the files its <image> elements name, as for
 // an SVG inline in a page; an <img> loads none. Folders named assets hold
 // those files and are not cases.
+// A group with a color is drawn on a page of that color rather than white:
+// icons for dark themes are white, and white on white agrees with anything.
 // The size of a case is the width and height of its <svg> (or its viewBox,
 // or 200 by 200), scaled by its group's SCALE and kept within 800 pixels. A
 // PNG already recorded is kept unless --update is given.
@@ -23,7 +25,7 @@ const update = args.includes('--update');
 const groups = args.filter((arg) => arg.includes('=')).map((arg) => {
   const [name, rest] = arg.split('=');
   const [dir, scale, mode] = rest.split('@');
-  return { name, dir: path.resolve(dir), scale: Number(scale ?? 1), document: mode === 'document' };
+  return { name, dir: path.resolve(dir), scale: Number(scale ?? 1), document: mode === 'document', page: /^[0-9a-f]{6}$/i.test(mode ?? '') ? mode : 'ffffff' };
 });
 
 function svgFiles(dir) {
@@ -69,6 +71,7 @@ for (const group of groups) {
       width: Math.max(1, Math.round(width * fit)),
       height: Math.max(1, Math.round(height * fit)),
       document: group.document,
+      page: group.page,
     });
   }
 }
@@ -148,6 +151,8 @@ for (const entry of todo) {
     awaitPromise: true,
     expression: `(async () => {
       const img = document.getElementById('i');
+      document.body.style.background = '#${entry.page}';
+      document.documentElement.style.background = '#${entry.page}';
       img.style.width = '${entry.width}px';
       img.style.height = '${entry.height}px';
       img.src = ${JSON.stringify(src)};
