@@ -234,7 +234,9 @@ pictures larger than 512 by 512 device pixels, or drawn rotated, are drawn
 as vectors from `SvgPictureCache.shared` (by document and size, at most 512
 pictures). A larger picture with much to draw, such as a flag with a coat of
 arms, gets a bitmap too, up to 2 million pixels, once its size has held for
-a frame; while it is zoomed it stays vectors. `FluffySvg.clearCaches()` empties them, and the text loaded.
+a frame; while it is zoomed it stays vectors. On Impeller, whose antialiasing
+leaves thin lines uneven, bitmaps of up to 256 by 256 pixels are drawn at
+twice their size and scaled down. `FluffySvg.clearCaches()` empties them, and the text loaded.
 
 Text set in fonts that do not change (`SvgFonts.platform`) is shaped once
 for every picture that sets the same string in the same style, and the

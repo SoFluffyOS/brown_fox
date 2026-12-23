@@ -25,7 +25,17 @@ import 'package:flutter/widgets.dart';
 /// emptied when the platform reports memory pressure.
 final class SvgRasterCache {
   /// A cache of bitmaps of at most [maxBytes] bytes together.
-  SvgRasterCache({this.maxBytes = 32 * 1024 * 1024});
+  SvgRasterCache({this.maxBytes = 32 * 1024 * 1024, bool? smooth})
+    : _smooth = smooth ?? ui.ImageFilter.isShaderFilterSupported;
+
+  /// Whether small bitmaps are drawn at twice their size and scaled down.
+  /// Impeller, the backend that runs shader filters, antialiases an edge in
+  /// few steps, which leaves thin lines uneven; Skia needs no help.
+  final bool _smooth;
+
+  /// The most pixels a bitmap smoothed so has, as it takes four times its
+  /// memory while it is made.
+  static const int _maxSmoothedPixels = 256 * 256;
 
   /// The cache the widgets of this process share.
   static final SvgRasterCache shared = SvgRasterCache();
@@ -190,8 +200,13 @@ final class SvgRasterCache {
   /// deferred one of [raster].
   void _settle((SvgImage, int, int) key, _Raster raster, ui.Picture picture) {
     final (_, pixelWidth, pixelHeight) = key;
+    final smoothed = _smooth && pixelWidth * pixelHeight <= _maxSmoothedPixels;
+    final drawn = switch (smoothed) {
+      true => _smoothed(picture, pixelWidth, pixelHeight),
+      false => picture,
+    };
     late final Future<void> work;
-    work = picture
+    work = drawn
         .toImage(pixelWidth, pixelHeight)
         .then(
           (settled) {
@@ -216,7 +231,32 @@ final class SvgRasterCache {
           }
         });
     _pending.add(work);
+    if (smoothed) drawn.dispose();
     picture.dispose();
+  }
+
+  /// [picture] drawn at twice its size and scaled down, so each pixel is
+  /// the average of four.
+  static ui.Picture _smoothed(ui.Picture picture, int width, int height) {
+    final recorder = ui.PictureRecorder();
+    ui.Canvas(recorder)
+      ..scale(2)
+      ..drawPicture(picture);
+    final doubled = recorder.endRecording();
+    final large = doubled.toImageSync(width * 2, height * 2);
+    doubled.dispose();
+
+    final halved = ui.PictureRecorder();
+    ui.Canvas(halved).drawImageRect(
+      large,
+      ui.Rect.fromLTWH(0, 0, width * 2.0, height * 2.0),
+      ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
+      ui.Paint()
+        ..filterQuality = ui.FilterQuality.low
+        ..isAntiAlias = false,
+    );
+    large.dispose();
+    return halved.endRecording();
   }
 
   /// Whether the bitmap of [image] at this size is the one rasterized

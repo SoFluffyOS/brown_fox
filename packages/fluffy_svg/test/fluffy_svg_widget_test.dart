@@ -307,6 +307,27 @@ void main() {
       },
     );
 
+    test('a small bitmap is smoothed as it is rasterized ahead', () async {
+      // An edge a quarter of the way into a pixel, and one on a pixel.
+      final image = SvgImage.parse(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8">'
+        '<path d="M2 2H6.25V6H2Z" fill="#f00"/></svg>',
+      );
+      if (image == null) fail('no picture');
+      for (final smooth in [true, false]) {
+        final cache = SvgRasterCache(smooth: smooth)..rasterOf(image, 8, 8);
+        await cache.settled;
+        final data = await cache.rasterOf(image, 8, 8)?.toByteData();
+        if (data == null) fail('no pixels');
+        int alphaAt(int x, int y) => data.getUint8((y * 8 + x) * 4 + 3);
+
+        expect([alphaAt(1, 4), alphaAt(2, 4), alphaAt(5, 4)], [0, 255, 255]);
+        expect(alphaAt(6, 4), closeTo(64, 4));
+        expect(alphaAt(7, 4), 0);
+        cache.clear();
+      }
+    });
+
     testWidgets('a picture paints again with the bitmap rasterized ahead', (
       tester,
     ) async {
