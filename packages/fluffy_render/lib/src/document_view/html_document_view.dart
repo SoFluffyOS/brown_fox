@@ -2,6 +2,7 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_html/fluffy_html.dart';
 import 'package:fluffy_render/src/document_view/document_highlight.dart';
+import 'package:fluffy_render/src/document_view/document_images.dart';
 import 'package:fluffy_render/src/document_view/document_selection_delegate.dart';
 import 'package:fluffy_render/src/document_view/document_source.dart';
 import 'package:fluffy_render/src/document_view/editing/editing.dart';
@@ -36,6 +37,7 @@ class HtmlDocumentView extends StatefulWidget {
     this.slotBuilder,
     this.onLinkTap,
     this.fonts,
+    this.images,
     this.format,
     this.controller,
     this.highlight,
@@ -62,6 +64,7 @@ class HtmlDocumentView extends StatefulWidget {
        styleSheet = '',
        textStyle = null,
        fonts = null,
+       images = null,
        format = null,
        editing = null;
 
@@ -114,6 +117,10 @@ class HtmlDocumentView extends StatefulWidget {
   /// How CSS font families map to Flutter's; one shared by every view when
   /// unset.
   final FontResolver? fonts;
+
+  /// Where the pictures of the page come from; without, an `<img>` is an
+  /// empty box of the size its attributes give, for [slotBuilder] to fill.
+  final DocumentImages? images;
 
   /// The resolver views share when they are given none.
   static final FontResolver sharedFonts = FontResolver();
@@ -178,6 +185,7 @@ class _HtmlDocumentViewState extends State<HtmlDocumentView> {
         current == null ||
         !_ownsSource ||
         !identical(current.fonts, _fonts) ||
+        !identical(current.images, widget.images) ||
         current.format != widget.format;
     if (!remake) {
       final builderChanged = !identical(_builtWith, widget.slotBuilder);
@@ -215,6 +223,7 @@ class _HtmlDocumentViewState extends State<HtmlDocumentView> {
       stylePool: HtmlDocumentView.sharedStyles,
       textStyles: HtmlDocumentView.textStylesFor(_fonts),
       format: widget.format,
+      images: widget.images,
     );
     _slots = const [];
     _collectSlots(source);

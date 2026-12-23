@@ -4,6 +4,7 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_html/fluffy_html.dart';
 import 'package:fluffy_render/src/document/document.dart';
+import 'package:fluffy_render/src/document_view/document_images.dart';
 import 'package:fluffy_render/src/document_view/document_rest.dart';
 import 'package:fluffy_render/src/document_view/html_slot.dart';
 import 'package:fluffy_render/src/document_view/slot_sizes.dart';
@@ -24,8 +25,25 @@ final class DocumentSource extends ChangeNotifier {
     this.textStyles,
     this.format,
     this.keepsRest = false,
+    this.images,
   }) : _html = html,
-       _sheets = sheets;
+       _sheets = sheets {
+    images?.addListener(_imageArrived);
+  }
+
+  /// Where the pictures of the page come from, or `null` for none.
+  final DocumentImages? images;
+
+  void _imageArrived(String url) {
+    _dropRest();
+    final document = _document;
+    if (document == null) {
+      notifyListeners();
+      return;
+    }
+    slotSizes.arrived(url);
+    document.notifyChanged();
+  }
 
   String _html;
 
@@ -61,7 +79,7 @@ final class DocumentSource extends ChangeNotifier {
   final TextStyleBuilder? textStyles;
 
   /// Sizes the elements widgets stand in for; it outlives each document.
-  final SlotSizes slotSizes = SlotSizes();
+  late final SlotSizes slotSizes = SlotSizes(images: images);
 
   List<String> _sheets;
 
@@ -95,6 +113,7 @@ final class DocumentSource extends ChangeNotifier {
       stylePool: stylePool,
       textStyles: textStyles,
     );
+    slotSizes.document = document;
     document.extraSheets.addAll(_sheets);
     final builder = format?.newBuilder();
     _builder = builder;
@@ -381,6 +400,7 @@ final class DocumentSource extends ChangeNotifier {
   void _dropDocument(FluffyDocument document) {
     _document = null;
     _builder = null;
+    slotSizes.document = null;
     document
       ..removeListener(notifyListeners)
       ..repaints.removeListener(_repainted)
@@ -389,6 +409,7 @@ final class DocumentSource extends ChangeNotifier {
 
   @override
   void dispose() {
+    images?.removeListener(_imageArrived);
     release();
     _dropRest();
     repaints.dispose();

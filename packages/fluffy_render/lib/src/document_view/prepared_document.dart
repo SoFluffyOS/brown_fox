@@ -1,4 +1,5 @@
 import 'package:fluffy_html/fluffy_html.dart';
+import 'package:fluffy_render/src/document_view/document_images.dart';
 import 'package:fluffy_render/src/document_view/document_preparer.dart';
 import 'package:fluffy_render/src/document_view/document_source.dart';
 import 'package:fluffy_render/src/document_view/html_document_view.dart';
@@ -34,6 +35,7 @@ final class PreparedDocument {
     String styleSheet = '',
     TextStyle textStyle = const TextStyle(),
     FontResolver? fonts,
+    DocumentImages? images,
   }) : _styleSheet = styleSheet,
        _textStyle = textStyle,
        source = _sourceOf(
@@ -41,6 +43,7 @@ final class PreparedDocument {
          format,
          [TextStyleSheet.of(textStyle), styleSheet],
          fonts ?? HtmlDocumentView.sharedFonts,
+         images,
        );
 
   static DocumentSource _sourceOf(
@@ -48,6 +51,7 @@ final class PreparedDocument {
     DocumentFormat? format,
     List<String> sheets,
     FontResolver fonts,
+    DocumentImages? images,
   ) => DocumentSource(
     html: text,
     sheets: sheets,
@@ -57,6 +61,7 @@ final class PreparedDocument {
     textStyles: HtmlDocumentView.textStylesFor(fonts),
     format: format,
     keepsRest: true,
+    images: images,
   );
 
   /// What the views show; the document and what it keeps between them.
