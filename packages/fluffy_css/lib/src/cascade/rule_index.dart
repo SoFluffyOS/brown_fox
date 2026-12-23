@@ -1,15 +1,17 @@
 import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/src/cascade/cascade_key.dart';
 import 'package:fluffy_css/src/parsing/parsing.dart';
 import 'package:fluffy_css/src/selectors/selectors.dart';
 
 /// A rule with its cascade sort key and whether its media conditions hold.
 final class IndexedRule {
   IndexedRule(this.rule, this.origin, this.scope, [int base = 0])
-    : key =
-          (origin << 60) |
-          (_layerRank(rule.layer) << 52) |
-          (rule.selector.specificity << 22) |
-          ((base + rule.order) & 0x3FFFFF),
+    : key = CascadeKey.of(
+        origin: origin,
+        layerRank: _layerRank(rule.layer),
+        specificity: rule.selector.specificity,
+        order: base + rule.order,
+      ),
       subjectLow = _subjectBloom(rule.selector.subject.namesOnly, Bloom.low),
       subjectHigh = _subjectBloom(
         rule.selector.subject.namesOnly,
@@ -65,8 +67,7 @@ final class IndexedRule {
   /// shadow root whose `<style>` it came from.
   final int scope;
 
-  /// `origin`, then layer, then specificity, then source order, packed so a
-  /// plain integer sort is the cascade order.
+  /// The rule's place in the cascade (see [CascadeKey]).
   final int key;
 
   /// The element Bloom words (see [Bloom]) the subject's own tag, id and
@@ -222,7 +223,8 @@ final class RuleIndex {
   Iterable<IndexedRule> get entries => _all;
 
   /// The Bloom bit of attribute name [name] in [attributeMask].
-  static int attributeBit(int name) => 1 << (name & 63);
+  /// One of 32, as many as a browser's bitwise operators keep.
+  static int attributeBit(int name) => 1 << (name & 31);
 
   void add(StyleRule rule, int origin, [int scope = 0, int base = 0]) =>
       addEntry(IndexedRule(rule, origin, scope, base));

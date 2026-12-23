@@ -332,7 +332,7 @@ final class AtomTable {
   /// them for the same table, those of the shared table both were copied
   /// from, else the seeded names every table starts with.
   int commonPrefix(AtomTable other) {
-    if (identical(this, other)) return 1 << 62;
+    if (identical(this, other)) return 0x1FFFFFFFFFFFFF;
     final origin = _origin;
     if (origin != null && identical(origin, other._origin)) {
       return math.min(_originLength, other._originLength);

@@ -1425,8 +1425,9 @@ final class DocumentArena {
   List<int> listenersOf(int node, int eventAtom) =>
       eventListeners[listenerKey(node, eventAtom)] ?? const [];
 
+  /// Added, not shifted: a browser's `<<` keeps only 32 bits.
   static int listenerKey(int node, int eventAtom) =>
-      (node << 24) | (eventAtom & 0xFFFFFF);
+      node * 0x1000000 + (eventAtom & 0xFFFFFF);
 
   /// Depth-first descendants of [node] in document order, by links.
   Iterable<int> descendants(int node) => DescendantWalk(this, node);

@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/src/cascade/attribute_bucket_memo.dart';
 import 'package:fluffy_css/src/cascade/candidate_filter.dart';
+import 'package:fluffy_css/src/cascade/cascade_key.dart';
 import 'package:fluffy_css/src/cascade/color_schemes.dart';
 import 'package:fluffy_css/src/cascade/computed_style.dart';
 import 'package:fluffy_css/src/cascade/container_queries.dart';
@@ -1984,7 +1985,7 @@ final class StyleEngine implements StyleInvalidation {
   static const _roomAfterSheet = 0x10000;
 
   /// Source order must fit the bits [IndexedRule] keeps of it.
-  static const _maxOrder = 0x3FFFFF;
+  static const _maxOrder = CascadeKey.maxOrder;
 
   /// Drops every author stylesheet.
   void clearAuthorSheets() {
@@ -5649,22 +5650,18 @@ final class StyleEngine implements StyleInvalidation {
   List<int>? _importantOrder() {
     final keys = _matchKeys;
     if (keys.length < 2) return null;
-    final group = keys.first >> 52;
+    final group = CascadeKey.groupOf(keys.first);
     var mixed = false;
     for (final key in keys) {
-      if (key >> 52 == group) continue;
+      if (CascadeKey.groupOf(key) == group) continue;
       mixed = true;
       break;
     }
     if (!mixed) return null;
-    int turned(int key) {
-      if (key == _hintKey) return key;
-      final origin = key >> 60;
-      final layer = (key >> 52) & 0xFF;
-      return ((15 - origin) << 60) |
-          ((255 - layer) << 52) |
-          (key & ((1 << 52) - 1));
-    }
+    int turned(int key) => switch (key) {
+      CascadeKey.hint => key,
+      _ => CascadeKey.important(key),
+    };
 
     final indices = [for (var index = 0; index < keys.length; index++) index];
     indices.sort((a, b) {
@@ -5691,12 +5688,12 @@ final class StyleEngine implements StyleInvalidation {
   static const int _authorTopRank = (1 << 8) | 255;
 
   static int _rankOf(int key) {
-    if (key == _hintKey) return 1 << 8;
-    final author = switch (key >> 60) {
+    if (key == CascadeKey.hint) return 1 << 8;
+    final author = switch (CascadeKey.originOf(key)) {
       0 => 0,
       _ => 1,
     };
-    return (author << 8) | ((key >> 52) & 0xFF);
+    return (author << 8) | CascadeKey.layerRankOf(key);
   }
 
   /// Swaps every `revert` and `revert-layer` in the assignments for the value
@@ -5940,7 +5937,7 @@ final class StyleEngine implements StyleInvalidation {
     matcher.hostRoot = DocumentArena.noNode;
     if (pseudoKind == PseudoElement.none) {
       if (_hints.cssFor(arena, node) case final css?) {
-        _matchKeys.add(_hintKey);
+        _matchKeys.add(CascadeKey.hint);
         _matchBlocks.add(_hintBlock(css));
       }
     }
@@ -5965,16 +5962,6 @@ final class StyleEngine implements StyleInvalidation {
         (PseudoElement.sliderThumb, _) => _thumbIndex,
         _ => _index,
       };
-
-  /// Presentational hints sort after every user agent rule and before every
-  /// author rule.
-  static const int _hintKey = (1 << 60) - 1;
-
-  /// The values of a drop-down select whose `appearance` is `base-select`
-  /// sort after every other user agent rule and before presentational hints
-  /// and author rules: they are Chrome's user-agent values for its
-  /// customizable select.
-  static const int _baseSelectKey = _hintKey - 1;
 
   /// Chrome's user-agent values for a drop-down select with `appearance:
   /// base-select`: the font, colour and spacing of its parent, a 1px border
@@ -6005,7 +5992,7 @@ final class StyleEngine implements StyleInvalidation {
     for (final block in _matchBlocks) {
       if (identical(block, _baseSelectBlock)) return;
     }
-    _matchKeys.add(_baseSelectKey);
+    _matchKeys.add(CascadeKey.baseSelect);
     _matchBlocks.add(_baseSelectBlock);
     _sortMatches();
   }

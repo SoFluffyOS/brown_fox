@@ -938,7 +938,7 @@ final class InlineLayouter {
   }
 
   /// A first line long enough to hold any paragraph.
-  static const int _wholeParagraph = 1 << 40;
+  static const int _wholeParagraph = 1 << 30;
 
   /// Where the first line of [paragraph] ends in its text, or `null` when
   /// it is its only line, written in its first line's styles already.
