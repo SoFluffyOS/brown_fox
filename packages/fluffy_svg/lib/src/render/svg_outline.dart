@@ -10,6 +10,10 @@ sealed class SvgOutline {
   /// The outline as a path.
   ui.Path get path;
 
+  /// The outline as a path that starts and runs as SVG has the shape do,
+  /// which dashes follow.
+  ui.Path get traced => path;
+
   /// The box around the outline.
   ui.Rect get bounds;
 
@@ -38,7 +42,10 @@ final class SvgPathOutline extends SvgOutline {
   }
 }
 
-/// A rectangle, its corners rounded or not.
+/// A rectangle, its corners all alike, rounded or not. The engine
+/// takes its [path] for a rounded rectangle when it clips with it, but
+/// starts it at the bottom left; [traced] starts at the top left, after
+/// the corner, and runs clockwise.
 final class SvgRectOutline extends SvgOutline {
   const SvgRectOutline(this.rounded);
 
@@ -46,6 +53,32 @@ final class SvgRectOutline extends SvgOutline {
 
   @override
   ui.Path get path => ui.Path()..addRRect(rounded);
+
+  @override
+  ui.Path get traced {
+    final ui.RRect(:left, :top, :right, :bottom) = rounded;
+    if (rounded.isRect) {
+      return ui.Path()
+        ..moveTo(left, top)
+        ..lineTo(right, top)
+        ..lineTo(right, bottom)
+        ..lineTo(left, bottom)
+        ..close();
+    }
+    final corner = rounded.tlRadius;
+    final (rx, ry) = (corner.x, corner.y);
+    return ui.Path()
+      ..moveTo(left + rx, top)
+      ..lineTo(right - rx, top)
+      ..arcToPoint(ui.Offset(right, top + ry), radius: corner)
+      ..lineTo(right, bottom - ry)
+      ..arcToPoint(ui.Offset(right - rx, bottom), radius: corner)
+      ..lineTo(left + rx, bottom)
+      ..arcToPoint(ui.Offset(left, bottom - ry), radius: corner)
+      ..lineTo(left, top + ry)
+      ..arcToPoint(ui.Offset(left + rx, top), radius: corner)
+      ..close();
+  }
 
   @override
   ui.Rect get bounds => rounded.outerRect;

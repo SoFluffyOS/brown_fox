@@ -2276,7 +2276,7 @@ final class SvgRenderer
     }
     canvas.drawPath(
       _dashed(
-        outline.path,
+        outline.traced,
         dashes,
         style.lengthOf(Prop.strokeDashoffset, _diagonal),
         caps: stroke.strokeCap != ui.StrokeCap.butt,

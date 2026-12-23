@@ -89,4 +89,32 @@ void main() {
     expect(top, contains(255), reason: 'a dash');
     expect(top, contains(0), reason: 'a gap');
   });
+
+  test('the dashes of a rect start at its top left, after its corner, and '
+      'run clockwise', () async {
+    Future<Uint8List> dashed(String rect) => pixels(
+      (canvas) => SvgImage.parse(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+        '<g fill="none" stroke="#f00" stroke-width="10" '
+        'stroke-dasharray="20 1000">$rect</g></svg>',
+      )?.paint(canvas, const ui.Rect.fromLTWH(0, 0, 100, 100)),
+    );
+    int alphaAt(Uint8List drawn, int x, int y) => drawn[(y * 100 + x) * 4 + 3];
+
+    final square = await dashed(
+      '<rect x="20" y="20" width="60" height="60"/>',
+    );
+    expect(alphaAt(square, 22, 20), 255);
+    expect(alphaAt(square, 38, 20), 255);
+    expect(alphaAt(square, 43, 20), 0);
+    expect(alphaAt(square, 20, 38), 0);
+
+    final rounded = await dashed(
+      '<rect x="20" y="20" width="60" height="60" rx="15"/>',
+    );
+    expect(alphaAt(rounded, 32, 20), 0);
+    expect(alphaAt(rounded, 37, 20), 255);
+    expect(alphaAt(rounded, 53, 20), 255);
+    expect(alphaAt(rounded, 58, 20), 0);
+  });
 }
