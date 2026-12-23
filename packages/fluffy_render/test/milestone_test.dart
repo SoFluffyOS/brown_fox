@@ -78,7 +78,7 @@ void main() {
       'click to repaint: ${perFrameMs.toStringAsFixed(3)} ms per frame '
       '(${doc.arena.length} nodes)',
     );
-    // The budget in CLAUDE.md.
+    // The budget in CONVENTIONS.md.
     expect(perFrameMs, lessThan(1));
   });
 

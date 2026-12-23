@@ -42,4 +42,4 @@ A few tests compare text drawing or measure speed, and can fail on one machine a
 - `fluffy_core` has no dependencies, and the pure Dart packages never import Flutter.
 - Drawing follows what Chrome does. When a specification and Chrome disagree, say which one you followed.
 
-[CLAUDE.md](CLAUDE.md) has the full list, the architecture and the comparison tools.
+[CONVENTIONS.md](CONVENTIONS.md) has the full list, the architecture and the comparison tools.
