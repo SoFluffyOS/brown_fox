@@ -69,6 +69,6 @@ If these packages save you time, consider [sponsoring their development](https:/
 
 ## License
 
-MIT for every package with a `LICENSE` file in its folder. Some include small pieces under other permissive licenses, noted in the same file. A package without one has no license yet. Test files by other people are listed in [THIRD_PARTY.md](THIRD_PARTY.md).
+[MIT](LICENSE). Some packages include small pieces under other permissive licenses, noted in their own `LICENSE` files. Test files by other people are listed in [THIRD_PARTY.md](THIRD_PARTY.md).
 
 Happy Coding 🦊
