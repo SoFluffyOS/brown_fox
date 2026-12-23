@@ -374,6 +374,12 @@ final class SvgMasking {
         0, 0, 0, 0, 0,
         0.2126, 0.7152, 0.0722, 0, 0,
       ]);
+      // Impeller drops a layer with a color filter when the draw before it
+      // was a texture, as a pattern or a picture is: this draws nothing.
+      canvas.drawRect(
+        region ?? ui.Rect.zero,
+        ui.Paint()..blendMode = ui.BlendMode.dst,
+      );
     }
     canvas.saveLayer(null, paint);
     if (region != null && !region.isEmpty && depth < 4) {
