@@ -1,0 +1,88 @@
+name: Bug report
+description: A crash, an error or something that does not work.
+labels: ["bug", "needs triage"]
+body:
+
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. If a picture or page only looks wrong, use **Looks different from a browser** instead.
+
+        Please [search the issues](https://github.com/SoFluffyOS/brown_fox/issues?q=is%3Aissue) first: someone may have reported it already.
+
+  - type: dropdown
+    id: package
+    attributes:
+      label: Package
+      description: Which package do you use?
+      options:
+        - fluffy_svg
+        - fluffy_html_view
+        - fluffy_markdown
+        - Not sure
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you see, and what did you expect instead?
+    validations:
+      required: true
+
+  - type: textarea
+    id: sample
+    attributes:
+      label: Sample
+      description: The smallest SVG, HTML, CSS or Markdown that shows it. Leave out anything private.
+      render: text
+
+  - type: textarea
+    id: code
+    attributes:
+      label: Code
+      description: The Dart code that uses the package, if it matters.
+      render: dart
+
+  - type: textarea
+    id: error
+    attributes:
+      label: Error and stack trace
+      description: Paste it in full, if there is one.
+      render: text
+
+  - type: input
+    id: version
+    attributes:
+      label: Package version
+      description: Your pubspec.lock has it.
+      placeholder: "0.1.0"
+
+  - type: input
+    id: flutter
+    attributes:
+      label: Flutter or Dart version
+      description: The first line of flutter --version or dart --version.
+      placeholder: "Flutter 3.38.0"
+
+  - type: dropdown
+    id: platforms
+    attributes:
+      label: Platforms
+      description: Where does it happen? Pick all that apply.
+      multiple: true
+      options:
+        - Android
+        - iOS
+        - macOS
+        - Windows
+        - Linux
+        - Web
+
+  - type: checkboxes
+    id: regression
+    attributes:
+      label: Regression
+      options:
+        - label: It worked in an earlier version.

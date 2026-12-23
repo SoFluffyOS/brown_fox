@@ -1,0 +1,38 @@
+name: Feature request
+description: Something a package should do.
+labels: ["enhancement", "needs triage"]
+body:
+
+  - type: markdown
+    attributes:
+      value: |
+        If your idea is already listed, give it a thumbs up instead: it shows what matters most.
+
+        Please [search the issues](https://github.com/SoFluffyOS/brown_fox/issues?q=is%3Aissue) first: someone may have reported it already.
+
+  - type: dropdown
+    id: package
+    attributes:
+      label: Package
+      description: Which package do you use?
+      options:
+        - fluffy_svg
+        - fluffy_html_view
+        - fluffy_markdown
+        - Not sure
+    validations:
+      required: true
+
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: What should it do, and what would it help you with?
+    validations:
+      required: true
+
+  - type: textarea
+    id: elsewhere
+    attributes:
+      label: Seen it elsewhere?
+      description: A standard, or another package that does it well, with a link.

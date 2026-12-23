@@ -1,0 +1,89 @@
+name: Looks different from a browser
+description: An SVG, page or Markdown document that is drawn wrong.
+labels: ["rendering", "needs triage"]
+body:
+
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. The sample is what makes it fixable, so please include one.
+
+        Please [search the issues](https://github.com/SoFluffyOS/brown_fox/issues?q=is%3Aissue) first: someone may have reported it already.
+
+  - type: dropdown
+    id: package
+    attributes:
+      label: Package
+      description: Which package do you use?
+      options:
+        - fluffy_svg
+        - fluffy_html_view
+        - fluffy_markdown
+        - Not sure
+    validations:
+      required: true
+
+  - type: textarea
+    id: sample
+    attributes:
+      label: Sample
+      description: The smallest SVG, HTML, CSS or Markdown that shows it. Leave out anything private.
+      render: text
+    validations:
+      required: true
+
+  - type: textarea
+    id: difference
+    attributes:
+      label: What is different?
+      description: For example, the text is cut off, or the shadow is missing.
+    validations:
+      required: true
+
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots
+      description: Drag in one from your app and one from a browser.
+
+  - type: input
+    id: browser
+    attributes:
+      label: Browser
+      description: The one you compared with.
+      placeholder: "Chrome 143"
+
+  - type: input
+    id: version
+    attributes:
+      label: Package version
+      description: Your pubspec.lock has it.
+      placeholder: "0.1.0"
+
+  - type: input
+    id: flutter
+    attributes:
+      label: Flutter or Dart version
+      description: The first line of flutter --version or dart --version.
+      placeholder: "Flutter 3.38.0"
+
+  - type: dropdown
+    id: platforms
+    attributes:
+      label: Platforms
+      description: Where does it happen? Pick all that apply.
+      multiple: true
+      options:
+        - Android
+        - iOS
+        - macOS
+        - Windows
+        - Linux
+        - Web
+
+  - type: checkboxes
+    id: regression
+    attributes:
+      label: Regression
+      options:
+        - label: It worked in an earlier version.

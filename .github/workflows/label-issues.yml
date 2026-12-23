@@ -1,0 +1,83 @@
+# Labels an issue from its form: the package, each platform, and whether it's a
+# regression. Runs when an issue is opened or edited. It only removes the
+# labels it sets itself, so labels set by hand, such as p: css, stay.
+name: Label issues
+
+on:
+  issues:
+    types: [opened, edited]
+
+permissions:
+  issues: write
+
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v9
+        with:
+          script: |
+            const packages = {
+              'fluffy_svg': 'p: svg',
+              'fluffy_html_view': 'p: html_view',
+              'fluffy_markdown': 'p: markdown',
+            };
+            const platforms = {
+              'Android': 'os: Android',
+              'iOS': 'os: iOS',
+              'macOS': 'os: macOS',
+              'Windows': 'os: Windows',
+              'Linux': 'os: Linux',
+              'Web': 'os: Web',
+            };
+
+            const issue = context.payload.issue;
+            const body = (issue.body || '').replace(/\r\n/g, '\n');
+
+            // A form's answer sits under its "### Label" heading.
+            const answer = (heading) => {
+              const match = body.match(
+                new RegExp(`(?:^|\\n)### ${heading}\\n+([\\s\\S]*?)(?=\\n### |$)`),
+              );
+              return match ? match[1].trim() : '';
+            };
+
+            // An issue not from a form is left alone.
+            if (!answer('Package')) {
+              core.info('No form answers found; leaving the labels as they are.');
+              return;
+            }
+
+            const wanted = new Set();
+            const packageLabel = packages[answer('Package')];
+            if (packageLabel) wanted.add(packageLabel);
+            // Several platforms come as one line: "Android, iOS".
+            for (const platform of answer('Platforms').split(',')) {
+              const label = platforms[platform.trim()];
+              if (label) wanted.add(label);
+            }
+            if (/- \[x\] It worked in an earlier version/i.test(answer('Regression'))) {
+              wanted.add('regression');
+            }
+
+            const managed = new Set([
+              // "Not sure" says nothing against a package label set by hand.
+              ...(packageLabel ? Object.values(packages) : []),
+              ...Object.values(platforms),
+              'regression',
+            ]);
+            const current = issue.labels.map((label) => label.name);
+            const toAdd = [...wanted].filter((name) => !current.includes(name));
+            // Only an edit can make a label out of date.
+            const toRemove = context.payload.action === 'edited'
+              ? current.filter((name) => managed.has(name) && !wanted.has(name))
+              : [];
+
+            const target = { ...context.repo, issue_number: issue.number };
+            if (toAdd.length > 0) {
+              await github.rest.issues.addLabels({ ...target, labels: toAdd });
+            }
+            for (const name of toRemove) {
+              await github.rest.issues.removeLabel({ ...target, name });
+            }
+            core.info(`Added: ${toAdd.join(', ') || 'none'}. Removed: ${toRemove.join(', ') || 'none'}.`);
