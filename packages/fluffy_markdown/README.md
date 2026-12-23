@@ -23,7 +23,7 @@ Most Markdown parsers turn the whole text into HTML, or into widgets, every time
 
 **fluffy_markdown** builds the document directly and, when the text changes, parses only what changed.
 
-- **Correct.** It passes all 652 CommonMark examples and all 53 of GitHub's extensions, and gives the same result as GitHub's own parser on 33 popular READMEs.
+- **Correct.** It passes all 652 CommonMark examples and all 53 of GitHub's extensions, and gives the same result as GitHub's own parser on 32 popular READMEs.
 - **Fast.** A 23 KB README parses in a third of a millisecond, about 20 times faster than going through `package:markdown`.
 - **Made for streaming.** Adding a few characters to a long reply takes about 20 microseconds.
 
@@ -98,7 +98,7 @@ document.sourceMap?.markdownOf(node); // '**bold**'
 |---|---:|---:|
 | CommonMark 0.31.2 | **652 / 652** | 646 / 652 |
 | GitHub's extensions | **53 / 53** | 41 / 53 |
-| Popular READMEs, compared with GitHub's parser | **33 / 33** | 26 / 33 |
+| Popular READMEs, compared with GitHub's parser | **32 / 32** | 25 / 32 |
 
 ### Speed
 
@@ -127,6 +127,6 @@ If fluffy_markdown saves you time, consider [sponsoring its development](https:/
 
 ## License
 
-MIT. See [LICENSE](https://github.com/SoFluffyOS/brown_fox/blob/main/packages/fluffy_markdown/LICENSE).
+MIT. See [LICENSE](https://github.com/SoFluffyOS/brown_fox/blob/main/packages/fluffy_markdown/LICENSE). The alert icons are GitHub's Octicons (MIT); the same file has the notices.
 
 Happy Coding 🦊

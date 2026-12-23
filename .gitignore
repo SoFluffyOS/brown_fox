@@ -10,3 +10,4 @@ coverage/
 # Private planning docs, never committed
 _internal_docs/
 packages/lumide_html_preview/tool/paint_probe/chrome/
+__pycache__/

@@ -163,6 +163,6 @@ If fluffy_svg saves you time, consider [sponsoring its development](https://gith
 
 ## License
 
-MIT. See [LICENSE](https://github.com/SoFluffyOS/brown_fox/blob/main/packages/fluffy_svg/LICENSE).
+MIT. See [LICENSE](https://github.com/SoFluffyOS/brown_fox/blob/main/packages/fluffy_svg/LICENSE). The filter shaders are ported from Skia (BSD-3-Clause); the same file has the notices.
 
 Happy Coding 🦊

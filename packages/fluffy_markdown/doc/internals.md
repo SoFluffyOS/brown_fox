@@ -133,7 +133,7 @@ the Markdown it comes from in the arena's `sourceStart`/`sourceEnd` lanes.
 | CommonMark 0.31.2 spec, extensions off | 652 / 652 |
 | GFM extension examples (cmark-gfm `spec.txt` and `extensions.txt`) | 53 / 53, and the one that must only not throw |
 | cmark-gfm regression examples | 26 / 26 |
-| 33 popular READMEs against cmark-gfm 27d942c | 33 / 33 the same tree |
+| 32 popular READMEs against cmark-gfm 27d942c | 32 / 32 the same tree |
 
 Each compares the tree with the one the expected HTML parses to, normalized
 as the spec's tests compare HTML (attributes sorted, whitespace collapsed
@@ -141,7 +141,7 @@ outside `<pre>`). The README corpus, with its sources, is in `test/corpus`.
 
 Where package:markdown 7.3 with the GitHub extension set
 differs from GitHub on the same inputs: 646 of the 652 CommonMark examples and
-41 of the 53 GFM ones agree, 26 of the 33 READMEs. It writes task items
+41 of the 53 GFM ones agree, 25 of the 32 READMEs. It writes task items
 without `disabled`, with `contains-task-list` and `task-list-item` classes,
 no space after the box and, in loose items, the box inside the paragraph;
 links an e-mail address again inside a link written around it (nested `<a>`);
