@@ -2,6 +2,7 @@ import 'dart:collection';
 import 'dart:ui' as ui;
 
 import 'package:fluffy_svg/src/document/document.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 /// SVG pictures rasterized once at the size and pixel ratio they are shown
@@ -17,6 +18,9 @@ import 'package:flutter/widgets.dart';
 /// 200-icon grid more than its paths. Pictures that drew the first are
 /// told (see [onSettled]) and paint again.
 ///
+/// A picture too large for that is given its bitmap by [prepare], which
+/// makes it while the vectors are still drawn.
+///
 /// Bounded by the bytes its bitmaps take, least recently used first, and
 /// emptied when the platform reports memory pressure.
 final class SvgRasterCache {
@@ -29,14 +33,22 @@ final class SvgRasterCache {
   /// The most bytes the bitmaps take together.
   final int maxBytes;
 
-  /// The most pixels one bitmap has; larger pictures are drawn as vectors.
+  /// The most pixels a bitmap [rasterOf] makes has.
   static const int maxPixels = 512 * 512;
+
+  /// The most pixels a bitmap [prepare] makes has: 8 MB of them. Larger
+  /// pictures are drawn as vectors.
+  static const int maxPreparedPixels = 2048 * 1024;
 
   final LinkedHashMap<(SvgImage, int, int), _Raster> _images = LinkedHashMap();
   var _bytes = 0;
 
   /// Bitmaps being rasterized ahead of time.
   final Set<Future<void>> _pending = {};
+
+  /// The bitmaps [prepare] is making; one no longer here when it is ready
+  /// was dropped meanwhile and is not kept.
+  final Map<(SvgImage, int, int), _Preparing> _preparing = {};
 
   /// Bitmaps drawn from the cache and bitmaps made, for tests.
   int hits = 0;
@@ -58,30 +70,120 @@ final class SvgRasterCache {
     if (pixelWidth <= 0 || pixelHeight <= 0) return null;
     if (pixelWidth * pixelHeight > maxPixels) return null;
     final key = (image, pixelWidth, pixelHeight);
-    final kept = _images.remove(key);
-    if (kept != null) {
-      _images[key] = kept;
-      hits++;
-      return kept.image;
-    }
+    if (keptOf(image, pixelWidth, pixelHeight) case final kept?) return kept;
     misses++;
     _watchMemory();
+    final picture = _record(image, pixelWidth, pixelHeight);
+    // Made on the raster thread: the UI thread only queues it.
+    final raster = _Raster(picture.toImageSync(pixelWidth, pixelHeight));
+    _keep(key, raster);
+    _settle(key, raster, picture);
+    return raster.image;
+  }
+
+  /// The bitmap of [image] at this size when there is one, making none.
+  ui.Image? keptOf(SvgImage image, int pixelWidth, int pixelHeight) {
+    final key = (image, pixelWidth, pixelHeight);
+    final kept = _images.remove(key);
+    if (kept == null) return null;
+    _images[key] = kept..drawnAt = _frame;
+    hits++;
+    return kept.image;
+  }
+
+  /// When the frame being drawn began.
+  static Duration get _frame =>
+      SchedulerBinding.instance.currentSystemFrameTimeStamp;
+
+  /// Whether [bytes] fit once every bitmap last drawn before [frame] is
+  /// dropped.
+  bool _hasRoom(int bytes, Duration frame) {
+    var taken = bytes;
+    for (final (_, width, height) in _preparing.keys) {
+      taken += width * height * 4;
+    }
+    for (final MapEntry(key: (_, width, height), :value) in _images.entries) {
+      if (value.drawnAt >= frame) taken += width * height * 4;
+    }
+    return taken <= maxBytes;
+  }
+
+  /// Whether [prepare] makes bitmaps this large.
+  bool canPrepare(int pixelWidth, int pixelHeight) =>
+      pixelWidth > 0 &&
+      pixelHeight > 0 &&
+      pixelWidth * pixelHeight <= maxPreparedPixels &&
+      pixelWidth * pixelHeight * 4 <= maxBytes;
+
+  /// Rasterizes [image] ahead of time, for a picture too large for
+  /// [rasterOf], and calls [onReady] once [keptOf] has the bitmap; nothing
+  /// is called when it is dropped before.
+  ///
+  /// Makes none when only bitmaps drawn since [drawnAt], the frame [image]
+  /// was drawn in, could make room for it: pictures shown together would
+  /// push each other out, and paint again, without end.
+  void prepare(
+    SvgImage image,
+    int pixelWidth,
+    int pixelHeight,
+    void Function() onReady, {
+    Duration drawnAt = Duration.zero,
+  }) {
+    final key = (image, pixelWidth, pixelHeight);
+    if (!canPrepare(pixelWidth, pixelHeight)) return;
+    if (_images.containsKey(key)) {
+      onReady();
+      return;
+    }
+    if (_preparing[key] case final making?) {
+      making.waiting.add(onReady);
+      return;
+    }
+    if (!_hasRoom(pixelWidth * pixelHeight * 4, drawnAt)) return;
+    misses++;
+    _watchMemory();
+    final making = _Preparing()..waiting.add(onReady);
+    _preparing[key] = making;
+    final picture = _record(image, pixelWidth, pixelHeight);
+    late final Future<void> work;
+    work = picture
+        .toImage(pixelWidth, pixelHeight)
+        .then(
+          (bitmap) {
+            if (!identical(_preparing[key], making)) {
+              bitmap.dispose();
+              return;
+            }
+            _preparing.remove(key);
+            _keep(key, _Raster(bitmap)..settled = true);
+            for (final callback in making.waiting) {
+              callback();
+            }
+          },
+          onError: (Object _) {
+            if (identical(_preparing[key], making)) _preparing.remove(key);
+          },
+        )
+        .whenComplete(() => _pending.remove(work));
+    _pending.add(work);
+    picture.dispose();
+  }
+
+  ui.Picture _record(SvgImage image, int pixelWidth, int pixelHeight) {
     final recorder = ui.PictureRecorder();
     image.paint(
       ui.Canvas(recorder),
       ui.Rect.fromLTWH(0, 0, pixelWidth.toDouble(), pixelHeight.toDouble()),
     );
-    final picture = recorder.endRecording();
-    // Made on the raster thread: the UI thread only queues it.
-    final raster = _Raster(picture.toImageSync(pixelWidth, pixelHeight));
-    _images[key] = raster;
-    _settle(key, raster, picture);
-    _bytes += pixelWidth * pixelHeight * 4;
+    return recorder.endRecording();
+  }
+
+  void _keep((SvgImage, int, int) key, _Raster raster) {
+    _images[key] = raster..drawnAt = _frame;
+    _bytes += key.$2 * key.$3 * 4;
     while (_bytes > maxBytes && _images.length > 1) {
-      final oldest = _images.keys.first;
-      _drop(oldest);
+      _drop(_images.keys.first);
     }
-    return raster.image;
   }
 
   /// Rasterizes [picture] ahead of time and puts the bitmap in place of the
@@ -148,6 +250,7 @@ final class SvgRasterCache {
 
   /// Drops the bitmaps of [image], as when what it shows changed.
   void evict(SvgImage image) {
+    _preparing.removeWhere((key, _) => identical(key.$1, image));
     final keys = [
       for (final key in _images.keys)
         if (identical(key.$1, image)) key,
@@ -157,6 +260,7 @@ final class SvgRasterCache {
 
   /// Disposes every bitmap.
   void clear() {
+    _preparing.clear();
     for (final raster in _images.values) {
       raster.image.dispose();
     }
@@ -181,7 +285,15 @@ final class _Raster {
 
   ui.Image image;
   var settled = false;
+
+  /// When the frame it was last drawn in began.
+  var drawnAt = Duration.zero;
   List<void Function()>? waiting;
+}
+
+/// A bitmap being made by [SvgRasterCache.prepare], and who waits for it.
+final class _Preparing {
+  final List<void Function()> waiting = [];
 }
 
 final class _MemoryPressure with WidgetsBindingObserver {

@@ -5,6 +5,7 @@ import 'package:fluffy_svg/src/text/svg_font_families.dart';
 import 'package:fluffy_svg/src/widgets/svg_picture_cache.dart';
 import 'package:fluffy_svg/src/widgets/svg_raster_cache.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 
 /// Lays out and paints a parsed SVG as `RenderImage` lays out a bitmap: a
 /// given width and height, else the picture's natural size within the
@@ -14,9 +15,11 @@ import 'package:flutter/rendering.dart';
 /// With [rasterize] on, the picture is drawn as a bitmap rasterized once
 /// at the device pixels it covers (see [SvgRasterCache]) and placed on
 /// whole device pixels, as text glyphs are; colors are applied as it is
-/// drawn. Pictures too large to keep, or drawn rotated or skewed, are
-/// drawn as vectors. A picture a filter blurs is drawn from a bitmap with
-/// [rasterize] off too, as its blur would be worked out every frame.
+/// drawn. Larger pictures are drawn as vectors, and those with much to
+/// draw from a bitmap too once their size has held for a frame, so zooming
+/// makes none; the largest, and any drawn rotated or skewed, stay vectors.
+/// A picture a filter blurs is drawn from a bitmap with [rasterize] off
+/// too, as its blur would be worked out every frame.
 final class RenderSvgPicture extends RenderBox {
   RenderSvgPicture({
     SvgImage? image,
@@ -314,11 +317,62 @@ final class RenderSvgPicture extends RenderBox {
         ..translate(target.width, 0)
         ..scale(-1, 1);
     }
-    canvas.drawPicture(
-      _cache.pictureOf(picture, target.width, target.height),
-    );
+    final vectors = _cache.pictureOf(picture, target.width, target.height);
+    canvas.drawPicture(vectors);
     if (_effectiveFilter != null) canvas.restore();
     canvas.restore();
+    final worthKeeping =
+        picture.blurs || vectors.approximateBytesUsed >= _detailedBytes;
+    if (fromBitmap && worthKeeping) _prepareLarge();
+  }
+
+  /// The size of a recorded picture from which drawing its vectors every
+  /// frame costs well more than a bitmap: icons record in about 500 bytes,
+  /// emoji in 1,000, flags with coats of arms in 30,000 to 100,000.
+  static const int _detailedBytes = 16 * 1024;
+
+  /// The device pixels the picture last covered when no bitmap was kept
+  /// for it and one may be made, or null.
+  (int, int)? _largeSize;
+  var _watchingSize = false;
+
+  /// When the frame that set [_largeSize] began.
+  var _largeSince = Duration.zero;
+
+  /// Has a bitmap of the picture made once the size it is drawn at has held
+  /// for a frame.
+  void _prepareLarge() {
+    if (_largeSize == null || _watchingSize) return;
+    _watchingSize = true;
+    final scheduler = SchedulerBinding.instance;
+    void watch() {
+      final size = _largeSize;
+      scheduler
+        ..addPostFrameCallback((_) {
+          final gone = !attached || size == null || _image == null;
+          if (gone) {
+            _watchingSize = false;
+            return;
+          }
+          if (_largeSize != size) {
+            watch();
+            return;
+          }
+          _watchingSize = false;
+          if (_image case final current?) {
+            _rasterCache.prepare(
+              current,
+              size.$1,
+              size.$2,
+              _settled,
+              drawnAt: _largeSince,
+            );
+          }
+        })
+        ..scheduleFrame();
+    }
+
+    scheduler.addPostFrameCallback((_) => watch());
   }
 
   /// The bitmap drawn last was replaced by one rasterized ahead of time.
@@ -334,6 +388,7 @@ final class RenderSvgPicture extends RenderBox {
     Rect target,
     bool flipped,
   ) {
+    _largeSize = null;
     final m = canvas.getTransform();
     final upright = m[1] == 0 && m[4] == 0 && m[0] > 0 && m[5] > 0;
     if (!upright) return false;
@@ -341,8 +396,16 @@ final class RenderSvgPicture extends RenderBox {
     final scaleY = m[5] * _devicePixelRatio;
     final pixelWidth = (target.width * scaleX).round();
     final pixelHeight = (target.height * scaleY).round();
-    final raster = _rasterCache.rasterOf(picture, pixelWidth, pixelHeight);
-    if (raster == null) return false;
+    final raster =
+        _rasterCache.rasterOf(picture, pixelWidth, pixelHeight) ??
+        _rasterCache.keptOf(picture, pixelWidth, pixelHeight);
+    if (raster == null) {
+      if (_rasterCache.canPrepare(pixelWidth, pixelHeight)) {
+        _largeSize = (pixelWidth, pixelHeight);
+        _largeSince = SchedulerBinding.instance.currentSystemFrameTimeStamp;
+      }
+      return false;
+    }
     _rasterCache.onSettled(picture, pixelWidth, pixelHeight, _settled);
     // Whole device pixels, relative to the layer, as glyphs are placed.
     final deviceLeft = ((m[12] + target.left * m[0]) * _devicePixelRatio)
