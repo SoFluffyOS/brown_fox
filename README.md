@@ -18,19 +18,16 @@
 brown_fox parses pages, runs their styles and scripts, lays them out and draws them with Flutter, and it is checked against Chrome. [Lumide](https://lumide.dev) uses it for its previews; the packages below let you use the same parts in your app.
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="packages/fluffy_html_view/doc/screenshots/article-dark.webp">
-    <img src="packages/fluffy_html_view/doc/screenshots/article.webp" alt="An article with a heading, a CSS grid of cards, a table and tags, drawn by fluffy_html_view" width="620">
-  </picture>
+  <img src="doc/overview.webp" alt="HTML and CSS, SVG and Markdown, each with its source beside what brown_fox draws from it" width="760">
 </p>
 
 ## Packages
 
-| Package | Use it to | Version |
-|---|---|---|
-| **[fluffy_svg](packages/fluffy_svg)** | Show SVG files and icons in Flutter, drawn as Chrome draws them | [![pub](https://img.shields.io/pub/v/fluffy_svg?logo=dart)](https://pub.dev/packages/fluffy_svg) |
-| **[fluffy_html_view](packages/fluffy_html_view)** | Show HTML with real CSS as a Flutter widget | [![pub](https://img.shields.io/pub/v/fluffy_html_view?logo=dart)](https://pub.dev/packages/fluffy_html_view) |
-| **[fluffy_markdown](packages/fluffy_markdown)** | Parse GitHub Flavored Markdown, and keep up while it streams in. Pure Dart | [![pub](https://img.shields.io/pub/v/fluffy_markdown?logo=dart)](https://pub.dev/packages/fluffy_markdown) |
+| Package | Use it to | Version | Try it |
+|---|---|---|---|
+| **[fluffy_svg](packages/fluffy_svg)** | Show SVG files and icons in Flutter, drawn as Chrome draws them | [![pub](https://img.shields.io/pub/v/fluffy_svg?logo=dart)](https://pub.dev/packages/fluffy_svg) | [Run in browser](https://dartpad.lumide.dev/?package=fluffy_svg) |
+| **[fluffy_html_view](packages/fluffy_html_view)** | Show HTML with real CSS as a Flutter widget | [![pub](https://img.shields.io/pub/v/fluffy_html_view?logo=dart)](https://pub.dev/packages/fluffy_html_view) | [Run in browser](https://dartpad.lumide.dev/?package=fluffy_html_view) |
+| **[fluffy_markdown](packages/fluffy_markdown)** | Parse GitHub Flavored Markdown, and keep up while it streams in. Pure Dart | [![pub](https://img.shields.io/pub/v/fluffy_markdown?logo=dart)](https://pub.dev/packages/fluffy_markdown) | [Run in browser](https://dartpad.lumide.dev/?package=fluffy_markdown) |
 
 Each README has its own setup, examples and benchmarks.
 

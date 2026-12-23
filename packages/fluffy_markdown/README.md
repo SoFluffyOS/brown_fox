@@ -19,6 +19,10 @@
   <a href="#getting-started"><b>Getting started</b></a> · <a href="#streaming-replies"><b>Streaming</b></a> · <a href="#benchmarks"><b>Benchmarks</b></a> · <a href="https://github.com/SoFluffyOS/brown_fox/blob/main/packages/fluffy_markdown/doc/internals.md"><b>Internals</b></a>
 </p>
 
+<p align="center">
+  <a href="https://dartpad.lumide.dev/?package=fluffy_markdown"><img src="https://dartpad.lumide.dev/assets/badges/run-on-lumide-dartpad.svg" alt="Run on Lumide DartPad" width="340" height="72"></a>
+</p>
+
 Most Markdown parsers turn the whole text into HTML, or into widgets, every time. That's fine for a page that never changes. In a chat reply arriving a word at a time, or an editor's preview, every keystroke pays for the whole document.
 
 **fluffy_markdown** builds the document directly and, when the text changes, parses only what changed.

@@ -19,6 +19,10 @@
   <a href="#getting-started"><b>Getting started</b></a> · <a href="#benchmarks"><b>Benchmarks</b></a> · <a href="#coming-from-flutter_svg"><b>Coming from flutter_svg</b></a> · <a href="https://github.com/SoFluffyOS/brown_fox/blob/main/packages/fluffy_svg/doc/guide.md"><b>Guide</b></a>
 </p>
 
+<p align="center">
+  <a href="https://dartpad.lumide.dev/?package=fluffy_svg"><img src="https://dartpad.lumide.dev/assets/badges/run-on-lumide-dartpad.svg" alt="Run on Lumide DartPad" width="340" height="72"></a>
+</p>
+
 Icons are easy. Then a designer sends a file with a drop shadow, a badge sets text in a font, a logo has a `<style>` sheet, and half of it is missing on screen.
 
 **fluffy_svg** draws the whole file. It runs the CSS cascade, lays out text and draws every filter, and it is checked against Chrome on 1,957 files.

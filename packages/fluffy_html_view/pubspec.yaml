@@ -6,10 +6,8 @@ issue_tracker: https://github.com/SoFluffyOS/brown_fox/issues
 screenshots:
   - description: 'fluffy_html_view: HTML and real CSS as a Flutter widget'
     path: doc/screenshots/banner.webp
-  - description: 'An article with a CSS grid, a table and an SVG background'
-    path: doc/screenshots/article.webp
-  - description: 'The same article with a dark style sheet'
-    path: doc/screenshots/article-dark.webp
+  - description: 'The HTML and CSS of an order email beside the page they draw'
+    path: doc/screenshots/example.webp
 topics:
   - html
   - css

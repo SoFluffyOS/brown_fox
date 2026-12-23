@@ -19,6 +19,10 @@
   <a href="#getting-started"><b>Getting started</b></a> · <a href="#your-own-widgets"><b>Your own widgets</b></a> · <a href="#markdown"><b>Markdown</b></a> · <a href="#benchmarks"><b>Benchmarks</b></a>
 </p>
 
+<p align="center">
+  <a href="https://dartpad.lumide.dev/?package=fluffy_html_view"><img src="https://dartpad.lumide.dev/assets/badges/run-on-lumide-dartpad.svg" alt="Run on Lumide DartPad" width="340" height="72"></a>
+</p>
+
 Your app shows content it didn't write: articles, emails, help pages, chat replies. A WebView is heavy, has its own scrolling and doesn't mix with your widgets. Turning tags into widgets works until the page has a style sheet.
 
 **fluffy_html_view** lays the page out as a browser does and draws it as one ordinary widget.
@@ -28,16 +32,13 @@ Your app shows content it didn't write: articles, emails, help pages, chat repli
 - **Safe by default.** Scripts never run, and files on disk are never read.
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/SoFluffyOS/brown_fox/main/packages/fluffy_html_view/doc/screenshots/article-dark.webp">
-    <img src="https://raw.githubusercontent.com/SoFluffyOS/brown_fox/main/packages/fluffy_html_view/doc/screenshots/article.webp" alt="An article with a heading, a CSS grid of cards, a table and tags" width="620">
-  </picture>
+  <img src="https://raw.githubusercontent.com/SoFluffyOS/brown_fox/main/packages/fluffy_html_view/doc/screenshots/example.webp" alt="The HTML and CSS of an order email beside the page they draw: a heading, a grid of three items and a table" width="760">
 </p>
 
 The page lays itself out again as its width changes:
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/SoFluffyOS/brown_fox/main/packages/fluffy_html_view/doc/screenshots/reflow.webp" alt="The same article reflowing from three columns to two as it narrows" width="480">
+  <img src="https://raw.githubusercontent.com/SoFluffyOS/brown_fox/main/packages/fluffy_html_view/doc/screenshots/reflow.webp" alt="The order email going from three columns to one as it narrows" width="480">
 </p>
 
 ## Getting started
