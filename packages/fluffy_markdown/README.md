@@ -56,7 +56,7 @@ FluffyHtml(
 
 `markdownCss` is a plain style sheet that suits light and dark themes. Add your own rules after it, or leave it out and write your own.
 
-To turn Markdown into HTML, on a server or anywhere Dart runs:
+Without Flutter, this package doesn't draw anything, but it turns Markdown into HTML, on a server or anywhere Dart runs:
 
 ```dart
 final html = MarkdownHtml.of('# Hello'); // <h1>Hello</h1>
@@ -115,7 +115,7 @@ Compiled Dart on an Apple M2 Pro. `tool/parse_bench.dart` in the repository runs
 
 ## Platforms
 
-Pure Dart: it runs wherever Dart does, with or without Flutter.
+Parsing and HTML output are pure Dart, so they run wherever Dart does: servers, command-line tools and the web. Showing Markdown on screen needs Flutter and [fluffy_html_view](https://pub.dev/packages/fluffy_html_view).
 
 ## Contributing
 
