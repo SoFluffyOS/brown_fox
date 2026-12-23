@@ -1,0 +1,7 @@
+test/
+dart_test.yaml
+example/android/
+example/ios/
+example/web/
+# Shown by the README from the repository.
+doc/screenshots/reflow.webp

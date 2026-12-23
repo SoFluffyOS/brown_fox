@@ -1,14 +1,25 @@
 name: fluffy_markdown
-description: CommonMark and GitHub Flavored Markdown parsed straight into a fluffy DocumentArena. Pure Dart.
-publish_to: none
+description: CommonMark and GitHub Flavored Markdown, parsed as GitHub parses them. Show it with fluffy_html_view, or write it as HTML. Pure Dart.
+version: 0.1.0
+repository: https://github.com/SoFluffyOS/brown_fox/tree/main/packages/fluffy_markdown
+issue_tracker: https://github.com/SoFluffyOS/brown_fox/issues
+screenshots:
+  - description: 'fluffy_markdown: GitHub Flavored Markdown'
+    path: doc/screenshots/banner.webp
+  - description: 'A document with a table, a task list, code and a quote'
+    path: doc/screenshots/document.webp
+  - description: 'The same document on a dark background'
+    path: doc/screenshots/document-dark.webp
+topics:
+  - markdown
+  - parser
+  - html
 resolution: workspace
 environment:
   sdk: ^3.10.0
 dependencies:
-  fluffy_core:
-    path: ../fluffy_core
-  fluffy_html:
-    path: ../fluffy_html
+  fluffy_core: ^0.1.0
+  fluffy_html: ^0.1.0
 dev_dependencies:
   lints: ^6.0.0
   markdown: ^7.3.0

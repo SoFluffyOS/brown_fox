@@ -1,0 +1,13 @@
+name: fluffy_html_view_example
+description: Shows an HTML page with a widget in it, and Markdown, with fluffy_html_view.
+publish_to: none
+resolution: workspace
+environment:
+  sdk: ^3.10.0
+dependencies:
+  flutter:
+    sdk: flutter
+  fluffy_html_view: ^0.1.0
+  fluffy_markdown: ^0.1.0
+dev_dependencies:
+  lints: ^6.0.0

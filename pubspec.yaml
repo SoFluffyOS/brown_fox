@@ -19,6 +19,8 @@ workspace:
   - packages/fluffy_svg_test_support
   - packages/fluffy_test_support
   - packages/fluffy_render
+  - packages/fluffy_html_view
+  - packages/fluffy_html_view/example
   - packages/lumide_html_preview
   - packages/lumide_html_preview_turbo
 

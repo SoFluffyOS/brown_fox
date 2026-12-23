@@ -1,7 +1,8 @@
 name: fluffy_core
 description: Data-oriented document arena, atom table, Fenwick tree and dirty flags that back fluffy_css, fluffy_svg and the brown_fox engine. Pure Dart.
 version: 0.1.0
-homepage: https://pub.dev/packages/fluffy_core
+repository: https://github.com/SoFluffyOS/brown_fox/tree/main/packages/fluffy_core
+issue_tracker: https://github.com/SoFluffyOS/brown_fox/issues
 topics:
   - dom
   - data-structures

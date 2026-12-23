@@ -1,0 +1,6 @@
+# Tests, tools and their corpora (the specs and other projects' READMEs).
+test/
+tool/
+dart_test.yaml
+# Shown by the README from the repository.
+doc/screenshots/streaming.webp

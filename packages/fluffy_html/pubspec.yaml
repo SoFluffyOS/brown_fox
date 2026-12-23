@@ -1,12 +1,17 @@
 name: fluffy_html
-description: Zero-copy UTF-16 HTML tokenizer and tree builder over fluffy_core.
-publish_to: none
+description: The HTML parser behind fluffy_html_view. A single-pass tokenizer and tree builder over the document arena of fluffy_core. Pure Dart.
+version: 0.1.0
+repository: https://github.com/SoFluffyOS/brown_fox/tree/main/packages/fluffy_html
+issue_tracker: https://github.com/SoFluffyOS/brown_fox/issues
+topics:
+  - html
+  - parser
+  - dom
 resolution: workspace
 environment:
   sdk: ^3.10.0
 dependencies:
-  fluffy_core:
-    path: ../fluffy_core
+  fluffy_core: ^0.1.0
 dev_dependencies:
   lints: ^6.0.0
   test: ^1.25.0

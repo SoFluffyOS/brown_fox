@@ -1,0 +1,32 @@
+name: fluffy_html_view
+description: Shows HTML and CSS in Flutter without a WebView, with real style sheets, flexbox, grid, tables, images, SVG and your own widgets in the page.
+version: 0.1.0
+repository: https://github.com/SoFluffyOS/brown_fox/tree/main/packages/fluffy_html_view
+issue_tracker: https://github.com/SoFluffyOS/brown_fox/issues
+screenshots:
+  - description: 'fluffy_html_view: HTML and real CSS as a Flutter widget'
+    path: doc/screenshots/banner.webp
+  - description: 'An article with a CSS grid, a table and an SVG background'
+    path: doc/screenshots/article.webp
+  - description: 'The same article with a dark style sheet'
+    path: doc/screenshots/article-dark.webp
+topics:
+  - html
+  - css
+  - rendering
+  - markdown
+resolution: workspace
+environment:
+  sdk: ^3.10.0
+  flutter: '>=3.38.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  fluffy_html: ^0.1.0
+  fluffy_render: ^0.1.0
+  fluffy_svg: ^0.1.0
+dev_dependencies:
+  fluffy_markdown: ^0.1.0
+  flutter_test:
+    sdk: flutter
+  lints: ^6.0.0
