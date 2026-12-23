@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:fluffy_svg/src/geometry/geometry.dart';
+
 /// The 5 by 4 color matrices of SVG `feColorMatrix` and of the CSS filter
 /// functions, in the form `ColorFilter.matrix` takes: rows for red, green,
 /// blue and alpha, offsets in 0 to 255.
@@ -16,7 +18,7 @@ abstract final class SvgColorMatrix {
   /// The matrix of an `feColorMatrix` of [type] with [values].
   static List<double> forPrimitive(String type, String? values) {
     final numbers = [
-      for (final part in (values ?? '').trim().split(RegExp(r'[\s,]+')))
+      for (final part in (values ?? '').trim().split(svgSeparators))
         ?double.tryParse(part),
     ];
     switch (type) {

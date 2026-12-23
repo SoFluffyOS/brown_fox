@@ -6,6 +6,10 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_svg/src/geometry/geometry.dart';
 import 'package:fluffy_svg/src/render/svg_names.dart';
 
+final RegExp _trailingUnit = RegExp(r'[a-z]+$');
+
+final RegExp _shownOverflow = RegExp(r'overflow\s*:\s*(visible|auto)');
+
 /// What markers need from the renderer drawing them.
 abstract interface class SvgMarkerHost {
   DocumentArena get arena;
@@ -246,8 +250,8 @@ final class SvgMarkers {
       },
       _ =>
         Affine.angleOrNumber(
-              double.tryParse(orient.replaceAll(RegExp(r'[a-z]+$'), '')) ?? 0,
-              RegExp(r'[a-z]+$').firstMatch(orient)?.group(0) ?? 'deg',
+              double.tryParse(orient.replaceAll(_trailingUnit, '')) ?? 0,
+              _trailingUnit.firstMatch(orient)?.group(0) ?? 'deg',
             ) *
             math.pi /
             180,
@@ -283,7 +287,7 @@ final class SvgMarkers {
         .trim();
     if (raw == 'visible' || raw == 'auto') return true;
     final style = _arena.attribute(marker, _atoms.intern('style')) ?? '';
-    return RegExp(r'overflow\s*:\s*(visible|auto)').hasMatch(style);
+    return _shownOverflow.hasMatch(style);
   }
 
   /// The direction a marker at [vertex] points: the bisector of the

@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+final RegExp _space = RegExp(r'\s');
+
 /// The media type and bytes of a `data:` URL, read as leniently as Chrome
 /// reads one: white space in base64 is skipped, and unencoded `<`, `#` and
 /// spaces in text are taken as written. `null` when it is not one.
@@ -18,7 +20,7 @@ import 'dart:typed_data';
   };
   final bytes = _percentDecoded(body);
   if (parts.any((part) => part.trim() == 'base64')) {
-    final clean = latin1.decode(bytes).replaceAll(RegExp(r'\s'), '');
+    final clean = latin1.decode(bytes).replaceAll(_space, '');
     final padded = clean.padRight((clean.length + 3) ~/ 4 * 4, '=');
     try {
       return (mimeType: mimeType, bytes: base64.decode(padded));

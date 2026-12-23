@@ -74,7 +74,7 @@ extension _PixelPrimitives on SvgFilterEffect {
     final raw = (_attribute(primitive, name) ?? '').trim();
     if (raw.isEmpty) return const [];
     final values = <double>[];
-    for (final part in raw.split(RegExp(r'[\s,]+'))) {
+    for (final part in raw.split(svgSeparators)) {
       final value = double.tryParse(part);
       if (value == null) return null;
       values.add(value);

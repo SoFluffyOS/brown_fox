@@ -1,6 +1,12 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:fluffy_svg/src/geometry/geometry.dart';
+
+final RegExp _at = RegExp(r'\bat\b');
+
+final RegExp _round = RegExp(r'\bround\b');
+
 /// The boxes a CSS basic shape given as an SVG element's `clip-path` is laid
 /// out in, in its user space.
 typedef SvgShapeBoxes = ({ui.Rect fill, ui.Rect stroke, ui.Rect view});
@@ -57,9 +63,9 @@ ui.Path? _ellipse(
   ui.Rect box,
   double Function(String raw, double basis) length,
 ) {
-  final parts = arguments.split(RegExp(r'\bat\b'));
+  final parts = arguments.split(_at);
   if (parts.length > 2) return null;
-  final radii = parts.first.trim().split(RegExp(r'\s+'))
+  final radii = parts.first.trim().split(svgSpaces)
     ..removeWhere((word) => word.isEmpty);
   final (cx, cy) = switch (parts.length) {
     2 => _position(parts[1].trim(), box, length),
@@ -124,7 +130,7 @@ ui.Path? _ellipse(
   ui.Rect box,
   double Function(String raw, double basis) length,
 ) {
-  final words = text.split(RegExp(r'\s+'))..removeWhere((word) => word.isEmpty);
+  final words = text.split(svgSpaces)..removeWhere((word) => word.isEmpty);
   var horizontal = 'center';
   var vertical = 'center';
   if (words.length == 1) {
@@ -164,11 +170,11 @@ ui.Path? _inset(
 ) {
   final words =
       arguments
-          .split(RegExp(r'\bround\b'))
+          .split(_round)
           .first
           .trim()
           .split(
-            RegExp(r'\s+'),
+            svgSpaces,
           )
         ..removeWhere((word) => word.isEmpty);
   if (words.isEmpty || words.length > 4) return null;
@@ -210,7 +216,7 @@ ui.Path? _polygon(
   }
   final path = ui.Path()..fillType = rule;
   for (var index = 0; index < points.length; index++) {
-    final pair = points[index].split(RegExp(r'\s+'));
+    final pair = points[index].split(svgSpaces);
     if (pair.length != 2) return null;
     final x = box.left + length(pair[0], box.width);
     final y = box.top + length(pair[1], box.height);

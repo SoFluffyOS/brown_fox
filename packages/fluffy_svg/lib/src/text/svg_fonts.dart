@@ -5,6 +5,8 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_svg/src/text/svg_font_families.dart';
 import 'package:fluffy_svg/src/text/svg_text_numbers.dart';
 
+final RegExp _quotes = RegExp('["\']');
+
 /// Turns the computed style of an SVG `<text>` into the `dart:ui` text style
 /// its glyphs are shaped with. One styler serves one document.
 abstract interface class SvgTextStyler {
@@ -191,7 +193,7 @@ final class _PlatformStyler implements SvgSettledStyler {
     if (atom < 0) return [fonts.sansSerif];
     return [
       for (final raw in atoms.resolve(atom).split(','))
-        if (raw.trim().replaceAll(RegExp('["\']'), '') case final name
+        if (raw.trim().replaceAll(_quotes, '') case final name
             when name.isNotEmpty)
           switch (name.toLowerCase()) {
             'sans-serif' || 'system-ui' => fonts.sansSerif,

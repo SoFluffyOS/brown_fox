@@ -11,6 +11,11 @@ import 'package:fluffy_svg/src/render/svg_shape_cache.dart';
 import 'package:fluffy_svg/src/render/svg_text_decorations.dart';
 import 'package:fluffy_svg/src/text/text.dart';
 
+/// A length in a unit `baseline-shift` takes.
+final RegExp _knownLength = RegExp(
+  r'^[+-]?(\d+\.?\d*|\.\d+)(px|mm|cm|in|pt|pc|em|ex|q)$',
+);
+
 /// What the text layout needs from the renderer drawing it.
 abstract interface class SvgTextHost {
   DocumentArena get arena;
@@ -963,10 +968,7 @@ final class SvgTextLayout {
   double _shiftLength(String value, ComputedStyle style, int element) {
     final plain = double.tryParse(value);
     if (plain != null) return plain;
-    final known = RegExp(
-      r'^[+-]?(\d+\.?\d*|\.\d+)(px|mm|cm|in|pt|pc|em|ex|q)$',
-    );
-    if (!known.hasMatch(value)) return 0;
+    if (!_knownLength.hasMatch(value)) return 0;
     return host.lengthIn(value, style.textFontSize, element);
   }
 
@@ -2350,11 +2352,7 @@ final class SvgTextLayout {
   bool _strokeFirst(ComputedStyle style) {
     final atom = style.rawAtom(Prop.paintOrder);
     if (atom < 0) return false;
-    final words = _atoms
-        .resolve(atom)
-        .trim()
-        .toLowerCase()
-        .split(RegExp(r'\s+'));
+    final words = _atoms.resolve(atom).trim().toLowerCase().split(svgSpaces);
     final stroke = words.indexOf('stroke');
     final fill = words.indexOf('fill');
     if (stroke < 0) return false;

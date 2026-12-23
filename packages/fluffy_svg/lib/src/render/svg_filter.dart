@@ -14,6 +14,16 @@ import 'package:fluffy_svg/src/render/svg_turbulence_tables.dart';
 
 part 'svg_filter_pixels.dart';
 
+/// The number of an angle and its unit.
+final RegExp _angleParts = RegExp(r'^([+-]?[\d.]+)([a-z]*)$');
+
+/// The lengths and the color of a `drop-shadow()`.
+final RegExp _shadowTokens = RegExp(
+  r'[a-z]+\([^)]*\)|#[0-9a-fA-F]+|[^\s,]+',
+);
+
+final RegExp _numberStart = RegExp(r'^[+-]?[\d.]');
+
 /// What filters need from the renderer drawing them.
 abstract interface class SvgFilterHost {
   DocumentArena get arena;
@@ -230,7 +240,7 @@ final class SvgFilterEffect {
   (double, double) _deviations(int primitive) {
     final raw = (_attribute(primitive, _names.stdDeviation) ?? '').trim();
     if (raw.isEmpty) return (0, 0);
-    final words = raw.split(RegExp(r'[\s,]+'));
+    final words = raw.split(svgSeparators);
     final parts = [for (final word in words) ?double.tryParse(word)];
     final valid =
         parts.length == words.length &&
@@ -526,7 +536,7 @@ final class SvgFilterEffect {
           true => 0.0,
           false => host.parseLength(arguments, 0),
         };
-        if (radius < 0 || arguments.contains(RegExp(r'[\s,]'))) return null;
+        if (radius < 0 || arguments.contains(svgSeparators)) return null;
         return _Step(radius * 3, (canvas, image, space) {
           _blurred(canvas, image, radius * space.scaleX, radius * space.scaleY);
         });
@@ -605,7 +615,7 @@ final class SvgFilterEffect {
 
   double? _angle(String raw) {
     if (raw.isEmpty) return 0;
-    final match = RegExp(r'^([+-]?[\d.]+)([a-z]*)$').firstMatch(raw);
+    final match = _angleParts.firstMatch(raw);
     if (match == null) return null;
     final value = double.tryParse(match.group(1) ?? '');
     if (value == null) return null;
@@ -619,13 +629,14 @@ final class SvgFilterEffect {
   }
 
   _Step? _shadow(String arguments, ComputedStyle style) {
-    final tokens = RegExp(
-      r'[a-z]+\([^)]*\)|#[0-9a-fA-F]+|[^\s,]+',
-    ).allMatches(arguments).map((match) => match.group(0) ?? '').toList();
+    final tokens = _shadowTokens
+        .allMatches(arguments)
+        .map((match) => match.group(0) ?? '')
+        .toList();
     int? color;
     final lengths = <double>[];
     for (final token in tokens) {
-      final asNumber = RegExp(r'^[+-]?[\d.]').hasMatch(token);
+      final asNumber = _numberStart.hasMatch(token);
       if (asNumber) {
         if (token.endsWith('%') || _bareLength(token)) return null;
         lengths.add(host.parseLength(token, 0));
@@ -881,7 +892,7 @@ final class SvgFilterEffect {
     final raw = _attribute(primitive, name);
     if (raw == null) return (fallback, fallback);
     final parts = [
-      for (final part in raw.trim().split(RegExp(r'[\s,]+')))
+      for (final part in raw.trim().split(svgSeparators))
         ?double.tryParse(part),
     ];
     if (parts.isEmpty) return (fallback, fallback);
@@ -1402,7 +1413,7 @@ final class SvgFilterEffect {
         final values = [
           for (final part
               in (_attribute(node, _names.tableValues) ?? '').trim().split(
-                RegExp(r'[\s,]+'),
+                svgSeparators,
               ))
             ?double.tryParse(part),
         ];

@@ -7,6 +7,8 @@ import 'package:fluffy_svg/src/geometry/geometry.dart';
 import 'package:fluffy_svg/src/render/svg_basic_shapes.dart';
 import 'package:fluffy_svg/src/render/svg_names.dart';
 
+final RegExp _alphaType = RegExp(r'mask-type\s*:?\s*alpha');
+
 /// What clip paths and masks need from the renderer drawing them.
 abstract interface class SvgMaskingHost {
   DocumentArena get arena;
@@ -319,8 +321,7 @@ final class SvgMasking {
         '${_arena.attribute(mask, _names.maskType) ?? ''} '
                 '${_arena.attribute(mask, _names.style) ?? ''}'
             .toLowerCase();
-    return RegExp(r'mask-type\s*:?\s*alpha').hasMatch(declared) ||
-        declared.trim() == 'alpha';
+    return _alphaType.hasMatch(declared) || declared.trim() == 'alpha';
   }
 
   /// The region of [mask] for [element] in its user space.

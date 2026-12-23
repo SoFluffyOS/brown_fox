@@ -1,3 +1,5 @@
+import 'package:fluffy_svg/src/geometry/svg_separators.dart';
+
 /// The CSS `translate`, `rotate` and `scale` properties (any may be `null`)
 /// as one transform list, in the order CSS applies them before
 /// `transform`; empty when none moves anything.
@@ -9,7 +11,7 @@ String individualTransforms(String? translate, String? rotate, String? scale) =>
     ].where((function) => function.isNotEmpty).join(' ');
 
 List<String> _words(String value) => [
-  for (final word in value.trim().split(RegExp(r'\s+')))
+  for (final word in value.trim().split(svgSpaces))
     if (word.isNotEmpty) word,
 ];
 

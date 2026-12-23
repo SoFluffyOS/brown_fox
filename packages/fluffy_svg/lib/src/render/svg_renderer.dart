@@ -19,6 +19,32 @@ import 'package:fluffy_svg/src/render/svg_patterns.dart';
 import 'package:fluffy_svg/src/render/svg_text_layout.dart';
 import 'package:fluffy_svg/src/text/text.dart';
 
+/// A `url()` naming an element of the document, and nothing else.
+final RegExp _urlOfId = RegExp(
+  r'''^url\(\s*["']?#([^"')\s]+)["']?\s*\)$''',
+);
+
+/// A `filter` that is one `url()`.
+final RegExp _singleUrl = RegExp(
+  r'^url\(((?:[^()]|\([^()]*\))*)\)$',
+  caseSensitive: false,
+);
+
+/// Each function of a `filter`, its name and arguments.
+final RegExp _functionCall = RegExp(
+  r'([a-zA-Z-]+)\(((?:[^()]|\([^()]*\))*)\)',
+);
+
+/// The id an argument of `url()` names, quoted or not.
+final RegExp _quotedId = RegExp(r'''^\s*["']?#([^"')\s]+)["']?\s*$''');
+
+/// The id a paint's `url()` names, and the fallback after it.
+final RegExp _paintReference = RegExp(
+  r'''url\(\s*["']?#([^"')\s]+)["']?\s*\)\s*(.*)$''',
+);
+
+final RegExp _shownOverflow = RegExp(r'overflow\s*:\s*(visible|auto)');
+
 /// Draws the SVG elements of a styled arena onto a canvas: shapes and paths,
 /// groups with transforms, opacity and clip paths, linear and radial
 /// gradients, `use` and `symbol`, and plain text. Colors and strokes come
@@ -995,8 +1021,6 @@ final class SvgRenderer
   /// tests.
   static int get layerBlursMade => SvgFilterEffect.layerBlursMade;
 
-  static final RegExp _spaces = RegExp(r'\s+');
-
   (double, double, double, double)? _readBox(int svg) {
     viewBoxesRead++;
     final raw = arena.attribute(svg, _names.viewBox);
@@ -1032,7 +1056,7 @@ final class SvgRenderer
   };
 
   ((double, double)?, bool) _readAspect(String raw) {
-    final words = raw.split(_spaces);
+    final words = raw.split(svgSpaces);
     var align = words.first.toLowerCase();
     if (align == 'defer' && words.length > 1) align = words[1].toLowerCase();
     final slice = words.contains('slice');
@@ -1379,9 +1403,7 @@ final class SvgRenderer
   };
 
   int _brokenFilterOf(String value) {
-    final match = RegExp(
-      r'''^url\(\s*["']?#([^"')\s]+)["']?\s*\)$''',
-    ).firstMatch(value.trim());
+    final match = _urlOfId.firstMatch(value.trim());
     if (match == null) return DocumentArena.noNode;
     return arena.elementById(_atoms.intern(match.group(1) ?? ''));
   }
@@ -1432,15 +1454,10 @@ final class SvgRenderer
   /// before it drew. In a list, a URL that names no filter is left out, as
   /// Chrome leaves it.
   _Filter _filterOfText(String text) {
-    final single = RegExp(
-      r'^url\(((?:[^()]|\([^()]*\))*)\)$',
-      caseSensitive: false,
-    ).firstMatch(text);
+    final single = _singleUrl.firstMatch(text);
     if (single != null) return _filterOfUrl(single.group(1) ?? '');
     final calls = [
-      for (final call in RegExp(
-        r'([a-zA-Z-]+)\(((?:[^()]|\([^()]*\))*)\)',
-      ).allMatches(text))
+      for (final call in _functionCall.allMatches(text))
         ((call.group(1) ?? '').toLowerCase(), call.group(2) ?? ''),
     ];
     if (calls.isEmpty) return const _NoFilter();
@@ -1473,9 +1490,7 @@ final class SvgRenderer
   /// The `<filter>` the argument [url] of a `url()` names. One in another
   /// document names nothing, as Chrome loads no filter from one.
   _Filter _filterOfUrl(String url) {
-    final match = RegExp(
-      r'''^\s*["']?#([^"')\s]+)["']?\s*$''',
-    ).firstMatch(url);
+    final match = _quotedId.firstMatch(url);
     if (match == null) return const _NoFilter();
     final target = arena.elementById(_atoms.intern(match.group(1) ?? ''));
     final isFilter =
@@ -1766,7 +1781,7 @@ final class SvgRenderer
   ///
   /// [box] is the reference box (see [_referenceBox]).
   (double, double) _origin(String raw, ui.Rect box) {
-    final words = raw.trim().toLowerCase().split(RegExp(r'\s+'));
+    final words = raw.trim().toLowerCase().split(svgSpaces);
     if (words.isEmpty || words.first == 'none') return (0, 0);
     double? horizontal(String word) => switch (word) {
       'left' => box.left,
@@ -2129,7 +2144,7 @@ final class SvgRenderer
             .trim()
             .toLowerCase()
             .split(
-              RegExp(r'\s+'),
+              svgSpaces,
             )) {
       final part = switch (word) {
         'fill' => _PaintPart.fill,
@@ -2268,7 +2283,7 @@ final class SvgRenderer
     final outer = _lengthStyle;
     _lengthStyle = style;
     final values = [
-      for (final part in text.split(RegExp(r'[\s,]+')))
+      for (final part in text.split(svgSeparators))
         if (part.isNotEmpty) _parseLength(part, _diagonal),
     ];
     _lengthStyle = outer;
@@ -2438,9 +2453,7 @@ final class SvgRenderer
         if (reference case 'context-fill' || 'context-stroke') {
           return _contextPaint(reference, opacity, bounds, space);
         }
-        final match = RegExp(
-          r'''url\(\s*["']?#([^"')\s]+)["']?\s*\)\s*(.*)$''',
-        ).firstMatch(reference);
+        final match = _paintReference.firstMatch(reference);
         if (match == null) return null;
         final target = arena.elementById(_atoms.intern(match.group(1) ?? ''));
         ui.Paint? fallback() =>
@@ -2534,7 +2547,7 @@ final class SvgRenderer
     final raw = (arena.attribute(node, _names.overflow) ?? '').trim();
     if (raw == 'visible' || raw == 'auto') return true;
     final inline = arena.attribute(node, _names.style) ?? '';
-    return RegExp(r'overflow\s*:\s*(visible|auto)').hasMatch(inline);
+    return _shownOverflow.hasMatch(inline);
   }
 
   /// The size a `<use>` gives the `<svg>` it is about to draw.
