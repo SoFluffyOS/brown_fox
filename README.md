@@ -5,7 +5,14 @@
 </p>
 
 <p align="center">
-  <a href="#packages"><b>Packages</b></a> · <a href="#how-it-fits-together"><b>How it fits together</b></a> · <a href="CONTRIBUTING.md"><b>Contributing</b></a> · <a href="https://github.com/sponsors/simonpham"><b>Sponsor</b></a>
+  <a href="https://github.com/SoFluffyOS/brown_fox/stargazers"><img src="https://img.shields.io/github/stars/SoFluffyOS/brown_fox?logo=github" alt="GitHub stars"></a>
+  <img src="https://img.shields.io/badge/Dart-3.10%2B-0175C2?logo=dart" alt="Dart 3.10 or later">
+  <img src="https://img.shields.io/badge/Flutter-3.38%2B-02569B?logo=flutter" alt="Flutter 3.38 or later">
+  <a href="https://github.com/sponsors/simonpham"><img src="https://img.shields.io/badge/sponsor-SoFluffy-db61a2" alt="Sponsor"></a>
+</p>
+
+<p align="center">
+  <a href="#packages"><b>Packages</b></a> · <a href="#how-it-fits-together"><b>How it fits together</b></a> · <a href="CONTRIBUTING.md"><b>Contributing</b></a>
 </p>
 
 A web engine written in Dart. It parses pages, runs the CSS cascade, lays them out and draws them with Flutter, and it is checked against Chrome. [Lumide](https://lumide.dev) uses it for its previews; the packages below let you use the same parts in your app.
@@ -19,17 +26,17 @@ A web engine written in Dart. It parses pages, runs the CSS cascade, lays them o
 
 ## Packages
 
-| Package | Use it to |
-|---|---|
-| [**fluffy_svg**](packages/fluffy_svg) | Show SVG files and icons in Flutter, drawn as Chrome draws them |
-| [**fluffy_html_view**](packages/fluffy_html_view) | Show HTML with real CSS as a Flutter widget |
-| [**fluffy_markdown**](packages/fluffy_markdown) | Parse GitHub Flavored Markdown, and keep up while it streams in. Pure Dart |
+| Package | Use it to | Version |
+|---|---|---|
+| **[fluffy_svg](packages/fluffy_svg)** | Show SVG files and icons in Flutter, drawn as Chrome draws them | [![pub](https://img.shields.io/pub/v/fluffy_svg?logo=dart)](https://pub.dev/packages/fluffy_svg) |
+| **[fluffy_html_view](packages/fluffy_html_view)** | Show HTML with real CSS as a Flutter widget | [![pub](https://img.shields.io/pub/v/fluffy_html_view?logo=dart)](https://pub.dev/packages/fluffy_html_view) |
+| **[fluffy_markdown](packages/fluffy_markdown)** | Parse GitHub Flavored Markdown, and keep up while it streams in. Pure Dart | [![pub](https://img.shields.io/pub/v/fluffy_markdown?logo=dart)](https://pub.dev/packages/fluffy_markdown) |
 
 Each README has its own setup, examples and benchmarks.
 
-### Building blocks
+### The engine
 
-The packages above are made of these. They are published because the others need them, and their APIs may change between minor versions.
+The packages above are built on the first four. APIs here may change between minor versions.
 
 | Package | What it does |
 |---|---|
@@ -37,16 +44,9 @@ The packages above are made of these. They are published because the others need
 | [fluffy_css](packages/fluffy_css) | The CSS parser, selectors and the cascade |
 | [fluffy_html](packages/fluffy_html) | The HTML parser |
 | [fluffy_render](packages/fluffy_render) | Layout, painting, selection and the document view |
-
-### Not published
-
-| Package | What it does |
-|---|---|
-| [fluffy_js](packages/fluffy_js) | The JavaScript engine and the DOM |
+| [fluffy_js](packages/fluffy_js) | The JavaScript engine and the DOM. None of the packages above need it |
 | [fluffy_net](packages/fluffy_net), [fluffy_storage](packages/fluffy_storage), [fluffy_workers](packages/fluffy_workers), [fluffy_page_extras](packages/fluffy_page_extras) | Optional web APIs for pages with scripts |
 | [lumide_html_preview](packages/lumide_html_preview), [lumide_html_preview_turbo](packages/lumide_html_preview_turbo) | Lumide's live HTML preview |
-
-None of the published packages contain or need the JavaScript engine.
 
 ## How it fits together
 
@@ -66,8 +66,12 @@ A document is kept in typed arrays, not as an object per element: a node is a nu
 
 Bug reports and ideas are welcome in the [issues](https://github.com/SoFluffyOS/brown_fox/issues). To change the code, start with [CONTRIBUTING.md](CONTRIBUTING.md). For a security problem, see [SECURITY.md](SECURITY.md).
 
+## Sponsor
+
+If these packages save you time, consider [sponsoring their development](https://github.com/sponsors/simonpham).
+
 ## License
 
-Each package on pub.dev is MIT licensed, with a `LICENSE` file in its folder. Some include small pieces under other permissive licenses, noted in the same file. The unpublished ones have no license yet. Test files by other people are listed in [THIRD_PARTY.md](THIRD_PARTY.md).
+MIT for every package with a `LICENSE` file in its folder. Some include small pieces under other permissive licenses, noted in the same file. A package without one has no license yet. Test files by other people are listed in [THIRD_PARTY.md](THIRD_PARTY.md).
 
 Happy Coding 🦊
