@@ -1,7 +1,7 @@
 <h1 align="center">brown_fox</h1>
 
 <p align="center">
-  <b>HTML, CSS, SVG and Markdown for Dart and Flutter, without a WebView.</b>
+  <b>A web engine in Dart: HTML, CSS, JavaScript, SVG and Markdown for Flutter, without a WebView.</b>
 </p>
 
 <p align="center">
@@ -15,7 +15,7 @@
   <a href="#packages"><b>Packages</b></a> · <a href="#how-it-fits-together"><b>How it fits together</b></a> · <a href="CONTRIBUTING.md"><b>Contributing</b></a>
 </p>
 
-A web engine written in Dart. It parses pages, runs the CSS cascade, lays them out and draws them with Flutter, and it is checked against Chrome. [Lumide](https://lumide.dev) uses it for its previews; the packages below let you use the same parts in your app.
+brown_fox parses pages, runs their styles and scripts, lays them out and draws them with Flutter, and it is checked against Chrome. [Lumide](https://lumide.dev) uses it for its previews; the packages below let you use the same parts in your app.
 
 <p align="center">
   <picture>

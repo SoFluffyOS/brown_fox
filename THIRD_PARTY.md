@@ -1,10 +1,10 @@
 # Third-party files
 
-Work by other people in this repository, where it came from and its license. The first table is in the packages on pub.dev, with each notice in the package's `LICENSE`. The rest is test material: it is in the repository, and in none of the packages.
+Work by other people in this repository, where it came from and its license. The first table is in the packages themselves, with each notice in the package's `LICENSE`. The rest is test material: it is in the repository, and in none of the packages.
 
 Names and logos are trademarks of their owners.
 
-## In the published packages
+## In the packages
 
 | Files | From | License |
 |---|---|---|
@@ -12,6 +12,7 @@ Names and logos are trademarks of their owners.
 | `packages/fluffy_markdown/lib/src/emit/markdown_alert.dart` | The alert icons of [Octicons](https://github.com/primer/octicons), GitHub | MIT |
 | `packages/fluffy_render/lib/src/paint/broken_image_icon.dart` | The broken-image icon of [Chromium](https://www.chromium.org) | BSD-3-Clause |
 | `unicode_script_data.dart`, `bidi_class_data.dart` and `emoji_presentation.dart` in `packages/fluffy_render/lib/src/text/` | The [Unicode Character Database](https://www.unicode.org/ucd/) | Unicode License v3 |
+| `string_case_data.dart` and `unicode_normalization_data.dart` in `packages/fluffy_js/lib/src/builtins/`, and the date and plural rules in `packages/fluffy_js/lib/src/intl/` | The Unicode Character Database and [CLDR](https://cldr.unicode.org) | Unicode License v3 |
 
 ## SVG files
 
