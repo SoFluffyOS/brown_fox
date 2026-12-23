@@ -1,7 +1,7 @@
 name: fluffy_html
 description: The HTML parser behind fluffy_html_view. A single-pass tokenizer and tree builder over the document arena of fluffy_core. Pure Dart.
 version: 0.1.0
-repository: https://github.com/SoFluffyOS/brown_fox/tree/main/packages/fluffy_html
+repository: https://github.com/SoFluffyOS/brown_fox/tree/develop/packages/fluffy_html
 issue_tracker: https://github.com/SoFluffyOS/brown_fox/issues
 topics:
   - html

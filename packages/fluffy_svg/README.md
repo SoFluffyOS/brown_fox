@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/SoFluffyOS/brown_fox/main/packages/fluffy_svg/doc/screenshots/banner.webp" alt="fluffy_svg: SVG for Flutter, drawn as Chrome draws it" width="100%">
+  <img src="https://raw.githubusercontent.com/SoFluffyOS/brown_fox/develop/packages/fluffy_svg/doc/screenshots/banner.webp" alt="fluffy_svg: SVG for Flutter, drawn as Chrome draws it" width="100%">
 </p>
 
 <h1 align="center">fluffy_svg</h1>
@@ -10,13 +10,13 @@
 
 <p align="center">
   <a href="https://pub.dev/packages/fluffy_svg"><img src="https://img.shields.io/pub/v/fluffy_svg?logo=dart" alt="pub package"></a>
-  <a href="https://github.com/SoFluffyOS/brown_fox/blob/main/packages/fluffy_svg/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
+  <a href="https://github.com/SoFluffyOS/brown_fox/blob/develop/packages/fluffy_svg/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/Flutter-3.38%2B-02569B?logo=flutter" alt="Flutter 3.38 or later">
   <a href="https://github.com/sponsors/simonpham"><img src="https://img.shields.io/badge/sponsor-SoFluffy-db61a2" alt="Sponsor"></a>
 </p>
 
 <p align="center">
-  <a href="#getting-started"><b>Getting started</b></a> · <a href="#benchmarks"><b>Benchmarks</b></a> · <a href="#coming-from-flutter_svg"><b>Coming from flutter_svg</b></a> · <a href="https://github.com/SoFluffyOS/brown_fox/blob/main/packages/fluffy_svg/doc/guide.md"><b>Guide</b></a>
+  <a href="#getting-started"><b>Getting started</b></a> · <a href="#benchmarks"><b>Benchmarks</b></a> · <a href="#coming-from-flutter_svg"><b>Coming from flutter_svg</b></a> · <a href="https://github.com/SoFluffyOS/brown_fox/blob/develop/packages/fluffy_svg/doc/guide.md"><b>Guide</b></a>
 </p>
 
 <p align="center">
@@ -33,8 +33,8 @@ Icons are easy. Then a designer sends a file with a drop shadow, a badge sets te
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/SoFluffyOS/brown_fox/main/packages/fluffy_svg/doc/screenshots/compare-dark.webp">
-    <img src="https://raw.githubusercontent.com/SoFluffyOS/brown_fox/main/packages/fluffy_svg/doc/screenshots/compare.webp" alt="Four SVG files in three columns. fluffy_svg matches Chrome; flutter_svg misses the text on a path, the lighting filter and the mask" width="640">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/SoFluffyOS/brown_fox/develop/packages/fluffy_svg/doc/screenshots/compare-dark.webp">
+    <img src="https://raw.githubusercontent.com/SoFluffyOS/brown_fox/develop/packages/fluffy_svg/doc/screenshots/compare.webp" alt="Four SVG files in three columns. fluffy_svg matches Chrome; flutter_svg misses the text on a path, the lighting filter and the mask" width="640">
   </picture>
 </p>
 
@@ -106,7 +106,7 @@ Broken or hostile files don't throw or hang: nesting, entities and `<use>` loops
 | `rasterize` | Draw through a bitmap (the default), or as vectors every frame |
 | `externalImages` | Load the pictures an SVG links to |
 
-`precacheSvg` loads a picture ahead of time, and `FluffySvg.clearCaches()` empties the caches. The [guide](https://github.com/SoFluffyOS/brown_fox/blob/main/packages/fluffy_svg/doc/guide.md) covers the rest.
+`precacheSvg` loads a picture ahead of time, and `FluffySvg.clearCaches()` empties the caches. The [guide](https://github.com/SoFluffyOS/brown_fox/blob/develop/packages/fluffy_svg/doc/guide.md) covers the rest.
 
 ## Benchmarks
 
@@ -138,7 +138,7 @@ Medians of three runs on 23 December 2026: a release build on an Apple M2 Pro, m
 
 fluffy_svg is not the best choice everywhere. It adds about 1.4 MB to an Android app, against 0.5 MB for flutter_svg, and it takes longer on the main thread the first time it sets new text. If your app only shows simple icons and size matters most, flutter_svg is a good fit.
 
-[BENCHMARKS.md](https://github.com/SoFluffyOS/brown_fox/blob/main/packages/fluffy_svg/BENCHMARKS.md) has every table and how to run them.
+[BENCHMARKS.md](https://github.com/SoFluffyOS/brown_fox/blob/develop/packages/fluffy_svg/BENCHMARKS.md) has every table and how to run them.
 
 ## Coming from flutter_svg
 
@@ -167,6 +167,6 @@ If fluffy_svg saves you time, consider [sponsoring its development](https://gith
 
 ## License
 
-MIT. See [LICENSE](https://github.com/SoFluffyOS/brown_fox/blob/main/packages/fluffy_svg/LICENSE). The filter shaders are ported from Skia (BSD-3-Clause); the same file has the notices.
+MIT. See [LICENSE](https://github.com/SoFluffyOS/brown_fox/blob/develop/packages/fluffy_svg/LICENSE). The filter shaders are ported from Skia (BSD-3-Clause); the same file has the notices.
 
 Happy Coding 🦊

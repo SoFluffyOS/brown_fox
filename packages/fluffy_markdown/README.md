@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/SoFluffyOS/brown_fox/main/packages/fluffy_markdown/doc/screenshots/banner.webp" alt="fluffy_markdown: GitHub Flavored Markdown, parsed as GitHub parses it" width="100%">
+  <img src="https://raw.githubusercontent.com/SoFluffyOS/brown_fox/develop/packages/fluffy_markdown/doc/screenshots/banner.webp" alt="fluffy_markdown: GitHub Flavored Markdown, parsed as GitHub parses it" width="100%">
 </p>
 
 <h1 align="center">fluffy_markdown</h1>
@@ -10,13 +10,13 @@
 
 <p align="center">
   <a href="https://pub.dev/packages/fluffy_markdown"><img src="https://img.shields.io/pub/v/fluffy_markdown?logo=dart" alt="pub package"></a>
-  <a href="https://github.com/SoFluffyOS/brown_fox/blob/main/packages/fluffy_markdown/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
+  <a href="https://github.com/SoFluffyOS/brown_fox/blob/develop/packages/fluffy_markdown/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/Dart-3.10%2B-0175C2?logo=dart" alt="Dart 3.10 or later">
   <a href="https://github.com/sponsors/simonpham"><img src="https://img.shields.io/badge/sponsor-SoFluffy-db61a2" alt="Sponsor"></a>
 </p>
 
 <p align="center">
-  <a href="#getting-started"><b>Getting started</b></a> · <a href="#streaming-replies"><b>Streaming</b></a> · <a href="#benchmarks"><b>Benchmarks</b></a> · <a href="https://github.com/SoFluffyOS/brown_fox/blob/main/packages/fluffy_markdown/doc/internals.md"><b>Internals</b></a>
+  <a href="#getting-started"><b>Getting started</b></a> · <a href="#streaming-replies"><b>Streaming</b></a> · <a href="#benchmarks"><b>Benchmarks</b></a> · <a href="https://github.com/SoFluffyOS/brown_fox/blob/develop/packages/fluffy_markdown/doc/internals.md"><b>Internals</b></a>
 </p>
 
 <p align="center">
@@ -33,8 +33,8 @@ Most Markdown parsers turn the whole text into HTML, or into widgets, every time
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/SoFluffyOS/brown_fox/main/packages/fluffy_markdown/doc/screenshots/document-dark.webp">
-    <img src="https://raw.githubusercontent.com/SoFluffyOS/brown_fox/main/packages/fluffy_markdown/doc/screenshots/document.webp" alt="A rendered document with a heading, a table, a task list, a code block and a quote" width="560">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/SoFluffyOS/brown_fox/develop/packages/fluffy_markdown/doc/screenshots/document-dark.webp">
+    <img src="https://raw.githubusercontent.com/SoFluffyOS/brown_fox/develop/packages/fluffy_markdown/doc/screenshots/document.webp" alt="A rendered document with a heading, a table, a task list, a code block and a quote" width="560">
   </picture>
 </p>
 
@@ -77,7 +77,7 @@ Tables, task lists, strikethrough, footnotes, links without brackets, and HTML i
 Give the widget the longer text as it arrives. What is already on screen is kept, and only the end is parsed and laid out.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/SoFluffyOS/brown_fox/main/packages/fluffy_markdown/doc/screenshots/streaming.webp" alt="A document appearing as its Markdown streams in" width="480">
+  <img src="https://raw.githubusercontent.com/SoFluffyOS/brown_fox/develop/packages/fluffy_markdown/doc/screenshots/streaming.webp" alt="A document appearing as its Markdown streams in" width="480">
 </p>
 
 ### Back to the source
@@ -131,6 +131,6 @@ If fluffy_markdown saves you time, consider [sponsoring its development](https:/
 
 ## License
 
-MIT. See [LICENSE](https://github.com/SoFluffyOS/brown_fox/blob/main/packages/fluffy_markdown/LICENSE). The alert icons are GitHub's Octicons (MIT); the same file has the notices.
+MIT. See [LICENSE](https://github.com/SoFluffyOS/brown_fox/blob/develop/packages/fluffy_markdown/LICENSE). The alert icons are GitHub's Octicons (MIT); the same file has the notices.
 
 Happy Coding 🦊

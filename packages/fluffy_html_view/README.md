@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/SoFluffyOS/brown_fox/main/packages/fluffy_html_view/doc/screenshots/banner.webp" alt="fluffy_html_view: HTML and real CSS as a Flutter widget, no WebView" width="100%">
+  <img src="https://raw.githubusercontent.com/SoFluffyOS/brown_fox/develop/packages/fluffy_html_view/doc/screenshots/banner.webp" alt="fluffy_html_view: HTML and real CSS as a Flutter widget, no WebView" width="100%">
 </p>
 
 <h1 align="center">fluffy_html_view</h1>
@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://pub.dev/packages/fluffy_html_view"><img src="https://img.shields.io/pub/v/fluffy_html_view?logo=dart" alt="pub package"></a>
-  <a href="https://github.com/SoFluffyOS/brown_fox/blob/main/packages/fluffy_html_view/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
+  <a href="https://github.com/SoFluffyOS/brown_fox/blob/develop/packages/fluffy_html_view/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/Flutter-3.38%2B-02569B?logo=flutter" alt="Flutter 3.38 or later">
   <a href="https://github.com/sponsors/simonpham"><img src="https://img.shields.io/badge/sponsor-SoFluffy-db61a2" alt="Sponsor"></a>
 </p>
@@ -32,13 +32,13 @@ Your app shows content it didn't write: articles, emails, help pages, chat repli
 - **Safe by default.** Scripts never run, and files on disk are never read.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/SoFluffyOS/brown_fox/main/packages/fluffy_html_view/doc/screenshots/example.webp" alt="The HTML and CSS of an order email beside the page they draw: a heading, a grid of three items and a table" width="760">
+  <img src="https://raw.githubusercontent.com/SoFluffyOS/brown_fox/develop/packages/fluffy_html_view/doc/screenshots/example.webp" alt="The HTML and CSS of an order email beside the page they draw: a heading, a grid of three items and a table" width="760">
 </p>
 
 The page lays itself out again as its width changes:
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/SoFluffyOS/brown_fox/main/packages/fluffy_html_view/doc/screenshots/reflow.webp" alt="The order email going from three columns to one as it narrows" width="480">
+  <img src="https://raw.githubusercontent.com/SoFluffyOS/brown_fox/develop/packages/fluffy_html_view/doc/screenshots/reflow.webp" alt="The order email going from three columns to one as it narrows" width="480">
 </p>
 
 ## Getting started
@@ -160,6 +160,6 @@ If fluffy_html_view saves you time, consider [sponsoring its development](https:
 
 ## License
 
-MIT. See [LICENSE](https://github.com/SoFluffyOS/brown_fox/blob/main/packages/fluffy_html_view/LICENSE).
+MIT. See [LICENSE](https://github.com/SoFluffyOS/brown_fox/blob/develop/packages/fluffy_html_view/LICENSE).
 
 Happy Coding 🦊

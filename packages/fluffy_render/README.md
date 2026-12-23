@@ -31,4 +31,4 @@ void main() => runApp(
 
 ## License
 
-MIT. See [LICENSE](https://github.com/SoFluffyOS/brown_fox/blob/main/packages/fluffy_render/LICENSE). The broken-image icon is Chromium's (BSD-3-Clause) and the script tables come from Unicode (Unicode License v3); the same file has the notices.
+MIT. See [LICENSE](https://github.com/SoFluffyOS/brown_fox/blob/develop/packages/fluffy_render/LICENSE). The broken-image icon is Chromium's (BSD-3-Clause) and the script tables come from Unicode (Unicode License v3); the same file has the notices.
