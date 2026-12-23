@@ -68,6 +68,6 @@ Bug reports and ideas are welcome in the [issues](https://github.com/SoFluffyOS/
 
 ## License
 
-Each package on pub.dev is MIT licensed, with a `LICENSE` file in its folder. The unpublished ones have no license yet.
+Each package on pub.dev is MIT licensed, with a `LICENSE` file in its folder. The unpublished ones have no license yet. Test files by other people are listed in [THIRD_PARTY.md](THIRD_PARTY.md).
 
 Happy Coding 🦊
