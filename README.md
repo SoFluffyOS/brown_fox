@@ -15,7 +15,9 @@
   <a href="#packages"><b>Packages</b></a> · <a href="#how-it-fits-together"><b>How it fits together</b></a> · <a href="CONTRIBUTING.md"><b>Contributing</b></a>
 </p>
 
-brown_fox parses pages, runs their styles and scripts, lays them out and draws them with Flutter, and it is checked against Chrome. [Lumide](https://lumide.dev) uses it for its previews; the packages below let you use the same parts in your app.
+brown_fox parses pages, runs their styles and scripts, lays them out and draws them with Flutter, and it is checked against Chrome. The packages below let you use the same parts in your app.
+
+Used in production by [Lumide](https://lumide.dev), a desktop code editor.
 
 <p align="center">
   <img src="doc/overview.webp" alt="HTML and CSS, SVG and Markdown, each with its source beside what brown_fox draws from it" width="760">
