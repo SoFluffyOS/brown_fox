@@ -122,23 +122,23 @@ FluffyHtml(text, format: const MarkdownFormat(), css: markdownCss)
 
 ## Benchmarks
 
-The time to build, lay out and paint a frame, against [flutter_widget_from_html_core](https://pub.dev/packages/flutter_widget_from_html_core) 0.18.0, on READMEs as GitHub renders them, without their pictures. Less is better.
+Milliseconds to build, lay out and paint a frame, on READMEs as GitHub renders them, without their pictures. Less is better.
 
-| Page | | fluffy_html_view | flutter_widget_from_html_core |
+| Page | | fluffy_html_view 0.1.0 | flutter_widget_from_html_core 0.18.0 |
 |---|---|---:|---:|
-| 6 KB | Show it | 5.4 ms | 4.8 to 6.2 ms |
-| | Add a line, as it streams | **0.5 ms** | 2.0 to 3.5 ms |
-| | Change the width | 4.6 ms | **2.4 to 3.1 ms** |
-| 26 KB | Show it | 21 ms | 22 ms |
-| | Add a line, as it streams | **0.6 ms** | 9 ms |
-| | Change the width | 20 ms | **11 ms** |
-| 49 KB | Show it | 45 to 50 ms | **40 to 42 ms** |
-| | Add a line, as it streams | **0.9 ms** | 17 to 20 ms |
-| | Change the width | 39 to 43 ms | **23 to 26 ms** |
+| 6 KB | Show it | 5.6 | **4.2** |
+| | Add a line, as it streams | **0.39** | 2.4 |
+| | Change the width | 5.3 | **0.49** |
+| 26 KB | Show it | **23** | **22** |
+| | Add a line, as it streams | **0.56** | 7.7 |
+| | Change the width | 22 | **3.1** |
+| 49 KB | Show it | 49 | **39** |
+| | Add a line, as it streams | **0.77** | 16 |
+| | Change the width | 38 | **3.8** |
 
-So the two are about even at showing a page, this one is far ahead on text that grows, and it is slower when the width changes. For long pages, split the content over a lazy list.
+It is far ahead on text that grows, a little behind at showing a page, and much slower when the width changes: to save memory it lets go of its laid-out text once a page is drawn, and makes it again at a new width. For long pages, split the content over a lazy list.
 
-Medians of 11 turns a run, over two or three runs: a release build on an Apple M2 Pro, macOS 26.6, Flutter 3.50.4.
+The middle of three rounds, in a release build on an Apple M2 Pro. [All results and how they are measured](https://github.com/SoFluffyOS/brown_fox/blob/develop/benchmarks/html/RESULTS.md). For Markdown, see [the comparison with flutter_markdown_plus and turns](https://github.com/SoFluffyOS/brown_fox/blob/develop/benchmarks/markdown/RESULTS.md).
 
 ## What it doesn't do
 
