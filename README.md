@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <a href="#packages"><b>Packages</b></a> · <a href="#how-it-fits-together"><b>How it fits together</b></a> · <a href="CONTRIBUTING.md"><b>Contributing</b></a>
+  <a href="#packages"><b>Packages</b></a> · <a href="#how-it-fits-together"><b>How it fits together</b></a> · <a href="benchmarks"><b>Benchmarks</b></a> · <a href="CONTRIBUTING.md"><b>Contributing</b></a>
 </p>
 
 brown_fox parses pages, runs their styles and scripts, lays them out and draws them with Flutter, and it is checked against Chrome. The packages below let you use the same parts in your app.
@@ -31,7 +31,7 @@ Used in production by [Lumide](https://lumide.dev), a desktop code editor.
 | **[fluffy_html_view](packages/fluffy_html_view)** | Show HTML with real CSS as a Flutter widget | [![pub](https://img.shields.io/pub/v/fluffy_html_view?logo=dart)](https://pub.dev/packages/fluffy_html_view) | [Run in browser](https://dartpad.lumide.dev/?package=fluffy_html_view) |
 | **[fluffy_markdown](packages/fluffy_markdown)** | Parse GitHub Flavored Markdown, and keep up while it streams in. Pure Dart | [![pub](https://img.shields.io/pub/v/fluffy_markdown?logo=dart)](https://pub.dev/packages/fluffy_markdown) | [Run in browser](https://dartpad.lumide.dev/?package=fluffy_markdown) |
 
-Each README has its own setup, examples and benchmarks. [benchmarks](benchmarks) compares them with other packages, and you can ask for one to be added.
+Each README has its own setup, examples and benchmarks. The [benchmarks](benchmarks) compare them with other packages on speed, memory and accuracy, including where we're slower, and you can ask for a package to be added.
 
 ### The engine
 
