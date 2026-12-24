@@ -4,6 +4,7 @@ import 'package:fluffy_render/src/text/font_char_widths.dart';
 import 'package:fluffy_render/src/text/font_underline.dart';
 import 'package:fluffy_render/src/text/font_x_height.dart';
 import 'package:fluffy_render/src/text/system_fonts/system_fonts.dart';
+import 'package:fluffy_svg/engine.dart' show platformMonospace;
 
 /// A resolved CSS `font-family` list for Flutter: a primary family and the
 /// rest as fallbacks.
@@ -54,16 +55,18 @@ final class ResolvedFont {
 /// `monospace` and `sans-serif` mean, so the preview can use the editor font.
 final class FontResolver {
   FontResolver({
-    this.monospace = 'monospace',
+    String? monospace,
     this.sansSerif,
     this.systemUi,
     this.serif = 'serif',
     this.fallbacks = const [],
     Map<String, String> aliases = const {},
     this.installed,
-  }) : aliases = Map.of(aliases);
+  }) : monospace = monospace ?? platformMonospace,
+       aliases = Map.of(aliases);
 
-  /// Family used for the `monospace` generic.
+  /// Family used for the `monospace` generic: unless the host names one, the
+  /// one the platform has for it, such as Menlo on macOS.
   final String monospace;
 
   /// Family for `sans-serif` and `system-ui`; `null` is the platform default.

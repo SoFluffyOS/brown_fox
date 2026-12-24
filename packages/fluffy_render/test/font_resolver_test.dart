@@ -1,4 +1,5 @@
 import 'package:fluffy_render/fluffy_render.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -99,5 +100,31 @@ void main() {
     expect(resolver.resolve('Inter, sans-serif').isWebFont, isTrue);
     expect(resolver.resolve('Arial, Inter').isWebFont, isFalse);
     expect(resolver.resolve('sans-serif').isWebFont, isFalse);
+  });
+
+  group('monospace is a family the platform has', () {
+    tearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    const families = {
+      TargetPlatform.macOS: 'Menlo',
+      TargetPlatform.iOS: 'Menlo',
+      TargetPlatform.windows: 'Consolas',
+      TargetPlatform.linux: 'monospace',
+      TargetPlatform.android: 'monospace',
+    };
+    for (final MapEntry(key: platform, value: family) in families.entries) {
+      test('on ${platform.name}', () {
+        debugDefaultTargetPlatformOverride = platform;
+        final resolver = FontResolver();
+        expect(resolver.resolve('monospace').family, family);
+        expect(resolver.resolve('ui-monospace').family, family);
+      });
+    }
+
+    test('unless the host names one', () {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      final resolver = FontResolver(monospace: 'Editor');
+      expect(resolver.resolve('monospace').family, 'Editor');
+    });
   });
 }

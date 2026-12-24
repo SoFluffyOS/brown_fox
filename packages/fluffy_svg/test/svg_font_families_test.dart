@@ -5,6 +5,7 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_svg/engine.dart';
 import 'package:fluffy_svg/src/text/svg_font_families.dart';
 import 'package:fluffy_svg/src/text/svg_system_fonts.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -219,4 +220,16 @@ void main() {
       expect(wider, contains('fontFamilyFallback: [SvgFamiliesArabic]'));
     });
   });
+
+  test('monospace is the family an Apple or Windows system has for it', () {
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    String? familyOn(TargetPlatform platform) {
+      debugDefaultTargetPlatformOverride = platform;
+      return openSvgSystemFonts()?.genericFamily('monospace');
+    }
+
+    expect(familyOn(TargetPlatform.macOS), 'Menlo');
+    expect(familyOn(TargetPlatform.iOS), 'Menlo');
+    expect(familyOn(TargetPlatform.windows), 'Consolas');
+  }, skip: Platform.isLinux);
 }

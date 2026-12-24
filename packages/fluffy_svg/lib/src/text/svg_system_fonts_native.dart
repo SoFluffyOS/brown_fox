@@ -3,6 +3,7 @@ import 'dart:ffi';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:fluffy_svg/src/text/platform_monospace.dart';
 import 'package:fluffy_svg/src/text/svg_font_families.dart';
 
 /// The text engine's fonts, and on Linux fontconfig's generic families.
@@ -36,7 +37,12 @@ final class _EngineFonts implements SvgSystemFonts {
   }
 
   @override
-  String? genericFamily(String generic) => fontconfig?.familyOf(generic);
+  String? genericFamily(String generic) =>
+      fontconfig?.familyOf(generic) ??
+      switch (generic.toLowerCase()) {
+        'monospace' => platformMonospace,
+        _ => null,
+      };
 
   /// A line of [_sample] and an empty line set in [family]: the empty line
   /// takes the family's own ascent and descent, so a family without the
