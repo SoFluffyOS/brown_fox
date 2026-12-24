@@ -119,13 +119,14 @@ Compiled Dart on an Apple M2 Pro. `tool/parse_bench.dart` in the repository runs
 
 ### On screen
 
-Drawn by [fluffy_html_view](https://pub.dev/packages/fluffy_html_view), in milliseconds a frame. Less is better.
+Drawn by [fluffy_html_view](https://pub.dev/packages/fluffy_html_view), in milliseconds a frame, and the memory the app holds at rest. Less is better.
 
 | | fluffy_markdown | flutter_markdown_plus 1.1.0 | turns 0.1.1+2 |
 |---|---:|---:|---:|
 | Show a 21 KB README | 23 | **21** | 23 |
 | Each word of a 24 KB reply, as it streams | 1.1 | 10 | **0.67** |
 | Change the width of a 21 KB README | 22 | **1.8** | **1.8** |
+| Memory of 200 chat messages kept open | **43 MB** | 182 MB | 190 MB |
 
 A new width is slower because fluffy_html_view lets go of its laid-out text once a page is drawn, to save memory. turns doesn't draw Markdown itself, so flutter_markdown_plus draws the blocks it finds. [All results, with their parsing speed and accuracy](https://github.com/SoFluffyOS/brown_fox/blob/develop/benchmarks/markdown/RESULTS.md).
 

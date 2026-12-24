@@ -136,7 +136,12 @@ Milliseconds to build, lay out and paint a frame, on READMEs as GitHub renders t
 | | Add a line, as it streams | **0.77** | 16 |
 | | Change the width | 38 | **3.8** |
 
-It is far ahead on text that grows, a little behind at showing a page, and much slower when the width changes: to save memory it lets go of its laid-out text once a page is drawn, and makes it again at a new width. For long pages, split the content over a lazy list.
+| Memory at rest | fluffy_html_view | flutter_widget_from_html_core |
+|---|---:|---:|
+| 200 comments kept open, 1 KB each | **35 MB** | 128 MB |
+| One 49 KB page | **39 MB** | 42 MB |
+
+It is far ahead on text that grows and on the memory of many small pages, a little behind at showing a page, and much slower when the width changes: to save memory it lets go of its laid-out text once a page is drawn, and makes it again at a new width. For long pages, split the content over a lazy list.
 
 The middle of three rounds, in a release build on an Apple M2 Pro. [All results and how they are measured](https://github.com/SoFluffyOS/brown_fox/blob/develop/benchmarks/html/RESULTS.md). For Markdown, see [the comparison with flutter_markdown_plus and turns](https://github.com/SoFluffyOS/brown_fox/blob/develop/benchmarks/markdown/RESULTS.md).
 
