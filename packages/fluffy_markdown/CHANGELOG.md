@@ -1,3 +1,8 @@
+## 0.1.1
+
+- The README compares speed and memory with other Markdown packages. The code
+  is unchanged.
+
 ## 0.1.0
 
 First release.

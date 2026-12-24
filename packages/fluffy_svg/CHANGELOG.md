@@ -1,3 +1,8 @@
+## 0.1.1
+
+- Text in the `monospace` family is drawn in a monospace font on macOS, iOS
+  and Windows. It was drawn in the default font.
+
 ## 0.1.0
 
 First release. Parses standalone SVG files and the `<svg>` of a page, styles

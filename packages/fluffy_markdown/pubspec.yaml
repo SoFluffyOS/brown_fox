@@ -1,6 +1,6 @@
 name: fluffy_markdown
 description: CommonMark and GitHub Flavored Markdown, parsed as GitHub parses them. Show it with fluffy_html_view, or write it as HTML. Pure Dart.
-version: 0.1.0
+version: 0.1.1
 repository: https://github.com/SoFluffyOS/brown_fox/tree/develop/packages/fluffy_markdown
 issue_tracker: https://github.com/SoFluffyOS/brown_fox/issues
 screenshots:

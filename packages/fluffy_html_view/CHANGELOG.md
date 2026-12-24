@@ -1,3 +1,9 @@
+## 0.1.1
+
+- Inline code, `<pre>` and other `monospace` text is drawn in a monospace font
+  on macOS, iOS and Windows. It was drawn in the default font.
+- The README's benchmarks are corrected and now include memory.
+
 ## 0.1.0
 
 First release.
