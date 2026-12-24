@@ -1,0 +1,20 @@
+name: markdown_bench
+description: fluffy_markdown and fluffy_html_view beside other Markdown packages.
+publish_to: none
+environment:
+  sdk: ^3.10.0
+dependencies:
+  bench_harness:
+    path: ../harness
+  flutter:
+    sdk: flutter
+  fluffy_core: ^0.1.0
+  fluffy_html_view: ^0.1.0
+  fluffy_markdown: ^0.1.0
+  flutter_markdown_plus: ^1.1.0
+  markdown: ^7.3.1
+  turns: ^0.1.1
+dev_dependencies:
+  lints: ^6.0.0
+flutter:
+  uses-material-design: true

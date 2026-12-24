@@ -1,0 +1,16 @@
+name: html_bench
+description: fluffy_html_view beside other packages that show HTML.
+publish_to: none
+environment:
+  sdk: ^3.10.0
+dependencies:
+  bench_harness:
+    path: ../harness
+  flutter:
+    sdk: flutter
+  fluffy_html_view: ^0.1.0
+  flutter_widget_from_html_core: ^0.18.0
+dev_dependencies:
+  lints: ^6.0.0
+flutter:
+  uses-material-design: true

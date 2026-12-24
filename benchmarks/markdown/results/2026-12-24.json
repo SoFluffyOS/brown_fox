@@ -1,0 +1,349 @@
+{
+  "date": "2026-12-24",
+  "machine": "Apple M2 Pro, macOS 26.6.1",
+  "flutter": "3.50.4",
+  "rounds": 3,
+  "contestants": {
+    "fluffy": {
+      "label": "fluffy_markdown",
+      "packages": {
+        "fluffy_markdown": "0.1.0",
+        "fluffy_html_view": "0.1.0"
+      },
+      "note": "Drawn by `fluffy_html_view`."
+    },
+    "flutter_markdown_plus": {
+      "label": "flutter_markdown_plus",
+      "packages": {
+        "flutter_markdown_plus": "1.1.0",
+        "markdown": "7.4.0"
+      },
+      "note": "Parses with `package:markdown`, which the parsing and accuracy rows measure directly."
+    },
+    "turns": {
+      "label": "turns",
+      "packages": {
+        "turns": "0.1.1+2",
+        "flutter_markdown_plus": "1.1.0"
+      },
+      "note": "Has a parser but doesn't draw Markdown: `flutter_markdown_plus` draws each of its segments, and the widget of a finished one is kept, as its documentation suggests."
+    }
+  },
+  "values": {
+    "show": {
+      "Chat message, 1 KB": {
+        "fluffy": [
+          2.754,
+          2.928,
+          2.797
+        ],
+        "flutter_markdown_plus": [
+          2.765,
+          2.765,
+          3.209
+        ],
+        "turns": [
+          2.959,
+          2.614,
+          2.938
+        ]
+      },
+      "README, 5 KB": {
+        "fluffy": [
+          4.369,
+          4.469,
+          4.651
+        ],
+        "flutter_markdown_plus": [
+          4.728,
+          4.733,
+          4.731
+        ],
+        "turns": [
+          4.709,
+          4.597,
+          4.745
+        ]
+      },
+      "README, 21 KB": {
+        "fluffy": [
+          23.273,
+          22.817,
+          22.965
+        ],
+        "flutter_markdown_plus": [
+          22.242,
+          21.402,
+          21.222
+        ],
+        "turns": [
+          24.123,
+          23.297,
+          23.26
+        ]
+      },
+      "Long reply, 24 KB": {
+        "fluffy": [
+          28.243,
+          27.392,
+          27.287
+        ],
+        "flutter_markdown_plus": [
+          26.061,
+          25.599,
+          25.576
+        ],
+        "turns": [
+          27.98,
+          27.116,
+          27.336
+        ]
+      }
+    },
+    "width": {
+      "Chat message, 1 KB": {
+        "fluffy": [
+          2.595,
+          2.726,
+          2.713
+        ],
+        "flutter_markdown_plus": [
+          0.355,
+          0.346,
+          0.383
+        ],
+        "turns": [
+          0.345,
+          0.329,
+          0.375
+        ]
+      },
+      "README, 5 KB": {
+        "fluffy": [
+          4.377,
+          4.436,
+          4.535
+        ],
+        "flutter_markdown_plus": [
+          0.435,
+          0.488,
+          0.441
+        ],
+        "turns": [
+          0.443,
+          0.433,
+          0.444
+        ]
+      },
+      "README, 21 KB": {
+        "fluffy": [
+          22.197,
+          22.468,
+          22.191
+        ],
+        "flutter_markdown_plus": [
+          1.872,
+          1.843,
+          1.785
+        ],
+        "turns": [
+          1.942,
+          1.746,
+          1.849
+        ]
+      },
+      "Long reply, 24 KB": {
+        "fluffy": [
+          28.885,
+          25.74,
+          26.785
+        ],
+        "flutter_markdown_plus": [
+          2.937,
+          2.651,
+          2.75
+        ],
+        "turns": [
+          2.807,
+          2.659,
+          2.681
+        ]
+      }
+    },
+    "stream": {
+      "7 KB reply": {
+        "fluffy": [
+          0.48415577078288924,
+          0.48317675544794186,
+          0.48264971751412417
+        ],
+        "flutter_markdown_plus": [
+          2.7817360774818436,
+          2.7675617433414033,
+          2.7836666666666683
+        ],
+        "turns": [
+          0.31628329297820784,
+          0.31799354317998385,
+          0.3173276836158189
+        ]
+      },
+      "7 KB reply, slowest 1% of words": {
+        "fluffy": [
+          0.919,
+          0.904,
+          0.929
+        ],
+        "flutter_markdown_plus": [
+          5.51,
+          5.562,
+          5.554
+        ],
+        "turns": [
+          0.681,
+          0.723,
+          0.739
+        ]
+      },
+      "24 KB reply": {
+        "fluffy": [
+          1.0993188700564949,
+          1.0956379661016926,
+          1.1005477966101702
+        ],
+        "flutter_markdown_plus": [
+          10.424729491525422,
+          10.55975276836161,
+          10.485515706214686
+        ],
+        "turns": [
+          0.6651161581920897,
+          0.6701563841807909,
+          0.6638953672316391
+        ]
+      },
+      "24 KB reply, slowest 1% of words": {
+        "fluffy": [
+          2.29,
+          2.326,
+          2.345
+        ],
+        "flutter_markdown_plus": [
+          23.686,
+          24.182,
+          23.625
+        ],
+        "turns": [
+          1.383,
+          1.474,
+          1.41
+        ]
+      }
+    },
+    "parse": {
+      "Chat message, 1 KB": {
+        "fluffy": [
+          0.03795,
+          0.03782,
+          0.03908
+        ],
+        "flutter_markdown_plus": [
+          0.28007000000000004,
+          0.28113,
+          0.28197
+        ],
+        "turns": [
+          0.30673,
+          0.30355,
+          0.30407
+        ]
+      },
+      "README, 22 KB": {
+        "fluffy": [
+          0.3416,
+          0.3388,
+          0.346
+        ],
+        "flutter_markdown_plus": [
+          5.507,
+          5.5241999999999996,
+          5.547
+        ],
+        "turns": [
+          6.2184,
+          6.1802,
+          6.1966
+        ]
+      },
+      "Long document, 200 KB": {
+        "fluffy": [
+          3.615,
+          3.605,
+          3.619
+        ],
+        "flutter_markdown_plus": [
+          58.981,
+          59.398,
+          59.518
+        ],
+        "turns": [
+          64.348,
+          64.389,
+          64.518
+        ]
+      },
+      "Each word of a 24 KB reply": {
+        "fluffy": [
+          0.019129717514124293,
+          0.01921672316384181,
+          0.019299661016949153
+        ],
+        "flutter_markdown_plus": [
+          3.5366449717514126,
+          3.5477986440677967,
+          3.547233672316384
+        ],
+        "turns": [
+          0.04724429378531074,
+          0.047111186440677966,
+          0.04692881355932203
+        ]
+      }
+    },
+    "accuracy": {
+      "CommonMark 0.31.2": {
+        "fluffy": [
+          652
+        ],
+        "flutter_markdown_plus": [
+          646
+        ],
+        "turns": [
+          638
+        ]
+      },
+      "GitHub's extensions": {
+        "fluffy": [
+          53
+        ],
+        "flutter_markdown_plus": [
+          41
+        ],
+        "turns": [
+          41
+        ]
+      },
+      "Popular READMEs": {
+        "fluffy": [
+          32
+        ],
+        "flutter_markdown_plus": [
+          25
+        ],
+        "turns": [
+          25
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "title": "HTML",
+  "parts": ["pages"],
+  "tables": [
+    {"id": "show", "title": "Showing a page", "about": "Milliseconds of the frame that first shows it. Less is better."},
+    {"id": "grow", "title": "Adding a line", "about": "Milliseconds of the frame after the last line gets longer, as when a page streams in. Less is better."},
+    {"id": "width", "title": "Changing the width", "about": "Milliseconds of the frame after the page gets narrower, with the same widget, as when a window is resized. Less is better.",
+     "note": "Why fluffy_html_view is slower here: it lets go of its laid-out text once a page is drawn, and of the whole document when the page is small, so a page at rest holds less memory. A new width makes them again. The others keep their text and only break its lines again. Memory isn't measured here yet."}
+  ]
+}

@@ -1,0 +1,10 @@
+name: bench_harness
+description: Frame timing, statistics and records shared by the benchmark apps.
+publish_to: none
+environment:
+  sdk: ^3.10.0
+dependencies:
+  flutter:
+    sdk: flutter
+dev_dependencies:
+  lints: ^6.0.0

@@ -1,0 +1,43 @@
+name: Benchmark request
+description: A package you'd like to see beside one of ours.
+labels: ["benchmark", "needs triage"]
+body:
+
+  - type: markdown
+    attributes:
+      value: |
+        The [results so far](https://github.com/SoFluffyOS/brown_fox/tree/develop/benchmarks) may already have it.
+
+  - type: dropdown
+    id: package
+    attributes:
+      label: Package
+      description: Which of our packages should it be compared with?
+      options:
+        - fluffy_svg
+        - fluffy_html_view
+        - fluffy_markdown
+        - Not sure
+    validations:
+      required: true
+
+  - type: input
+    id: other
+    attributes:
+      label: The other package
+      description: Its address on pub.dev.
+      placeholder: https://pub.dev/packages/...
+    validations:
+      required: true
+
+  - type: textarea
+    id: setup
+    attributes:
+      label: How should it be set up?
+      description: Options that matter for speed, or how you use it in your app.
+
+  - type: textarea
+    id: case
+    attributes:
+      label: What matters to you?
+      description: For example long documents, chat replies that stream in, or many small icons.

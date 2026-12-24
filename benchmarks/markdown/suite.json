@@ -1,0 +1,14 @@
+{
+  "title": "Markdown",
+  "parts": ["show", "stream-short", "parse", "accuracy", "stream-long"],
+  "once": ["accuracy"],
+  "tables": [
+    {"id": "parse", "title": "Parsing", "about": "Milliseconds to parse the text, without drawing it. Less is better."},
+    {"id": "show", "title": "Showing a document", "about": "Milliseconds of the frame that first shows it. Less is better."},
+    {"id": "stream", "title": "Drawing a reply as it streams in", "about": "Milliseconds of the frame after each new word. Less is better."},
+    {"id": "width", "title": "Changing the width", "about": "Milliseconds of the frame after the page gets narrower, with the same widget, as when a window is resized. Less is better.",
+     "note": "Why fluffy_html_view is slower here: it lets go of its laid-out text once a page is drawn, and of the whole document when the page is small, so a page at rest holds less memory. A new width makes them again. The others keep their text and only break its lines again. Memory isn't measured here yet."},
+    {"id": "accuracy", "title": "Accuracy", "about": "Documents parsed as the specification, or GitHub's own parser, has them. More is better.", "score": true,
+     "totals": {"CommonMark 0.31.2": 652, "GitHub's extensions": 53, "Popular READMEs": 32}}
+  ]
+}
