@@ -24,6 +24,8 @@ Open a [benchmark request](https://github.com/SoFluffyOS/brown_fox/issues/new?te
 
 Drawing times are the UI thread's work for one frame: build, layout and paint. The raster thread's work isn't in them. Pictures are taken out of the documents, since loading them would be timed too. Parsing times are the best of 15 runs after a warm-up.
 
+Memory is what the whole app holds, beyond the same app with an empty page: Dart's heap and the engine's, where laid-out text lives. On macOS it is the number Activity Monitor shows.
+
 ## Run it
 
 You need Flutter and Python 3 on macOS or Linux. Close what else is busy, plug in a laptop, then:
@@ -32,6 +34,8 @@ You need Flutter and Python 3 on macOS or Linux. Close what else is busy, plug i
 benchmarks/run.py markdown              # builds, runs three rounds, writes RESULTS.md
 benchmarks/run.py markdown --rounds 1   # a quick look, which is not written
 ```
+
+Add `--parts memory-chat` to measure one part again and keep the other numbers; the parts are in each suite's `suite.json`.
 
 Each full run also saves its numbers, versions and machine in the suite's `results/`.
 

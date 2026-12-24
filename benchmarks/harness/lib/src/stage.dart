@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:bench_harness/src/memory.dart';
 import 'package:bench_harness/src/settings.dart';
+import 'package:bench_harness/src/timing.dart';
 // Several contestants read Material's theme.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
@@ -82,6 +84,38 @@ class BenchStage {
     });
     return millis;
   }
+
+  /// Shows [children] in a column that keeps every one of them, scrolled to
+  /// its top.
+  Future<void> showAll(List<Widget> children) => _frame(
+    SingleChildScrollView(
+      child: RepaintBoundary(
+        key: _boundary,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: children,
+        ),
+      ),
+    ),
+  );
+
+  /// The megabytes the process holds once the page has been left alone for a
+  /// few seconds and Dart has collected what nothing uses.
+  Future<double> settledMemory() async {
+    for (var step = 0; step < 20; step++) {
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      churn();
+    }
+    final readings = <double>[];
+    for (var reading = 0; reading < 5; reading++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      readings.add(processMemory() / 1e6);
+    }
+    return median(readings);
+  }
+
+  /// How tall what is shown is, to check that all of it was laid out.
+  double get height => _boundary.currentContext?.size?.height ?? 0;
 
   /// Saves the top of what is shown, to check that every contestant drew the
   /// same document.

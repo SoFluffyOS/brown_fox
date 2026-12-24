@@ -54,7 +54,19 @@ Milliseconds of the frame after the page gets narrower, with the same widget, as
 | README, 21 KB | 22 | **1.8** | **1.8** |
 | Long reply, 24 KB | 27 | **2.8** | **2.7** |
 
-Why fluffy_html_view is slower here: it lets go of its laid-out text once a page is drawn, and of the whole document when the page is small, so a page at rest holds less memory. A new width makes them again. The others keep their text and only break its lines again. Memory isn't measured here yet.
+Why fluffy_html_view is slower here: it lets go of its laid-out text once a page is drawn, and of the whole document when the page is small, so a page at rest holds less memory. A new width makes them again. The others keep their text and only break its lines again. See Memory below for what it saves.
+
+## Memory
+
+Megabytes the whole app holds, Dart's heap and the engine's, beyond the same app with an empty page. At rest is a few seconds later, after garbage collection; while streaming, garbage not collected yet counts too. The middle of 5 rounds. Less is better.
+
+| | fluffy_markdown | flutter_markdown_plus | turns |
+|---|---:|---:|---:|
+| 200 chat messages kept open, 1 KB each | **43** | 182 | 190 |
+| One README, 49 KB | **42** | 61 | 61 |
+| The most while a 24 KB reply streams in | 103 | **96** | 102 |
+
+Most chat apps build only the messages near the screen, where the difference is smaller than with 200 kept open.
 
 ## Accuracy
 

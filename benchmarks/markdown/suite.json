@@ -1,13 +1,16 @@
 {
   "title": "Markdown",
-  "parts": ["show", "stream-short", "parse", "accuracy", "stream-long"],
+  "parts": ["show", "stream-short", "parse", "accuracy", "stream-long", "memory-chat", "memory-readme", "memory-stream"],
+  "rounds": {"memory-chat": 5, "memory-readme": 5, "memory-stream": 5},
   "once": ["accuracy"],
   "tables": [
     {"id": "parse", "title": "Parsing", "about": "Milliseconds to parse the text, without drawing it. Less is better."},
     {"id": "show", "title": "Showing a document", "about": "Milliseconds of the frame that first shows it. Less is better."},
     {"id": "stream", "title": "Drawing a reply as it streams in", "about": "Milliseconds of the frame after each new word. Less is better."},
     {"id": "width", "title": "Changing the width", "about": "Milliseconds of the frame after the page gets narrower, with the same widget, as when a window is resized. Less is better.",
-     "note": "Why fluffy_html_view is slower here: it lets go of its laid-out text once a page is drawn, and of the whole document when the page is small, so a page at rest holds less memory. A new width makes them again. The others keep their text and only break its lines again. Memory isn't measured here yet."},
+     "note": "Why fluffy_html_view is slower here: it lets go of its laid-out text once a page is drawn, and of the whole document when the page is small, so a page at rest holds less memory. A new width makes them again. The others keep their text and only break its lines again. See Memory below for what it saves."},
+    {"id": "memory", "title": "Memory", "about": "Megabytes the whole app holds, Dart's heap and the engine's, beyond the same app with an empty page. At rest is a few seconds later, after garbage collection; while streaming, garbage not collected yet counts too. The middle of 5 rounds. Less is better.",
+     "note": "Most chat apps build only the messages near the screen, where the difference is smaller than with 200 kept open."},
     {"id": "accuracy", "title": "Accuracy", "about": "Documents parsed as the specification, or GitHub's own parser, has them. More is better.", "score": true,
      "totals": {"CommonMark 0.31.2": 652, "GitHub's extensions": 53, "Popular READMEs": 32}}
   ]
