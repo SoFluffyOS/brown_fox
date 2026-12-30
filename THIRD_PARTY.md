@@ -13,6 +13,12 @@ Names and logos are trademarks of their owners.
 | `packages/fluffy_render/lib/src/paint/broken_image_icon.dart` | The broken-image icon of [Chromium](https://www.chromium.org) | BSD-3-Clause |
 | `unicode_script_data.dart`, `bidi_class_data.dart` and `emoji_presentation.dart` in `packages/fluffy_render/lib/src/text/` | The [Unicode Character Database](https://www.unicode.org/ucd/) | Unicode License v3 |
 | `string_case_data.dart` and `unicode_normalization_data.dart` in `packages/fluffy_js/lib/src/builtins/`, and the date and plural rules in `packages/fluffy_js/lib/src/intl/` | The Unicode Character Database and [CLDR](https://cldr.unicode.org) | Unicode License v3 |
+| `packages/fluffy_pdf/assets/fonts/` | The substitute fonts of [PDFium](https://pdfium.googlesource.com/pdfium/) | BSD-3-Clause |
+| `packages/fluffy_pdf/assets/cmaps/` | The [CMap resources](https://github.com/adobe-type-tools/cmap-resources) of Adobe | BSD-3-Clause |
+| `packages/fluffy_pdf/lib/src/graphics/cmyk_data.dart` | Colors drawn by [PDFium](https://pdfium.googlesource.com/pdfium/) | BSD-3-Clause |
+| The area coverage in `packages/fluffy_pdf/lib/src/raster/` | [font-rs](https://github.com/raphlinus/font-rs) | Apache-2.0 |
+| Three tables in `packages/fluffy_pdf/lib/src/fonts/glyph_order_data.dart` | [pdf.js](https://github.com/mozilla/pdf.js) | Apache-2.0 |
+| `packages/fluffy_pdf/lib/src/fonts/font_data.dart` | The [Adobe Glyph List](https://github.com/adobe-type-tools/agl-aglfn) and metrics from [hayro](https://github.com/LaurenzV/hayro) | BSD-3-Clause and Apache-2.0 |
 
 ## SVG files
 
@@ -35,6 +41,13 @@ In `packages/fluffy_svg/tool/corpus/`. Each folder's `SOURCES.txt` has the addre
 | `badges/` | [Shields](https://github.com/badges/shields), GitHub and [Badgen](https://badgen.net) | Shields is Apache-2.0; the others state none for a badge |
 | `lumide_icons/material/` | [Material Design Icons](https://pictogrammers.com/library/mdi/) | Apache-2.0, in the folder's `LICENSE` |
 | `lumide_icons/*.svg` | Lumide | SoFluffy's own |
+
+## PDF
+
+| Files | From | License |
+|---|---|---|
+| `packages/fluffy_pdf/test/fixtures/jbig2/` | The JBIG2 tests of [SerenityOS](https://github.com/SerenityOS/serenity) | BSD-2-Clause |
+| `packages/fluffy_pdf/test/fixtures/files/` | The test files of [pdf.js](https://github.com/mozilla/pdf.js) | Apache-2.0 |
 
 ## Markdown
 

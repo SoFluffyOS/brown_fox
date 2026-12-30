@@ -14,6 +14,8 @@ workspace:
   - packages/fluffy_page_extras
   - packages/fluffy_storage
   - packages/fluffy_workers
+  - packages/fluffy_pdf
+  - packages/fluffy_pdf/example
   - packages/fluffy_svg
   - packages/fluffy_svg/example
   - packages/fluffy_svg_test_support

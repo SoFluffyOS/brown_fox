@@ -29,13 +29,14 @@ Used in production by [Lumide](https://lumide.dev), a desktop code editor.
 |---|---|---|---|
 | **[fluffy_svg](packages/fluffy_svg)** | Show SVG files and icons in Flutter, drawn as Chrome draws them | [![pub](https://img.shields.io/pub/v/fluffy_svg?logo=dart)](https://pub.dev/packages/fluffy_svg) | [Run in browser](https://dartpad.lumide.dev/?package=fluffy_svg) |
 | **[fluffy_html_view](packages/fluffy_html_view)** | Show HTML with real CSS as a Flutter widget | [![pub](https://img.shields.io/pub/v/fluffy_html_view?logo=dart)](https://pub.dev/packages/fluffy_html_view) | [Run in browser](https://dartpad.lumide.dev/?package=fluffy_html_view) |
+| **[fluffy_pdf](packages/fluffy_pdf)** | Show PDF files, fill in their forms and draw on them, without a native library | [![pub](https://img.shields.io/pub/v/fluffy_pdf?logo=dart)](https://pub.dev/packages/fluffy_pdf) | |
 | **[fluffy_markdown](packages/fluffy_markdown)** | Parse GitHub Flavored Markdown, and keep up while it streams in. Pure Dart | [![pub](https://img.shields.io/pub/v/fluffy_markdown?logo=dart)](https://pub.dev/packages/fluffy_markdown) | [Run in browser](https://dartpad.lumide.dev/?package=fluffy_markdown) |
 
 Each README has its own setup, examples and benchmarks. The [benchmarks](benchmarks) compare them with other packages on speed, memory and accuracy, including where we're slower, and you can ask for a package to be added.
 
 ### The engine
 
-The packages above are built on the first four. APIs here may change between minor versions.
+The packages above are built on the first four, except fluffy_pdf, which stands alone. APIs here may change between minor versions.
 
 | Package | What it does |
 |---|---|

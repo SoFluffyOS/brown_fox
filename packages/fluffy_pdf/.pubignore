@@ -1,0 +1,9 @@
+# Tests, tools and the files they use.
+test/
+tool/
+example/android/
+example/ios/
+example/web/
+example/linux/
+example/macos/
+example/windows/
