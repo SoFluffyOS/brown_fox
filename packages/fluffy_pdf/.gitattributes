@@ -1,0 +1,9 @@
+# Git on Windows may take some of these for text and change their line ends.
+*.pdf binary
+*.raw binary
+*.z binary
+*.bin binary
+*.cff binary
+*.jp2 binary
+*.jpg binary
+*.jbig2 binary
