@@ -41,15 +41,14 @@ PdfView(PdfSourceRef.file(path))
 
 ## What you get
 
-<p align="center">
-  <img src="https://raw.githubusercontent.com/SoFluffyOS/brown_fox/develop/packages/fluffy_pdf/doc/screenshots/pages.webp" alt="A page with a highlight and drawings, a form that is filled in, and a dark page whose photo keeps its colors" width="100%">
-</p>
+<table>
+  <tr>
+    <td width="78%"><img src="https://raw.githubusercontent.com/SoFluffyOS/brown_fox/develop/packages/fluffy_pdf/doc/screenshots/pages.webp" alt="A page with a highlight and drawings, a form that is filled in, and a dark page whose photo keeps its colors" width="100%"></td>
+    <td width="22%"><img src="https://raw.githubusercontent.com/SoFluffyOS/brown_fox/develop/packages/fluffy_pdf/doc/screenshots/scrolling.webp" alt="The example app scrolling through a trail guide and zooming into a page" width="100%"></td>
+  </tr>
+</table>
 
-The [example](https://github.com/SoFluffyOS/brown_fox/tree/develop/packages/fluffy_pdf/example) has all of this in one screen, recorded here on a Pixel 7:
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/SoFluffyOS/brown_fox/develop/packages/fluffy_pdf/doc/screenshots/scrolling.webp" alt="The example app scrolling through a trail guide and zooming into a page" width="300">
-</p>
+The [example](https://github.com/SoFluffyOS/brown_fox/tree/develop/packages/fluffy_pdf/example) has all of this in one screen.
 
 ### Any source
 
