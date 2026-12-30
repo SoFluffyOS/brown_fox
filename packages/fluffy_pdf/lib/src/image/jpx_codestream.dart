@@ -199,6 +199,8 @@ final class JpxCodestream {
         _bottom > _top &&
         _tileWidth > 0 &&
         _tileHeight > 0 &&
+        _tileLeft < _right &&
+        _tileTop < _bottom &&
         _components.every((c) => c.across > 0 && c.down > 0 && c.depth <= 24);
   }
 

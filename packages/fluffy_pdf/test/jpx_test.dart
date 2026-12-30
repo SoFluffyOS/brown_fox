@@ -29,7 +29,7 @@ void main() {
   final files = [
     for (final file in Directory(_folder).listSync())
       if (file is File && file.path.endsWith('.jp2')) file,
-  ];
+  ]..sort((a, b) => a.path.compareTo(b.path));
 
   for (final file in files) {
     final name = file.uri.pathSegments.last.split('.').first;
@@ -48,6 +48,21 @@ void main() {
       });
     }
   }
+
+  test('a grid of tiles beside the picture has nothing to draw', () {
+    final bytes = File('$_folder/lrcp_tiles.jp2').readAsBytesSync();
+    var size = 0;
+    while (bytes[size] != 0xFF || bytes[size + 1] != 0x51) {
+      size++;
+    }
+    // Where the tiles start, and where the picture ends.
+    for (final (start, end) in const [(30, 6), (34, 10)]) {
+      final damaged = Uint8List.fromList(bytes);
+      final header = ByteData.sublistView(damaged, size);
+      header.setUint32(start, header.getUint32(end));
+      expect(decodeJpx(damaged), isNull);
+    }
+  });
 
   test('draws what there is of a damaged file', () {
     final random = math.Random(3);
