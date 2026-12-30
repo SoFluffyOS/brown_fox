@@ -17,7 +17,7 @@ abstract interface class SlotLayouter {
   /// Whether [node] is a block slot, which fills the width of its line.
   bool isBlockSlot(int node);
 
-  /// The height of the block slot of [node] laid out [width] wide.
+  /// The height of the slot of [node] laid out [width] wide.
   double? slotHeightAt(int node, double width);
 
   /// The baseline of the inline slot of [node], below its top.
@@ -62,8 +62,11 @@ final class SlotSizes extends ReplacedSizes {
   }
 
   @override
-  double? heightAt(DocumentArena arena, int node, double width) =>
-      layouter?.slotHeightAt(node, width);
+  double? heightAt(DocumentArena arena, int node, double width) {
+    // In lines that run down, the width of a picture is its height.
+    if (document?.layout.standsUpright(node) ?? false) return null;
+    return layouter?.slotHeightAt(node, width);
+  }
 
   @override
   double? baselineOf(DocumentArena arena, int node) =>

@@ -41,6 +41,9 @@ class HtmlSlotParentData extends ContainerBoxParentData<RenderBox> {
 
   BoxConstraints? _laidOutWith;
   Size? _laidOutSize;
+
+  /// The size an inline widget wants with the width of the page to grow in.
+  Size? _ownSize;
   double? _baseline;
 }
 
@@ -274,7 +277,10 @@ class RenderHtmlDocument extends RenderBox
       return (width: 0, height: height, ratio: false);
     }
     if (_measuringWidths) return _slotAtMaxContent(child, data);
-    final size = _layOutSlot(child, BoxConstraints(maxWidth: _width));
+    if (_layingOut) {
+      data._ownSize = _layOutSlot(child, BoxConstraints(maxWidth: _width));
+    }
+    final size = data._ownSize ?? Size.zero;
     return (width: size.width, height: size.height, ratio: false);
   }
 
@@ -288,9 +294,30 @@ class RenderHtmlDocument extends RenderBox
   double? slotHeightAt(int node, double width) {
     final child = _slotOf(node);
     if (child == null) return null;
-    if (_dataOf(child).placement != HtmlSlotPlacement.block) return null;
+    final data = _dataOf(child);
+    if (data.placement != HtmlSlotPlacement.block) {
+      if (_measuringWidths) return null;
+      return _layOutSlot(child, _inlineConstraints(data, width)).height;
+    }
     return _layOutSlot(child, BoxConstraints.tightFor(width: width)).height;
   }
+
+  /// How an inline widget is laid out in a box whose content is [width]
+  /// wide: as it wants, unless CSS gave the box another width, such as a
+  /// `max-width: 100%` in the cell of a table.
+  BoxConstraints _inlineConstraints(HtmlSlotParentData data, double width) {
+    final own = data._ownSize;
+    if (own == null || (width - own.width).abs() < _sameWidth) {
+      return BoxConstraints(maxWidth: _width);
+    }
+    // One that is cut down may still want less later, and is asked again.
+    if (width < own.width) return BoxConstraints(maxWidth: width);
+    return BoxConstraints.tightFor(width: width);
+  }
+
+  /// Layout rounds widths to 1/64 of a pixel, which must not wrap the text
+  /// of a widget.
+  static const double _sameWidth = 0.05;
 
   @override
   double? slotBaseline(int node) {
@@ -626,6 +653,7 @@ class RenderHtmlDocument extends RenderBox
         final style = document.styles.styleOf(data.node);
         final metrics = BoxMetrics(style, _width, engine.units);
         final box = engine.borderBoxInDocument(data.node);
+        _keepInBox(child, data, box.width - metrics.extraWidth);
         data.offset = Offset(
           box.left + metrics.contentLeft,
           box.top + metrics.contentTop,
@@ -633,6 +661,26 @@ class RenderHtmlDocument extends RenderBox
       }
       child = data.nextSibling;
     }
+  }
+
+  /// Lays an inline widget out at the [width] its box ended up with, where
+  /// the last width tried for it was another one, as the columns of a table
+  /// are sized.
+  void _keepInBox(RenderBox child, HtmlSlotParentData data, double width) {
+    if (data.placement != HtmlSlotPlacement.inline || width < 0) return;
+    if (document.layout.standsUpright(data.node)) return;
+    final constraints = _inlineConstraints(data, width);
+    if (constraints == data._laidOutWith) return;
+    final laidOut = data._laidOutSize?.width ?? 0;
+    if ((laidOut - width).abs() < _sameWidth) return;
+    final baseline = data._baseline;
+    _layingOut = true;
+    try {
+      _layOutSlot(child, constraints);
+    } finally {
+      _layingOut = false;
+    }
+    data._baseline = baseline;
   }
 
   bool _isShown(int node) => _isShownIn(document, node);

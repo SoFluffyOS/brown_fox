@@ -7,7 +7,8 @@ enum HtmlSlotPlacement {
   block,
 
   /// On a line of text, as wide as the widget wants up to the width of the
-  /// page, standing on the baseline of its text if it has one.
+  /// page, standing on the baseline of its text if it has one. The `width`
+  /// and `max-width` CSS gives the element hold for the widget too.
   inline,
 }
 
