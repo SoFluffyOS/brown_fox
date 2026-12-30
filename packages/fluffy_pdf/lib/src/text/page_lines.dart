@@ -31,16 +31,30 @@ extension PageLines on PageText {
     return best;
   }
 
-  /// The letter at ([x], [y]) in points, or one within [slack], or -1.
+  /// The letter at ([x], [y]) in points, or the closest one within [slack], or
+  /// -1.
   int letterAt(double x, double y, {double slack = 0}) {
+    var best = -1;
+    var least = double.infinity;
+    var leastOff = double.infinity;
     for (var i = 0; i < text.length; i++) {
       if (text.codeUnitAt(i) == _lineBreak) continue;
       final at = i * 4;
-      if (x < boxes[at] - slack || x > boxes[at + 2] + slack) continue;
-      if (y < boxes[at + 1] - slack || y > boxes[at + 3] + slack) continue;
-      return i;
+      final top = boxes[at + 1];
+      final bottom = boxes[at + 3];
+      final dx = math.max(boxes[at] - x, x - boxes[at + 2]);
+      final dy = math.max(top - y, y - bottom);
+      if (dx > slack || dy > slack) continue;
+      final distance = math.max(0.0, dx) + math.max(0.0, dy);
+      if (distance > least) continue;
+      // Lines that are set tight overlap. The one whose middle is closer wins.
+      final off = (y - (top + bottom) / 2).abs();
+      if (distance == least && off >= leastOff) continue;
+      best = i;
+      least = distance;
+      leastOff = off;
     }
-    return -1;
+    return best;
   }
 
   static final RegExp _wordPart = RegExp(

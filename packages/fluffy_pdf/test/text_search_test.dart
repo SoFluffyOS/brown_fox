@@ -49,6 +49,23 @@ void main() {
     expect(page.placeAt(-20, 25), 8);
   });
 
+  test('a finger between two lines gets the closer one', () {
+    // Both lines are within reach of a finger, wherever it is.
+    final page = _page('one two\nthree');
+    expect(page.letterAt(5, 5, slack: 12), 0);
+    expect(page.letterAt(5, 14, slack: 12), 0);
+    expect(page.letterAt(5, 16, slack: 12), 8);
+    expect(page.letterAt(15, 25, slack: 12), 9);
+    expect(page.letterAt(5, 50, slack: 12), -1);
+    // Tall letters reach into the next line.
+    final tight = (
+      text: 'a\nb',
+      boxes: Float32List.fromList([0, 0, 10, 14, 0, 0, 0, 0, 0, 10, 10, 24]),
+    );
+    expect(tight.letterAt(5, 11), 0);
+    expect(tight.letterAt(5, 13), 2);
+  });
+
   test('gives one box for each line', () {
     expect(_page('one two\nthree').boxesOf(4, 10), [
       40, 0, 70, 10, //
