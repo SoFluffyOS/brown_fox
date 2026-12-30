@@ -1,3 +1,7 @@
+## 0.1.0+1
+
+- The README has benchmarks of the released version. The code is the same.
+
 ## 0.1.0
 
 First release. Opens, shows and changes PDF files with an engine written in

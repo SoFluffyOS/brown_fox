@@ -1,6 +1,6 @@
 name: fluffy_pdf
 description: A fast PDF viewer for Flutter written in Dart, with forms, notes, drawing, search and dark pages. No native library, no platform view.
-version: 0.1.0
+version: 0.1.0+1
 repository: https://github.com/SoFluffyOS/brown_fox/tree/develop/packages/fluffy_pdf
 issue_tracker: https://github.com/SoFluffyOS/brown_fox/issues
 screenshots:

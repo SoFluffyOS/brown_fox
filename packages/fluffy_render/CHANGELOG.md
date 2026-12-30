@@ -1,3 +1,9 @@
+## 0.1.2
+
+- A widget that stands in for a picture or another element in a line is as wide
+  as CSS makes the element. With `width` or `max-width` in percent it was as
+  wide as the page, and ran out of the cell of a table.
+
 ## 0.1.1
 
 - `monospace` stands for Menlo on macOS and iOS and Consolas on Windows,

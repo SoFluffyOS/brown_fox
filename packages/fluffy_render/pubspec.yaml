@@ -1,6 +1,6 @@
 name: fluffy_render
 description: The layout and drawing engine behind fluffy_html_view. CSS block, inline, flex, grid and table layout for Flutter, without a WebView.
-version: 0.1.1
+version: 0.1.2
 repository: https://github.com/SoFluffyOS/brown_fox/tree/develop/packages/fluffy_render
 issue_tracker: https://github.com/SoFluffyOS/brown_fox/issues
 topics:
