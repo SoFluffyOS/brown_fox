@@ -1,0 +1,42 @@
+{
+  "date": "2026-12-30",
+  "pdfium": "161.0.8216.0",
+  "sets": {
+    "pdf.js": {
+      "files": 1135,
+      "pages": 1108,
+      "engines": {
+        "fluffy_pdf": {
+          "differ": 21,
+          "missing": 0,
+          "blank": 0,
+          "closer": 101
+        },
+        "rust": {
+          "differ": 38,
+          "missing": 4,
+          "blank": 4,
+          "closer": 122
+        }
+      }
+    },
+    "others": {
+      "files": 311,
+      "pages": 282,
+      "engines": {
+        "fluffy_pdf": {
+          "differ": 1,
+          "missing": 0,
+          "blank": 0,
+          "closer": 21
+        },
+        "rust": {
+          "differ": 3,
+          "missing": 0,
+          "blank": 0,
+          "closer": 30
+        }
+      }
+    }
+  }
+}

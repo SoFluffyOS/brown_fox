@@ -1,0 +1,18 @@
+{
+  "title": "PDF",
+  "contestants": {
+    "fluffy_pdf": {"label": "fluffy_pdf", "class": "FluffyPdf", "packages": ["fluffy_pdf"], "isTimed": true, "note": "Measured from this repository."},
+    "flutter_pdfview_rust": {"label": "flutter_pdfview, Rust engine", "class": "FlutterPdfviewRust", "packages": ["flutter_pdfview", "flutter_pdfview_android_rust"], "isTimed": true, "note": "Adding the second package turns the engine on."},
+    "flutter_pdfview": {"label": "flutter_pdfview, default engine", "class": "FlutterPdfview", "packages": ["flutter_pdfview"], "isTimed": false, "note": "Android draws it outside Flutter's frames, so its times can't be taken the same way."},
+    "dart_pdf_editor": {"label": "dart_pdf_editor", "class": "DartPdfEditor", "packages": ["dart_pdf_editor"], "isTimed": true, "note": "An editor too, which the others aren't. Its zoom ends up closer and at another place, on the guide at mostly empty paper, so its zoom times don't compare."},
+    "empty": {"label": "Empty page", "class": "EmptyPage", "packages": [], "isTimed": false, "note": ""}
+  },
+  "tables": [
+    {"id": "open", "title": "Opening", "about": "Milliseconds from asking for the document to the frame that shows its first page sharp. Less is better."},
+    {"id": "jump", "title": "Jumping to a page", "about": "Milliseconds to the frame that shows a page far away sharp. Less is better."},
+    {"id": "zoom", "title": "Zooming in", "about": "Milliseconds to the frame that shows the page sharp at 2.5 times the size. Less is better."},
+    {"id": "opened", "title": "Memory, just opened", "about": "Megabytes the whole app holds (Android's total PSS), beyond the same app with an empty page. Less is better."},
+    {"id": "browsed", "title": "Memory, after reading", "about": "The same after ten pages and zooming in. Less is better."},
+    {"id": "size", "title": "App size", "about": "Megabytes a release APK for arm64 grows by. Less is better."}
+  ]
+}

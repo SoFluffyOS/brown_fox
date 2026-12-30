@@ -6,6 +6,7 @@ brown_fox beside the other packages that do the same job.
 |---|---|---|
 | **Markdown** | flutter_markdown_plus, turns | [markdown/RESULTS.md](markdown/RESULTS.md) |
 | **HTML** | flutter_widget_from_html_core | [html/RESULTS.md](html/RESULTS.md) |
+| **PDF** | flutter_pdfview with both of its engines, dart_pdf_editor | [pdf/RESULTS.md](pdf/RESULTS.md) |
 | **SVG** | flutter_svg, jovial_svg | [fluffy_svg's own page](../packages/fluffy_svg/BENCHMARKS.md), with its own tools |
 
 ## Ask for a package
@@ -38,6 +39,23 @@ benchmarks/run.py markdown --rounds 1   # a quick look, which is not written
 Add `--parts memory-chat` to measure one part again and keep the other numbers; the parts are in each suite's `suite.json`.
 
 Each full run also saves its numbers, versions and machine in the suite's `results/`.
+
+PDF viewers draw most of a page outside Flutter's UI thread, and on phones, so they have a runner of their own. Connect an arm64 Android phone, and install ffmpeg and the Python packages fonttools and pillow for the documents:
+
+```sh
+benchmarks/pdf/run.py                   # about 45 minutes, writes RESULTS.md
+benchmarks/pdf/run.py --rounds 1 --only fluffy_pdf flutter_pdfview_rust
+```
+
+It times what is on the screen: from the request to the frame from which on a strip across the page looks as it does at the end. Each viewer has an app of its own, so size and memory are its own too. `fluffy_pdf` comes from this repository until it is published.
+
+Speed is worth little if pages look wrong, so there is a comparison of looks too. It runs on a Mac, needs Rust and the Python packages numpy, pillow and pypdfium2, and downloads about 400 MB:
+
+```sh
+benchmarks/pdf/parity.py                # about 4 minutes, writes the parity part of RESULTS.md
+```
+
+PDF has no official test for how a page has to look. The [Ghent Output Suite](https://gwg.org/gos5/) comes closest, but it is for printing: 48 patches that show a cross when something is wrong, to be judged by eye. So this draws the first page of about 1,450 public test files and counts those that differ from what PDFium draws.
 
 ## Add a package
 
