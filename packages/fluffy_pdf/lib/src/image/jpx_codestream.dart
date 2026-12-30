@@ -107,6 +107,20 @@ final class _Tile {
   final BytesBuilder packets = BytesBuilder(copy: false);
 }
 
+/// How many more blocks and precincts a tile may have. Each is an object, and a
+/// damaged header can ask for billions.
+final class _Budget {
+  int _left = 1 << 20;
+
+  void take(int across, int down) {
+    // Both are checked first, as their product may not fit a number.
+    if (across > _left || down > _left || across * down > _left) {
+      throw RangeError('Too many JPEG 2000 blocks');
+    }
+    _left -= across * down;
+  }
+}
+
 /// One band of a level: where it goes and what its numbers mean.
 typedef _Band = ({
   int kind,
@@ -125,6 +139,13 @@ final class JpxCodestream {
 
   /// Larger pictures are not decoded.
   static const int _maxSamples = 1 << 27;
+
+  /// Pictures up to this size are decoded however small their file is.
+  static const int _plainSamples = 1 << 25;
+
+  /// How many samples a byte may stand for in larger ones. Real scans stay
+  /// far below; a damaged size does not.
+  static const int _samplesPerByte = 1024;
 
   final Uint8List _bytes;
   int _left = 0;
@@ -317,7 +338,13 @@ final class JpxCodestream {
   JpxPicture? decode(int reduction) {
     final width = ceilShift(_right, reduction) - ceilShift(_left, reduction);
     final height = ceilShift(_bottom, reduction) - ceilShift(_top, reduction);
-    if (width * height * _components.length > _maxSamples) return null;
+    final most = math.min(
+      _maxSamples,
+      math.max(_plainSamples, _bytes.length * _samplesPerByte),
+    );
+    // Each side is checked first, as the product may not fit a number.
+    if (width > most || height > most) return null;
+    if (width * height > most ~/ _components.length) return null;
     int across(int x, _Component c) =>
         ceilShift(ceilDivide(x, c.across), reduction);
     int down(int y, _Component c) =>
@@ -341,9 +368,11 @@ final class JpxCodestream {
       final right = math.min(_right, _tileLeft + (column + 1) * _tileWidth);
       final bottom = math.min(_bottom, _tileTop + (row + 1) * _tileHeight);
       if (left >= right || top >= bottom) continue;
+      final budget = _Budget();
       final parts = [
         for (final (i, c) in _components.indexed)
           _TilePart(
+            budget: budget,
             component: i,
             coding: tile.settings.codings[i] ?? tile.settings.coding,
             steps: tile.settings.steps[i] ?? tile.settings.step,
@@ -528,6 +557,7 @@ final class JpxCodestream {
 /// A component within a tile.
 final class _TilePart {
   _TilePart({
+    required _Budget budget,
     required this.component,
     required this.coding,
     required this.steps,
@@ -542,7 +572,7 @@ final class _TilePart {
     required this.bottom,
   }) {
     for (var level = 0; level <= coding.levels; level++) {
-      _addLevel(level);
+      _addLevel(level, budget);
     }
   }
 
@@ -594,7 +624,7 @@ final class _TilePart {
     return (planes, size);
   }
 
-  void _addLevel(int level) {
+  void _addLevel(int level, _Budget budget) {
     final up = coding.levels - level;
     final levelLeft = ceilShift(left, up);
     final levelTop = ceilShift(top, up);
@@ -653,6 +683,7 @@ final class _TilePart {
     final firstY = levelTop >> high;
     final countX = ceilShift(levelRight, wide) - firstX;
     final countY = ceilShift(levelBottom, high) - firstY;
+    budget.take(countX, countY);
     // Bands have half the size of their level, except the first.
     final half = switch (level == 0) {
       true => 0,
@@ -675,7 +706,10 @@ final class _TilePart {
           final blocks = <CodeBlock>[];
           final firstColumn = fromX >> blockX;
           final endColumn = ceilShift(toX, blockX);
-          for (var y = fromY >> blockY; y < ceilShift(toY, blockY); y++) {
+          final firstRow = fromY >> blockY;
+          final endRow = ceilShift(toY, blockY);
+          budget.take(endColumn - firstColumn, endRow - firstRow);
+          for (var y = firstRow; y < endRow; y++) {
             for (var x = firstColumn; x < endColumn; x++) {
               blocks.add(
                 CodeBlock(

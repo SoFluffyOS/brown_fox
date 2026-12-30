@@ -64,6 +64,35 @@ void main() {
     }
   });
 
+  test('a small file that claims too much is not decoded', () {
+    final bytes = File('$_folder/lrcp_tiles.jp2').readAsBytesSync();
+    int find(int marker) {
+      var at = 0;
+      while (bytes[at] != 0xFF || bytes[at + 1] != marker) {
+        at++;
+      }
+      return at;
+    }
+
+    final size = find(0x51);
+    final coding = find(0x52);
+    Uint8List claim(int side) {
+      final damaged = Uint8List.fromList(bytes);
+      final header = ByteData.sublistView(damaged, size);
+      // The picture, and one tile that covers it.
+      for (final at in const [6, 10, 22, 26]) {
+        header.setUint32(at, side);
+      }
+      return damaged;
+    }
+
+    expect(decodeJpx(claim(5000)), isNull);
+    expect(decodeJpx(claim(0xFFFFFFFF)), isNull);
+    // The smallest blocks there are, so there are millions.
+    final blocks = claim(3000)..fillRange(coding + 10, coding + 12, 0);
+    expect(decodeJpx(blocks), isNull);
+  });
+
   test('draws what there is of a damaged file', () {
     final random = math.Random(3);
     for (final file in files) {
