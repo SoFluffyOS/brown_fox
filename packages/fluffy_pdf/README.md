@@ -45,7 +45,11 @@ PdfView(PdfSourceRef.file(path))
   <img src="https://raw.githubusercontent.com/SoFluffyOS/brown_fox/develop/packages/fluffy_pdf/doc/screenshots/pages.webp" alt="A page with a highlight and drawings, a form that is filled in, and a dark page whose photo keeps its colors" width="100%">
 </p>
 
-The [example](https://github.com/SoFluffyOS/brown_fox/tree/develop/packages/fluffy_pdf/example) has all of this in one screen.
+The [example](https://github.com/SoFluffyOS/brown_fox/tree/develop/packages/fluffy_pdf/example) has all of this in one screen, recorded here on a Pixel 7:
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/SoFluffyOS/brown_fox/develop/packages/fluffy_pdf/doc/screenshots/scrolling.webp" alt="The example app scrolling through a trail guide and zooming into a page" width="300">
+</p>
 
 ### Any source
 
@@ -71,6 +75,10 @@ Scrolling is virtual. Only the pages on screen and one on either side are loaded
 ### Pages your way
 
 Down or sideways, freely or page by page, alone or in pairs like an open book, from left to right or from right to left:
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/SoFluffyOS/brown_fox/develop/packages/fluffy_pdf/doc/screenshots/layouts.webp" alt="The same document scrolling down, turning page by page, and turning in pairs" width="100%">
+</p>
 
 ```dart
 PdfView(
@@ -101,6 +109,10 @@ await controller.animateZoom(2.5);
 ### Selection and search
 
 Select text with a long press or by dragging the mouse, then copy it. Search marks every match and shows the first.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/SoFluffyOS/brown_fox/develop/packages/fluffy_pdf/doc/screenshots/search.webp" alt="Selected text with a button to copy it, and every match of a search marked" width="100%">
+</p>
 
 ```dart
 await controller.search('needle');
@@ -197,6 +209,10 @@ PdfView(
 ### Ready-made parts
 
 Give them the same `controller` as the view, and put them wherever you like:
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/SoFluffyOS/brown_fox/develop/packages/fluffy_pdf/doc/screenshots/parts.webp" alt="Thumbnails on the left, the page number and table of contents on the right, and a page slider below a document" width="100%">
+</p>
 
 | Widget | What it is |
 |---|---|

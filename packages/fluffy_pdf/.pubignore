@@ -7,3 +7,8 @@ example/web/
 example/linux/
 example/macos/
 example/windows/
+# Shown by the README from the repository.
+doc/screenshots/layouts.webp
+doc/screenshots/parts.webp
+doc/screenshots/scrolling.webp
+doc/screenshots/search.webp
