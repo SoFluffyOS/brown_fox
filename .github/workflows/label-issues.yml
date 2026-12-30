@@ -21,6 +21,7 @@ jobs:
               'fluffy_svg': 'p: svg',
               'fluffy_html_view': 'p: html_view',
               'fluffy_markdown': 'p: markdown',
+              'fluffy_pdf': 'p: pdf',
             };
             const platforms = {
               'Android': 'os: Android',

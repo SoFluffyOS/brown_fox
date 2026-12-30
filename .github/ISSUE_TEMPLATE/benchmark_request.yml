@@ -17,6 +17,7 @@ body:
         - fluffy_svg
         - fluffy_html_view
         - fluffy_markdown
+        - fluffy_pdf
         - Not sure
     validations:
       required: true
