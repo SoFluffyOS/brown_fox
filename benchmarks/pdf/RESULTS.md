@@ -17,10 +17,10 @@ Milliseconds from asking for the document to the frame that shows its first page
 
 | | fluffy_pdf | flutter_pdfview, Rust engine | flutter_pdfview, default engine | dart_pdf_editor |
 |---|---:|---:|---:|---:|
-| Guide, 36 pages | **36** | 76 | – | 76 |
-| Text, 1000 pages | **64** | 115 | – | 202 |
-| Detailed drawings | **168** | 203 | – | 500 |
-| Scan, 300 dpi | **134** | **134** | – | 158 |
+| Guide, 36 pages | **37** | 84 | – | 90 |
+| Text, 1000 pages | **65** | 120 | – | 202 |
+| Detailed drawings | **174** | 222 | – | 513 |
+| Scan, 300 dpi | 133 | **123** | – | 163 |
 
 ## Jumping to a page
 
@@ -28,10 +28,10 @@ Milliseconds to the frame that shows a page far away sharp. Less is better.
 
 | | fluffy_pdf | flutter_pdfview, Rust engine | flutter_pdfview, default engine | dart_pdf_editor |
 |---|---:|---:|---:|---:|
-| Guide, 36 pages | **38** | 49 | – | 81 |
-| Text, 1000 pages | **31** | 66 | – | 131 |
-| Detailed drawings | **131** | 196 | – | 377 |
-| Scan, 300 dpi | 94 | 111 | – | **30** |
+| Guide, 36 pages | **40** | 43 | – | 66 |
+| Text, 1000 pages | **24** | 52 | – | 113 |
+| Detailed drawings | **123** | 180 | – | 364 |
+| Scan, 300 dpi | 89 | 102 | – | **24** |
 
 ## Zooming in
 
@@ -39,10 +39,10 @@ Milliseconds to the frame that shows the page sharp at 2.5 times the size. Less 
 
 | | fluffy_pdf | flutter_pdfview, Rust engine | flutter_pdfview, default engine | dart_pdf_editor |
 |---|---:|---:|---:|---:|
-| Guide, 36 pages | 47 | 74 | – | **22** |
-| Text, 1000 pages | **31** | 77 | – | 42 |
-| Detailed drawings | **111** | 121 | – | **116** |
-| Scan, 300 dpi | **83** | 95 | – | 179 |
+| Guide, 36 pages | 42 | 75 | – | **18** |
+| Text, 1000 pages | **41** | 84 | – | 48 |
+| Detailed drawings | **103** | 127 | – | 117 |
+| Scan, 300 dpi | **73** | 98 | – | 173 |
 
 ## Memory, just opened
 
@@ -50,10 +50,10 @@ Megabytes the whole app holds (Android's total PSS), beyond the same app with an
 
 | | fluffy_pdf | flutter_pdfview, Rust engine | flutter_pdfview, default engine | dart_pdf_editor |
 |---|---:|---:|---:|---:|
-| Guide, 36 pages | **8.1** | 20 | 90 | 37 |
-| Text, 1000 pages | **15** | 29 | 98 | 48 |
-| Detailed drawings | 47 | **27** | 87 | 311 |
-| Scan, 300 dpi | **36** | 48 | 88 | 194 |
+| Guide, 36 pages | **9.6** | 18 | 84 | 37 |
+| Text, 1000 pages | **16** | 30 | 98 | 50 |
+| Detailed drawings | 44 | **27** | 87 | 311 |
+| Scan, 300 dpi | **39** | 49 | 88 | 174 |
 
 ## Memory, after reading
 
@@ -61,10 +61,10 @@ The same after ten pages and zooming in. Less is better.
 
 | | fluffy_pdf | flutter_pdfview, Rust engine | flutter_pdfview, default engine | dart_pdf_editor |
 |---|---:|---:|---:|---:|
-| Guide, 36 pages | **19** | 33 | 238 | 67 |
-| Text, 1000 pages | **31** | 41 | 239 | 97 |
-| Detailed drawings | 69 | **43** | 194 | 472 |
-| Scan, 300 dpi | 67 | **62** | 188 | 239 |
+| Guide, 36 pages | **22** | 31 | 231 | 68 |
+| Text, 1000 pages | **34** | 41 | 241 | 99 |
+| Detailed drawings | 66 | **43** | 193 | 472 |
+| Scan, 300 dpi | **63** | **63** | 188 | 247 |
 
 ## App size
 
@@ -72,7 +72,7 @@ Megabytes a release APK for arm64 grows by. Less is better.
 
 | | fluffy_pdf | flutter_pdfview, Rust engine | flutter_pdfview, default engine | dart_pdf_editor |
 |---|---:|---:|---:|---:|
-| arm64 APK | **2.0** | 6.2 | 2.7 | 7.0 |
+| arm64 APK | **2.1** | 6.2 | 2.7 | 7.0 |
 
 ## Parity
 

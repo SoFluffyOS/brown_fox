@@ -23,7 +23,7 @@ Showing a PDF usually means shipping a native engine: megabytes for every platfo
 
 **fluffy_pdf** reads the file in Dart and draws it with Flutter. It's a widget like any other, and it's fast.
 
-- **Quick to open.** A 36-page guide is sharp in 36 ms on a Pixel 7, against 76 ms with flutter_pdfview's Rust engine.
+- **Quick to open.** A 36-page guide is sharp in 37 ms on a Pixel 7, against 84 ms with flutter_pdfview's Rust engine.
 - **Small.** It adds 2.3 MB to an empty arm64 Android app, against 6.2 MB for that engine. Editing takes another 0.9 MB and opening from a URL 0.3 MB, and only apps that use them pay for them.
 - **Checked against Chrome.** Its pages are compared with those of PDFium, Chrome's PDF engine, on 1,390 public files.
 
@@ -293,18 +293,18 @@ Milliseconds until the page is sharp on screen. Less is better.
 
 | | fluffy_pdf | flutter_pdfview, Rust engine |
 |---|---:|---:|
-| Open a 36-page guide | **36** | 76 |
-| Open 1000 pages of text | **64** | 115 |
-| Open detailed drawings | **168** | 203 |
-| Open a 300 dpi scan | **134** | **134** |
-| Jump to a page, guide | **38** | 49 |
-| Jump to a page, text | **31** | 66 |
-| Jump to a page, drawings | **131** | 196 |
-| Jump to a page, scan | **94** | 111 |
-| Zoom in, guide | **47** | 74 |
-| Zoom in, text | **31** | 77 |
-| Zoom in, drawings | **111** | 121 |
-| Zoom in, scan | **83** | 95 |
+| Open a 36-page guide | **37** | 84 |
+| Open 1000 pages of text | **65** | 120 |
+| Open detailed drawings | **174** | 222 |
+| Open a 300 dpi scan | 133 | **123** |
+| Jump to a page, guide | **40** | 43 |
+| Jump to a page, text | **24** | 52 |
+| Jump to a page, drawings | **123** | 180 |
+| Jump to a page, scan | **89** | 102 |
+| Zoom in, guide | **42** | 75 |
+| Zoom in, text | **41** | 84 |
+| Zoom in, drawings | **103** | 127 |
+| Zoom in, scan | **73** | 98 |
 
 ### Memory
 
@@ -312,12 +312,12 @@ Megabytes the app holds after ten pages and zooming in, beyond the same app with
 
 | | fluffy_pdf | flutter_pdfview, Rust engine |
 |---|---:|---:|
-| Guide, 36 pages | **19** | 33 |
-| Text, 1000 pages | **31** | 41 |
-| Detailed drawings | 69 | **43** |
-| Scan, 300 dpi | 67 | **62** |
+| Guide, 36 pages | **22** | 31 |
+| Text, 1000 pages | **34** | 41 |
+| Detailed drawings | 66 | **43** |
+| Scan, 300 dpi | **63** | **63** |
 
-Medians on 30 December 2026, before forms, notes, drawing and downloads were added: release builds on a Pixel 7, Android 17, Flutter 3.50.4, with flutter_pdfview 2.11.0 and flutter_pdfview_android_rust 0.1.5. Other phones haven't been measured yet.
+Medians on 30 December 2026: fluffy_pdf 0.1.0 in release builds on a Pixel 7, Android 17, Flutter 3.50.4, with flutter_pdfview 2.11.0 and flutter_pdfview_android_rust 0.1.5. Other phones haven't been measured yet.
 
 ### Accuracy
 
@@ -330,7 +330,7 @@ The first page of 1,390 public test files, against what PDFium draws. A page cle
 
 Bugs were fixed with these files, so expect a little less from files nobody has tried. Where the differences are small, the Rust engine is closer more often.
 
-fluffy_pdf is not the best choice everywhere. It takes more memory on detailed drawings, and [dart_pdf_editor](https://pub.dev/packages/dart_pdf_editor) jumps to a page of a scan in 30 ms.
+fluffy_pdf is not the best choice everywhere. It takes more memory on detailed drawings, the Rust engine opened the scan a little sooner, and [dart_pdf_editor](https://pub.dev/packages/dart_pdf_editor) jumps to a page of a scan in 24 ms.
 
 [RESULTS.md](https://github.com/SoFluffyOS/brown_fox/blob/develop/benchmarks/pdf/RESULTS.md) has every table, with two more viewers and how to run them.
 
