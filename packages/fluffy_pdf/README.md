@@ -326,7 +326,7 @@ fluffy_pdf is not the best choice everywhere. It takes more memory on detailed d
 | License | MIT | MIT | MIT | Apache 2.0 | Commercial, or free for small companies |
 | Draws with | Dart | The system, or Rust | PDFium | Dart | The system |
 | Android, iOS, macOS, web | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Windows, Linux | Not tried yet | ✅ | ✅ | ✅ | ✅ |
+| Windows, Linux | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **Reading** | | | | | |
 | Search, text selection, table of contents, passwords | ✅ | Some engines | ✅ | ✅ | ✅ |
 | Sideways scrolling | ✅ | Some engines | ✅ | ✅ | ✅ |
@@ -379,7 +379,7 @@ A dash means we didn't find it in the package's documentation or code, so you ma
 
 ## Platforms
 
-Android, iOS, macOS and the web. Windows and Linux haven't been tried yet. On the web, files on disk can't be read, and the engine shares the main thread.
+Android, iOS, macOS, Windows, Linux and the web. Windows was tried on Windows 11, and Linux on Ubuntu 26.04 under WSL; speed and memory have not been measured on either yet. On the web, files on disk can't be read, and the engine shares the main thread.
 
 ## Contributing
 

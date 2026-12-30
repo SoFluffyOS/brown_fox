@@ -23,4 +23,5 @@ Dart.
   search, and pages as images.
 - JPEG, JPEG 2000, JBIG2 and fax images, ICC profiles, and Chinese, Japanese
   and Korean fonts that are not embedded.
+- Runs on Android, iOS, macOS, Windows, Linux and the web.
 - No script in a file is ever run.
