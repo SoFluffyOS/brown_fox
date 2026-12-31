@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:fluffy_pdf/src/view/trackpad_scroll.dart';
 import 'package:fluffy_pdf/src/view/viewport.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -10,18 +11,27 @@ import 'package:flutter/widgets.dart';
 
 /// Moves a viewport over time.
 final class ViewMotion {
-  ViewMotion(TickerProvider provider) {
+  ViewMotion(TickerProvider provider, {PdfTrackpadScrollBuilder? trackpad}) {
     _ticker = provider.createTicker(_tick);
+    _trackpad = trackpad?.call(provider, _moveBy);
   }
 
+  /// Slower than this, in logical pixels per second, a glide is over: nobody
+  /// sees it, but it would go on for seconds.
+  static const _restingSpeed = 10.0;
+
   late final Ticker _ticker;
+
+  /// How the app scrolls with a trackpad, if not the way of the view.
+  late final PdfTrackpadScroll? _trackpad;
+  bool _isTrackpadGliding = false;
   PdfViewport? viewport;
 
   /// Moves the view for a time in seconds. Returns whether it goes on.
   bool Function(double seconds)? _step;
   Completer<void>? _arrival;
 
-  bool get isActive => _step != null;
+  bool get isActive => _step != null || _isTrackpadGliding;
 
   /// Calls [step] for each frame until it returns false. The future ends then,
   /// or when something else moves the view.
@@ -36,6 +46,8 @@ final class ViewMotion {
   /// Stops whatever moves the view.
   void halt() {
     if (_ticker.isActive) _ticker.stop();
+    _trackpad?.stop();
+    _isTrackpadGliding = false;
     _step = null;
     _arrival?.complete();
     _arrival = null;
@@ -89,10 +101,41 @@ final class ViewMotion {
     });
   }
 
-  /// Lets go of the view with [velocity] in logical pixels per second.
-  void release(Offset velocity) {
+  /// The trackpad's own way, except where the view stops at each page.
+  PdfTrackpadScroll? _ownWay({required bool isTrackpad}) {
+    final isFree = !(viewport?.isPaged ?? true);
+    return switch (isTrackpad && isFree) {
+      true => _trackpad,
+      false => null,
+    };
+  }
+
+  void _moveBy(Offset delta) {
     final viewport = this.viewport;
     if (viewport == null) return;
+    final hasMoved = viewport.moveTo(viewport.offset + delta);
+    // At the edge of the document, a glide is over.
+    if (hasMoved || !_isTrackpadGliding) return;
+    halt();
+    viewport.isMoving = false;
+  }
+
+  /// Moves the view by [delta] along with the fingers that hold it.
+  void follow(Offset delta, {bool isTrackpad = false}) {
+    if (_ownWay(isTrackpad: isTrackpad) case final trackpad?) {
+      return trackpad.scroll(delta);
+    }
+    _moveBy(delta);
+  }
+
+  /// Lets go of the view with [velocity] in logical pixels per second.
+  void release(Offset velocity, {bool isTrackpad = false}) {
+    final viewport = this.viewport;
+    if (viewport == null) return;
+    if (_ownWay(isTrackpad: isTrackpad) case final trackpad?) {
+      _isTrackpadGliding = true;
+      return trackpad.release(_rest);
+    }
     final isThrown = velocity.distance >= kMinFlingVelocity;
     if (!viewport.isPaged) {
       if (isThrown) return fling(velocity);
@@ -103,6 +146,11 @@ final class ViewMotion {
     if (place != null) return unawaited(glideTo(place));
     if (isThrown) return fling(velocity);
     viewport.isMoving = false;
+  }
+
+  void _rest() {
+    _isTrackpadGliding = false;
+    viewport?.isMoving = false;
   }
 
   /// Shows the page [step] further on, or the two that are side by side.
@@ -162,13 +210,18 @@ final class ViewMotion {
 
   static Simulation _friction(double position, double velocity) =>
       switch (defaultTargetPlatform) {
-        TargetPlatform.iOS ||
-        TargetPlatform.macOS => FrictionSimulation(0.135, position, velocity),
+        TargetPlatform.iOS || TargetPlatform.macOS => FrictionSimulation(
+          0.135,
+          position,
+          velocity,
+          tolerance: const Tolerance(velocity: _restingSpeed),
+        ),
         _ => ClampingScrollSimulation(position: position, velocity: velocity),
       };
 
   void dispose() {
     halt();
+    _trackpad?.dispose();
     _ticker.dispose();
   }
 }

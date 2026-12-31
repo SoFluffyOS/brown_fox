@@ -14,6 +14,7 @@ import 'package:fluffy_pdf/src/view/selection_toolbar.dart';
 import 'package:fluffy_pdf/src/view/text_finder.dart';
 import 'package:fluffy_pdf/src/view/text_marks.dart';
 import 'package:fluffy_pdf/src/view/text_selection.dart';
+import 'package:fluffy_pdf/src/view/trackpad_scroll.dart';
 import 'package:fluffy_pdf/src/view/view_editor.dart';
 import 'package:fluffy_pdf/src/view/view_keys.dart';
 import 'package:fluffy_pdf/src/view/view_layers.dart';
@@ -61,6 +62,7 @@ final class PdfView extends StatefulWidget {
     this.isDark = false,
     this.isSelectable = true,
     this.hasScrollbar = true,
+    this.trackpadScrollBuilder,
     this.toolbarBuilder,
     this.focusNode,
     this.autofocus = false,
@@ -99,6 +101,7 @@ final class PdfView extends StatefulWidget {
     this.isDark = false,
     this.isSelectable = true,
     this.hasScrollbar = true,
+    this.trackpadScrollBuilder,
     this.toolbarBuilder,
     this.focusNode,
     this.autofocus = false,
@@ -195,6 +198,11 @@ final class PdfView extends StatefulWidget {
   final bool isSelectable;
   final bool hasScrollbar;
 
+  /// Scrolls with a trackpad the way the rest of an app does, instead of the
+  /// view's own. Asked for once, when the view is made. A view that stops at
+  /// each page turns them its own way.
+  final PdfTrackpadScrollBuilder? trackpadScrollBuilder;
+
   /// Builds the buttons shown for a selection, to match the rest of an app.
   final PdfToolbarBuilder? toolbarBuilder;
 
@@ -216,7 +224,7 @@ typedef PdfPasswordBuilder =
     });
 
 final class _PdfViewState extends State<PdfView>
-    with SingleTickerProviderStateMixin, WidgetsBindingObserver
+    with TickerProviderStateMixin, WidgetsBindingObserver
     implements PdfViewHandle {
   PdfDocument? _opened;
   PdfViewport? _viewport;
@@ -257,7 +265,9 @@ final class _PdfViewState extends State<PdfView>
   double _startZoom = 1;
   Offset _lastFocal = Offset.zero;
   Offset _down = Offset.zero;
-  bool _isMouse = false;
+
+  /// What the last gesture came from.
+  PointerDeviceKind? _device;
   MouseCursor _cursor = MouseCursor.defer;
   FocusNode? _ownFocus;
   final Map<int, List<PageLink>> _links = {};
@@ -297,7 +307,7 @@ final class _PdfViewState extends State<PdfView>
   void initState() {
     super.initState();
     // Not when first used: that may be while closing, which is too late.
-    _motion = ViewMotion(this);
+    _motion = ViewMotion(this, trackpad: widget.trackpadScrollBuilder);
     WidgetsBinding.instance.addObserver(this);
   }
 
@@ -661,7 +671,7 @@ final class _PdfViewState extends State<PdfView>
   // Gestures.
 
   void _pointerDown(PointerDownEvent event) {
-    _isMouse = event.kind == PointerDeviceKind.mouse;
+    _device = event.kind;
     _down = event.localPosition;
     if (!_focus.hasFocus) _focus.requestFocus();
     // A finger stops the page, as it would a sheet of paper.
@@ -697,6 +707,10 @@ final class _PdfViewState extends State<PdfView>
     if (!viewport.isMoving) _motion.release(Offset.zero);
   }
 
+  bool get _isMouse => _device == PointerDeviceKind.mouse;
+
+  bool get _isTrackpad => _device == PointerDeviceKind.trackpad;
+
   bool get _selectsByDragging => _isMouse && widget.isSelectable;
 
   void _scaleStart(ScaleStartDetails details) {
@@ -731,7 +745,7 @@ final class _PdfViewState extends State<PdfView>
     }
     if (!widget.isScrollable) return;
     if (details.scale == 1 && viewport.zoom == _startZoom) {
-      viewport.moveTo(viewport.offset + _lastFocal - focal);
+      _motion.follow(_lastFocal - focal, isTrackpad: _isTrackpad);
     } else {
       viewport.zoomTo(_startZoom * details.scale, focal, from: _lastFocal);
     }
@@ -748,7 +762,10 @@ final class _PdfViewState extends State<PdfView>
     }
     if (!widget.isScrollable) return;
     if (viewport.zoom != _startZoom) widget.controller?.changed();
-    _motion.release(-details.velocity.pixelsPerSecond);
+    _motion.release(
+      -details.velocity.pixelsPerSecond,
+      isTrackpad: _isTrackpad,
+    );
   }
 
   bool get _hasDoubleTap =>
@@ -829,7 +846,10 @@ final class _PdfViewState extends State<PdfView>
       }
       if (viewport.isPaged) return _wheelTurned(event.scrollDelta);
       _motion.halt();
+      viewport.isMoving = false;
       var delta = event.scrollDelta;
+      // A Mac does this itself.
+      if (keys.isShiftPressed && delta.dx == 0) delta = Offset(delta.dy, 0);
       // A wheel only turns one way, whatever way the pages go.
       if (viewport.layout.isSideways && delta.dx == 0) {
         delta = switch (widget.readingDirection) {
@@ -1007,7 +1027,7 @@ final class _PdfViewState extends State<PdfView>
         onPointerMove: (event) => _editor?.pointerMove(event),
         onPointerUp: _pointerUp,
         onPointerCancel: _pointerUp,
-        onPointerPanZoomStart: (_) => _isMouse = false,
+        onPointerPanZoomStart: (event) => _device = event.kind,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           excludeFromSemantics: true,

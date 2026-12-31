@@ -271,6 +271,7 @@ await document.close();
 | `isSelectable`, `toolbarBuilder` | Text selection, and the buttons it shows |
 | `pageOverlayBuilder` | Your own widgets on a page |
 | `hasScrollbar` | Shows a scrollbar |
+| `trackpadScrollBuilder` | Scrolls with a trackpad the way the rest of your app does |
 | `onReady`, `onTap`, `onLink`, `onPageChanged`, `onZoomChanged`, `onSelectionChanged` | Called when it happens. `onLink` is for links that lead out |
 | `loadingBuilder`, `passwordBuilder`, `errorBuilder` | What shows until a document is open, or when it can't be |
 | `focusNode`, `autofocus` | Keyboard focus |

@@ -17,6 +17,7 @@ export 'package:fluffy_pdf/src/view/pdf_labels.dart';
 export 'package:fluffy_pdf/src/view/pdf_view.dart';
 export 'package:fluffy_pdf/src/view/selection_toolbar.dart'
     show PdfToolbarBuilder;
+export 'package:fluffy_pdf/src/view/trackpad_scroll.dart';
 export 'package:fluffy_pdf/src/widgets/pdf_outline.dart';
 export 'package:fluffy_pdf/src/widgets/pdf_page_bar.dart';
 export 'package:fluffy_pdf/src/widgets/pdf_password_form.dart';

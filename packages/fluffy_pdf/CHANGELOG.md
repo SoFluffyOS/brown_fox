@@ -6,6 +6,11 @@
 - Flicking through a document with large photos takes much less memory, and the
   page it ends at shows at once. Pages that are out of sight again are no longer
   read, nor their photos decoded.
+- `PdfView.trackpadScrollBuilder` scrolls with a trackpad the way the rest of an
+  app does, for apps that don't scroll like Flutter's lists.
+- On Apple devices, the pages come to rest when a glide can no longer be seen.
+  They crept on for seconds.
+- Shift and the wheel move a zoomed page sideways on Windows and Linux too.
 
 ## 0.1.0+1
 
