@@ -16,14 +16,16 @@ import 'package:fluffy_pdf/src/raster/raster_job.dart';
 import 'package:fluffy_pdf/src/raster/raster_ticket.dart';
 import 'package:fluffy_pdf/src/raster/strip_splitter.dart';
 
-/// The pixels of a strip, from [row] of the ticket's rows on.
+/// The pixels of a strip of [rows], from [row] of the ticket's rows on, or
+/// null if they were given up.
 ///
 /// They are copied on the way, which costs less than it saves: memory that
 /// changes hands is not on Dart's heap, and is freed much later.
 typedef RasterPart = ({
   RasterTicket ticket,
   int row,
-  Uint32List pixels,
+  int rows,
+  Uint32List? pixels,
 });
 
 /// Draws pages in several isolates at once, each doing a strip at a time.
@@ -58,6 +60,20 @@ final class RasterPool implements RasterSink {
 
   @override
   void start() => _workers.length;
+
+  @override
+  void giveUp(int id) => _waiting.removeWhere((job) {
+    final ticket = job.ticket;
+    if (ticket.id != id) return false;
+    final RasterPart part = (
+      ticket: ticket,
+      row: job.top - ticket.top,
+      rows: job.height,
+      pixels: null,
+    );
+    pixels.send(part);
+    return true;
+  });
 
   @override
   void draw(
@@ -222,6 +238,7 @@ final class _Worker {
       final RasterPart part = (
         ticket: ticket,
         row: message.top - ticket.top,
+        rows: message.height,
         pixels: buffer,
       );
       pixels.send(part);

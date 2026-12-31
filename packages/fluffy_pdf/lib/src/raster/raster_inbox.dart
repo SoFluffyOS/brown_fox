@@ -16,6 +16,8 @@ final class _Delivery {
 
   /// The strips that came before anybody asked.
   final List<(int, Uint32List)> early = [];
+  void keep(int row, Uint32List pixels) => early.add((row, pixels));
+
   StripReader? reader;
   final Completer<void> done = Completer();
 }
@@ -29,16 +31,18 @@ final class RasterInbox {
   _Delivery _delivery(RasterTicket ticket) =>
       _deliveries[ticket.id] ??= _Delivery(ticket.height);
 
-  /// Adds the [pixels] of a strip, from [row] of the ticket's rows on.
-  void add(RasterTicket ticket, int row, Uint32List pixels) {
+  /// How many images are awaited, or came before anybody asked.
+  int get length => _deliveries.length;
+
+  /// Adds the [pixels] of a strip of [rows], from [row] of the ticket's rows
+  /// on. Without pixels, the strip was given up.
+  void add(RasterTicket ticket, int row, int rows, Uint32List? pixels) {
     final delivery = _delivery(ticket);
-    final reader = delivery.reader;
-    if (reader == null) {
-      delivery.early.add((row, pixels));
-    } else {
+    delivery.missing -= rows;
+    if (pixels != null) {
+      final reader = delivery.reader ?? delivery.keep;
       reader(row, pixels);
     }
-    delivery.missing -= pixels.length ~/ ticket.width;
     if (delivery.missing == 0) delivery.done.complete();
   }
 

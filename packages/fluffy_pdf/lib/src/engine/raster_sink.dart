@@ -34,4 +34,8 @@ abstract interface class RasterSink {
     int eighths,
     ColorProfile? profile,
   );
+
+  /// Drops what is left to do for the ticket [id], as nobody looks at it any
+  /// more.
+  void giveUp(int id);
 }

@@ -66,6 +66,9 @@ final class PageRaster {
   /// The image of the whole page, if it is on its way.
   RasterTicket? ticket;
 
+  /// The image that is waited for.
+  RasterTicket? _awaited;
+
   /// Draws the page if the engine cannot.
   ui.Picture? _picture;
 
@@ -205,12 +208,19 @@ final class PageRaster {
       ),
     );
     if (ticket == null) return null;
+    if (_isDisposed) {
+      EngineClient.instance.discard(ticket);
+      return null;
+    }
     return _receive(ticket);
   }
 
-  static Future<_Tile> _receive(RasterTicket ticket) async {
+  Future<_Tile> _receive(RasterTicket ticket) async {
+    _awaited = ticket;
+    final image = await receive(ticket);
+    _awaited = null;
     return _Tile(
-      await receive(ticket),
+      image,
       ui.Rect.fromLTWH(
         ticket.left.toDouble(),
         ticket.top.toDouble(),
@@ -245,5 +255,7 @@ final class PageRaster {
     _drop();
     final ticket = this.ticket;
     if (ticket != null) EngineClient.instance.discard(ticket);
+    final awaited = _awaited;
+    if (awaited != null) EngineClient.instance.giveUp(awaited);
   }
 }

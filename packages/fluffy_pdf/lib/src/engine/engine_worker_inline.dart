@@ -8,7 +8,14 @@ final class EngineWorker {
   /// Stays empty: without isolates, the GPU draws heavy pages.
   final RasterInbox rasters = RasterInbox();
 
-  /// Answers [call] after giving the page a chance to draw a frame.
-  Future<Object?> call(EngineCall call) =>
-      Future.delayed(Duration.zero, () => _host.answer(call));
+  /// Answers [call] after giving the page a chance to draw a frame, or with
+  /// null if it is no longer wanted then.
+  Future<Object?> call(EngineCall call, {bool Function()? isWanted}) =>
+      Future.delayed(
+        Duration.zero,
+        () => switch (isWanted?.call() ?? true) {
+          true => _host.answer(call),
+          false => null,
+        },
+      );
 }

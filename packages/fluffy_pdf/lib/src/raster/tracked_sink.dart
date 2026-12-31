@@ -51,4 +51,7 @@ final class TrackedSink implements RasterSink {
     started.add(ticket);
     _sink.decode(photo, ticket, eighths, profile);
   }
+
+  @override
+  void giveUp(int id) => _sink.giveUp(id);
 }

@@ -153,6 +153,13 @@ final class PhotoCall extends EngineCall {
   final int height;
 }
 
+/// Says that nobody waits for the image with the ticket [id] any more.
+final class GiveUpCall extends EngineCall {
+  const GiveUpCall(this.id);
+
+  final int id;
+}
+
 final class TextCall extends EngineCall {
   const TextCall(this.handle, this.page);
 
@@ -261,6 +268,9 @@ final class EngineHost {
         return _document(call.handle).raster(call);
       case PhotoCall():
         return _document(call.handle).photo(call);
+      case GiveUpCall(:final id):
+        _rasters?.giveUp(id);
+        return null;
       case SpritesCall(:final page, :final scale):
         return _document(call.handle).sprites(page, scale);
       case ImageCall(:final page, :final image, :final scale, :final pattern):

@@ -3,6 +3,9 @@
 - `PdfThumbnail`, `PdfThumbnails` and `PdfDocument.render` take `isDark`, for
   pages as dark as the view's. Without it, thumbnails now do what the system is
   set to, as `PdfView` does.
+- Flicking through a document with large photos takes much less memory, and the
+  page it ends at shows at once. Pages that are out of sight again are no longer
+  read, nor their photos decoded.
 
 ## 0.1.0+1
 

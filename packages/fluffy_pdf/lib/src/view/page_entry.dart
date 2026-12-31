@@ -7,6 +7,7 @@ import 'package:fluffy_pdf/src/engine/engine_host.dart';
 import 'package:fluffy_pdf/src/engine/messages.dart';
 import 'package:fluffy_pdf/src/image/image_data.dart';
 import 'package:fluffy_pdf/src/raster/glyph_atlas.dart';
+import 'package:fluffy_pdf/src/raster/raster_ticket.dart';
 import 'package:fluffy_pdf/src/render/page_painter.dart';
 import 'package:fluffy_pdf/src/render/page_picture.dart';
 import 'package:fluffy_pdf/src/render/photo_path.dart';
@@ -71,6 +72,9 @@ final class PageEntry {
   GlyphImages? _glyphs;
   ui.Picture? _picture;
   final Map<_ImageKey, _LoadedImage> _images = {};
+
+  /// The images that are waited for.
+  final Set<RasterTicket> _awaited = {};
   double _wantedScale = 0;
   double _glyphScale = 0;
   double _recordedScale = 0;
@@ -129,14 +133,14 @@ final class PageEntry {
         final scale = _wantedScale;
         final content = _content;
         if (content == null) {
-          await _show(
-            await EngineClient.instance.page(
-              handle,
-              index,
-              scale,
-              paper: paper,
-            ),
+          final page = await EngineClient.instance.pageInView(
+            handle,
+            index,
+            scale,
+            paper: paper,
+            isWanted: () => !_isDisposed,
           );
+          if (page != null) await _show(page);
           continue;
         }
         final isSharp = _glyphScale == scale || content.ops.glyphColors.isEmpty;
@@ -330,7 +334,10 @@ final class PageEntry {
       ),
       _ => -math.max(1, perPixel.floor()),
     };
+    final ticket = data.photo?.ticket;
+    if (ticket != null) _awaited.add(ticket);
     final drawable = await prepareImage(data, level);
+    _awaited.remove(ticket);
     if (drawable == null) return false;
     if (_isDisposed) {
       drawable.dispose();
@@ -468,7 +475,13 @@ final class PageEntry {
         ),
       );
       if (ticket == null) break;
+      if (_isDisposed) {
+        EngineClient.instance.discard(ticket);
+        return false;
+      }
+      _awaited.add(ticket);
       final image = await receive(ticket);
+      _awaited.remove(ticket);
       if (_isDisposed) {
         image.dispose();
         return false;
@@ -509,6 +522,7 @@ final class PageEntry {
 
   void dispose() {
     _isDisposed = true;
+    _awaited.forEach(EngineClient.instance.giveUp);
     _raster?.dispose();
     _picture?.dispose();
     _picture = null;

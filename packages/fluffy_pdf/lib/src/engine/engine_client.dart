@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:fluffy_pdf/src/download/document_download.dart';
 import 'package:fluffy_pdf/src/engine/edit_requests.dart';
@@ -12,6 +11,7 @@ import 'package:fluffy_pdf/src/image/image_data.dart';
 import 'package:fluffy_pdf/src/raster/glyph_atlas.dart';
 import 'package:fluffy_pdf/src/raster/raster_inbox.dart';
 import 'package:fluffy_pdf/src/raster/raster_ticket.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 /// Talks to the engine from the main isolate.
@@ -30,10 +30,11 @@ final class EngineClient {
   final Map<int, DocumentDownload> _downloads = {};
   int _nextPart = 1;
 
-  /// Has [call] answered, as often as it takes until all it needs is there.
-  Future<Object?> _call(EngineCall call) async {
+  /// Has [call] answered, as often as it takes until all it needs is there, or
+  /// null once it is not wanted any more.
+  Future<Object?> _call(EngineCall call, {bool Function()? isWanted}) async {
     while (true) {
-      final answer = await _worker.call(call);
+      final answer = await _worker.call(call, isWanted: isWanted);
       if (answer is! MissingPart) return answer;
       answer.started.forEach(discard);
       final download = _downloads[answer.part];
@@ -94,25 +95,37 @@ final class EngineClient {
   Future<Float32List> sizes(int handle, int from, int to) =>
       _ask(SizesCall(handle, from, to));
 
-  /// The page at [page]. With [paper], a heavy one may come as an image.
-  Future<PageContent> page(
+  /// The page at [page].
+  Future<PageContent> page(int handle, int page, double scale) async {
+    final content = await _page(PageCall(handle, page, scale));
+    return content ?? (throw StateError('Page $page did not come.'));
+  }
+
+  /// The page at [page] for a view, where a heavy one may come as an image on
+  /// [paper]. Null if [isWanted] says that the view moved on before it was
+  /// read.
+  Future<PageContent?> pageInView(
     int handle,
     int page,
     double scale, {
-    int? paper,
+    required int paper,
+    required bool Function() isWanted,
+  }) => _page(PageCall(handle, page, scale, paper: paper), isWanted: isWanted);
+
+  Future<PageContent?> _page(
+    PageCall call, {
+    bool Function()? isWanted,
   }) async {
     // A replacement font can turn out to lack nothing else, so this ends.
     for (var attempt = 0; attempt < 8; attempt++) {
-      final answer = await _call(
-        PageCall(handle, page, scale, paper: paper),
-      );
+      final answer = await _call(call, isWanted: isWanted);
       if (answer is MissingFonts) {
         await addFonts(answer);
         continue;
       }
-      if (answer is PageContent) return answer;
+      if (answer is PageContent?) return answer;
     }
-    throw StateError('The fonts of page $page could not be loaded.');
+    throw StateError('The fonts of page ${call.page} could not be loaded.');
   }
 
   /// Has a part of a page drawn.
@@ -134,8 +147,20 @@ final class EngineClient {
   Future<void> strips(RasterTicket ticket, StripReader reader) =>
       _worker.rasters.strips(ticket, reader);
 
+  /// How many images are on their way.
+  @visibleForTesting
+  int get awaitedImages => _worker.rasters.length;
+
+  /// Leaves out what is not drawn of [ticket] yet. Whoever waits for it gets it
+  /// as it is then, and is not to show it.
+  void giveUp(RasterTicket ticket) =>
+      unawaited(_worker.call(GiveUpCall(ticket.id)));
+
   /// Drops the pixels of [ticket] as they come.
-  void discard(RasterTicket ticket) => unawaited(strips(ticket, (_, _) {}));
+  void discard(RasterTicket ticket) {
+    giveUp(ticket);
+    unawaited(strips(ticket, (_, _) {}));
+  }
 
   /// Drops all that is on its way for [content].
   void discardPage(PageContent content) {
