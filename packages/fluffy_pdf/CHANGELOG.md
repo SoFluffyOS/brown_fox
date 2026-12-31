@@ -1,3 +1,9 @@
+## Unreleased
+
+- `PdfThumbnail`, `PdfThumbnails` and `PdfDocument.render` take `isDark`, for
+  pages as dark as the view's. Without it, thumbnails now do what the system is
+  set to, as `PdfView` does.
+
 ## 0.1.0+1
 
 - The README has benchmarks of the released version. The code is the same.

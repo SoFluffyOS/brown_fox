@@ -13,6 +13,7 @@ final class PdfThumbnail extends StatefulWidget {
     this.document,
     this.page, {
     this.color = const Color(0xFFFFFFFF),
+    this.isDark,
     this.border,
     super.key,
   });
@@ -25,6 +26,10 @@ final class PdfThumbnail extends StatefulWidget {
   /// The color of the paper.
   final Color color;
 
+  /// Shows the page light on dark, as `PdfView.isDark` does. Null does what
+  /// the system is set to.
+  final bool? isDark;
+
   /// Drawn over the edge of the page.
   final BoxBorder? border;
 
@@ -35,6 +40,7 @@ final class PdfThumbnail extends StatefulWidget {
 final class _PdfThumbnailState extends State<PdfThumbnail> {
   ui.Image? _image;
   int _width = 0;
+  bool _isDark = false;
 
   /// How many times as wide as high the page is.
   double _aspect = 0.7;
@@ -48,8 +54,24 @@ final class _PdfThumbnailState extends State<PdfThumbnail> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _findBrightness();
+  }
+
+  void _findBrightness() {
+    final isDark =
+        widget.isDark ??
+        MediaQuery.platformBrightnessOf(context) == Brightness.dark;
+    if (isDark == _isDark) return;
+    _isDark = isDark;
+    _width = 0;
+  }
+
+  @override
   void didUpdateWidget(PdfThumbnail old) {
     super.didUpdateWidget(old);
+    _findBrightness();
     final isSame =
         identical(old.document, widget.document) &&
         old.page == widget.page &&
@@ -83,6 +105,7 @@ final class _PdfThumbnailState extends State<PdfThumbnail> {
         widget.page,
         width: math.max(1, (size.width * scale * pixelRatio).round()),
         background: widget.color,
+        isDark: _isDark,
       );
       if (turn != _turn || !mounted) return image.dispose();
       setState(() {
@@ -135,6 +158,7 @@ final class PdfThumbnails extends StatelessWidget {
     this.controller, {
     this.scrollDirection = Axis.vertical,
     this.extent = 160,
+    this.isDark,
     this.selectedColor = const Color(0xFF2F7CF6),
     this.textStyle = const TextStyle(color: Color(0xFF606060), fontSize: 12),
     super.key,
@@ -145,6 +169,10 @@ final class PdfThumbnails extends StatelessWidget {
 
   /// How much room each has along the list.
   final double extent;
+
+  /// Shows the pages light on dark: the same as the `PdfView`'s `isDark`.
+  /// Null does what the system is set to.
+  final bool? isDark;
 
   /// The color of the frame around the page that is shown.
   final Color selectedColor;
@@ -168,6 +196,7 @@ final class PdfThumbnails extends StatelessWidget {
                 child: PdfThumbnail(
                   document,
                   index,
+                  isDark: isDark,
                   border: Border.all(
                     color: switch (isShown) {
                       true => selectedColor,

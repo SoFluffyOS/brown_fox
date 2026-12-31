@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:fluffy_pdf/src/engine/engine_client.dart';
 import 'package:fluffy_pdf/src/engine/messages.dart';
+import 'package:fluffy_pdf/src/render/dark_page.dart';
 import 'package:fluffy_pdf/src/view/page_entry.dart';
 import 'package:fluffy_pdf/src/view/page_layout.dart';
 import 'package:flutter/foundation.dart';
@@ -651,18 +652,9 @@ final class PdfViewport extends ChangeNotifier {
 
   /// What the colors of the pages go through.
   ui.ColorFilter? get colorFilter => switch (isDark) {
-    true => _darkFilter,
+    true => darkPageFilter,
     false => null,
   };
-
-  /// Swaps light and dark, but keeps the hue. Neither end becomes quite black
-  /// or white.
-  static const ui.ColorFilter _darkFilter = ui.ColorFilter.matrix([
-    0.494, -1.230, -0.124, 0, 237, //
-    -0.366, -0.370, -0.124, 0, 237, //
-    -0.366, -1.230, 0.736, 0, 237, //
-    0, 0, 0, 1, 0, //
-  ]);
 
   /// Paints the pages on [canvas], whose unit is a device pixel, with the
   /// corner of the view at [corner].
@@ -670,7 +662,7 @@ final class PdfViewport extends ChangeNotifier {
     if (_view.isEmpty) return;
     final visible = corner & (_view * _pixelRatio);
     if (isDark) {
-      canvas.saveLayer(visible, ui.Paint()..colorFilter = _darkFilter);
+      canvas.saveLayer(visible, ui.Paint()..colorFilter = darkPageFilter);
     }
     final sheet = ui.Paint()..color = paper;
     _paintPages(canvas, corner, visible, (index, at, page) {

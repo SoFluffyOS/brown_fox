@@ -13,6 +13,7 @@ import 'package:fluffy_pdf/src/engine/engine_host.dart';
 import 'package:fluffy_pdf/src/engine/field_appearance.dart';
 import 'package:fluffy_pdf/src/engine/messages.dart';
 import 'package:fluffy_pdf/src/image/image_data.dart';
+import 'package:fluffy_pdf/src/render/dark_page.dart';
 import 'package:fluffy_pdf/src/render/page_painter.dart';
 import 'package:fluffy_pdf/src/render/page_picture.dart';
 import 'package:flutter/foundation.dart';
@@ -288,11 +289,13 @@ final class PdfDocument {
       EngineClient.instance.outline(opened.handle);
 
   /// Draws the page at [index] into an image [width] pixels wide, on
-  /// [background].
+  /// [background]. With [isDark], it is light on dark, as in a dark `PdfView`:
+  /// photos keep their colors, but not scans of a whole page.
   Future<ui.Image> render(
     int index, {
     required int width,
     ui.Color background = const ui.Color(0xFFFFFFFF),
+    bool isDark = false,
   }) async {
     final engine = EngineClient.instance;
     final size = await pageSize(index);
@@ -357,13 +360,22 @@ final class PdfDocument {
       scale: scale,
     );
     final recorder = ui.PictureRecorder();
-    ui.Canvas(recorder)
-      ..drawColor(background, ui.BlendMode.src)
-      ..scale(scale)
+    final canvas = ui.Canvas(recorder)..scale(scale);
+    final height = (size.height * scale).round();
+    // Whole pixels, so the last row is covered too.
+    final sheet = ui.Offset.zero & ui.Size(width / scale, height / scale);
+    void paintPage() => canvas
+      ..drawRect(sheet, ui.Paint()..color = background)
       ..drawPicture(picture);
+    switch (isDark) {
+      case true:
+        paintDarkPage(canvas, sheet, page.photos, paintPage);
+      case false:
+        paintPage();
+    }
     final scaled = recorder.endRecording();
     try {
-      return await scaled.toImage(width, (size.height * scale).round());
+      return await scaled.toImage(width, height);
     } finally {
       scaled.dispose();
       picture.dispose();
