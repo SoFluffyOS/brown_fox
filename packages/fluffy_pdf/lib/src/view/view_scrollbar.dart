@@ -9,14 +9,12 @@ import 'package:flutter/widgets.dart';
 final class ViewScrollbar extends StatefulWidget {
   const ViewScrollbar({
     required this.viewport,
-    required this.color,
     required this.onDrag,
     required this.onDragEnd,
     super.key,
   });
 
   final PdfViewport viewport;
-  final Color color;
 
   /// Called when a drag starts, to stop other motion.
   final VoidCallback onDrag;
@@ -31,6 +29,10 @@ final class ViewScrollbar extends StatefulWidget {
 final class _ViewScrollbarState extends State<ViewScrollbar> {
   static const double _shortest = 48;
   static const double _margin = 3;
+
+  /// It stands out from light and dark alike, as pages, photos and whatever the
+  /// app has behind them all pass under it.
+  static const Color _color = Color(0xE67A7A7A);
 
   /// As wide as a finger needs.
   static const double _touchWidth = 28;
@@ -224,7 +226,7 @@ final class _ViewScrollbarState extends State<ViewScrollbar> {
             false => const EdgeInsets.only(right: _margin),
           },
           decoration: BoxDecoration(
-            color: widget.color,
+            color: _color,
             borderRadius: BorderRadius.circular(4),
           ),
         ),

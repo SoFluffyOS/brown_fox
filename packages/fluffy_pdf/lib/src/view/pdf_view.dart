@@ -1117,10 +1117,6 @@ final class _PdfViewState extends State<PdfView>
           if (viewport != null && widget.hasScrollbar)
             ViewScrollbar(
               viewport: viewport,
-              color: switch (_isDark) {
-                true => const Color(0x99FFFFFF),
-                false => const Color(0x80000000),
-              },
               onDrag: _motion.halt,
               onDragEnd: _settle,
             ),

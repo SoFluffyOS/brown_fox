@@ -11,6 +11,8 @@
 - On Apple devices, the pages come to rest when a glide can no longer be seen.
   They crept on for seconds.
 - Shift and the wheel move a zoomed page sideways on Windows and Linux too.
+- The scrollbar can be seen on every background. Beside narrow pages it was
+  black on black in a dark app, and white on white in a light one.
 
 ## 0.1.0+1
 
